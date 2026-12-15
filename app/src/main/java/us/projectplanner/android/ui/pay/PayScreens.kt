@@ -1,6 +1,22 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Outbox
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.WatchLater
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,15 +30,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,11 +51,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +80,7 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.IosHStack
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -69,6 +89,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.components.iosShrinksTo
+import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
@@ -165,27 +187,87 @@ private fun NavyEyebrow(text: String) {
 }
 
 @Composable
-private fun RevisionBadge(label: String, tag: String) {
+private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp) {
     if (label.isBlank()) return
     Text(
         label,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Black,
         color = Color.White,
-        modifier = Modifier.padding(start = 6.dp).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
+        modifier = Modifier.padding(start = start).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
     )
 }
 
-/** The status pill of a `timesheetListBucket` answer (iOS `statusPill`). Colours only; the bucket is the rulebook's. */
+/** The words and colours of a `timesheetListBucket` answer. Colours only; the bucket is the rulebook's. */
+private data class BucketLook(val text: String, val colour: Color, val tint: Color, val symbol: ImageVector)
+
 @Composable
-private fun BucketPill(bucket: String, tag: String) {
-    val (text, colour, tint) = when (bucket) {
-        "exported" -> Triple(stringResource(R.string.pay_exported), PPInk.Slate, PPInk.SlateTint)
-        "signed" -> Triple(stringResource(R.string.pay_signed_off), PPInk.Green, PPInk.GreenTint)
-        "awaiting" -> Triple(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint)
-        else -> Triple(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint)
+private fun bucketLook(bucket: String): BucketLook = when (bucket) {
+    // iOS `statusPillCore` symbols (InvoicingView.swift:5574–5583).
+    "exported" -> BucketLook(stringResource(R.string.pay_exported), PPInk.Slate, PPInk.SlateTint, Icons.Rounded.Outbox)
+    "signed" -> BucketLook(stringResource(R.string.pay_signed_off), PPInk.Green, PPInk.GreenTint, Icons.Rounded.CheckCircle)
+    "awaiting" -> BucketLook(stringResource(R.string.pay_pill_pending), PPInk.Amber, PPInk.AmberTint, Icons.Rounded.WatchLater)
+    else -> BucketLook(stringResource(R.string.pay_pill_not_signed), PPInk.Ink2, PPInk.SlateTint, Icons.Rounded.RadioButtonUnchecked)
+}
+
+/** The status pill of a `timesheetListBucket` answer on the timesheet page header (Android's: follow-up 3). */
+@Composable
+private fun BucketPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
+    val look = bucketLook(bucket)
+    // One line (`lineLimit(1)`, as iOS's list pill, InvoicingView.swift:5549), then "…", with no `fixedSize()`: in a
+    // row it gives up width down to its dot and "…", as SwiftUI's one-line text never goes below its "…"
+    // ([iosShrinksTo]; the pill's padding 11 + 11, dot 7 and gap 6 are [StatusPill]'s).
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+    val measurer = rememberTextMeasurer()
+    val ellipsis = with(LocalDensity.current) { measurer.measure("…", style).size.width.toDp() }
+    StatusPill(look.text, look.colour, look.tint, modifier.iosShrinksTo(35.dp + ellipsis).testTag(tag), maxLines = 1)
+}
+
+/**
+ * iOS `statusPillLabel` (InvoicingView.swift:5542–5555), the status on a person's timesheet row: `HStack(spacing: 4)` of
+ * the status symbol (`.caption2.weight(.bold)`, 11 pt) and the words (`.caption.weight(.semibold)`, 12 pt,
+ * `lineLimit(1)`), 9 either side, `.frame(height: 24)` on a capsule of the colour at 14 %. Both sizes grow with the text
+ * size, as Dynamic Type; the height stays 24 and larger words spill over it, as iOS's frame (nothing is clipped). No
+ * `fixedSize()`: in a row it gives up width down to its symbol and "…" ([iosShrinksTo]).
+ */
+@Composable
+private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modifier) {
+    val look = bucketLook(bucket)
+    val style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val symbol = with(density) { 11.sp.toDp() }
+    val ellipsis = with(density) { measurer.measure("…", style).size.width.toDp() }
+    Row(
+        modifier.iosShrinksTo(9.dp + symbol + 4.dp + ellipsis + 9.dp).height(24.dp).background(look.tint, CircleShape).padding(horizontal = 9.dp).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(look.symbol, contentDescription = null, tint = look.colour, modifier = Modifier.size(symbol))
+        Text(
+            look.text, style = style, color = PPInk.textFor(look.colour), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.wrapContentHeight(unbounded = true),
+        )
     }
-    StatusPill(text, colour, tint, Modifier.testTag(tag))
+}
+
+/**
+ * iOS's row chevron, `Image(systemName: "chevron.right")` in `.footnote.weight(.semibold)` and `.tertiary`
+ * (InvoicingView.swift:5258–5260): about 8 × 13 at footnote's 13 pt, growing with the text size as Dynamic Type.
+ */
+@Composable
+private fun RowChevron() {
+    val colour = PPInk.Ink3
+    val (width, height) = with(LocalDensity.current) { 8.sp.toDp() to 13.sp.toDp() }
+    Canvas(Modifier.size(width, height)) {
+        val stroke = this.size.width * 0.25f
+        val path = Path().apply {
+            moveTo(stroke / 2, stroke / 2)
+            lineTo(this@Canvas.size.width - stroke / 2, this@Canvas.size.height / 2)
+            lineTo(stroke / 2, this@Canvas.size.height - stroke / 2)
+        }
+        drawPath(path, colour, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
 }
 
 @Composable
@@ -443,25 +525,35 @@ internal fun UserTimesheetsContent(
 
 @Composable
 private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOpen: (SheetRow) -> Unit) {
-    Row(
+    // iOS signed-off row (`HStack(spacing: 12)`, InvoicingView.swift:5240–5258): avatar, the words (no line limit),
+    // `Spacer()`, then `statusPill(for:)` (:5557–5563): "REV N" 4 from the status, then the chevron. The width is shared as
+    // `HStack` shares it ([IosHStack]): the words and the "REV N" + pill group share the row, least flexible first,
+    // and the spacer gets only what they leave. Neither "REV N" nor the pill has `fixedSize()` on iOS, so when the row
+    // is too narrow for both the pill shrinks to one line with "…".
+    IosHStack(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
-        verticalAlignment = Alignment.CenterVertically,
+        spacing = 12.dp,
     ) {
         Avatar(row.name, size = 40.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.testTag("pay.users.row.${row.key}.words")) {
             Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)
             val meta = if (row.bucket == "exported" && row.exportedAtMs != null) {
                 stringResource(R.string.pay_exported_stamp, period, PayFormat.stamp(row.exportedAtMs, timeZone, todayKey))
             } else period
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev")
-            }
+            Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             row.lineManager?.let { Text(stringResource(R.string.pay_line_manager, it), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
         }
-        BucketPill(row.bucket, "pay.users.row.${row.key}.status")
+        // iOS's `Spacer()` keeps about 8 in an `HStack`; here it keeps none, so the row still fits at the largest text
+        // on a 320 dp phone (owner question in #191).
+        Spacer(Modifier.iosSpacer())
+        // iOS `statusPill(for:)`: `HStack(spacing: 4)` of "REV N" (`TimesheetRevisionBadge`, no `fixedSize()`,
+        // SignedTimesheetChangeViews.swift:77–82) and the status pill (:5557–5563), neither fixed: they share too.
+        IosHStack(Modifier.iosShrinksTo().testTag("pay.users.row.${row.key}.group"), spacing = 4.dp) {
+            RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
+            RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
+        }
+        RowChevron()
     }
 }
 
@@ -481,7 +573,9 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
                     RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
                 }
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
+                // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).
+                IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
                     if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
                     else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
                     BucketPill(ready.bucket, "pay.sheet.status")

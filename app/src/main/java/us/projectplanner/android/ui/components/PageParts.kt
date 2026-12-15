@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -402,16 +404,22 @@ fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> U
     )
 }
 
-/** A card with a coloured stripe down its left edge (job, leave and booking cards). */
+/**
+ * A card with a coloured stripe down its left edge (job, leave and booking cards). Launch checklist 6.7: the stripe is
+ * drawn behind the content rather than sized from the content's intrinsic height, because a wrapping row inside
+ * (FlowRow) under-reports that height at the largest text and its second line was clipped off the card.
+ */
 @Composable
 fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+    Column(
+        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
+            .drawBehind { drawRect(stripe, size = Size(5.dp.toPx(), size.height)) }
+            .border(1.dp, PPInk.Line, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .padding(start = 5.dp),
     ) {
-        Box(Modifier.width(5.dp).fillMaxHeight().background(stripe))
         Column(Modifier.padding(14.dp), content = content)
     }
 }
@@ -424,7 +432,11 @@ fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp
     }
 }
 
-/** A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRow`). */
+/**
+ * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPDesign/PPMenuComponents.swift:
+ * 63–106: the title and subtitle have no line limit and wrap (:76–84), the detail is one line (`lineLimit(1)`, :94), the
+ * row at least 54 dp, 64 with a subtitle (:104)).
+ */
 @Composable
 fun MenuRow(
     title: String,
@@ -438,16 +450,18 @@ fun MenuRow(
     titleColor: Color = PPInk.Ink,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = if (subtitle == null) 54.dp else 64.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconTile(icon, tint, tile)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 8.dp)) }
+        // iOS `PPMenuRow` detail: one line (`lineLimit(1)`, PPMenuComponents.swift:89–93).
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).testTag("$tag.detail")) }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
     }
 }
@@ -458,13 +472,21 @@ fun RowDivider(start: Dp = 60.dp) {
     Box(Modifier.padding(start = start).fillMaxWidth().height(1.dp).background(PPInk.Line))
 }
 
-/** A label and its value on one line ("Client · Acme"). */
+/**
+ * A label and its value ("Client · Acme"). iOS's field rows put the value under the label with no line limit
+ * (`DLFieldRow`, DLComponents.swift:617–625). Here the value sits beside the label when both fit on one line and goes
+ * under it, wrapping, when they don't (owner question: always under, as iOS?).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InfoRow(label: String, value: String?, tag: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-        Spacer(Modifier.width(12.dp))
-        Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(end = 12.dp))
+        Text(value?.takeIf { it.isNotBlank() } ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
     }
 }
 
@@ -502,11 +524,14 @@ fun AttachedRow(
 
 /** A status capsule with a dot ("Active", "Pending approval"). */
 @Composable
-fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Modifier) {
+fun StatusPill(text: String, colour: Color, tint: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Row(modifier.clip(CircleShape).background(tint).padding(horizontal = 11.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
+        Text(
+            text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour),
+            maxLines = maxLines, overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
+        )
     }
 }
 
@@ -536,18 +561,27 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 1)
+            // iOS `statMiniCard` (InvoicingView.swift:567–583): at most two lines (`lineLimit(2)`, :577), no scale, then "…".
+            Text(
+                label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = if (tag != null) Modifier.testTag("$tag.label") else Modifier,
+            )
         }
     }
 }
 
-/** A filter chip on the navy header (selected = a white capsule with dark text, in both modes). */
+/**
+ * A filter chip on the navy header (selected = a white capsule with dark text, in both modes). [maxLines] 1 where the
+ * iOS twin is one line with "…" (the warnings sort chips); no limit otherwise.
+ */
 @Composable
-fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, onClick: () -> Unit) {
+fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, maxLines: Int = Int.MAX_VALUE, onClick: () -> Unit) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
+        maxLines = maxLines,
+        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         color = if (selected) PPInkLight.Ink else Color.White,
         modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),

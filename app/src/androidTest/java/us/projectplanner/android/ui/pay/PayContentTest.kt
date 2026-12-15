@@ -1,14 +1,25 @@
 package us.projectplanner.android.ui.pay
 
+import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,9 +38,20 @@ import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.ClaimsUi
+import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class PayContentTest {
@@ -156,5 +178,215 @@ class PayContentTest {
     @Test fun theUsersTileWordingFollowsMine() {
         rule.setContent { OvertimeHubContent(PageState.Ready(OvertimeHub(false, true, null, "Overtime", "Mine", "Users")), {}, {}, {}) }
         rule.onNodeWithText("Everyone you can see. Read-only except approvals.").assertIsDisplayed()
+    }
+
+    // MARK: Launch checklist 6.7: the largest text, dark mode and a small phone (`PhoneConditions.kt`)
+
+    /** The Timesheets landing: the payment run, the three tiles and the three counts, drawn whole, the tiles pressable. */
+    @Test fun theTimesheetsLandingStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            TimesheetsLandingContent(PageState.Ready(landing(showsMine = true)), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" })
+        }) { condition ->
+            rule.onNodeWithTag("pay.landing.back").assertUsable()
+            rule.onNodeWithTag("pay.landing.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.landing.run").assertUsable().assertTextNotCut()
+            listOf("mine", "overtime", "users").forEach { tile ->
+                rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$tile"))
+                rule.onNodeWithTag("pay.landing.$tile").assertUsable().performClick()
+                // iOS `PPMenuRow`: title and subtitle with no line limit (PPMenuComponents.swift:75–82), the detail one
+                // line (:89–93).
+                rule.onAllNodesWithTag("pay.landing.$tile.detail", useUnmergedTree = true).let { details ->
+                    repeat(details.fetchSemanticsNodes().size) { details[it].assertTextMatchesIosLimit(lines = 1, ellipsis = true) }
+                }
+                rule.assertTextsMatchIosLimit("pay.landing.$tile", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("pay.landing.$tile.detail"))
+            }
+            if (condition.dark) rule.onNode(hasText("Operative Timesheets") and hasAnyAncestor(hasTestTag("pay.landing.users")), useUnmergedTree = true).assertStandsOutInDark()
+            listOf("awaiting", "signed", "exported").forEach { count ->
+                rule.onNodeWithTag("pay.landing.page").performScrollToNode(hasTestTag("pay.landing.$count"))
+                rule.onNodeWithTag("pay.landing.$count").assertUsable()
+                // The tile name: iOS `statMiniCard` `lineLimit(2)`, no scale (InvoicingView.swift:574–578), so a word
+                // wider than the tile breaks across the two lines and the second ends in "…".
+                rule.onNodeWithTag("pay.landing.$count.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("pay.landing.$count", except = hasTestTag("pay.landing.$count.label"))
+            }
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("mine", "overtime", "users") }.flatten(), opened)
+    }
+
+    /** Operative Timesheets: the three count tabs, the section and a person's sheet row, drawn whole and pressable. */
+    @Test fun operativeTimesheetsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<SheetRow>()
+        val picked = mutableListOf<UserTimesheetsTab>()
+        rule.showUnderEachCondition(content = {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(ollie.copy(lineManager = "Mia Manager")), emptyList(), emptyList())),
+                UserTimesheetsTab.Awaiting, "Europe/London", onTab = { picked += it }, onBack = {}, onOpen = { opened += it },
+            )
+        }) { condition ->
+            rule.onNodeWithTag("pay.users.back").assertUsable()
+            rule.onNodeWithTag("pay.users.title").assertUsable().assertTextNotCut()
+            listOf("awaiting", "signed", "exported").forEach { tab ->
+                rule.onNodeWithTag("pay.users.tab.$tab").assertUsable()
+                // The tab name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                // InvoicingView.swift:5514–5518).
+                rule.onNodeWithTag("pay.users.tab.$tab.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("pay.users.tab.$tab", except = hasTestTag("pay.users.tab.$tab.label"))
+            }
+            rule.onNodeWithTag("pay.users.tab.exported").performClick()
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.section.awaiting"))
+            rule.assertTextsNotCut("pay.users.section.awaiting")
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${ollie.key}"))
+            rule.onNodeWithTag("pay.users.row.${ollie.key}").assertUsable().performClick()
+            // iOS row (InvoicingView.swift:5240–5258): name, period and line manager with no line limit; "REV N"
+            // (SignedTimesheetChangeViews.swift:77–80) no limit; the status one line (`lineLimit(1)`, :5549).
+            val status = "pay.users.row.${ollie.key}.status"
+            rule.assertTextsMatchIosLimit(status, lines = 1, ellipsis = true)
+            rule.assertTextsMatchIosLimit("pay.users.row.${ollie.key}", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasAnyAncestor(hasTestTag(status)))
+            if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("pay.users.row.${ollie.key}")), useUnmergedTree = true).assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { UserTimesheetsTab.Exported }, picked)
+        assertEquals(times, opened.size)
+    }
+
+    /** A timesheet: the period and pills, the totals, an expense and the signatures, each drawn whole and reachable. */
+    @Test fun aTimesheetStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val sheet = SheetDetail(
+            documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "REV 1",
+            exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+            managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+            expenses = listOf(SheetEntry("e1", "Fuel", "Van to site", "2026-12-02", "£20.00", "approved")),
+            labourTotal = "£1,250.00", extrasTotal = "£20.00", total = "£1,270.00", managerNote = null,
+        )
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet), onBack = {}) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.back").assertUsable()
+            rule.onNodeWithTag("pay.sheet.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.period").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.operativeSigned").assertUsable()
+            // iOS `statusLine` pill: no line limit, no scale (InvoicingView.swift:8307–8313).
+            rule.assertTextsMatchIosLimit("pay.sheet.operativeSigned", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.onNodeWithTag("pay.sheet.status").assertUsable()
+            // Android's bucket pill (iOS shows none here: follow-up 3, it goes in the follow-up PR) is iOS's list status
+            // pill, one line then "…" (`statusPillLabel`, `lineLimit(1)`, InvoicingView.swift:5549).
+            rule.assertTextsMatchIosLimit("pay.sheet.status", lines = 1, ellipsis = true)
+            listOf("labour", "extras", "total").forEach { row ->
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.$row"))
+                rule.onNodeWithTag("pay.sheet.$row").assertUsable()
+                rule.assertTextsNotCut("pay.sheet.$row")
+            }
+            if (condition.dark) rule.onNode(hasText("£1,270.00") and hasAnyAncestor(hasTestTag("pay.sheet.total")), useUnmergedTree = true).assertStandsOutInDark()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.expenses.e1"))
+            rule.onNodeWithTag("pay.sheet.expenses.e1").assertUsable()
+            rule.assertTextsNotCut("pay.sheet.expenses.e1")
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
+            rule.onNodeWithTag("pay.sheet.signedBy").assertUsable().assertTextNotCut()
+        }
+    }
+
+    /** The Overtime hub and a person's Overtime / Expenses / Price work tiles: drawn whole and pressable. */
+    @Test fun overtimeHubStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val opened = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            OvertimeHubContent(PageState.Ready(OvertimeHub(true, true, null, "Overtime, Expenses & Price Work", "My Overtime, Expenses & Price Work", "Users")), {}, { opened += "mine" }, { opened += "users" })
+        }) { condition ->
+            rule.onNodeWithTag("pay.overtime.back").assertUsable()
+            rule.onNodeWithTag("pay.overtime.title").assertUsable().assertTextNotCut()
+            listOf("mine", "users").forEach { tile ->
+                rule.onNodeWithTag("pay.overtime.$tile").assertUsable().performClick()
+                rule.assertTextsNotCut("pay.overtime.$tile")
+            }
+            if (condition.dark) rule.textOf("pay.overtime.mine").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("mine", "users") }.flatten(), opened)
+    }
+
+    /**
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, the status pill stays beside a person with a long
+     * line manager, at the right, as on iOS; the words wrap beside it.
+     */
+    @Test fun theStatusPillStaysBesideALongRowAtNormalText() {
+        val long = ollie.copy(name = "Alexandra Montgomery-Smith", lineManager = "Christopher Whitehead")
+        rule.showAtNormalTextOn(content = {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(long), emptyList(), emptyList())),
+                UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
+            )
+        }) {
+            // The row is one clickable node, so its pill is only in the unmerged tree: scroll to the row.
+            rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag("pay.users.row.${long.key}"))
+            rule.assertBeside(hasText("Christopher Whitehead", substring = true), "pay.users.row.${long.key}.status")
+        }
+    }
+
+    /**
+     * #191 review H1: at normal text the user timesheet row's spacer takes only what the words and the pills leave
+     * (SwiftUI's `Spacer`, InvoicingView.swift:5240–5260), and a name that fits stays on one line. On 360, 375 and
+     * 412 dp phones the status pill without "REV N" is whole; beside "REV 1" it is held to iOS's own limit, one line
+     * then "…" (`lineLimit(1)`, :5549).
+     */
+    @Test fun aTimesheetRowsPillAndNameAreWholeAtNormalText() {
+        val withRev = ollie
+        val signed = ollie.copy(key = "ollie|signed", bucket = "signed", revisionLabel = "")
+        val notSigned = ollie.copy(key = "ollie|unsigned", bucket = "unsigned", revisionLabel = "")
+        // iOS's row (InvoicingView.swift:5240–5263) is `HStack(spacing: 12) { avatar; words; Spacer(); statusPill;
+        // chevron }` with no `fixedSize()` or `layoutPriority` on the pill or "REV N". SwiftUI's `HStack` sizes each
+        // item once, least flexible first, each offered an equal share of what is left, and never gives room back.
+        // With "REV 1" the group (about 129 dp: "REV 1" 45.6, gap 4, pill about 80) is less flexible than the words
+        // (116 dp) and is offered half of what is left after the avatar, chevron and gaps (the spacer keeps no minimum
+        // here): about 102 dp at 360, 109 at 375 and 127 at 412. Each is under 129, so on every one of these phones
+        // its pill ends in "…", as `lineLimit(1)` (:5549) makes the iPhone do. Without "REV N" the pill alone (about
+        // 81–96 dp) fits that offer, so it is whole.
+        val phones = listOf(DpSize(360.dp, 640.dp), DpSize(375.dp, 667.dp), DpSize(412.dp, 915.dp))
+        rule.showAtNormalTextOn(sizes = phones, content = {
+            UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", false, listOf(withRev, signed, notSigned), emptyList(), emptyList())),
+                UserTimesheetsTab.Awaiting, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
+            )
+        }) { size ->
+            listOf(withRev, signed, notSigned).forEach { row ->
+                val tag = "pay.users.row.${row.key}"
+                rule.onNodeWithTag("pay.users.page").performScrollToNode(hasTestTag(tag))
+                // A failure carries the row's widths, so the CI log shows them (the phone's log is only in the artifact).
+                val widths = rowWidths(size, tag)
+                try {
+                    if (row.revisionLabel.isNotEmpty()) rule.assertTextsMatchIosLimit("$tag.status", lines = 1, ellipsis = true)
+                    else rule.assertTextsNotCut("$tag.status")
+                    if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
+                    val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                    assertEquals("$size: \"Ollie Op\" fits, so one line", 1, name.lineCount())
+                } catch (failure: AssertionError) {
+                    throw AssertionError("${failure.message} [$widths]", failure)
+                }
+            }
+        }
+    }
+
+    /**
+     * The row's widths, also written to the phone's log (tag "PayRowWidths"): the row, the words, the "REV N" + status
+     * group, the "REV N" text and the status pill, and each text's box and natural one-line width, in dp. A record only: no check.
+     */
+    private fun rowWidths(size: DpSize, tag: String): String {
+        val density = rule.density.density
+        fun dp(px: Float) = "%.1f".format(px / density)
+        val boxes = listOf(tag, "$tag.words", "$tag.group", "$tag.rev", "$tag.status").mapNotNull { t ->
+            rule.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { "$t=${dp(it.boundsInRoot.width)}" }
+        }
+        val texts = rule.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+            .fetchSemanticsNodes().map { node ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                val layout = layouts.first()
+                "\"${layout.layoutInput.text}\" box ${dp(node.boundsInRoot.width)} natural ${dp(layout.multiParagraph.intrinsics.maxIntrinsicWidth)} lines ${layout.lineCount}"
+            }
+        val line = "${size.width.value.toInt()} dp phone at normal text: ${(boxes + texts).joinToString("; ")}"
+        Log.i("PayRowWidths", line)
+        return line
+    }
+
+    private fun SemanticsNodeInteraction.lineCount(): Int {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.first().lineCount
     }
 }
