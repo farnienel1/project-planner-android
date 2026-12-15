@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -30,6 +31,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 
 /*
  * The own-account writes' routing with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The canned builders copy web
@@ -248,6 +250,42 @@ class OwnAccountWriterTest {
         assertEquals(JsonArray(listOf(JsonPrimitive("new"))), store.entries.value.single().partial().set["projects"])
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
         assertEquals(listOf(listOf("new")), sink.sets.map { projectsOf(it.second) })
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    private val newList = JsonArray(listOf(JsonPrimitive("new")))
+
+    /** Replays the queue once it holds the newer list, as [OutboxSync] starts a pass when a change is queued. */
+    private fun TestScope.replayOnceQueued() {
+        val r = replayer()
+        backgroundScope.launch {
+            store.entries.first { list -> list.any { it.partial().set["projects"] == newList } }
+            r.replay("u1")
+        }
+    }
+
+    /**
+     * iOS waits for Firestore's answer (`MyWorksPicksSaveOutcome.run`): an online save that joined a queued My list
+     * waits for the queue to send it, and is saved (the "saved" haptic, no Pending sync) once it has.
+     */
+    @Test fun anOnlineSaveThatJoinsTheQueueIsSavedOnceTheQueueSendsIt() = runTest {
+        online.value = false
+        writer().saveMyWorksPicks(session, "projects", listOf("old"))
+        online.value = true
+        replayOnceQueued()
+        assertEquals(OwnSave.Saved, writer().saveMyWorksPicks(session, "projects", listOf("new")))
+        assertEquals(listOf(listOf("new")), sink.sets.map { projectsOf(it.second) })
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** The queue refused it for good: not sent (the queue's own refusal tells the person), never "saved". */
+    @Test fun anOnlineSaveThatJoinsTheQueueAndIsRefusedIsNotSent() = runTest {
+        online.value = false
+        writer().saveMyWorksPicks(session, "projects", listOf("old"))
+        online.value = true
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        replayOnceQueued()
+        assertEquals(OwnSave.NotSent, writer().saveMyWorksPicks(session, "projects", listOf("new")))
         assertTrue(store.entries.value.isEmpty())
     }
 

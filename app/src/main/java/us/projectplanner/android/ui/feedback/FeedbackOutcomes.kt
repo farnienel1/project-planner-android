@@ -32,7 +32,7 @@ object FeedbackOutcomes {
         OwnSave.Saved -> saved
         OwnSave.PendingSync, OwnSave.Queued -> offline
         OwnSave.NothingToSave -> null
-        is OwnSave.OnlineOnly, is OwnSave.Invalid, OwnSave.RulesUnavailable, is OwnSave.Failed -> refused
+        is OwnSave.OnlineOnly, is OwnSave.Invalid, OwnSave.RulesUnavailable, is OwnSave.Failed, OwnSave.NotSent -> refused
     }
 
     /**

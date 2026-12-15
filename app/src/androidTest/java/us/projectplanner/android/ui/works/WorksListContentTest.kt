@@ -163,7 +163,7 @@ class WorksListContentTest {
 
     @Test fun aRefusedMyListSaveSaysWhy() {
         show(ready(tab = "mine").copy(pickerNote = PickerNote.Failed("Missing or insufficient permissions.")))
-        rule.onNodeWithText("Could not save your list. Missing or insufficient permissions.").assertIsDisplayed()
+        rule.onNodeWithText("Your list was not saved. Missing or insufficient permissions.").assertIsDisplayed()
     }
 
     // iOS `myListEmptyState`: the empty My list has the rulebook's `myWorksEmptyActionLabel` button, which opens the ⚙.

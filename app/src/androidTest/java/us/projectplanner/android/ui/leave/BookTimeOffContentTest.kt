@@ -207,6 +207,28 @@ class BookTimeOffContentTest {
         rule.onNodeWithTag("leave.day.2026-12-15").assertContentDescriptionEquals("15 December 2026, selected, AM")
     }
 
+    /**
+     * TalkBack reads a day that is not picked as iOS `dayAccessibilityLabel` (HolidayView.swift:1713-1733): its block
+     * reason, else its `leaveDayKind`, else just the date. Never the day key or the raw kind ("2026-12-12 none").
+     */
+    @Test fun aDayNotPickedIsReadAsTheIPhoneReadsIt() {
+        val kinds = mapOf(17 to "approvedHalf", 18 to "pendingFull", 21 to "pendingHalf")
+        show(ready().copy(days = days.map { cell -> kinds[cell.day]?.let { cell.copy(kind = it) } ?: cell }))
+        val expected = mapOf(
+            "2026-12-12" to "12 December 2026, weekend, not bookable",
+            "2026-12-25" to "25 December 2026, Christmas Day, bank holiday, not bookable",
+            "2026-12-11" to "11 December 2026, approved full day",
+            "2026-12-17" to "17 December 2026, approved half day",
+            "2026-12-18" to "18 December 2026, pending",
+            "2026-12-21" to "21 December 2026, pending",
+            "2026-12-16" to "16 December 2026",
+        )
+        expected.forEach { (key, label) ->
+            scrollTo("leave.day.$key")
+            rule.onNodeWithTag("leave.day.$key").assertContentDescriptionEquals(label)
+        }
+    }
+
     @Test fun aRequestStillQueuedSaysPendingSync() {
         show(ready().copy(mine = listOf(LeaveRow("h9", null, "17 Dec 2026", "AM", "pending", 0.5, pendingSync = "Pending sync"))))
         scrollTo("leave.mine.h9")

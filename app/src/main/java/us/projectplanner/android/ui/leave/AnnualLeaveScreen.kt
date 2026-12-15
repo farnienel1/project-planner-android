@@ -744,22 +744,31 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
         else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
     }
-    val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
-    val selectedLabel = if (cell.isSelected) stringResource(R.string.leave_book_selected) else null
-    // A picked day reads as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day".
-    val selectedSpoken = cell.spokenDate?.takeIf { cell.isSelected }?.let { spoken ->
-        val slot = when (cell.selectedSlot) {
-            HolidayTimeSlot.AM -> stringResource(R.string.leave_book_slot_am)
-            HolidayTimeSlot.PM -> stringResource(R.string.leave_book_slot_pm)
-            else -> stringResource(R.string.leave_book_slot_full_day)
+    // TalkBack reads every day as iOS `dayAccessibilityLabel` (HolidayView.swift:1713-1733), in its order: a picked day,
+    // then the day's block reason (a bank holiday by its name before a weekend, as [AnnualLeaveViewModel.tap]), then the
+    // `leaveDayKind` answer. The date is the rulebook's words (`englishDayKeyText`); without them, the day key.
+    val spoken = cell.spokenDate ?: cell.dayKey
+    val slot = when (cell.selectedSlot) {
+        HolidayTimeSlot.AM -> stringResource(R.string.leave_book_slot_am)
+        HolidayTimeSlot.PM -> stringResource(R.string.leave_book_slot_pm)
+        else -> stringResource(R.string.leave_book_slot_full_day)
+    }
+    val dayLabel = when {
+        cell.isSelected -> stringResource(R.string.leave_book_selected_day, spoken, slot)
+        cell.bankHoliday != null -> stringResource(R.string.leave_day_bank_holiday, spoken, cell.bankHoliday)
+        cell.isWeekend -> stringResource(R.string.leave_day_weekend, spoken)
+        else -> when (cell.kind) {
+            "approvedFull" -> stringResource(R.string.leave_day_approved_full, spoken)
+            "approvedHalf" -> stringResource(R.string.leave_day_approved_half, spoken)
+            "pendingFull", "pendingHalf" -> stringResource(R.string.leave_day_pending, spoken)
+            else -> spoken
         }
-        stringResource(R.string.leave_book_selected_day, spoken, slot)
     }
     Box(
         Modifier.fillMaxSize().clip(shape).background(fill)
             .then(if (onDay != null) Modifier.clickable(role = Role.Button) { onDay(cell) } else Modifier)
             .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, LeavePalette.Ring, shape) else Modifier)
-            .semantics { contentDescription = selectedSpoken ?: listOfNotNull(cell.dayKey, cell.kind, holidayLabel, selectedLabel).joinToString(" ") }
+            .semantics { contentDescription = dayLabel }
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
