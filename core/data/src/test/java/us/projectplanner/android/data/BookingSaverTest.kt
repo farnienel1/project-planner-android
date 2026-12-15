@@ -224,20 +224,37 @@ class BookingSaverTest {
         assertNull(report.notices)
     }
 
-    @Test fun aReplacedBookingAlreadyRemovedRefusesTheReplaceWithNothingWritten() = runTest {
-        // Not on the server (or tombstoned): iOS refuses the whole Replace online, where a queued one would still create.
-        val (saver, _) = saver(engine())
-        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.ALREADY_GONE), saver.save(session, input("CLASH_REPLACE")).outcome)
-        assertTrue(sink.committed.flatten().isEmpty())
+    @Test fun aReplacedBookingAlreadyRemovedIsLeftOutAndTheRestIsApplied() = runTest {
+        // `offlineReplaceReplayDecision` (RULEBOOK §2), as a queued Replace replays: B-8 is gone (tombstoned), so the
+        // answer is `apply` with only B-9's delete, and the new booking is created.
         stored("B-9")
-        sink.docs["organizations/o1/deletedBookings/B-9"] = JsonObject(emptyMap())
-        val (again, _) = saver(engine())
-        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.ALREADY_GONE), again.save(session, input("CLASH_REPLACE")).outcome)
-        assertTrue(sink.committed.flatten().isEmpty())
+        stored("B-8")
+        sink.docs["organizations/o1/deletedBookings/B-8"] = JsonObject(emptyMap())
+        val (saver, _) = saver(engine())
+        val report = saver.save(session, input("CLASH_TWO"))
+        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        assertEquals(
+            listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/B-9", "organizations/o1/deletedBookings/B-9"),
+            sink.committed.single().map { it.first },
+        )
+        testScheduler.runCurrent()
+        assertEquals(listOf(listOf("B-9")), followedUp)
+    }
+
+    @Test fun everyReplacedBookingAlreadyRemovedCreatesTheNewBookingAlone() = runTest {
+        // `offlineReplaceReplayDecision` answers `createOnly` when nothing it replaces is left (B-9 missing on the server).
+        val (saver, _) = saver(engine())
+        val report = saver.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.committed.single().map { it.first })
+        testScheduler.runCurrent()
+        assertTrue(followedUp.isEmpty())
     }
 
     @Test fun anOnlineReplaceTheServerRefusesIsNotSavedAndNeverQueued() = runTest {
         stored("B-9")
+        // Read and decided once more after the first permission-denied, as the queue does; the second is final.
+        sink.transactionErrors.add(Refusal("permission-denied"))
         sink.transactionErrors.add(Refusal("permission-denied"))
         val (saver, store) = saver(engine())
         val report = saver.save(session, input("CLASH_REPLACE"))
@@ -245,6 +262,7 @@ class BookingSaverTest {
         assertTrue(sink.committed.isEmpty())
         assertTrue(store.entries.value.isEmpty())
         assertNull(report.notices)
+        assertEquals(2, sink.transactionRuns)
         // Any other failure is "not confirmed", even when the phone has gone offline meanwhile: a transaction is never queued.
         stored("B-9")
         sink.transactionErrors.add(Refusal("unavailable"))
