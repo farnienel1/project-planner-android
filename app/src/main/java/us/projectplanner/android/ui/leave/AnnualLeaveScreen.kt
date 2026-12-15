@@ -388,7 +388,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                     .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // iOS `teamPersonRow` (HolidayView.swift:1093–1099): `HStack(spacing: 11)`; the initials in
+                // iOS `teamPersonRow` (HolidayView.swift:1095–1100): `HStack(spacing: 11)`; the initials in
                 // `.subheadline` bold (15 pt), white, in a fixed 38 pt circle of `PPFamily.people.gradient`, no line limit
                 // and no scale factor, so at the largest text they end in "…" as on the iPhone. iOS's rounded design
                 // (SF Rounded) has no Android font with letters here (Nunito is bundled for digits only).

@@ -296,7 +296,7 @@ class TasksContentTest {
             rule.onNodeWithTag("tasks.row.t-late").assertUsable().performClick()
             rule.assertTextsNotCut("tasks.row.t-late")
             // iOS `checklistRow`: the count at a fixed 11 pt that never grows with the text size (`.system(size: 11)`,
-            // TasksDetailView.swift:812–813); the progress bar once an item is ticked (:713–724; here 1 of 2).
+            // TasksDetailView.swift:797–799); the progress bar once an item is ticked (:713–724; here 1 of 2).
             rule.assertTextsDrawnAt("tasks.row.t-late.checklist", 11.dp)
             rule.onNodeWithTag("tasks.row.t-late.progress", useUnmergedTree = true).assertExists()
             if (condition.dark) rule.textOf("tasks.row.t-late.due").assertStandsOutInDark()

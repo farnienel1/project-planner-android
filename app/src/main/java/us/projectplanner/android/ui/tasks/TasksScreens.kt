@@ -118,7 +118,7 @@ private fun Capsule(text: String, tone: String, tag: String? = null) {
  * A task card's status or priority capsule as iOS draws it: a fixed 9 pt (`.font(.system(size: 9, weight: .medium))`,
  * TasksDetailView.swift:936–960) that never grows with the phone's text size, drawn at a font scale of 1 as the tab
  * bar's `BarName`; 7 either side and 2 above and below. The status capsule leads with its symbol, a fixed 10 pt, 3 from
- * the words (`statusCapsule`, :936–948: `circle.dashed` To do, `chart.line.uptrend.xyaxis` In progress,
+ * the words (`statusCapsule`, :925–948: `circle.dashed` To do, `chart.line.uptrend.xyaxis` In progress,
  * `checkmark.circle.fill` Completed, here by the rulebook's tone of that status, `taskStatusTone`); the priority pill
  * its 6 pt dot (:951–954). Layout only.
  */
@@ -140,7 +140,7 @@ private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Bo
     }
 }
 
-/** The status capsule's symbol (iOS `statusCapsule` icons, TasksDetailView.swift:925–933), a fixed 10 pt. */
+/** The status capsule's symbol (iOS `statusCapsule` icons, TasksDetailView.swift:925–933, :937–939), a fixed 10 pt. */
 @Composable
 private fun StatusSymbol(tone: String, ink: Color) {
     val size = Modifier.size(10.dp)
@@ -197,7 +197,7 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         PeopleLine(Icons.Rounded.Badge, task.managers)
         PeopleLine(Icons.Rounded.Person, task.operatives)
         // iOS due line (:692–703): `HStack { Spacer(); HStack(spacing: 5) { calendar; due } }`, the symbol a fixed 12 pt
-        // and the words `.footnote` (13 pt), medium when overdue (`dueWeight`, :908–910), both in the due colour.
+        // and the words `.footnote` (13 pt), medium when overdue (`dueWeight`, :911–913), both in the due colour.
         val dueColour = toneColour(task.dueTone).first
         Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = dueColour, modifier = Modifier.size(12.dp))
@@ -210,7 +210,7 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
                 modifier = Modifier.testTag("$tag.${task.id}.due"),
             )
         }
-        // iOS `checklistRow` (:805–836): `HStack(spacing: 5)` of the `checklist` symbol (a fixed 12 pt) and the count at a
+        // iOS `checklistRow` (:791–822): `HStack(spacing: 5)` of the `checklist` symbol (a fixed 12 pt) and the count at a
         // fixed 11 pt (`.system(size: 11)`), in the muted grey. Here the symbol is Slate and the words Ink2, the
         // nearest tokens that read at 4.5:1 (known issue #23). iOS's Start / Complete / Reopen button on the right
         // needs task writes, which Android does not have yet (owner question in the PR).
@@ -225,7 +225,7 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
             }
         }
         // iOS progress bar (:713–724): once an item is ticked, a 4 pt capsule in the border colour with the ticked share
-        // in blue, red when overdue (`progressBarFill`, :859–863). The share is the rulebook's done of total
+        // in blue, red when overdue (`progressBarFill`, :886–890). The share is the rulebook's done of total
         // (`taskCompleteStep`), drawn only.
         if (task.checklistTotal > 0 && task.checklistDone > 0) {
             val share = (task.checklistDone.toFloat() / task.checklistTotal).coerceIn(0f, 1f)

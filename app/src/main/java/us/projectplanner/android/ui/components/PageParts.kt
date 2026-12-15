@@ -462,7 +462,7 @@ fun MenuRow(
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
 ) {
-    // iOS `HStack(spacing: 13)` (PPMenuComponents.swift:71), 14 either side and no padding above or below (:103), at least
+    // iOS `HStack(spacing: 13)` (PPMenuComponents.swift:72), 14 either side and no padding above or below (:103), at least
     // 54 high, 64 with a subtitle (`frame(minHeight:)`, :104). The stack's 13 sits on both sides of its
     // `Spacer(minLength: 8)` (:87) too, so the words keep 13 + 8 + 13 from the detail or the chevron. The chevron is iOS's
     // (`chevron.right`, footnote semibold, :98–102).
