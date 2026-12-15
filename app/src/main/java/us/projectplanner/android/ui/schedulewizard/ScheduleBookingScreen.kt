@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -61,7 +62,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +79,7 @@ import us.projectplanner.android.ui.booking.ConflictKind
 import us.projectplanner.android.ui.booking.ConflictRowUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
+import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.booking.clashDetail
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.PPCard
@@ -293,10 +295,10 @@ private fun Header(r: ScheduleBookingUi.Ready) {
             Text(stringResource(R.string.schedule_booking_glance), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
             Text(r.totalText ?: stringResource(R.string.schedule_booking_dash), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("scheduleOperative.glance"))
             Text(pluralStringResource(R.plurals.schedule_booking_shifts, r.shifts, r.shifts), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Stat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), Modifier.weight(1f))
-                Stat(r.people.size.toString(), stringResource(R.string.schedule_booking_people_label), Modifier.weight(1f))
-                Stat(perDayText(r), stringResource(R.string.schedule_booking_per_day_label), Modifier.weight(1f))
+            EqualOrStacked(8.dp, Modifier.padding(top = 12.dp).fillMaxWidth()) {
+                Stat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), Modifier)
+                Stat(r.people.size.toString(), stringResource(R.string.schedule_booking_people_label), Modifier)
+                Stat(perDayText(r), stringResource(R.string.schedule_booking_per_day_label), Modifier)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("scheduleOperative.steps")) {
@@ -316,9 +318,36 @@ private fun perDayText(r: ScheduleBookingUi.Ready): String = when {
     else -> stringResource(R.string.schedule_booking_mixed)
 }
 
+/**
+ * Tiles side by side at equal widths (iOS's `HStack`: the glance figures, Start and End), or one under another, full width, when a
+ * tile's longest word would not fit its share (large text on a small phone), so no word is split. Look only.
+ */
+@Composable
+private fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = spacing.roundToPx()
+        val width = constraints.maxWidth
+        val count = measurables.size.coerceAtLeast(1)
+        val share = (width - gap * (count - 1)) / count
+        val beside = share > 0 && measurables.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
+        if (beside) {
+            val height = measurables.maxOf { it.maxIntrinsicHeight(share) }
+            val placeables = measurables.map { it.measure(Constraints.fixed(share, height)) }
+            layout(width, height) { placeables.forEachIndexed { i, p -> p.placeRelative(i * (share + gap), 0) } }
+        } else {
+            val placeables = measurables.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
+            val height = placeables.sumOf { it.height } + gap * (placeables.size - 1).coerceAtLeast(0)
+            layout(width, height) {
+                var y = 0
+                placeables.forEach { p -> p.placeRelative(0, y); y += p.height + gap }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill).padding(10.dp)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill).padding(10.dp)) {
         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavySecondary)
     }
@@ -343,10 +372,11 @@ private fun Step(number: Int, title: String, done: Boolean, current: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingActions) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        SectionTitle(stringResource(R.string.schedule_booking_dates), Modifier.weight(1f))
+    TextThenControls(Modifier.fillMaxWidth(), text = { SectionTitle(stringResource(R.string.schedule_booking_dates)) }) {
         if (r.selectedDays.isNotEmpty()) {
             Chip(stringResource(R.string.schedule_booking_selected, r.selectedDays.size), PPInk.Blue, Modifier.padding(end = 16.dp).testTag("scheduleOperative.selectedCount"))
+        } else {
+            Spacer(Modifier)
         }
     }
     PPCard(tag = "scheduleOperative.calendar") {
@@ -440,9 +470,9 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
             }
             for (note in r.weekendNotes) Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText)
             r.firstDay?.let { day ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tile(stringResource(R.string.schedule_booking_start), day.start ?: stringResource(R.string.schedule_booking_dash), Modifier.weight(1f))
-                    Tile(stringResource(R.string.schedule_booking_end), day.end ?: stringResource(R.string.schedule_booking_dash), Modifier.weight(1f))
+                EqualOrStacked(8.dp, Modifier.fillMaxWidth()) {
+                    Tile(stringResource(R.string.schedule_booking_start), day.start ?: stringResource(R.string.schedule_booking_dash), Modifier)
+                    Tile(stringResource(R.string.schedule_booking_end), day.end ?: stringResource(R.string.schedule_booking_dash), Modifier)
                 }
                 val line = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
                 Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
@@ -460,7 +490,7 @@ private fun slotName(value: String): String = when (value) {
 
 @Composable
 private fun Tile(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(PPInk.Page).padding(10.dp)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Page).padding(10.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
     }
@@ -476,14 +506,15 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
     r.blocks?.takeIf { it.isNotEmpty() }?.let { blocks ->
         MultiPersonBlocks(blocks.map { blockUi(it) }, r.removeLabel, actions.onRemove, Modifier.padding(horizontal = 16.dp))
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        SectionTitle(stringResource(R.string.schedule_booking_operatives), Modifier.weight(1f))
+    TextThenControls(Modifier.fillMaxWidth(), text = { SectionTitle(stringResource(R.string.schedule_booking_operatives)) }) {
         if (r.people.isNotEmpty()) {
             TextButton(onClick = actions.onAddPeople, modifier = Modifier.padding(end = 8.dp).testTag("scheduleOperative.addPeople")) {
                 Icon(Icons.Rounded.Add, null)
                 Spacer(Modifier.width(4.dp))
                 Text(stringResource(R.string.schedule_booking_add_people))
             }
+        } else {
+            Spacer(Modifier)
         }
     }
     if (r.people.isEmpty()) {
@@ -504,35 +535,40 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     InitialsAvatar(person.name, size = 38.dp)
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
+                    // The hours and ✕ go under the words when the words' longest word would not fit beside them
+                    // (large text on a small phone); a name wraps at its spaces rather than being cut.
+                    TextThenControls(Modifier.weight(1f), text = { Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f, fill = false))
                             triangle(person.rows)?.let { colour ->
                                 Spacer(Modifier.width(6.dp))
                                 Icon(Icons.Rounded.Warning, stringResource(R.string.schedule_booking_has_clash), tint = colour, modifier = Modifier.size(16.dp).testTag("scheduleOperative.row.${person.key}.triangle"))
                             }
                         }
                         Text(stringResource(R.string.schedule_booking_person_line, person.role, slotName(r.slot)), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                    }
-                    person.hours?.let { Text(stringResource(R.string.schedule_booking_hours_figure, it), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink) }
-                    IconButton(onClick = { actions.onRemove(person.key) }, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.close")) {
-                        Icon(Icons.Rounded.Close, stringResource(R.string.schedule_booking_remove, person.name), tint = PPInk.Ink2)
+                    } }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            person.hours?.let { Text(stringResource(R.string.schedule_booking_hours_figure, it), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, softWrap = false) }
+                            IconButton(onClick = { actions.onRemove(person.key) }, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.close")) {
+                                Icon(Icons.Rounded.Close, stringResource(R.string.schedule_booking_remove, person.name), tint = PPInk.Ink2)
+                            }
+                        }
                     }
                 }
                 if (person.rows.isNotEmpty()) {
                     val open = person.key in expanded
                     val unresolved = person.rows.any { !it.resolved }
-                    Row(
+                    TextThenControls(
                         Modifier.fillMaxWidth().clickable(role = Role.Button) { onExpand(person.key) }.testTag("scheduleOperative.row.${person.key}.expand"),
-                        verticalAlignment = Alignment.CenterVertically,
+                        text = {
+                            Text(
+                                stringResource(if (unresolved) R.string.schedule_booking_clashes_need else R.string.schedule_booking_booking_days),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (unresolved) PPInk.RedText else PPInk.Ink,
+                            )
+                        },
                     ) {
-                        Text(
-                            stringResource(if (unresolved) R.string.schedule_booking_clashes_need else R.string.schedule_booking_booking_days),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (unresolved) PPInk.RedText else PPInk.Ink,
-                            modifier = Modifier.weight(1f),
-                        )
                         Icon(
                             if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                             stringResource(if (open) R.string.schedule_booking_hide_clashes else R.string.schedule_booking_show_clashes),
@@ -603,10 +639,14 @@ private fun BottomBar(r: ScheduleBookingUi.Ready, onConfirm: () -> Unit) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(r.blocked?.let { blockedText(it) } ?: title, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
-            if (r.blocked == null) r.totalHours?.let {
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.schedule_booking_hours_figure, it), fontWeight = FontWeight.Bold)
+            val hours = r.totalHours.takeIf { r.blocked == null }
+            if (hours == null) {
+                Text(r.blocked?.let { blockedText(it) } ?: title, textAlign = TextAlign.Center)
+            } else {
+                // The hours go under the words when both do not fit on one line (large text on a small phone).
+                TextThenControls(Modifier.weight(1f, fill = false), text = { Text(title) }) {
+                    Text(stringResource(R.string.schedule_booking_hours_figure, hours), fontWeight = FontWeight.Bold, softWrap = false, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
     }

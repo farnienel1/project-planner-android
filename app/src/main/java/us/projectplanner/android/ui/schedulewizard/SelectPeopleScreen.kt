@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
+import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.LoadingRow
@@ -186,18 +187,23 @@ private fun PersonRow(
             ) { if (row.selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Spacer(Modifier.width(6.dp))
-                    StatusPill(person.role, PPInk.Blue, PPInk.BlueTint, maxLines = 1)
-                    if (row.rows.isNotEmpty()) {
+                // The role pill and triangle go under the name when the name's longest word would not fit beside
+                // them (large text on a small phone); the name wraps at its spaces rather than being cut.
+                TextThenControls(Modifier.fillMaxWidth(), text = {
+                    Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(6.dp))
-                        Icon(
-                            Icons.Rounded.Warning,
-                            stringResource(R.string.schedule_booking_has_clash),
-                            tint = if (row.rows.any { !it.resolved }) PPInk.Red else PPInk.Amber,
-                            modifier = Modifier.size(16.dp).testTag("selectOperatives.row.${person.key}.triangle"),
-                        )
+                        StatusPill(person.role, PPInk.Blue, PPInk.BlueTint, maxLines = 1)
+                        if (row.rows.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Rounded.Warning,
+                                stringResource(R.string.schedule_booking_has_clash),
+                                tint = if (row.rows.any { !it.resolved }) PPInk.Red else PPInk.Amber,
+                                modifier = Modifier.size(16.dp).testTag("selectOperatives.row.${person.key}.triangle"),
+                            )
+                        }
                     }
                 }
                 person.email?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
