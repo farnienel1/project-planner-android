@@ -7,9 +7,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 /*
- * RULEBOOK §1 "Create documents" (1.123.0, Android P51): a new labour booking, subcontractor booking or leave request
- * is built whole by the rulebook. Web lib/canonical/createWrites.ts (`bookingCreateDocument`,
- * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, `NEW_DOCUMENT_ID_FORM`, `isNewDocumentIdForm`).
+ * RULEBOOK §1 "Create documents" (1.123.0, Android P51; 1.124.0, Android P52): a new labour booking, subcontractor
+ * booking, leave request or manager schedule booking is built whole by the rulebook. Web lib/canonical/createWrites.ts
+ * (`bookingCreateDocument`, `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`,
+ * `managerSiteBookingCreateDocument`, `NEW_DOCUMENT_ID_FORM`, `isNewDocumentIdForm`).
  * iOS twin: not yet; iOS hand-off v1.123.0 (iOS still writes these through `bookingWriteFields`,
  * `subcontractorBookingCreateFields` and `holidayRequestWriteFields` with its own Timestamp fields).
  *
@@ -32,6 +33,9 @@ object CreateDocumentBuilder {
     const val BOOKING = "bookingCreateDocument"
     const val SUBCONTRACTOR_BOOKING = "subcontractorBookingCreateDocument"
     const val HOLIDAY_REQUEST = "holidayRequestCreateDocument"
+
+    /** 1.124.0 (web P52): a new manager schedule booking. */
+    const val MANAGER_SITE_BOOKING = "managerSiteBookingCreateDocument"
 }
 
 /**
@@ -114,6 +118,17 @@ suspend fun RulebookEngine.subcontractorBookingCreateDocument(input: JsonObject)
  */
 suspend fun RulebookEngine.holidayRequestCreateDocument(input: JsonObject): CreateDocumentAnswer? =
     createDocument(CreateDocumentBuilder.HOLIDAY_REQUEST, input)
+
+/**
+ * `managerSiteBookingCreateDocument(input)` (1.124.0, web P52): a new manager schedule booking
+ * (`organizations/{orgId}/managerSiteBookings/{id}`). [input] is `ManagerSiteBookingCreateInput` (`id`,
+ * `organizationId`, `userId`, `dateMs`, `createdAtMs`, `timeSlot`, `locationType`, `locationId`, `customLocationName`,
+ * `workStartTime`, `workEndTime`, `isBreakRemoved`, `bookingGroupId`, `otMultiplierOverride`, `jobCollection`).
+ * Refused with the rulebook's errors (`missing_created_at`, `invalid_time_slot`, `missing_location`, …). Null when the
+ * engine had no answer. iOS twin: not yet (iOS writes it in `saveManagerSiteBooking`; iOS hand-off v1.124.0).
+ */
+suspend fun RulebookEngine.managerSiteBookingCreateDocument(input: JsonObject): CreateDocumentAnswer? =
+    createDocument(CreateDocumentBuilder.MANAGER_SITE_BOOKING, input)
 
 /**
  * `isNewDocumentIdForm(id)`: true when [id] has the form of a new document id (`NEW_DOCUMENT_ID_FORM`, an upper-case

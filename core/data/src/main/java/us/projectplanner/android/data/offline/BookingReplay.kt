@@ -52,8 +52,9 @@ import us.projectplanner.android.rulebook.textConstant
  *   `offlineDeleteRefusalDecision`: not-found → `missing`, permission-denied → `permission`);
  * - a create (and a leave request) goes through [FirestoreWriter.createDocument] with the create builder's answer as
  *   it was queued (its `timestampFields` as Timestamps, RULEBOOK §1 "Create documents"). A manager schedule booking's
- *   create waits for web P52: it stays queued, not counted as a try. An edit whose fields carry a date-like field as
- *   an instant ([FirestoreWriter.editWaitsOnP51]) still waits the same way (known issue #49, open for edits);
+ *   create is written the same way since 1.124.0 (web P52, `managerSiteBookingCreateDocument`). An edit whose
+ *   fields carry a date-like field as an instant ([FirestoreWriter.editWaitsOnP51]) waits, kept and not counted as a
+ *   try (known issue #49, open for edits);
  * - a delete reads the live booking and its tombstone in one transaction and asks `offlineDeleteReplayDecision`; only
  *   `apply` writes (the delete and its tombstone, `bookingTombstoneWriteFields` + server `deletedAt`). A server
  *   refusal is `offlineDeleteRefusalDecision`'s;
@@ -121,7 +122,7 @@ internal class BookingReplay(
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ReplayOutcome.Sent
             WriteResult.RulesUnavailable -> ReplayOutcome.NoRules
-            // A create waiting for web P52 (or a trigger the rulebook no longer allows): kept, not a try.
+            // A create the guard holds back (or a trigger the rulebook no longer allows): kept, not a try.
             WriteResult.NotAllowed -> ReplayOutcome.Retry(
                 if (payload.isCreate && !writer.createDocumentAllowed(path)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
                 countsAsAttempt = false,
@@ -302,7 +303,7 @@ internal class BookingReplay(
                 ) ?: noAnswer()
                 if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
                     // A whole new document (never a merge, RULEBOOK 1.20.2) as the create builder gave it (RULEBOOK §1
-                    // "Create documents"); a manager schedule booking waits for web P52 (CreateGuard).
+                    // "Create documents"), each in its own builder's collection (CreateDocumentFields.BUILDER_COLLECTIONS).
                     when {
                         newCreateHeld == null -> createDocument(newPath, newDocument!!)
                         newCreateHeld is ReplayOutcome.Retry && newCreateHeld.countsAsAttempt -> { unwritable = true; noAnswer() }
@@ -321,7 +322,7 @@ internal class BookingReplay(
                 is TransactionResult.Committed -> return replaceDecided(entry, payload, result.value, reads)
                 // An unwritable new booking is a failed try (never the whole pass stopped); otherwise no rulebook answer.
                 TransactionResult.RulesUnavailable -> return if (unwritable) newCreateHeld!! else ReplayOutcome.NoRules
-                // A create waiting for web P52: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed`
+                // A create the guard holds back: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed`
                 // false) is not "waits for an update": it reads as every other such refusal does.
                 TransactionResult.NotAllowed -> return ReplayOutcome.Retry(
                     if (!writer.createDocumentAllowed(newPath)) WAITS_FOR_UPDATE else OutboxReplayer.NOT_ALLOWED,
@@ -373,8 +374,8 @@ internal class BookingReplay(
 
     /**
      * What happens to a queued create before it is sent, or null when it may be sent:
-     * - a path the [us.projectplanner.android.data.write.CreateGuard] holds back (a manager schedule booking until web
-     *   P52): kept, not a try ([WAITS_FOR_UPDATE]);
+     * - a path the [us.projectplanner.android.data.write.CreateGuard] holds back (none in the app's own guard since
+     *   1.124.0, web P52): kept, not a try ([WAITS_FOR_UPDATE]);
      * - an entry queued without its create builder (an older one, the known issue #49 shape: numbers in its date fields
      *   and no `timestampFields`), or a document [CreateDocumentFields.problem] refuses (another builder's collection, an
      *   id mismatch, a Timestamp field that is not a number): never written, and a failed try, so it stops at
@@ -494,7 +495,7 @@ internal class BookingReplay(
         /** The tombstone's server-time field (RULEBOOK §2: "the app adds the server `deletedAt`"; `BOOKING_TOMBSTONE_FIELDS`). */
         const val TOMBSTONE_DELETED_AT = "deletedAt"
 
-        /** Kotlin-side text (proposal P38): a change kept until the app can write it (an edit carrying an instant, a manager schedule booking's create until web P52). */
+        /** Kotlin-side text (proposal P38): a change kept until the app can write it (an edit carrying an instant, or a create a guard holds back). */
         const val WAITS_FOR_UPDATE = "This change will be sent after an app update."
     }
 }

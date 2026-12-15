@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.feedback
 
+import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.write.WriteResult
@@ -100,6 +101,19 @@ object FeedbackDecision {
         WriteResult.NothingToWrite -> null
         is WriteResult.Refused, is WriteResult.Failed, WriteResult.RulesUnavailable, WriteResult.NotAllowed ->
             FeedbackEvent.ACTION_REFUSED
+    }
+
+    /**
+     * A booking save ([BookingSaveOutcome], iOS `Feedback.play(outcome, success: .bookingSaved)`): confirmed →
+     * [success]; Pending sync → `SAVED_OFFLINE`; some or all not saved, online only or no rules → `ACTION_REFUSED`;
+     * nothing to save, or not ready (the sheet is still asking) → nothing.
+     */
+    fun bookingSave(outcome: BookingSaveOutcome, success: FeedbackEvent = FeedbackEvent.BOOKING_SAVED): FeedbackEvent? = when (outcome) {
+        BookingSaveOutcome.Confirmed -> success
+        is BookingSaveOutcome.PendingSync -> FeedbackEvent.SAVED_OFFLINE
+        is BookingSaveOutcome.SavedWithProblem, is BookingSaveOutcome.NotSaved, is BookingSaveOutcome.OnlineOnly,
+        BookingSaveOutcome.RulesUnavailable -> FeedbackEvent.ACTION_REFUSED
+        is BookingSaveOutcome.NothingToSave, is BookingSaveOutcome.NotReady -> null
     }
 
     /** iOS `warningResolved(remainingActiveCount:)`: the person's own list now empty → `ALL_WARNINGS_CLEAR`. */

@@ -340,6 +340,9 @@ class LeaveRequester(
         for (planned in documents) {
             val id = planned.document.documentId
             val org = basis.organizationId.trim()
+            // Checked above ([CreateDocumentFields.problem]), so never null here; a null is a failed save all the same.
+            val payload = DocumentCreatePayload.of(planned.path, planned.document)
+                ?: return stopped(basis, saved, pendingSync = true, LeaveRequestResult.Failed(null))
             // Held before the entry exists, so its replay always finds the notice to release (iOS
             // `notifyHolidayRequestSubmittedWhenSynced(pendingSync: true)` after `queueCreate`, which can't replay meanwhile).
             if (!basis.selfBooks) tellApprovers(notice(basis, planned), pendingSync = true)
@@ -350,7 +353,7 @@ class LeaveRequester(
                 organizationId = org,
                 userId = basis.uid,
                 entityId = id,
-                payload = json.encodeToJsonElement(DocumentCreatePayload.serializer(), DocumentCreatePayload.of(planned.path, planned.document)) as JsonObject,
+                payload = json.encodeToJsonElement(DocumentCreatePayload.serializer(), payload) as JsonObject,
                 createdAtMs = now(),
             )
             // A queue file that cannot be written is a failed save, never a crash with the notice left held.

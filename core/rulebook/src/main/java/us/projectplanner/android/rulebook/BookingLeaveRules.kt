@@ -53,17 +53,23 @@ data class BookingLeaveConflict(
  */
 suspend fun RulebookEngine.bookingLeaveConflicts(input: JsonObject): List<BookingLeaveConflict>? {
     val rows = call("bookingLeaveConflicts", args(input)).valueOrNull() as? JsonArray ?: return null
-    return rows.mapNotNull { item ->
-        val row = item as? JsonObject ?: return@mapNotNull null
-        BookingLeaveConflict(
-            personId = row["personId"].asText() ?: return@mapNotNull null,
-            dayKey = row["dayKey"].asText() ?: return@mapNotNull null,
-            leaveId = row["leaveId"].asText().orEmpty(),
-            leaveSlot = row["leaveSlot"].asText() ?: BookingLeaveConflict.FULL_DAY,
-            status = row["status"].asText() ?: "approved",
-            label = row["label"].asText().orEmpty(),
-        )
-    }
+    return rows.mapNotNull(::readBookingLeaveConflict)
+}
+
+/**
+ * One `bookingLeaveConflicts` row ([BookingLeaveConflict]); null without a `personId` or `dayKey` (skipped, as iOS does).
+ * The other fields keep iOS's defaults when missing. Also the save plan's `leave` rows (BookingSavePlanRules.kt).
+ */
+internal fun readBookingLeaveConflict(item: JsonElement?): BookingLeaveConflict? {
+    val row = item as? JsonObject ?: return null
+    return BookingLeaveConflict(
+        personId = row["personId"].asText() ?: return null,
+        dayKey = row["dayKey"].asText() ?: return null,
+        leaveId = row["leaveId"].asText().orEmpty(),
+        leaveSlot = row["leaveSlot"].asText() ?: BookingLeaveConflict.FULL_DAY,
+        status = row["status"].asText() ?: "approved",
+        label = row["label"].asText().orEmpty(),
+    )
 }
 
 /**

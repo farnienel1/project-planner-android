@@ -1,0 +1,168 @@
+package us.projectplanner.android.ui.booking
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingConflictDecision
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/**
+ * The booking save's sheets (S4; iOS BookingConflictRowsView, MultiPersonBookingBlocksView, BookingConfirmationView,
+ * ScheduleBookingSaveAlert), hosted with hand-made content that stands in for the `bookingSavePlan` answers and the
+ * rulebook's words (1.124.0 pack). Each is checked under every phone condition: large text, dark mode, a small phone.
+ */
+@RunWith(AndroidJUnit4::class)
+class BookingSaveSheetsContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val heading = "Some selected days clash. Tick to confirm, or ✕ to drop that day."
+    private val clash = ConflictRowUi(
+        "r1", ConflictKind.DOUBLE_BOOKING, "Ollie Op", "Mon 14 Dec",
+        "Already booked · 08:00 – 12:00 · J-2 Riverside", replaceOffered = true,
+    )
+    private val leave = ConflictRowUi("r2", ConflictKind.ANNUAL_LEAVE, "Mia Manager", "Tue 15 Dec", "Annual leave requested · Full day", pending = true)
+
+    private fun ui(decisions: Map<String, String> = emptyMap(), replaceEnabled: Boolean = true) = CheckDaysUi(
+        heading = heading,
+        rows = listOf(clash, leave),
+        decisions = decisions,
+        canBook = decisions.size == 2,
+        replaceEnabled = replaceEnabled,
+        replaceLabel = "Replace",
+        replaceHelp = "Replace the existing booking with this one",
+        replaceChosenText = "replaces the existing booking",
+    )
+
+    @Test fun checkTheseDaysShowsBothKindsOfRowWithTheirChoices() {
+        var decisions by mutableStateOf(mapOf<String, String>())
+        var books = 0
+        rule.setContent {
+            CheckDaysContent(ui(decisions), onDecide = { id, d -> decisions = decisions + (id to d) }, onBook = { books++ }, onCancel = {})
+        }
+        rule.onNodeWithText("Check these days").assertExists()
+        rule.onNodeWithTag("checkDays.heading").assertTextEquals(heading)
+        rule.onNodeWithTag("checkDays.row.r1.title").assertTextEquals("Ollie Op · Mon 14 Dec")
+        rule.onNodeWithTag("checkDays.row.r1.detail").assertTextEquals("Already booked · 08:00 – 12:00 · J-2 Riverside")
+        rule.onNodeWithTag("checkDays.row.r2.replace").assertDoesNotExist()
+        rule.onNodeWithTag("checkDays.book").assertIsNotEnabled()
+
+        rule.onNodeWithTag("checkDays.row.r1.replace").performClick()
+        rule.onNodeWithTag("checkDays.row.r1.replace").assertIsSelected()
+        rule.onNodeWithTag("checkDays.row.r1.detail")
+            .assertTextEquals("Already booked · 08:00 – 12:00 · J-2 Riverside · replaces the existing booking")
+        rule.onNodeWithTag("checkDays.row.r2.drop").performClick()
+        rule.onNodeWithTag("checkDays.row.r2.detail").assertTextEquals("Annual leave requested · Full day · day dropped")
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled().performClick()
+        assertEquals(1, books)
+        assertEquals(mapOf("r1" to BookingConflictDecision.REPLACE, "r2" to BookingConflictDecision.DROP), decisions)
+    }
+
+    @Test fun replaceIsNamedAndOffOnlyWhenTheRulebookSaysSo() {
+        rule.setContent { CheckDaysContent(ui(replaceEnabled = false), onDecide = { _, _ -> }, onBook = {}, onCancel = {}) }
+        rule.onNodeWithContentDescription("Replace the existing booking with this one: Mon 14 Dec for Ollie Op").assertExists()
+        rule.onNodeWithTag("checkDays.row.r1.replace").assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithContentDescription("Drop Mon 14 Dec for Ollie Op").assertExists()
+        rule.onNodeWithContentDescription("Confirm Tue 15 Dec for Mia Manager").assertExists()
+    }
+
+    @Test fun checkTheseDaysUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            CheckDaysContent(ui(mapOf("r1" to BookingConflictDecision.CONFIRM)), onDecide = { _, _ -> }, onBook = {}, onCancel = {})
+        }) { condition ->
+            rule.onNodeWithTag("checkDays.row.r1").assertUsable()
+            rule.onNodeWithTag("checkDays.row.r1.replace").assertUsable()
+            rule.onNodeWithTag("checkDays.row.r2.confirm").assertUsable()
+            rule.assertTextsNotCut("checkDays")
+            if (condition.dark) {
+                rule.textOf("checkDays.row.r1.title").assertStandsOutInDark()
+                rule.textOf("checkDays.row.r2.detail").assertStandsOutInDark()
+            }
+        }
+    }
+
+    @Test fun theBlocksNameEachPersonAndRemoveThem() {
+        val removed = mutableListOf<String>()
+        val message = "This user already has hours booked for this day. Remove this user from the selection to continue with the booking. The user will have to be booked separately."
+        rule.showUnderEachCondition(content = {
+            Column {
+                MultiPersonBlocks(listOf(BlockUi("U-2", "Bob Builder", "Mon 14 Dec, Tue 15 Dec", message)), "Remove", onRemove = { removed += it })
+                MultiPersonBlocks(null, "Remove", onRemove = {})
+            }
+        }) { condition ->
+            rule.onNodeWithTag("multiPersonBlocks.U-2.title").assertTextEquals("Bob Builder · Mon 14 Dec, Tue 15 Dec")
+            rule.onNodeWithTag("multiPersonBlocks.U-2.remove").assertUsable().performClick()
+            rule.onNodeWithTag("multiPersonBlocks.unavailable").assertTextEquals("Couldn't check who is already booked — try again.")
+            rule.assertTextsNotCut("multiPersonBlocks")
+            if (condition.dark) rule.textOf("multiPersonBlocks.U-2.message").assertStandsOutInDark()
+        }
+        assertEquals(List(5) { "U-2" }, removed)
+    }
+
+    @Test fun theConfirmationUnderEachCondition() {
+        var done = 0
+        rule.showUnderEachCondition(content = { BookingConfirmationContent(onDone = { done++ }) }) { condition ->
+            rule.onNodeWithTag("bookingConfirmation.title").assertTextEquals("Booking Confirmed")
+            rule.onNodeWithTag("bookingConfirmation.message").assertTextEquals("Operatives have been successfully booked.")
+            rule.onNodeWithTag("bookingConfirmation.done").assertUsable().performClick()
+            rule.assertTextsNotCut("bookingConfirmation")
+            if (condition.dark) rule.textOf("bookingConfirmation.title").assertStandsOutInDark()
+        }
+        assertEquals(5, done)
+    }
+
+    @Test fun eachOutcomeHasTheIphonesWords() {
+        var outcome by mutableStateOf<BookingSaveOutcome>(BookingSaveOutcome.NothingToSave(everyDayDropped = true))
+        val closes = mutableListOf<Boolean>()
+        rule.setContent { BookingSaveOutcomeAlert(outcome) { closes += it } }
+        rule.onNodeWithText("Nothing to save").assertExists()
+        rule.onNodeWithText("Nothing booked. Every clashing day was dropped.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
+        rule.runOnIdle { outcome = BookingSaveOutcome.NotSaved(null) }
+        rule.onNodeWithText("Booking not saved").assertExists()
+        rule.onNodeWithText("This booking could not be saved.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
+        rule.runOnIdle { outcome = BookingSaveOutcome.PendingSync(null) }
+        rule.onNodeWithText("Booking saved — Pending sync").assertExists()
+        rule.onNodeWithText("Saved on this phone. Pending sync — it will sync when the connection recovers.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
+        rule.runOnIdle { outcome = BookingSaveOutcome.SavedWithProblem("Missing or insufficient permissions.") }
+        rule.onNodeWithText("Some bookings not saved").assertExists()
+        rule.onNodeWithText("Missing or insufficient permissions.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
+        rule.runOnIdle { outcome = BookingSaveOutcome.NothingToSave(everyDayDropped = false) }
+        rule.onNodeWithText("Nothing new to save. These people are already booked at these times.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(true, false, true, true, true), closes)
+    }
+
+    @Test fun theOutcomeAlertUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(BookingSaveOutcome.SavedWithProblem(null)) {} }) { _ ->
+            rule.onNodeWithTag("bookingSaveAlert.ok").assertUsable()
+            rule.assertTextsNotCut("bookingSaveAlert")
+        }
+    }
+}

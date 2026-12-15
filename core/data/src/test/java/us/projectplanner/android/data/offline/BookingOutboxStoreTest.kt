@@ -2,12 +2,15 @@ package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.CreateDocumentFields
 
 /** Queuing booking changes (RULEBOOK §2, iOS `OfflineOutboxStore` enqueue rules) with canned answers (BookingFakes.kt). */
 class BookingOutboxStoreTest {
@@ -94,6 +97,56 @@ class BookingOutboxStoreTest {
         val save = store.entries.value.single().savePayload()
         assertTrue(save.isCreate)
         assertEquals(JsonPrimitive("PM"), save.set["timeSlot"])
+    }
+
+    /** Plan 1.123.0 #203 L2: an edit joined into a queued create keeps the create's builder, so the replay still writes it. */
+    @Test fun anEditJoinedIntoAQueuedCreateKeepsItsBuilder() = runTest {
+        val create = savePayload(
+            documentId = "n1", isCreate = true, collection = "managerSiteBookings", builder = "managerSiteBookingCreateDocument",
+            timestamps = mapOf("date" to 1_765_670_400_000L, "createdAt" to 1_765_600_000_000L),
+        )
+        store.enqueueBookingSave(saveEntry(create))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", set = mapOf("timeSlot" to "PM"), collection = "managerSiteBookings")))
+        val save = store.entries.value.single().savePayload()
+        assertTrue(save.isCreate)
+        assertEquals("managerSiteBookingCreateDocument", save.builder)
+        assertEquals("managerSiteBookingCreateDocument", save.createDocument()?.builder)
+        assertEquals(JsonPrimitive("PM"), save.set["timeSlot"])
+    }
+
+    /** #203 L2: an edit joined into a queued Replace (its new booking) keeps the new booking's builder too. */
+    @Test fun anEditJoinedIntoAQueuedReplaceKeepsTheNewBookingsBuilder() = runTest {
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1"))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("timeSlot" to "PM"))))
+        val booking = store.entries.value.single().replacePayload().booking
+        assertTrue(booking.isCreate)
+        assertEquals("bookingCreateDocument", booking.builder)
+        assertEquals("bookingCreateDocument", booking.createDocument()?.builder)
+        assertEquals(listOf("date", "createdAt"), booking.timestampFields)
+    }
+
+    /**
+     * #203 L4: an edit that changes `date` joined into a queued create that has it as a Timestamp field: the newer value
+     * wins and `date` stays a Timestamp field (never a bare number on the server), `createdAt` untouched; the joined
+     * create still passes the writer's checks.
+     */
+    @Test fun anEditWithADateJoinedIntoAQueuedCreateKeepsDateATimestampField() = runTest {
+        val create = savePayload(
+            documentId = "n1", isCreate = true,
+            timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L),
+        )
+        store.enqueueBookingSave(saveEntry(create))
+        val edit = savePayload(documentId = "n1").copy(
+            set = JsonObject(mapOf("date" to JsonPrimitive(1_797_292_800_000L), "timeSlot" to JsonPrimitive("PM"))),
+        )
+        store.enqueueBookingSave(saveEntry(edit))
+        val save = store.entries.value.single().savePayload()
+        assertTrue(save.isCreate)
+        assertEquals(JsonPrimitive(1_797_292_800_000L), save.set["date"])
+        assertEquals(JsonPrimitive(1_765_700_000_000L), save.set["createdAt"])
+        assertEquals(listOf("date", "createdAt"), save.timestampFields)
+        val doc = save.createDocument()!!
+        assertNull(CreateDocumentFields.problem(doc, "organizations/o1/bookings/n1"))
     }
 
     @Test fun aReplaceTakesTheReplacedBookingsQueuedEdit() = runTest {

@@ -40,8 +40,8 @@ object OutboxOperation {
 
     /**
      * A labour or manager schedule booking's create or edit ([BookingSavePayload]; iOS `saveBooking`,
-     * `saveManagerSiteBooking`). A create is replayed through `FirestoreWriter.createDocument`; a manager schedule booking's
-     * create waits for web P52 ([us.projectplanner.android.data.write.CreateGuard]).
+     * `saveManagerSiteBooking`). A create is replayed through `FirestoreWriter.createDocument` (a manager schedule booking's
+     * since 1.124.0, web P52, `managerSiteBookingCreateDocument`).
      */
     const val BOOKING_SAVE = "bookingSave"
 

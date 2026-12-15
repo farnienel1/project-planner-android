@@ -114,6 +114,8 @@ internal object LeaveTones {
     val PurpleTintDark = Color(0xFF2E224A)
     val OrangeLight = Color(0xFFD97706)
     val OrangeDark = Color(0xFFFBB45E)
+    val OrangeTintLight = Color(0xFFFFF7ED)
+    val OrangeTintDark = Color(0xFF452E14)
     val ConfirmBlue: Color get() = PPColor.Brand
 
     /**
