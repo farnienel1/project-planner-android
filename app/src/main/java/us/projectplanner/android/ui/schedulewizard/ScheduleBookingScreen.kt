@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.UUID
@@ -76,7 +78,6 @@ import us.projectplanner.android.ui.booking.ConflictRowUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.booking.clashDetail
-import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -86,6 +87,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 
 /*
  * Schedule booking (slice S5): iOS ScheduleOperativeView.swift, reached from a job's Scheduling page ("Book people").
@@ -499,7 +501,7 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
         PPCard(tag = "scheduleOperative.row.${person.key}") {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(person.name, size = 38.dp)
+                    InitialsAvatar(person.name, size = 38.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -540,6 +542,19 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
                 }
             }
         }
+    }
+}
+
+/**
+ * iOS `PPInitialsAvatar(family: .plan, size:)`: the initials on the Plan gradient at a fixed `size × 0.36` semibold,
+ * which never grows with the phone's text size (iOS `.font(.system(size:))`), on one line.
+ */
+@Composable
+private fun InitialsAvatar(name: String, size: Dp) {
+    val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+    val fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }
+    Box(Modifier.size(size).clip(CircleShape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
+        Text(initials, color = Color.White, fontSize = fontSize, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
