@@ -321,18 +321,22 @@ class PayContentTest {
 
     /**
      * #191 review H1: at normal text the user timesheet row's spacer takes only what the words and the pills leave
-     * (SwiftUI's `Spacer`, InvoicingView.swift:5240–5260), and a name that fits stays on one line. On a 375 dp phone (the
-     * narrowest iPhone) and a 412 dp one the status pill, with or without "REV 1", is whole. On a 360 dp phone, narrower
-     * than any iPhone, it is held to iOS's own limit, one line then "…" (`lineLimit(1)`, :5549): what SwiftUI's
-     * `HStack` does when the row is too narrow for both the words and the pill.
+     * (SwiftUI's `Spacer`, InvoicingView.swift:5240–5260), and a name that fits stays on one line. On a 412 dp phone the
+     * status pill, with or without "REV 1", is whole. On 360 and 375 dp phones it is held to iOS's own limit, one line
+     * then "…" (`lineLimit(1)`, :5549).
      */
     @Test fun aTimesheetRowsPillAndNameAreWholeAtNormalText() {
         val withRev = ollie
         val signed = ollie.copy(key = "ollie|signed", bucket = "signed", revisionLabel = "")
         val notSigned = ollie.copy(key = "ollie|unsigned", bucket = "unsigned", revisionLabel = "")
-        val narrowerThanAnyIphone = DpSize(360.dp, 640.dp)
-        // 412 before 375, so a failure at 375 still comes after the wider phone was checked.
-        val phones = listOf(narrowerThanAnyIphone, DpSize(412.dp, 915.dp), DpSize(375.dp, 667.dp))
+        // iOS's row (InvoicingView.swift:5240–5263) is `HStack(spacing: 12) { avatar; words; Spacer(); statusPill;
+        // chevron }` with no `fixedSize()` or `layoutPriority` on the pill or "REV N". SwiftUI's `HStack` serves its
+        // items least flexible first, each offered an equal share of what is left. At 360 and 375 dp the words (116 dp)
+        // and the "REV 1" + pill group (about 127 dp) each want more than half the room left (about 218 dp at 375), so
+        // the group gets half and the pill ends in "…", as `lineLimit(1)` (:5549) makes the iPhone do. At 412 dp both
+        // fit and the pill is whole.
+        val iosLimitWidths = setOf(DpSize(360.dp, 640.dp), DpSize(375.dp, 667.dp))
+        val phones = listOf(DpSize(360.dp, 640.dp), DpSize(375.dp, 667.dp), DpSize(412.dp, 915.dp))
         rule.showAtNormalTextOn(sizes = phones, content = {
             UserTimesheetsContent(
                 PageState.Ready(UserTimesheets("2026-12-08", false, listOf(withRev, signed, notSigned), emptyList(), emptyList())),
@@ -345,7 +349,7 @@ class PayContentTest {
                 // A failure carries the row's widths, so the CI log shows them (the phone's log is only in the artifact).
                 val widths = rowWidths(size, tag)
                 try {
-                    if (size == narrowerThanAnyIphone) rule.assertTextsMatchIosLimit("$tag.status", lines = 1, ellipsis = true)
+                    if (size in iosLimitWidths) rule.assertTextsMatchIosLimit("$tag.status", lines = 1, ellipsis = true)
                     else rule.assertTextsNotCut("$tag.status")
                     if (row.revisionLabel.isNotEmpty()) rule.assertTextsNotCut("$tag.rev")
                     val name = rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
