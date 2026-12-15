@@ -16,13 +16,14 @@ import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.data.ScheduleBookingData
 import us.projectplanner.android.data.ScheduleBookingSelection
 import us.projectplanner.android.data.ScheduleBookingSnapshot
 import us.projectplanner.android.data.ScheduleBookingSource
 import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleDayHours
-import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingLeaveConflict
@@ -37,6 +38,7 @@ import us.projectplanner.android.rulebook.bookingHoursCountText
 import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
 import us.projectplanner.android.rulebook.bookingReplaceLabel
+import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
 import us.projectplanner.android.rulebook.offlineAvailability
@@ -45,7 +47,6 @@ import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
-import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.feedback.Feedback
@@ -86,7 +87,23 @@ data class WizardPersonUi(
 )
 
 /** Why Confirm is greyed out (iOS `confirmDisabledReason`), in iOS's order. The screen words each one. */
-enum class ConfirmBlocked { NO_DATES, NO_PEOPLE, BOOKING, PLAN_UNAVAILABLE, REMOVE_BOOKED, ACKNOWLEDGE }
+enum class ConfirmBlocked {
+    NO_DATES,
+
+    /** The days take Custom hours only (a weekend): custom hours are not built on Android yet, so nothing is saved. */
+    CUSTOM_NOT_BUILT,
+    NO_PEOPLE,
+    BOOKING,
+
+    /** The bookings are still downloading back to the chosen days: the plan waits, never runs on what is not there. */
+    LOADING,
+    PLAN_UNAVAILABLE,
+    REMOVE_BOOKED,
+    ACKNOWLEDGE,
+}
+
+/** The quick-select chips: on once this year's and next year's bank holidays are in, since they skip them. */
+enum class QuickChips { READY, LOADING, MISSING }
 
 /** A one-off alert over the screen. */
 sealed interface ScheduleAlert {
@@ -128,6 +145,8 @@ sealed interface ScheduleBookingUi {
         val selectedDays: List<String>,
         val quickOptions: List<ScheduleQuickSelectOption>,
         val quickActive: Int?,
+        /** Whether the chips can be used (they wait for the bank holidays they skip). */
+        val quickChips: QuickChips,
         /** "Mon 14 Dec, Tue 15 Dec" (`timesheetChangeDayLabel` of each day). */
         val selectedDaysText: String?,
         /** The range chip (iOS `selectedDateRangeText`). */
@@ -291,6 +310,8 @@ class ScheduleBookingModel(
         val first = hours.firstOrNull()
         // Full day needs the organisation's standard window (iOS `canBookStandardDayWindow`): the rulebook gives the
         // slot its times only when there is one.
+        // STOPGAP pending web proposal `canBookStandardDayWindow`; owner decision required. "Both times present" is
+        // read here as iOS reads it, until the rulebook answers whether Full day may be booked (PR #208).
         val window = source.hours(snap, listOf(refDay), WizardSlot.FULL_DAY)?.firstOrNull() ?: return unavailable
         val slots = offered.map { WizardSlotUi(it, if (it == WizardSlot.FULL_DAY) window.start != null && window.end != null else false) }
         val notes = source.weekendNotes(snap, d.days) ?: return unavailable
@@ -304,13 +325,22 @@ class ScheduleBookingModel(
         val removeLabel = engine.multiPersonAlreadyBookedRemoveLabel() ?: return unavailable
 
         val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
+        // Custom hours are not built (S5 PR): days that take Custom only (a weekend) are never planned or saved.
+        val customOnly = d.days.isNotEmpty() && d.slot == WizardSlot.CUSTOM
         var plan: BookingSavePlan? = null
         var planUnavailable = false
-        if (picked.isNotEmpty() && d.days.isNotEmpty()) {
-            val input = source.input(snap, session, ScheduleBookingSelection(d.days, picked, d.slot), d.decisions, saver)
-            plan = input?.let { saver.plan(it, session.timeZone) }
-            lastExisting = input?.existing.orEmpty()
-            planUnavailable = plan == null
+        var waiting = false
+        if (picked.isNotEmpty() && d.days.isNotEmpty() && !customOnly) {
+            when (source.covered(snap, d.days)) {
+                null -> planUnavailable = true
+                false -> waiting = true
+                true -> {
+                    val input = source.input(snap, session, ScheduleBookingSelection(d.days, picked, d.slot), d.decisions, saver)
+                    plan = input?.let { saver.plan(it, session.timeZone) }
+                    lastExisting = input?.existing.orEmpty()
+                    planUnavailable = plan == null
+                }
+            }
         }
         lastPlan = plan
         val rows = plan?.let { rowsOf(it, snap, picked, lastExisting, labels) ?: return unavailable }.orEmpty()
@@ -320,6 +350,9 @@ class ScheduleBookingModel(
         val people = picked.map { person ->
             val dropped = plan?.droppedDays.orEmpty().filter { it.requestId.startsWith(person.key + "|") }.map { it.dayKey }.toSet()
             val days = d.days.filter { it !in dropped }
+            // STOPGAP pending web proposal `scheduleBookingHoursTotals`; owner decision required. The per-day paid hours
+            // are the rulebook's (`totalPaidHours` from ScheduleSources.price); adding them up per person and
+            // for the glance total is done here as iOS adds them, until the rulebook sums them (PR #208).
             var theirs = 0.0
             for (day in days) theirs += hoursByDay[day]?.paidHours ?: 0.0
             total += theirs
@@ -337,8 +370,10 @@ class ScheduleBookingModel(
         val unacknowledged = plan != null && plan.unresolvedRequestIds.isNotEmpty()
         val blocked = when {
             d.days.isEmpty() -> ConfirmBlocked.NO_DATES
+            customOnly -> ConfirmBlocked.CUSTOM_NOT_BUILT
             picked.isEmpty() -> ConfirmBlocked.NO_PEOPLE
             d.saving -> ConfirmBlocked.BOOKING
+            waiting -> ConfirmBlocked.LOADING
             planUnavailable -> ConfirmBlocked.PLAN_UNAVAILABLE
             plan!!.blocks.isNotEmpty() -> ConfirmBlocked.REMOVE_BOOKED
             unacknowledged -> ConfirmBlocked.ACKNOWLEDGE
@@ -363,6 +398,11 @@ class ScheduleBookingModel(
             selectedDays = d.days,
             quickOptions = quick,
             quickActive = d.quick,
+            quickChips = when (snap.holidayStatus) {
+                HolidayStatus.Loaded -> QuickChips.READY
+                HolidayStatus.Loading -> QuickChips.LOADING
+                HolidayStatus.Missing -> QuickChips.MISSING
+            },
             selectedDaysText = if (d.days.isEmpty()) null else d.days.joinToString(", ") { labels.getValue(it) },
             range = range,
             slots = slots,
@@ -403,6 +443,8 @@ class ScheduleBookingModel(
             val personKey = row.requestId.substringBefore('|')
             val person = byKey[personKey]
             val lines = row.clashBookingIds.mapNotNull { id -> existing.firstOrNull { it.id == id } }.map { b ->
+                // STOPGAP pending web proposal `bookingClashLabel`; owner decision required. The clash line's times are
+                // put together as iOS puts them, until the rulebook gives the label (PR #208).
                 val times = if (!b.workStartTime.isNullOrBlank() && !b.workEndTime.isNullOrBlank()) "${b.workStartTime}–${b.workEndTime}" else b.timeSlot.orEmpty()
                 val job = b.locationId?.let { loc -> snap.jobs.firstOrNull { it.text("id") == loc } }
                 times to job?.let { j -> listOf(j.text("jobNumber").orEmpty(), j.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ").ifBlank { null } }
@@ -455,6 +497,8 @@ class ScheduleBookingModel(
     /** A quick-select chip (`scheduleQuickSelectDays`: working days from today, bank holidays skipped). */
     fun quickSelect(option: ScheduleQuickSelectOption) {
         val snap = snapshot ?: return
+        // The chips skip bank holidays: until both years are in, a chip could pick one (iOS has no such wait).
+        if (snap.holidayStatus != HolidayStatus.Loaded) return
         scope.launch {
             val days = engine.scheduleQuickSelectDays(snap.todayKey, option.days, snap.bankHolidays.dayKeys)
             if (days == null) {
@@ -530,12 +574,17 @@ class ScheduleBookingModel(
         val labels = d.days.associateWith { engine.timesheetChangeDayLabel(it) ?: return null }
         // Every listed person on the chosen days (their rows), and the ticked ones (the blocks and Save).
         val everyone = snap.people
-        val probe = if (d.days.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, everyone, d.slot), d.decisions, saver)
-            ?.let { input -> saver.plan(input, session.timeZone)?.let { it to input.existing } }
         val ticked = everyone.filter { it.key in p.selected }
-        val chosen = if (d.days.isEmpty() || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, d.slot), d.decisions, saver)
+        // No plan for Custom-only days (not built) or before the bookings reach the days; no answer says so.
+        val customOnly = d.slot == WizardSlot.CUSTOM
+        val covered = if (d.days.isEmpty() || customOnly) true else source.covered(snap, d.days)
+        val planning = d.days.isNotEmpty() && !customOnly && covered == true
+        val probe = if (!planning) null else source.input(snap, session, ScheduleBookingSelection(d.days, everyone, d.slot), d.decisions, saver)
+            ?.let { input -> saver.plan(input, session.timeZone)?.let { it to input.existing } }
+        val chosen = if (!planning || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, d.slot), d.decisions, saver)
             ?.let { saver.plan(it, session.timeZone) }
-        val unavailable = d.days.isNotEmpty() && (probe == null || (ticked.isNotEmpty() && chosen == null))
+        val loading = covered == false
+        val unavailable = covered == null || (planning && (probe == null || (ticked.isNotEmpty() && chosen == null)))
         val rows = probe?.let { (plan, existing) -> rowsOf(plan, snap, everyone, existing, labels) }.orEmpty()
         val needle = p.search.trim().lowercase()
         val shown = everyone.filter { person ->
@@ -552,8 +601,8 @@ class ScheduleBookingModel(
             PickerPersonUi(person, person.key in p.selected, rows.filter { it.personKey == person.key }, dropped)
         }
         val blocks = chosen?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return null }, b.message) }
-        val canSave = d.days.isNotEmpty() && !unavailable && (chosen == null || (chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty()))
-        return PickerUi(p.search, p.filter, false, shown, blocks, unavailable, canSave)
+        val canSave = d.days.isNotEmpty() && !unavailable && !loading && (chosen == null || (chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty()))
+        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave)
     }
 
     // MARK: - Save

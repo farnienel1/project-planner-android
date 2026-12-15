@@ -16,7 +16,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
- * Who the Schedule booking wizard lists (S5; iOS `ScheduleOperativeView.schedulablePeople`): catalogue operatives by
+ * Who the Schedule booking wizard lists (S5; iOS `ScheduleBookablePersonBuilder.build`, a STOPGAP until web packs
+ * `schedulablePeople`): catalogue operatives by
  * name with the account that shares their key, then signed-up operatives with no catalogue row, then managers and
  * admins; pending sign-ups and archived people left out; "on this job" from bookings holding a day here. Every
  * decision is the rulebook's ([SCHEDULABLE_PEOPLE_ANSWERS], generated with node from rulebook 1.124.0).
@@ -36,6 +37,7 @@ open class SchedulablePeopleTest {
     private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) ->
         k to when (v) {
             null -> kotlinx.serialization.json.JsonNull
+            is JsonObject -> v
             is Boolean -> JsonPrimitive(v)
             is Number -> JsonPrimitive(v)
             else -> JsonPrimitive(v.toString())
@@ -77,6 +79,69 @@ open class SchedulablePeopleTest {
         val max = people.first { it.name == "Max Mo" }
         assertEquals("U-2", max.personId)
         assertEquals(false, max.onJob)
+    }
+
+    // MARK: - iOS `ScheduleBookablePersonBuilder` step by step (STOPGAP until web packs `schedulablePeople`)
+
+    private fun names(people: List<SchedulablePerson>) = people.map { it.name }
+
+    @Test
+    fun theRulebookLevelNotAManagerToggleDecidesWhoIsAnOperative() = runTest {
+        // An operative-role account with the manager toggle: its level (`permissionLevelOf`, through `taskViewerRole`)
+        // is operative, so `labourBookingKind` says "operative" and it is merged into the rows under its own id, in
+        // name order. (iOS `labourKind` reads the toggle in Swift and lists it with the managers, after the rows: PR #208
+        // "Where iOS and the rulebook differ".) A manager-role account is listed after the rows.
+        val users = listOf(
+            obj("id" to "U-21", "email" to "aaron@x.test", "displayName" to "Aaron Both", "role" to "operative", "status" to "active"),
+            obj("id" to "U-22", "email" to "abby@x.test", "displayName" to "Abby Boss", "role" to "manager", "status" to "active"),
+        ).map { u -> JsonObject(u + ("permissions" to obj("manager" to true))) }
+        val operatives = listOf(obj("id" to "OP-21", "name" to "Zed Zee", "email" to "zed@x.test", "isActive" to true))
+        val people = engine().schedulablePeople(users, operatives, emptyList(), "job-1")!!
+        assertEquals(listOf("Aaron Both", "Zed Zee", "Abby Boss"), names(people))
+        assertEquals("U-21", people[0].personId)
+        assertEquals("U-22", people[2].personId)
+    }
+
+    @Test
+    fun aCatalogueRowFindsItsAccountByEmailElseByTheSameIdNeverByLinkedUserId() = runTest {
+        val users = listOf(
+            obj("id" to "U-7", "displayName" to "Mo Account", "role" to "manager", "status" to "active"),
+            obj("id" to "U-8", "displayName" to "Lina Account", "role" to "manager", "status" to "active"),
+        )
+        val operatives = listOf(
+            obj("id" to "U-7", "name" to "Mo Match", "isActive" to true),
+            obj("id" to "OP-9", "name" to "Lin Ked", "linkedUserId" to "U-8", "isActive" to true),
+        )
+        val people = engine().schedulablePeople(users, operatives, emptyList(), "job-1")!!
+        // Mo's row has the account whose id is the row's id: its role, and Mo is listed once.
+        // Lin's row is not matched through `linkedUserId`: "Operative", and Lina is listed apart, under her account.
+        assertEquals(listOf("Lin Ked", "Mo Match", "Lina Account"), names(people))
+        assertEquals(listOf("Operative", "Manager", "Manager"), people.map { it.role })
+        assertEquals("U-8", people[2].personId)
+    }
+
+    @Test
+    fun operativeAccountsWithNoCatalogueRowAreSortedInAmongTheRows() = runTest {
+        val users = listOf(obj("id" to "U-31", "email" to "abe@x.test", "displayName" to "Abe Early", "role" to "operative", "status" to "active"))
+        val operatives = listOf(
+            obj("id" to "OP-31", "name" to "Bea Bee", "email" to "bea@x.test", "isActive" to true),
+            obj("id" to "OP-32", "name" to "Ann Ay", "email" to "ann@x.test", "isActive" to true),
+        )
+        val people = engine().schedulablePeople(users, operatives, emptyList(), "job-1")!!
+        assertEquals(listOf("Abe Early", "Ann Ay", "Bea Bee"), names(people))
+        assertEquals("U-31", people[0].personId)
+    }
+
+    @Test
+    fun anAccountTheRulebookCannotFileABookingUnderIsSkipped() = runTest {
+        // A blank account id: `bookingOperativeId` has nothing to file the booking under, so the account is left out.
+        val users = listOf(
+            obj("id" to " ", "email" to "blank@x.test", "displayName" to "Blank Manager", "role" to "manager", "status" to "active"),
+            obj("id" to "  ", "email" to "blank2@x.test", "displayName" to "Blank Operative", "role" to "operative", "status" to "active"),
+            obj("id" to "U-41", "email" to "kim@x.test", "displayName" to "Kim Kept", "role" to "manager", "status" to "active"),
+        )
+        val people = engine().schedulablePeople(users, emptyList(), emptyList(), "job-1")!!
+        assertEquals(listOf("Kim Kept"), names(people))
     }
 
     @Test

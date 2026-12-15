@@ -2,9 +2,8 @@ package us.projectplanner.android.ui.schedulewizard
 
 /*
  * Generated with node from the packed rulebook (core/rulebook/src/main/assets/canonical/canonical-business.js, 1.124.0):
- * each entry is a rule call ScheduleBookingModelTest makes ("#" marks a constant) and the pack's own answer, so the
- * wizard's engine answers as the real rulebook does. Regenerate them with the pack when it changes; never edit an
- * answer by hand.
+ * each entry is a rule call ScheduleBookingModelTest makes ("#" marks a constant) and the pack's own answer. Regenerate them with the
+ * pack when it changes; never edit an answer by hand.
  */
 internal val SCHEDULE_WIZARD_ANSWERS: Map<String, String> = mapOf(
     """clampMonthDayInZone [2026,12,1,"Europe/London"]""" to """"2026-12-01"""",
@@ -107,7 +106,11 @@ internal val SCHEDULE_WIZARD_ANSWERS: Map<String, String> = mapOf(
     """bookingHoursCountText [32.0]""" to """"32 hours"""",
     """formatOverviewHours [32.0]""" to """"32"""",
     """bookingHoursCountText [16.0]""" to """"16 hours"""",
+    """scheduleQuickSelectDays [{"todayDayKey":"2026-12-14","count":1,"bankHolidayDayKeys":["2026-12-25","2026-12-28"]}]""" to """["2026-12-14"]""",
     """allowedTimeSlotsOnDay ["2026-12-15",null,"Europe/London"]""" to """["FULL DAY","CUSTOM"]""",
+    """bookingDaysMixWeekdayAndWeekend [["2026-12-19"],"Europe/London"]""" to """false""",
+    """allowedTimeSlotsOnDay ["2026-12-19",null,"Europe/London"]""" to """["CUSTOM"]""",
+    """timesheetChangeDayLabel ["2026-12-19"]""" to """"Sat 19 Dec"""",
     """allowedTimeSlotsOnDay ["2026-12-24",null,"Europe/London"]""" to """["FULL DAY","CUSTOM"]""",
     """scheduleQuickSelectDays [{"todayDayKey":"2026-12-24","count":5,"bankHolidayDayKeys":["2026-12-25","2026-12-28"]}]""" to """["2026-12-24","2026-12-29","2026-12-30","2026-12-31","2027-01-01"]""",
     """timesheetChangeDayLabel ["2026-12-24"]""" to """"Thu 24 Dec"""",

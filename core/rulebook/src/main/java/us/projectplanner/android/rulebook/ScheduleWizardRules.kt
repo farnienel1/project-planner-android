@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -90,3 +91,21 @@ suspend fun RulebookEngine.lateRefusalTitle(): String? = constant("LATE_REFUSAL_
 
 /** `LATE_REFUSAL_MESSAGE`: that alert's words. */
 suspend fun RulebookEngine.lateRefusalMessage(): String? = constant("LATE_REFUSAL_MESSAGE").valueOrNull().textValue()
+
+/**
+ * `labourBookingKind(person)` for each of [people], in order (one trip): "operative", "manager", or null when the
+ * person is not bookable labour. Each person is `{ isActive, isOperativeMode, isManager, isAdmin, isSuperAdmin }`, as
+ * iOS `ScheduleBookablePersonBuilder.labourKind` builds it. Null when the engine gave no answer for any of them.
+ */
+suspend fun RulebookEngine.labourBookingKinds(people: List<JsonObject>): List<String?>? {
+    if (people.isEmpty()) return emptyList()
+    val answers = batch(people.map { RuleCall("labourBookingKind", args(it)) })
+    if (answers.size != people.size) return null
+    return answers.map { answer ->
+        when (val value = answer.valueOrNull() ?: return null) {
+            JsonNull -> null
+            is JsonPrimitive -> value.takeIf { it.isString }?.content ?: return null
+            else -> return null
+        }
+    }
+}

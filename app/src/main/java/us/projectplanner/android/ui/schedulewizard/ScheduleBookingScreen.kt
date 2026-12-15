@@ -49,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
@@ -427,6 +428,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
         }
         HorizontalDivider(color = PPInk.Line)
         FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val chipsOn = r.quickChips == QuickChips.READY
             for (option in r.quickOptions) {
                 val on = r.quickActive == option.days
                 Text(
@@ -434,12 +436,20 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (on) Color.White else PPInk.Blue,
-                    modifier = Modifier.clip(CircleShape).background(if (on) PPInk.Blue else PPInk.BlueTint)
-                        .clickable(role = Role.Button) { actions.onQuick(option.days) }
+                    modifier = Modifier.alpha(if (chipsOn) 1f else 0.4f).clip(CircleShape).background(if (on) PPInk.Blue else PPInk.BlueTint)
+                        .clickable(enabled = chipsOn, role = Role.Button) { actions.onQuick(option.days) }
                         .semantics { selected = on }
                         .padding(horizontal = 12.dp, vertical = 7.dp).testTag("scheduleOperative.quick.${option.id}"),
                 )
             }
+        }
+        if (r.quickChips != QuickChips.READY) {
+            Text(
+                stringResource(if (r.quickChips == QuickChips.LOADING) R.string.schedule_booking_quick_holidays_loading else R.string.schedule_booking_quick_holidays_missing),
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.Ink2,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp).testTag("scheduleOperative.quickWaiting"),
+            )
         }
         r.selectedDaysText?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp).testTag("scheduleOperative.selectedDays"))
@@ -673,6 +683,8 @@ private fun missingChip(r: ScheduleBookingUi.Ready): String? = when {
 private fun blockedText(blocked: ConfirmBlocked): String = stringResource(
     when (blocked) {
         ConfirmBlocked.NO_DATES -> R.string.schedule_booking_blocked_dates
+        ConfirmBlocked.CUSTOM_NOT_BUILT -> R.string.schedule_booking_blocked_custom
+        ConfirmBlocked.LOADING -> R.string.schedule_booking_blocked_loading
         ConfirmBlocked.NO_PEOPLE -> R.string.schedule_booking_blocked_people
         ConfirmBlocked.BOOKING -> R.string.schedule_booking_blocked_booking
         ConfirmBlocked.PLAN_UNAVAILABLE -> R.string.schedule_booking_blocked_plan

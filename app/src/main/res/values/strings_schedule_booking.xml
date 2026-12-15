@@ -44,6 +44,8 @@
     <string name="schedule_booking_start">Start</string>
     <string name="schedule_booking_end">End</string>
     <string name="schedule_booking_hours_line">%1$s · %2$s</string>
+    <string name="schedule_booking_quick_holidays_loading">Loading bank holidays…</string>
+    <string name="schedule_booking_quick_holidays_missing">Bank holidays could not be loaded, so the quick picks are off. Tap the days instead, or check your connection and try again.</string>
     <string name="schedule_booking_custom_not_built">Custom hours aren\'t on Android yet. Book custom hours on the iPhone or the web.</string>
 
     <!-- Operatives -->
@@ -75,6 +77,8 @@
     </plurals>
     <string name="schedule_booking_confirm">Confirm booking</string>
     <string name="schedule_booking_blocked_dates">Choose dates to confirm</string>
+    <string name="schedule_booking_blocked_custom">Custom hours aren\'t on Android yet</string>
+    <string name="schedule_booking_blocked_loading">Loading bookings…</string>
     <string name="schedule_booking_blocked_people">Add operatives to confirm</string>
     <string name="schedule_booking_blocked_booking">Booking…</string>
     <string name="schedule_booking_blocked_plan">Couldn\'t check who is already booked — try again</string>
