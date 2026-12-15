@@ -44,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -242,7 +244,8 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
     ) {
         Box(Modifier.size(9.dp).alpha(fade).clip(CircleShape).background(tone))
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TextThenControls(Modifier.weight(1f), text = {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 stringResource(R.string.leave_gate_row_title, row.personName, row.dayLabel),
                 fontSize = 14.sp,
@@ -259,6 +262,7 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
                 modifier = Modifier.testTag("$tag.detail"),
             )
         }
+        }) {
         Row(Modifier.alpha(fade), verticalAlignment = Alignment.CenterVertically) {
             ChoiceCircle(
                 selected = dropped,
@@ -284,6 +288,44 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
                 tag = "$tag.confirm",
                 confirm = true,
             ) { onDecide(row.id, BookingConflictDecision.CONFIRM) }
+        }
+        }
+    }
+}
+
+/**
+ * The words, then the buttons beside them (iOS `HStack`: the words take what the buttons leave). When the room left
+ * is narrower than the words' longest word (large text on a small phone), the buttons go under the words instead,
+ * aligned to the end, so a word is never split (as Book time off's day chips). Look only, no rule.
+ */
+@Composable
+internal fun TextThenControls(
+    modifier: Modifier = Modifier,
+    centred: Boolean = true,
+    text: @Composable () -> Unit,
+    controls: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(text, controls), modifier = modifier) { (textMeasurables, controlMeasurables), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val width = constraints.maxWidth
+        val words = textMeasurables.first()
+        val buttons = controlMeasurables.first().measure(loose)
+        val room = width - buttons.width
+        val besideFits = room > 0 && words.minIntrinsicWidth(Constraints.Infinity) <= room
+        if (besideFits) {
+            val placedWords = words.measure(Constraints(minWidth = room, maxWidth = room))
+            val height = maxOf(placedWords.height, buttons.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(width, height) {
+                placedWords.placeRelative(0, if (centred) (height - placedWords.height) / 2 else 0)
+                buttons.placeRelative(room, if (centred) (height - buttons.height) / 2 else 0)
+            }
+        } else {
+            val placedWords = words.measure(Constraints(minWidth = width, maxWidth = width))
+            val height = (placedWords.height + buttons.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(width, height) {
+                placedWords.placeRelative(0, 0)
+                buttons.placeRelative(width - buttons.width, placedWords.height)
+            }
         }
     }
 }
@@ -390,7 +432,9 @@ fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (St
         for (block in blocks) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPSystem.Red, modifier = Modifier.size(18.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // iOS `HStack(alignment: .top)`.
+                TextThenControls(Modifier.weight(1f), centred = false, text = {
+                Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         stringResource(R.string.booking_save_block_title, block.name, block.daysText),
                         fontSize = 13.sp,
@@ -400,11 +444,13 @@ fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (St
                     )
                     Text(block.message, fontSize = 12.sp, color = words, modifier = Modifier.testTag("multiPersonBlocks.${block.personKey}.message"))
                 }
+                }) {
                 OutlinedButton(
                     onClick = { onRemove(block.personKey) },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = PPInk.RedText),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("multiPersonBlocks.${block.personKey}.remove"),
                 ) { Text(removeLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
         }
     }
