@@ -1,9 +1,9 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,10 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
@@ -41,16 +41,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.components.AttachedRow
@@ -62,25 +67,23 @@ import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.stateItems
-import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.viewer.FileViewerDialog
-import us.projectplanner.android.ui.viewer.FileViewerRequest
-import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
-import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
-import us.projectplanner.android.ui.viewer.ViewerStyle
-import androidx.hilt.navigation.compose.hiltViewModel
-import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.viewer.FileViewerDialog
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import us.projectplanner.android.ui.viewer.ViewerStyle
+import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -105,6 +108,30 @@ private fun Capsule(text: String, tone: String, tag: String? = null) {
     )
 }
 
+/**
+ * A task card's status or priority capsule as iOS draws it: a fixed 9 pt (`.font(.system(size: 9, weight: .medium))`,
+ * TasksDetailView.swift:936–960) that never grows with the phone's text size, drawn at a font scale of 1 as the tab
+ * bar's `BarName`; the priority pill with its 6 pt dot (:951–954). Layout only.
+ */
+@Composable
+private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Boolean = false) {
+    val (ink, tint) = toneColour(tone)
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+        Row(
+            Modifier.clip(CircleShape).background(tint).padding(horizontal = 7.dp, vertical = 2.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (dot) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(ink))
+                Spacer(Modifier.width(3.dp))
+            }
+            // No line limit, as iOS (TasksDetailView.swift:940–941, :956–957).
+            Text(text, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(ink))
+        }
+    }
+}
+
 @Composable
 private fun PeopleLine(icon: ImageVector, names: List<String>) {
     if (names.isEmpty()) return
@@ -120,36 +147,40 @@ private fun PeopleLine(icon: ImageVector, names: List<String>) {
 internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: () -> Unit) {
     val stripe = if (task.overdue) PPInk.Red else toneColour(task.statusTone).first
     StripeCard(stripe, tag = "$tag.${task.id}", onClick = onOpen) {
+        // iOS `MyTasksRedesignTaskCard` (TasksDetailView.swift:665–733): the title (no line limit, :676–679) with the
+        // status capsule; the job line (no limit, :687–689); the due date on its own line, on the right (:692–703); and
+        // last the priority pill on its own row, on the right (:726–730). Both capsules are a fixed 9 pt (:936–960).
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Capsule(task.statusLabel, task.statusTone, "$tag.${task.id}.status")
+            CardCapsule(task.statusLabel, task.statusTone, "$tag.${task.id}.status")
         }
         if (showJob) task.jobLine?.let { line ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                 Icon(if (task.jobIsSmallWorks) Icons.Rounded.Construction else Icons.Rounded.Folder, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
-                Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
         }
         if (!showJob) task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
         PeopleLine(Icons.Rounded.Badge, task.managers)
         PeopleLine(Icons.Rounded.Person, task.operatives)
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                task.dueLabel,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = PPInk.textFor(toneColour(task.dueTone).first),
-                modifier = Modifier.testTag("$tag.${task.id}.due"),
-            )
-            Text(
-                if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
-                style = MaterialTheme.typography.bodySmall,
-                color = PPInk.Ink2,
-            )
-            Spacer(Modifier.weight(1f))
-            Capsule(task.priorityLabel, task.priorityTone)
+        Text(
+            task.dueLabel,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.textFor(toneColour(task.dueTone).first),
+            textAlign = TextAlign.End,
+            modifier = Modifier.padding(top = 8.dp).fillMaxWidth().testTag("$tag.${task.id}.due"),
+        )
+        Text(
+            if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
+            style = MaterialTheme.typography.bodySmall,
+            color = PPInk.Ink2,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            CardCapsule(task.priorityLabel, task.priorityTone, dot = true)
         }
         if (!showJob) task.createdBy?.let {
             Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(PPInk.Line))
@@ -401,7 +432,8 @@ internal fun TaskDetailContent(
                 Capsule(ready.card.statusLabel, ready.card.statusTone, "task.status")
                 Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
                 ready.card.jobLine?.let { line ->
-                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
+                    // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6797): the job line has no line limit.
+                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
                 }
             }
         },

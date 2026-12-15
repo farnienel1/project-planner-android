@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -19,7 +21,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class PeopleContentTest {
@@ -212,5 +223,100 @@ class PeopleContentTest {
     @Test fun aRemovedPersonIsNotFound() {
         rule.setContent { PersonContent(PageState.Ready(PersonUi.NotFound), {}) }
         rule.onNodeWithText("User not found").assertIsDisplayed()
+    }
+
+    // MARK: Launch checklist 6.7: the largest text, dark mode and a small phone (`PhoneConditions.kt`)
+
+    /**
+     * The Operatives page (the Managers page is the same page): the title and Back, the three counts, the Active /
+     * Inactive / Pending capsule and a person's card, each drawn whole and reachable, the capsule and card pressable.
+     */
+    @Test fun theOperativesPageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(gus, ollie), listEmpty = false)), "operatives", {}, { segments += it }, { opened += it })
+        }) { condition ->
+            rule.onNodeWithTag("operatives.back").assertUsable()
+            rule.onNodeWithTag("operatives.title").assertUsable().assertTextNotCut()
+            listOf("active", "inactive", "pending").forEach { key ->
+                rule.onNodeWithTag("operatives.stat.$key").assertUsable()
+                // The stat name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                // OperativesView.swift:349–353).
+                rule.onNodeWithTag("operatives.stat.$key.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("operatives.stat.$key", except = hasTestTag("operatives.stat.$key.label"))
+                // iOS segment: one line (`lineLimit(1)`, OperativesView.swift:1327–1330), then "…".
+                rule.onNodeWithTag("operatives.segment.$key").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+            }
+            rule.onNodeWithTag("operatives.segment.pending").performClick()
+            rule.onNodeWithTag("operatives.page").performScrollToNode(hasTestTag("operatives.row.ollie"))
+            rule.onNodeWithTag("operatives.row.ollie").assertUsable().performClick()
+            rule.assertTextsNotCut("operatives.row.ollie")
+            if (condition.dark) rule.textOf("operatives.row.ollie.segment").assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { RosterSegment.Pending }, segments)
+        assertEquals(List(times) { "ollie" }, opened)
+    }
+
+    /**
+     * Manage Users with its Admins / Managers / Operatives tabs: the tabs, the status chips with their counts, the
+     * line manager notice and a person's row, each drawn whole and reachable, the tabs, chips and row pressable.
+     */
+    @Test fun manageUsersStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(PageState.Ready(manage()), {}, { tabs += it }, { segments += it }, { opened += it })
+        }) { condition ->
+            rule.onNodeWithTag("manageUsers.back").assertUsable()
+            rule.onNodeWithTag("manageUsers.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("manageUsers.count").assertUsable().assertTextNotCut()
+            listOf("admins", "managers", "operatives").forEach { kind ->
+                // iOS `manageUsersRoleButton`: no line limit, no scale (ManageUsersView.swift:514–517).
+                rule.onNodeWithTag("manageUsers.tab.$kind").assertUsable().assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            }
+            rule.onNodeWithTag("manageUsers.tab.managers").performClick()
+            listOf("active", "inactive", "pending").forEach { key ->
+                rule.onNodeWithTag("manageUsers.segment.$key").assertUsable()
+                // iOS status chip: name and count with no line limit and no scale (ManageUsersView.swift:537–543).
+                rule.assertTextsMatchIosLimit("manageUsers.segment.$key", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            }
+            rule.onNodeWithTag("manageUsers.segment.inactive").performClick()
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.usersMissingLineManager"))
+            rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertUsable()
+            rule.assertTextsNotCut("manageUsers.usersMissingLineManager")
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+            rule.onNodeWithTag("manageUsers.row.ollie").assertUsable().performClick()
+            rule.assertTextsNotCut("manageUsers.row.ollie")
+            if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("manageUsers.row.ollie")), useUnmergedTree = true).assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { RoleTab.Managers }, tabs)
+        assertEquals(List(times) { RosterSegment.Inactive }, segments)
+        assertEquals(List(times) { "ollie" }, opened)
+    }
+
+    /** A person's page: the name, the chips, each detail row and a qualification with its certificate button. */
+    @Test fun aProfileStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val quals = listOf(QualificationUi("cscs", "CSCS", "20 Dec 2026", "expiringSoon", "https://files.test/cscs.pdf"))
+        val certificates = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", "£150.00"), quals)), {}, onOpenCertificate = { certificates += it })
+        }) { condition ->
+            rule.onNodeWithTag("userProfile.back").assertUsable()
+            rule.onNodeWithTag("userProfile.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("userProfile.name").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("userProfile.chips").assertUsable()
+            // iOS chips: a fixed 11 pt, no line limit, no scale (UserProfileSummaryView.swift:150–157).
+            rule.assertTextsMatchIosLimit("userProfile.chips", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            listOf("email", "mobile", "lastActive", "trade", "employment", "rate", "lineManager").forEach { key ->
+                rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.$key"))
+                rule.onNodeWithTag("userProfile.detail.$key").assertUsable()
+                rule.assertTextsNotCut("userProfile.detail.$key")
+            }
+            if (condition.dark) rule.onNode(hasText("Mia Manager") and hasAnyAncestor(hasTestTag("userProfile.detail.lineManager")), useUnmergedTree = true).assertStandsOutInDark()
+            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.qualification.cscs"))
+            rule.onNodeWithTag("userProfile.qualification.cscs").assertUsable()
+            rule.assertTextsNotCut("userProfile.qualification.cscs")
+            rule.onNodeWithTag("userProfile.viewCertificate", useUnmergedTree = true).assertUsable().performClick()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "https://files.test/cscs.pdf" }, certificates)
     }
 }

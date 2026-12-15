@@ -29,6 +29,8 @@ import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -153,12 +155,10 @@ fun SemanticsNodeInteractionsProvider.textOf(tag: String): SemanticsNodeInteract
         useUnmergedTree = true,
     ).onFirst()
 
-/** Every text drawn in the node tagged [tag] is drawn whole ([assertTextNotCut]). */
-fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String) {
-    val texts = onAllNodes(
-        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
-        useUnmergedTree = true,
-    )
+/** Every text drawn in the node tagged [tag], apart from those [except] matches, is drawn whole ([assertTextNotCut]). */
+fun SemanticsNodeInteractionsProvider.assertTextsNotCut(tag: String, except: SemanticsMatcher? = null) {
+    val any = (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+    val texts = onAllNodes(if (except == null) any else any and !except, useUnmergedTree = true)
     val count = texts.fetchSemanticsNodes().size
     assertTrue("no text in $tag", count > 0)
     repeat(count) { texts[it].assertTextNotCut() }
@@ -254,16 +254,20 @@ fun SemanticsNodeInteraction.assertTextNotCut(): SemanticsNodeInteraction {
 
 /**
  * Every text drawn in the node tagged [tag] matches iOS's line limit and truncation ([assertTextMatchesIosLimit]).
- * Use only where the iOS source sets that limit, and cite its line at the call.
+ * Use only where the iOS source sets that limit, and cite its line at the call. Texts [except] matches are left out.
  */
-fun SemanticsNodeInteractionsProvider.assertTextsMatchIosLimit(tag: String, lines: Int, ellipsis: Boolean) {
-    val texts = onAllNodes(
-        (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text),
-        useUnmergedTree = true,
-    )
+fun SemanticsNodeInteractionsProvider.assertTextsMatchIosLimit(
+    tag: String,
+    lines: Int,
+    ellipsis: Boolean,
+    iosBreaksLongWords: Boolean = false,
+    except: SemanticsMatcher? = null,
+) {
+    val any = (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+    val texts = onAllNodes(if (except == null) any else any and !except, useUnmergedTree = true)
     val count = texts.fetchSemanticsNodes().size
     assertTrue("no text in $tag", count > 0)
-    repeat(count) { texts[it].assertTextMatchesIosLimit(lines, ellipsis) }
+    repeat(count) { texts[it].assertTextMatchesIosLimit(lines, ellipsis, iosBreaksLongWords) }
 }
 
 /**
@@ -276,8 +280,19 @@ fun SemanticsNodeInteractionsProvider.assertTextsMatchIosLimit(tag: String, line
  * its box and the lines are not taller than it; and every line but the last ends at a space, a line break, a hyphen or
  * a slash, so no word is split where the text wraps (as [assertTextNotCut]). Without [ellipsis] the text must fit
  * within [lines] whole.
+ *
+ * [iosBreaksLongWords]: SwiftUI `Text` breaks a single word wider than its box across lines when its line limit allows
+ * more than one line (or it has none). Then a line may end mid-word, but only where that whole line is one piece of a
+ * single word (no space on it): a word that fits is still never split. Pass it only where the iOS source has no
+ * further shrink left (no `minimumScaleFactor`, or already at it) and a line limit above 1 or none, and cite that line
+ * at the call. Pass `Int.MAX_VALUE` as [lines] where iOS has no limit. Owner, 14 Dec: as the iPhone, at every text size.
  */
-fun SemanticsNodeInteraction.assertTextMatchesIosLimit(lines: Int, ellipsis: Boolean): SemanticsNodeInteraction {
+fun SemanticsNodeInteraction.assertTextMatchesIosLimit(
+    lines: Int,
+    ellipsis: Boolean,
+    iosBreaksLongWords: Boolean = false,
+): SemanticsNodeInteraction {
+    if (iosBreaksLongWords) assertTrue("iOS truncates a one-line text, it never breaks a word on to another line", lines > 1)
     val node = fetchSemanticsNode()
     val layouts = mutableListOf<TextLayoutResult>()
     val action = node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
@@ -303,9 +318,11 @@ fun SemanticsNodeInteraction.assertTextMatchesIosLimit(lines: Int, ellipsis: Boo
         for (i in 0 until last) {
             val end = layout.getLineEnd(i)
             val before = words[end - 1]
+            val line = words.substring(layout.getLineStart(i), end)
+            val pieceOfOneLongWord = iosBreaksLongWords && line.isNotEmpty() && line.none { it.isWhitespace() }
             assertTrue(
-                "$shown is split mid-word after line ${i + 1} (\"${words.substring(layout.getLineStart(i), end)}\")",
-                before.isWhitespace() || before == '-' || before == '/' || words.getOrNull(end)?.isWhitespace() == true,
+                "$shown is split mid-word after line ${i + 1} (\"$line\")",
+                before.isWhitespace() || before == '-' || before == '/' || words.getOrNull(end)?.isWhitespace() == true || pieceOfOneLongWord,
             )
         }
     }
@@ -345,4 +362,49 @@ private fun luminance(color: Color): Double {
 private fun contrast(a: Color, b: Color): Double {
     val (light, dark) = listOf(luminance(a), luminance(b)).sortedDescending()
     return (light + 0.05) / (dark + 0.05)
+}
+
+/** Two common phones, 360 × 640 and 412 × 915 dp, for layout checks at normal text (#191 review M1). */
+val CommonPhoneSizes = listOf(DpSize(360.dp, 640.dp), DpSize(412.dp, 915.dp))
+
+/**
+ * Shows [content] at normal text in light mode on each phone of [sizes] in turn and runs [check] on each. A failure
+ * names the phone.
+ */
+fun ComposeContentTestRule.showAtNormalTextOn(
+    sizes: List<DpSize> = CommonPhoneSizes,
+    content: @Composable () -> Unit,
+    check: (DpSize) -> Unit,
+) {
+    var current by mutableStateOf(sizes.first())
+    PPAppearance.systemDark = false
+    PPAppearance.choice = ThemeChoice.Light
+    try {
+        setContent { key(current) { OnPhone(1f, dark = false, size = current, content = content) } }
+        sizes.forEach { size ->
+            runOnIdle { current = size }
+            waitForIdle()
+            try {
+                check(size)
+            } catch (failure: AssertionError) {
+                throw AssertionError("On a ${size.width.value.toInt()} × ${size.height.value.toInt()} dp phone at normal text: ${failure.message}", failure)
+            }
+        }
+    } finally {
+        PPAppearance.choice = ThemeChoice.DEFAULT
+        PPAppearance.systemDark = false
+    }
+}
+
+/**
+ * The node tagged [itemTag] sits beside the text [text] matches (in the unmerged tree), on its line and to its right, as
+ * iOS's `HStack { text; Spacer; item }` does: not dropped onto a line of its own under the text.
+ */
+fun SemanticsNodeInteractionsProvider.assertBeside(text: SemanticsMatcher, itemTag: String) {
+    val words = onNode(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    val item = onNodeWithTag(itemTag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    assertTrue(
+        "$itemTag (left ${item.left}, top ${item.top}) is not beside ${text.description} (right ${words.right}, bottom ${words.bottom})",
+        item.left >= words.right && item.top < words.bottom,
+    )
 }

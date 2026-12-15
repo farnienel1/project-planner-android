@@ -20,6 +20,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.StoredLink
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class TasksContentTest {
@@ -257,5 +265,71 @@ class TasksContentTest {
         rule.setContent { TaskDetailContent(completed(photos = emptyList(), files = emptyList(), by = null).copy(completedDay = null), onBack = {}) }
         rule.waitForIdle()
         rule.onNodeWithTag("task.completion").assertDoesNotExist()
+    }
+
+    // MARK: Launch checklist 6.7: the largest text, dark mode and a small phone (`PhoneConditions.kt`)
+
+    /** The Tasks hub: the three counts, the scope and tab chips and a task card, drawn whole, the chips and card pressable. */
+    @Test fun theTasksHubStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TasksHubContent(
+                TasksHubUi.Ready(listOf("mine" to "My tasks", "everyone" to "Everyone"), "everyone", tabs, "active", listOf(late), offline = false),
+                onBack = {}, onScope = { picked += "scope:$it" }, onTab = { picked += "tab:$it" }, onOpenTask = { picked += "open:$it" },
+            )
+        }) { condition ->
+            rule.onNodeWithTag("tasks.back").assertUsable()
+            rule.onNodeWithTag("tasks.title").assertUsable().assertTextNotCut()
+            listOf("active", "overdue", "completed").forEach { key ->
+                rule.onNodeWithTag("tasks.stat.$key").assertUsable()
+                // The tab name: iOS `PPStat` `lineLimit(2)`, no scale (PPDesign/PPHomeComponents.swift:205–208, used at
+                // TasksDetailView.swift:321–325).
+                rule.onNodeWithTag("tasks.stat.$key.label", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 2, ellipsis = true, iosBreaksLongWords = true)
+                rule.assertTextsNotCut("tasks.stat.$key", except = hasTestTag("tasks.stat.$key.label"))
+                rule.onNodeWithTag("tasks.tab.$key").assertUsable().assertTextNotCut()
+            }
+            listOf("mine", "everyone").forEach { key -> rule.onNodeWithTag("tasks.scope.$key").assertUsable().assertTextNotCut() }
+            rule.onNodeWithTag("tasks.scope.mine").assertUsable().performClick()
+            rule.onNodeWithTag("tasks.tab.overdue").assertUsable().performClick()
+            rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag("tasks.row.t-late"))
+            rule.onNodeWithTag("tasks.row.t-late").assertUsable().performClick()
+            rule.assertTextsNotCut("tasks.row.t-late")
+            if (condition.dark) rule.textOf("tasks.row.t-late.due").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("scope:mine", "tab:overdue", "open:t-late") }.flatten(), picked)
+    }
+
+    /** A task's page: the status and priority capsules, the details, the removed note, the checklist and the file. */
+    @Test fun aTaskStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TaskDetailContent(
+                TaskDetailUi.Ready(
+                    card = late, createdDay = "20 Nov", removedNote = "Someone on this task was removed. Edit the task to assign someone else.",
+                    checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
+                    completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
+                ),
+                onBack = {},
+            )
+        }) { condition ->
+            rule.onNodeWithTag("task.back").assertUsable()
+            rule.onNodeWithTag("task.title").assertUsable().assertTextNotCut()
+            listOf("task.status", "task.priority").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
+            rule.onNode(hasText("P-104 · High Street") and hasAnyAncestor(hasTestTag("task.page")), useUnmergedTree = true).assertUsable().assertTextNotCut()
+            listOf("task.createdBy", "task.due", "task.assigned").forEach { row ->
+                rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag(row))
+                rule.onNodeWithTag(row).assertUsable()
+                rule.assertTextsNotCut(row)
+            }
+            if (condition.dark) rule.onNode(hasText("Mo Manager, Al Op") and hasAnyAncestor(hasTestTag("task.assigned")), useUnmergedTree = true).assertStandsOutInDark()
+            rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.removedNote"))
+            rule.onNodeWithTag("task.removedNote").assertUsable().assertTextNotCut()
+            listOf("task.checklist.0", "task.checklist.1").forEach { row ->
+                rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag(row))
+                rule.onNodeWithTag(row).assertUsable()
+                rule.assertTextsNotCut(row)
+            }
+            rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
+            rule.onNodeWithTag("task.attachments").assertUsable()
+            rule.assertTextsNotCut("task.attachments")
+        }
     }
 }

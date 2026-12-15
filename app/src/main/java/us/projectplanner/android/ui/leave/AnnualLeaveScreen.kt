@@ -8,14 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,8 +25,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
@@ -59,24 +63,23 @@ import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.ui.booking.PendingSyncBadge
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.Icon
+import java.text.DecimalFormat
 import us.projectplanner.android.R
-import us.projectplanner.android.ui.nav.LocalNavigator
-import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
-import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
-import java.text.DecimalFormat
 
 /**
  * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
@@ -383,11 +386,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                     .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                // iOS `teamPersonRow` (HolidayView.swift:1096–1099): the initials in a fixed 38 pt circle, no line limit and
+                // no scale factor, so at the largest text they end in "…" as on the iPhone.
+                Box(Modifier.size(38.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): no line limit.
+                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
             }
         }
@@ -451,7 +457,8 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BalanceTile(hero.taken, stringResource(R.string.leave_balance_taken), "$tag.balance.taken", Modifier.weight(1f))
             BalanceTile(hero.pending, stringResource(wording.awaiting), "$tag.balance.pending", Modifier.weight(1f))
             hero.allowance?.let { BalanceTile(it, stringResource(R.string.leave_balance_allowance), "$tag.balance.allowance", Modifier.weight(1f)) }
@@ -501,9 +508,16 @@ private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
 
 @Composable
 private fun BalanceTile(value: String, label: String, tag: String, modifier: Modifier) {
-    Column(modifier.height(72.dp).clip(RoundedCornerShape(15.dp)).background(LeavePalette.HeroPane).padding(10.dp).testTag(tag)) {
+    // iOS `AnnualLeaveBalanceHero.tile` (AnnualLeaveDashboardUI.swift:444–458): the words at least 72 tall
+    // (`frame(minHeight: 72)`, :454) inside padding 10 (:455), so the tile is at least 92; the caption at most two lines
+    // (`lineLimit(2)`, :450) shrinking to 70 % (`minimumScaleFactor(0.7)`, :451), then "…".
+    Column(modifier.clip(RoundedCornerShape(15.dp)).background(LeavePalette.HeroPane).padding(10.dp).heightIn(min = 72.dp).testTag(tag)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
+        val size = MaterialTheme.typography.labelMedium.fontSize
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
+            modifier = Modifier.testTag("$tag.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
+        )
     }
 }
 
@@ -523,7 +537,8 @@ private fun TeamHero(ui: LeaveUi.Ready) {
             Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
             Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             HeroStat("${ui.waitingCount}", stringResource(R.string.leave_requests_waiting), Modifier.weight(1f))
             HeroStat("${ui.people.size}", stringResource(R.string.leave_people_count), Modifier.weight(1f))
         }
@@ -532,9 +547,15 @@ private fun TeamHero(ui: LeaveUi.Ready) {
 
 @Composable
 private fun HeroStat(value: String, label: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp)) {
+    // iOS `teamHeroTile` (HolidayView.swift:734–748): the words at least 72 high (:746) inside padding 10 (:747), so the
+    // tile is at least 92; the name at most two lines (`lineLimit(2)`, :743) shrinking to 70 % (:744), then "…".
+    Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp).heightIn(min = 72.dp)) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
+        val size = MaterialTheme.typography.labelMedium.fontSize
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption,
+            modifier = Modifier.testTag("leave.teamHero.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
+        )
     }
 }
 
@@ -556,11 +577,16 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
     Row(Modifier.fillMaxWidth()) {
-        weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
+        // iOS team weekday names (HolidayView.swift:907–910): no line limit, no scale.
+        weekdays.forEach { Text(it, Modifier.weight(1f).testTag("leave.teamWeekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
     }
     cells.chunked(7).forEach { week ->
-        Row(Modifier.fillMaxWidth()) {
-            (0 until 7).forEach { i -> Box(Modifier.weight(1f).height(48.dp).padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } } }
+        // iOS `AnnualLeaveDayFace` (AnnualLeaveDashboardUI.swift:282): at least 44 tall (`frame(minHeight: 44)`), growing
+        // with its text. Android keeps its earlier 48 dp minimum (owner question: 44 as iOS?); a week's days share one height.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            (0 until 7).forEach { i ->
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().padding(1.5.dp)) { week.getOrNull(i)?.let { TeamDay(it, it.dayKey == selectedDay, onDay) } }
+            }
         }
     }
 }
@@ -587,7 +613,13 @@ private fun TeamDay(cell: TeamDayCell, selected: Boolean, onDay: (String) -> Uni
     ) {
         Text("${cell.day}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(ink))
         if (cell.off.isNotEmpty()) {
-            Text(cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink), maxLines = 1)
+            // iOS `AnnualLeaveDayFace` initials (AnnualLeaveDashboardUI.swift:273–277): one line, shrinking to 60 %, then "…".
+            val size = MaterialTheme.typography.labelSmall.fontSize
+            Text(
+                cell.off.take(2).joinToString(" ") { initials(it.name) }, style = MaterialTheme.typography.labelSmall, color = PPInk.textFor(ink),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.6f, lines = 1, stopAtFloor = true),
+                modifier = Modifier.testTag("leave.teamDay.initials"),
+            )
         }
     }
 }
@@ -760,7 +792,8 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
                     Text(initials(name), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.ExtraBold, color = LeavePalette.LeaveText)
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                // iOS `Text(name)` (HolidayView.swift:791): no line limit.
+                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("$tag.name"))
                 if (cancellation) {
                     Text(
                         stringResource(R.string.leave_cancellation_tag),

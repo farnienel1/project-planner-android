@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,8 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,13 +31,14 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -52,9 +56,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ProfilePay
@@ -64,18 +70,17 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
-import androidx.hilt.navigation.compose.hiltViewModel
-import us.projectplanner.android.ui.components.PageRefresh
-import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -176,20 +181,24 @@ private fun rosterEmptyTitle(managers: Boolean, ui: RosterUi): String = stringRe
 @Composable
 private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: String) {
     Row(modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
-        Stat(counts[RosterSegment.Active] ?: 0, stringResource(R.string.people_segment_active), false, "$tag.stat.active")
+        Stat(counts[RosterSegment.Active] ?: 0, stringResource(R.string.people_segment_active), false, "$tag.stat.active", Modifier.weight(1f))
         StatDivider()
-        Stat(counts[RosterSegment.Inactive] ?: 0, stringResource(R.string.people_segment_inactive), false, "$tag.stat.inactive")
+        Stat(counts[RosterSegment.Inactive] ?: 0, stringResource(R.string.people_segment_inactive), false, "$tag.stat.inactive", Modifier.weight(1f))
         StatDivider()
         val pending = counts[RosterSegment.Pending] ?: 0
-        Stat(pending, stringResource(R.string.people_stat_pending_invite), pending > 0, "$tag.stat.pending")
+        Stat(pending, stringResource(R.string.people_stat_pending_invite), pending > 0, "$tag.stat.pending", Modifier.weight(1f))
     }
 }
 
+/**
+ * iOS `PPStat` (PPDesign/PPHomeComponents.swift:198–219): the three share the row (`maxWidth: .infinity`, :218) and the
+ * label is at most two lines (`lineLimit(2)`, :208), then "…" (owner, 14 Dec: as the iPhone, at every text size).
+ */
 @Composable
-internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String) {
-    Column(Modifier.padding(end = 12.dp).testTag(tag)) {
+internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
+    Column(modifier.padding(end = 12.dp).testTag(tag)) {
         Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
     }
 }
 
@@ -213,6 +222,8 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 color = if (on) PPColor.Navy else Color.White.copy(alpha = 0.82f),
+                // iOS `OperativeTabButton` (OperativesView.swift:1327–1331): `lineLimit(1)` in a third of the capsule, then "…".
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clip(CircleShape).background(if (on) Color.White else Color.Transparent)
                     .clickable(role = Role.Tab) { onSelect(segment) }.padding(vertical = 8.dp).testTag("$tag.segment.${segment.key}"),
             )
@@ -238,13 +249,16 @@ internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 4
 
 /** A small tinted capsule (iOS `ManagerStatusPill`). */
 @Composable
-internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f)) {
+internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f), maxLines: Int = 1) {
+    // iOS `ManagerStatusPill` (ManagersView.swift:306–319) is one line (`lineLimit(1)`, :314) and truncates. The badges,
+    // profile chips and expiry pill that reuse it have no line limit on iOS and pass [maxLines] = Int.MAX_VALUE.
     Text(
         text,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = PPInk.textFor(colour),
-        maxLines = 1,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -430,7 +444,12 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val ink = if (on) PPColor.Navy else Color.White.copy(alpha = 0.85f)
-                Text(segmentTitle(segment), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ink)
+                // iOS `manageUsersStatusChips` (ManageUsersView.swift:537–538): the name and its count in an `HStack` with no
+                // line limit, so the name wraps beside the count rather than pushing it out.
+                Text(
+                    segmentTitle(segment), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ink,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "${ui.counts[segment] ?: 0}",
@@ -512,6 +531,7 @@ private fun Notice(title: String, message: String?, names: List<String>, tag: St
 
 /** iOS `ManageUserRowView` without its write buttons: avatar, name, email or ghost badge, role and status badges. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: () -> Unit) {
     PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -525,17 +545,20 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Badge text has no line limit on iOS (ManageUsersView.swift:938–940).
+                    val any = Int.MAX_VALUE
                     when (tab) {
-                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint)
-                        RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint)
-                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint)
+                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint, maxLines = any)
+                        RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint, maxLines = any)
+                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint, maxLines = any)
                     }
-                    row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint) }
-                    if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate)
+                    row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint, maxLines = any) }
+                    if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate, maxLines = any)
                     when (row.segment) {
-                        RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint)
-                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint)
+                        RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint, maxLines = any)
+                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint, maxLines = any)
                         RosterSegment.Active -> Unit
                     }
                 }
@@ -602,8 +625,12 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 val segment = segmentTitle(p.segment)
                 if (segment !in this) add(segment)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
-                chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint) }
+            // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159) at a fixed 11 pt that does not grow
+            // with the phone's text size (`.system(size: 11)`, :153), with no line limit.
+            IosFixedTextSize {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
+                    chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) }
+                }
             }
         }
     }
@@ -677,11 +704,13 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
             )
         } else rows.forEachIndexed { index, row ->
             if (index > 0) RowDivider(start = 62.dp)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.qualification.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
+            // iOS `qualificationRow` draws its words at fixed sizes (13, 11 and 12 pt, UserProfileSummaryView.swift:232,
+            // 236, 248) that do not grow with the phone's text size.
+            IosFixedTextSize { Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag("$tag.qualification.${row.id}"), verticalAlignment = Alignment.CenterVertically) {
                 IconChip(Icons.Rounded.School, PPInk.Amber, PPInk.AmberTint)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                    Text(row.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val text = when {
                         row.expiry == null -> stringResource(R.string.person_no_expiry)
                         row.tone == "expired" -> stringResource(R.string.person_expired, row.expiry)
@@ -692,8 +721,10 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                         "expiringSoon" -> PPInk.Amber to PPInk.AmberTint
                         else -> PPInk.Ink2 to PPInk.SlateTint
                     }
-                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg)
+                    Pill(text, fg, Modifier.testTag("$tag.qualificationExpiry"), background = bg, maxLines = Int.MAX_VALUE) // no line limit (UserProfileSummaryView.swift:235–240)
                 }
+                // iOS `qualificationRow` (UserProfileSummaryView.swift:223–257): "View certificate" beside the name and
+                // expiry, the name at most two lines (`lineLimit(2)`, :234).
                 val url = row.certificateUrl
                 if (url != null) {
                     Text(
@@ -704,7 +735,7 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
                 } else {
                     Text(stringResource(R.string.person_no_certificate), fontSize = 11.sp, color = PPInk.Ink2)
                 }
-            }
+            } }
         }
     }
 }
@@ -722,4 +753,14 @@ private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
     Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
     }
+}
+
+/**
+ * Text inside drawn at a font scale of 1, so its sp sizes are dp sizes whatever the phone's text size: iOS's fixed point
+ * sizes (`.font(.system(size:))`), which never grow with Dynamic Type (as the tab bar's `BarName`). Layout only.
+ */
+@Composable
+private fun IosFixedTextSize(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f), content = content)
 }

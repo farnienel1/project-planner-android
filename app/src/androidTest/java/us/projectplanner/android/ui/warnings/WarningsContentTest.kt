@@ -2,21 +2,22 @@ package us.projectplanner.android.ui.warnings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,16 @@ import us.projectplanner.android.data.ClashBooking
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
 class WarningsContentTest {
@@ -225,5 +236,63 @@ class WarningsContentTest {
         show(WarningsUi.Ready(listOf(qualification), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick()
         rule.onNodeWithText("No active warnings").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7: Warnings at the largest text, in dark mode, on a small phone and all together: the hero,
+     * the filter and sort chips, a clash card with its bookings and Approve, a material and a qualification row, and an
+     * approved clash with Un-approve, each drawn whole and reachable, the chips and buttons pressable.
+     */
+    @Test fun warningsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(clash, material, qualification), listOf(old), "oldest", null, false), onClose = {}, onSort = { sorts += it }, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("warnings.back").assertUsable()
+            rule.onNodeWithTag("warnings.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("warnings.hero").assertUsable()
+            rule.assertTextsNotCut("warnings.hero")
+            listOf("all", "clashes", "materials", "qualifications").forEach { chip ->
+                rule.onNodeWithTag("warnings.filter.$chip").assertUsable().assertTextNotCut()
+            }
+            // iOS `sortDirectionButton`: a fixed 32 pt high capsule (WarningsDetailView.swift:542–546), so one line, then "…".
+            listOf("oldest", "newest").forEach { chip -> rule.onNodeWithTag("warnings.sort.$chip").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true) }
+            rule.onNodeWithTag("warnings.sort.newest").performClick()
+            scrollTo("warnings.clash.b1|b2")
+            rule.onNodeWithTag("warnings.clash.b1|b2").assertUsable()
+            rule.assertTextsNotCut("warnings.clash.b1|b2")
+            if (condition.dark) rule.onNode(hasText("C2 Two") and hasAnyAncestor(hasTestTag("warnings.clash.b1|b2")), useUnmergedTree = true).assertStandsOutInDark()
+            scrollTo("warnings.clash.b1|b2.approve")
+            rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertUsable().performClick()
+            listOf("warnings.notice.${material.key}", "warnings.notice.${qualification.key}").forEach { row ->
+                scrollTo(row)
+                rule.onNodeWithTag(row).assertUsable()
+                rule.assertTextsNotCut(row)
+            }
+            scrollTo("warnings.approved.b3|b4")
+            rule.onNodeWithTag("warnings.approved.b3|b4").assertUsable()
+            // iOS approved row: name, day and Un-approve with no line limit and no scale (WarningsDetailView.swift:1364–1380).
+            rule.assertTextsMatchIosLimit("warnings.approved.b3|b4", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertUsable().performClick()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { "newest" }, sorts)
+        assertEquals(List(times) { "b1|b2" }, approved)
+        assertEquals(List(times) { "b3|b4" }, unapproved)
+    }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag(tag))
+
+    /**
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, Un-approve stays on the line of a long approved row's
+     * words, at the right, as iOS `approvedClashesSection`; the words wrap beside it.
+     */
+    @Test fun unapproveStaysBesideALongApprovedRowAtNormalText() {
+        val long = ClashCard("b9|b10", "operative", "2026-12-01", "Alexandra Montgomery-Smith", emptyList())
+        rule.showAtNormalTextOn(content = {
+            WarningsContent(WarningsUi.Ready(emptyList(), listOf(long), "oldest", null, false), onClose = {}, onSort = {}, actions = actions)
+        }) {
+            rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b9|b10.unapprove"))
+            rule.assertBeside(hasText("Alexandra Montgomery-Smith", substring = true), "warnings.approved.b9|b10.unapprove")
+        }
     }
 }

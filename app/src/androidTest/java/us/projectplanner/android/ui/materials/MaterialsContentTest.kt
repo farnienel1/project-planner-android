@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,14 +24,25 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertBeside
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsMatchIosLimit
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
-import java.time.Instant
+import us.projectplanner.android.ui.showAtNormalTextOn
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class MaterialsContentTest {
@@ -282,5 +294,74 @@ class MaterialsContentTest {
     @Test fun aRemovedWholesalerSaysSo() {
         rule.setContent { WholesalerContent(PageState.Ready(null), onBack = {}) }
         rule.onNodeWithTag("wholesaler.gone").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7: a job's Materials at the largest text, in dark mode, on a small phone and all together: the
+     * week arrows and title, each day of the week strip, the day's title with History and Send, and both lines (name,
+     * quantity, status and who sent it), each drawn whole and reachable, the arrows, days and buttons pressable.
+     */
+    @Test fun materialsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val sent = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            JobMaterialsContent(ready(), onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
+        }) { condition ->
+            rule.onNodeWithTag("materials.back").assertUsable()
+            rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("materials.week.previous").assertUsable().performClick()
+            rule.onNodeWithTag("materials.week.next").assertUsable().performClick()
+            listOf("materials.week.title", "materials.week.count").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
+            days.forEach { day ->
+                rule.onNodeWithTag("materials.day.${day.dayKey}").assertUsable()
+                // iOS `MaterialsDayStrip`: weekday and date with no line limit and no scale (MaterialsProjectListUI.swift:64–70).
+                rule.assertTextsMatchIosLimit("materials.day.${day.dayKey}", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            }
+            rule.onNodeWithTag("materials.day.2026-12-10").performClick()
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.dayTitle"))
+            // One line, shrinking to 80 %, then "…": iOS `lineLimit(1)` + `minimumScaleFactor(0.8)` (MaterialsProjectListUI.swift:251–252).
+            rule.onNodeWithTag("materials.dayTitle").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+            // iOS `Button("Quote/Order History")`: no line limit, no scale (MaterialsProjectListUI.swift:255–262).
+            rule.onNodeWithTag("materials.history").assertUsable().assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true).performClick()
+            rule.onNodeWithTag("materials.send").assertUsable().performClick()
+            listOf("m1", "m2").forEach { id ->
+                rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.$id"))
+                rule.onNodeWithTag("materials.line.$id").assertUsable()
+                // iOS `MaterialsLineCard`: the meta one line, then "…" (`lineLimit(1)`, MaterialsProjectListUI.swift:137–140);
+                // the name (:122–125), the brand line (:127–129), the quantity badge (:771) and the status pill (:786)
+                // have no line limit and no scale.
+                rule.onNodeWithTag("materials.line.$id.meta", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+                rule.assertTextsMatchIosLimit("materials.line.$id", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasTestTag("materials.line.$id.meta"))
+            }
+            if (condition.dark) rule.textOf("materials.line.m2.meta").assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(List(times) { listOf(-1, 1) }.flatten(), weeks)
+        assertEquals(List(times) { 3 }, picked)
+        assertEquals(times, historyOpened)
+        assertEquals(List(times) { "2026-12-08" }, sent)
+    }
+
+    /**
+     * #191 review M1: at normal text on a 360 and a 412 dp phone, a long line name wraps beside its quantity badge
+     * (MaterialsProjectListUI.swift:119–132), and Quote/Order History and Send stay on the day title's line, the title
+     * one line shrinking to 80 % then "…" (:247–270), as iOS.
+     */
+    @Test fun theQuantityAndTheDayButtonsStayBesideTheirWordsAtNormalText() {
+        val long = draft.copy(name = "Twin & Earth 2.5mm grey PVC cable")
+        val ui = ready(lines = List(12) { if (it == 0) long else ordered.copy(id = "m${it + 2}") }).let {
+            PageState.Ready(it.value.copy(selectedDayMonth = "28 Dec"))
+        }
+        rule.showAtNormalTextOn(content = {
+            JobMaterialsContent(ui, onBack = {}, onWeek = {}, onDay = {}, onHistory = {})
+        }) {
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.send"))
+            rule.assertBeside(hasTestTag("materials.dayTitle"), "materials.history")
+            rule.assertBeside(hasTestTag("materials.dayTitle"), "materials.send")
+            // #191 review H1: the spacer takes only what the title and History leave, so both are whole at normal text.
+            rule.onNodeWithTag("materials.dayTitle").assertTextNotCut()
+            rule.onNodeWithTag("materials.history").assertTextNotCut()
+            rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m1.quantity"))
+            rule.assertBeside(hasText("Twin & Earth 2.5mm grey PVC cable"), "materials.line.m1.quantity")
+        }
     }
 }

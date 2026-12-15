@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,18 +64,21 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.IosHStack
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /** iOS `MaterialsOrderingTheme`, light and dark (Settings → Appearance). */
 internal object MaterialsTheme {
@@ -135,12 +140,20 @@ internal fun JobMaterialsContent(
         stateItems(ui, "materials") { m ->
             item {
                 val sendLabel = stringResource(R.string.materials_send_list)
-                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // iOS `HStack(spacing: 8)` (MaterialsProjectListUI.swift:247–262): the day title, `Spacer(minLength: 4)`,
+                // Quote/Order History, sharing the width as `HStack` does ([IosHStack]).
+                IosHStack(Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), spacing = 8.dp) {
+                    // iOS (MaterialsProjectListUI.swift:248–252): the day title on one line (`lineLimit(1)`), shrinking to 80 %
+                    // (`minimumScaleFactor(0.8)`), then "…".
+                    val titleSize = MaterialTheme.typography.titleMedium.fontSize
                     Text(
                         stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size),
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
-                        modifier = Modifier.weight(1f).testTag("materials.dayTitle"),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        autoSize = WholeWordsAutoSize(titleSize, minScale = 0.8f, lines = 1, stopAtFloor = true),
+                        modifier = Modifier.testTag("materials.dayTitle"),
                     )
+                    Spacer(Modifier.iosSpacer().widthIn(min = 4.dp))
                     if (m.canViewHistory) {
                         Text(
                             stringResource(R.string.materials_history_button),
@@ -152,7 +165,6 @@ internal fun JobMaterialsContent(
                     val day = m.days.firstOrNull { it.selected }?.dayKey
                     if (!m.operativeMode && day != null) {
                         val enabled = m.lines.isNotEmpty()
-                        Spacer(Modifier.width(8.dp))
                         Box(
                             Modifier.size(34.dp).clip(CircleShape).background(MaterialsTheme.Well)
                                 .clickable(enabled = enabled, role = Role.Button) { onSend(day) }
@@ -246,12 +258,14 @@ private fun MaterialLineCard(line: MaterialLineUi) {
             IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
+                // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134, default spacing 8): name and brand line,
+                // `Spacer(minLength: 8)`, the quantity badge, sharing the width as `HStack` does ([IosHStack]).
+                IosHStack(spacing = 8.dp, verticalAlignment = Alignment.Top) {
+                    Column {
                         Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.iosSpacer().widthIn(min = 8.dp))
                     Text(
                         line.quantity,
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
@@ -259,12 +273,13 @@ private fun MaterialLineCard(line: MaterialLineUi) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // iOS `HStack(spacing: 6)` (MaterialsProjectListUI.swift:135–141): the status pill and the meta, sharing the width.
+                IosHStack(spacing = 6.dp) {
                     StatusPill(line.status, "materials.line.${line.id}.status")
-                    Spacer(Modifier.width(6.dp))
                     val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
                     else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
-                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
+                    // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
+                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
                 }
             }
         }

@@ -1,14 +1,17 @@
 package us.projectplanner.android.ui.deadlines
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,6 +19,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 
@@ -153,5 +164,53 @@ class DeadlinesContentTest {
         rule.setContent { DeadlineDetailContent(ready(), "d1", onBack = {}) }
         rule.onNodeWithTag("deadline.attached").assertDoesNotExist()
         rule.onNodeWithText("ATTACHED").assertDoesNotExist()
+    }
+
+    // MARK: Launch checklist 6.7: the largest text, dark mode and a small phone (`PhoneConditions.kt`)
+
+    /** The Deadlines list: the summary, each tab chip and a deadline card, drawn whole, the chips and card pressable. */
+    @Test fun theDeadlinesListStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val events = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            DeadlinesContent(ready(), onBack = {}, onTab = { events += "tab:$it" }, onOpen = { events += "open:$it" })
+        }) { condition ->
+            rule.onNodeWithTag("deadlines.back").assertUsable()
+            rule.onNodeWithTag("deadlines.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadlines.summary").assertUsable().assertTextNotCut()
+            tabs.forEach { (key, _, _) -> rule.onNodeWithTag("deadlines.tab.$key").assertUsable().assertTextNotCut() }
+            rule.onNodeWithTag("deadlines.tab.overdue").assertUsable().performClick()
+            rule.onNodeWithTag("deadlines.page").performScrollToNode(hasTestTag("deadlines.row.d1"))
+            rule.onNodeWithTag("deadlines.row.d1").assertUsable().performClick()
+            // The place line is one line with "…" at most, as iOS `DLMetaChip` `lineLimit(1)` (DLComponents.swift:83).
+            rule.onNodeWithTag("deadlines.row.d1.place", useUnmergedTree = true).assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+            val others = rule.onAllNodes(
+                hasAnyAncestor(hasTestTag("deadlines.row.d1")) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and !hasTestTag("deadlines.row.d1.place"),
+                useUnmergedTree = true,
+            )
+            repeat(others.fetchSemanticsNodes().size) { others[it].assertTextNotCut() }
+            if (condition.dark) rule.textOf("deadlines.row.d1.status").assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { listOf("tab:overdue", "open:d1") }.flatten(), events)
+    }
+
+    /** A deadline's page: the moved note, the progress card, every field row and the scope, drawn whole and reachable. */
+    @Test fun aDeadlineStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { DeadlineDetailContent(ready(), "d1", onBack = {}) }) { condition ->
+            rule.onNodeWithTag("deadline.back").assertUsable()
+            rule.onNodeWithTag("deadline.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadline.moved").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.progress"))
+            rule.onNodeWithTag("deadline.progress").assertUsable()
+            rule.assertTextsNotCut("deadline.progress")
+            listOf("deadline.due", "deadline.location", "deadline.trade", "deadline.responsible", "deadline.reminder").forEach { row ->
+                rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag(row))
+                rule.onNodeWithTag(row).assertUsable()
+                rule.assertTextsNotCut(row)
+            }
+            rule.assertTextsNotCut("deadline.fields")
+            if (condition.dark) rule.textOf("deadline.location").assertStandsOutInDark()
+            rule.onNodeWithTag("deadline.page").performScrollToNode(hasTestTag("deadline.scope"))
+            rule.onNodeWithTag("deadline.scope").assertUsable().assertTextNotCut()
+        }
     }
 }
