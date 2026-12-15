@@ -61,6 +61,12 @@ class ReplaySessionContext {
     }
 
     /**
+     * The organisation open now, or null when no session is open (iOS `resolvedOrganizationIdForOfflineWrites`): a
+     * booking save checks it before each write, so a company switched mid-save writes nothing ([BookingSaver]).
+     */
+    fun openOrganizationId(): String? = open?.session?.organizationId
+
+    /**
      * The open session when it is [organizationId] for [userId], or null. Organisation ids compare trimmed and without
      * case, as iOS `normalizedOrganizationId`; the account exactly (trimmed), as the replay's own account check.
      */

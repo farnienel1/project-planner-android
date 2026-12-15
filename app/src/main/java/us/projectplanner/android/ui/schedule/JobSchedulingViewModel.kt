@@ -46,6 +46,7 @@ import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
+import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
@@ -128,6 +129,12 @@ sealed interface JobSchedulingUi {
         val days: List<JobDayUi> = emptyList(),
         /** `OFFLINE_PENDING_SYNC_LABEL` when a day list row is pending; null otherwise, or with no rulebook answer (no mark). */
         val pendingLabel: String? = null,
+        /**
+         * "Book people" opens Schedule booking (iOS `schedulingDualActions`): `canWriteBooking` for a labour booking on
+         * this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or no viewer yet: false (iOS's admin fallback
+         * without an answer is Swift-only).
+         */
+        val mayBookPeople: Boolean = false,
     ) : JobSchedulingUi
 }
 
@@ -214,6 +221,12 @@ class JobSchedulingViewModel @Inject constructor(
         }
     }
 
+    /** Shows the week holding [dayKey] (after Schedule booking saved, iOS `onBooked`: the first day booked). */
+    fun showWeekOf(dayKey: String) {
+        if (session == null) return
+        show(dayKey)
+    }
+
     /** The week before or after. */
     fun shift(weeks: Int) {
         val current = week.value ?: return
@@ -258,6 +271,10 @@ class JobSchedulingViewModel @Inject constructor(
                 days = days,
                 // The mark's words are the rulebook's; with no answer no mark is shown.
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
+                mayBookPeople = state.viewer?.let { viewer ->
+                    val booking = JsonObject(mapOf("collection" to JsonPrimitive(BookingCollection.LABOUR), "projectId" to JsonPrimitive(jobId)))
+                    engine.canWriteBooking(viewer, booking, state.job, state.managers)
+                } == true,
             )
         }
     }

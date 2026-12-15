@@ -87,6 +87,9 @@ import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.BookingReplaceFollowUps
+import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
@@ -227,6 +230,39 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
+    @Provides @Singleton
+    fun provideLateRefusals(): LateRefusals = LateRefusals()
+
+    /**
+     * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
+     * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
+     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation) and a late refusal's alert.
+     * The overtime reopen after a Replace stays empty until P72 (known issue #55). Notices run in the app's scope.
+     */
+    @Provides @Singleton
+    fun provideBookingSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        store: OutboxStore,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+        sheets: SignedTimesheetSheets,
+        replayContext: ReplaySessionContext,
+        lateRefusals: LateRefusals,
+    ): BookingSaver = BookingSaver(
+        engine = engine,
+        writer = writer,
+        outbox = store,
+        notices = notices,
+        online = connectivity.isOnline,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedSheets = sheets,
+        replaceFollowUps = BookingReplaceFollowUps.None,
+        openOrganizationId = replayContext::openOrganizationId,
+        lateRefusal = lateRefusals::refused,
+    )
 
     /**
      * The open session as the offline replay reads it (known issues #47, #50; iOS `JobAccessContext` and `UserStore`):
