@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.bookingLoadStart
 import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.canDeleteBooking
+import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isBookablePeople
 import us.projectplanner.android.rulebook.labourBookingKinds
@@ -136,6 +137,13 @@ interface ScheduleBookingSource {
      * no answer (the rulebook could not say where the download starts, or whether it covers the days).
      */
     suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean?
+
+    /**
+     * The kind of the chosen days (`customHoursPrefillForDays(…).kind`: "weekday", "weekend" or "none" for a mix) under
+     * the first day's working hours, as iOS `applyCustomHoursPrefillOnKindChange` reads it. [Answered.value] null with
+     * no days; null: no answer.
+     */
+    suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>?
 
     /** The save plan's input. Null: no answer, or the bookings do not yet cover the days ([covered]). */
     suspend fun input(
@@ -271,6 +279,14 @@ class ScheduleBookingData(
      * `canDeleteBooking`, the leave, the booker, `bookingPersonIdForWrite`'s context and the notices' context.
      * Null: no rulebook answer.
      */
+    override suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>? {
+        if (dayKeys.isEmpty()) return Answered(null)
+        val settings = settings(snapshot, dayKeys) ?: return null
+        val state = settings.getValue(dayKeys.min())["payrollPolicyState"] ?: JsonNull
+        val prefill = engine.customHoursPrefillForDays(state, dayKeys, zone) ?: return null
+        return Answered(prefill.value?.text("kind"))
+    }
+
     override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? =
         bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), dayKeys, snapshot.downloadUnanswered, zone)
 
@@ -433,7 +449,9 @@ internal suspend fun RulebookEngine.schedulablePeople(users: List<JsonObject>, o
             op.text("tradeTypeCustom")?.ifBlank { null } ?: op.text("tradeTypePreset")?.ifBlank { null })
     }
     fun record(user: JsonObject, id: String, emailKey: String) = Row(
-        id, user.text("displayName")?.ifBlank { null } ?: listOfNotNull(user.text("firstName"), user.text("surname")).joinToString(" ").trim(),
+        // iOS `operativeRecord`: `Operative(firstName: user.firstName, lastName: user.surname)`, shown as its
+        // `fullName` ("first last"); the stored displayName is not used.
+        id, "${user.text("firstName").orEmpty()} ${user.text("surname").orEmpty()}",
         user.text("email"), emailKey, (user["isActive"] as? JsonPrimitive)?.booleanOrNull != false,
         user.text("tradeTypeCustom")?.ifBlank { null } ?: user.text("tradeTypePreset")?.ifBlank { null },
     )

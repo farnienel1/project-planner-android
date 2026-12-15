@@ -45,11 +45,11 @@ open class SchedulablePeopleTest {
     })
 
     private val users = listOf(
-        obj("id" to "U-1", "email" to "ann@x.test", "displayName" to "Ann Account", "role" to "operative", "status" to "active"),
-        obj("id" to "U-2", "email" to "max@x.test", "displayName" to "Max Mo", "role" to "manager", "status" to "active"),
-        obj("id" to "U-3", "email" to "pat@x.test", "displayName" to "Pat Pending", "role" to "operative", "status" to "pending"),
-        obj("id" to "U-4", "email" to "sol@x.test", "displayName" to "Sol Solo", "role" to "operative", "status" to "active"),
-        obj("id" to "U-5", "email" to "ada@x.test", "displayName" to "Ada Admin", "role" to "admin", "status" to "active"),
+        obj("id" to "U-1", "email" to "ann@x.test", "firstName" to "Ann", "surname" to "Account", "role" to "operative", "status" to "active"),
+        obj("id" to "U-2", "email" to "max@x.test", "firstName" to "Max", "surname" to "Mo", "role" to "manager", "status" to "active"),
+        obj("id" to "U-3", "email" to "pat@x.test", "firstName" to "Pat", "surname" to "Pending", "role" to "operative", "status" to "pending"),
+        obj("id" to "U-4", "email" to "sol@x.test", "firstName" to "Sol", "surname" to "Solo", "role" to "operative", "status" to "active"),
+        obj("id" to "U-5", "email" to "ada@x.test", "firstName" to "Ada", "surname" to "Admin", "role" to "admin", "status" to "active"),
     )
     private val operatives = listOf(
         obj("id" to "OP-1", "name" to "Ann Ay", "email" to "ann@x.test", "tradeTypePreset" to "Joiner", "isActive" to true),
@@ -92,8 +92,8 @@ open class SchedulablePeopleTest {
         // name order. (iOS `labourKind` reads the toggle in Swift and lists it with the managers, after the rows: PR #208
         // "Where iOS and the rulebook differ".) A manager-role account is listed after the rows.
         val users = listOf(
-            obj("id" to "U-21", "email" to "aaron@x.test", "displayName" to "Aaron Both", "role" to "operative", "status" to "active"),
-            obj("id" to "U-22", "email" to "abby@x.test", "displayName" to "Abby Boss", "role" to "manager", "status" to "active"),
+            obj("id" to "U-21", "email" to "aaron@x.test", "firstName" to "Aaron", "surname" to "Both", "role" to "operative", "status" to "active"),
+            obj("id" to "U-22", "email" to "abby@x.test", "firstName" to "Abby", "surname" to "Boss", "role" to "manager", "status" to "active"),
         ).map { u -> JsonObject(u + ("permissions" to obj("manager" to true))) }
         val operatives = listOf(obj("id" to "OP-21", "name" to "Zed Zee", "email" to "zed@x.test", "isActive" to true))
         val people = engine().schedulablePeople(users, operatives, emptyList(), "job-1")!!
@@ -105,8 +105,8 @@ open class SchedulablePeopleTest {
     @Test
     fun aCatalogueRowFindsItsAccountByEmailElseByTheSameIdNeverByLinkedUserId() = runTest {
         val users = listOf(
-            obj("id" to "U-7", "displayName" to "Mo Account", "role" to "manager", "status" to "active"),
-            obj("id" to "U-8", "displayName" to "Lina Account", "role" to "manager", "status" to "active"),
+            obj("id" to "U-7", "firstName" to "Mo", "surname" to "Account", "role" to "manager", "status" to "active"),
+            obj("id" to "U-8", "firstName" to "Lina", "surname" to "Account", "role" to "manager", "status" to "active"),
         )
         val operatives = listOf(
             obj("id" to "U-7", "name" to "Mo Match", "isActive" to true),
@@ -122,7 +122,8 @@ open class SchedulablePeopleTest {
 
     @Test
     fun operativeAccountsWithNoCatalogueRowAreSortedInAmongTheRows() = runTest {
-        val users = listOf(obj("id" to "U-31", "email" to "abe@x.test", "displayName" to "Abe Early", "role" to "operative", "status" to "active"))
+        // Abe's row is named "first surname" as iOS `operativeRecord` names it, not by the stored displayName.
+        val users = listOf(obj("id" to "U-31", "email" to "abe@x.test", "displayName" to "Abe Stored", "firstName" to "Abe", "surname" to "Early", "role" to "operative", "status" to "active"))
         val operatives = listOf(
             obj("id" to "OP-31", "name" to "Bea Bee", "email" to "bea@x.test", "isActive" to true),
             obj("id" to "OP-32", "name" to "Ann Ay", "email" to "ann@x.test", "isActive" to true),
@@ -136,9 +137,9 @@ open class SchedulablePeopleTest {
     fun anAccountTheRulebookCannotFileABookingUnderIsSkipped() = runTest {
         // A blank account id: `bookingOperativeId` has nothing to file the booking under, so the account is left out.
         val users = listOf(
-            obj("id" to " ", "email" to "blank@x.test", "displayName" to "Blank Manager", "role" to "manager", "status" to "active"),
-            obj("id" to "  ", "email" to "blank2@x.test", "displayName" to "Blank Operative", "role" to "operative", "status" to "active"),
-            obj("id" to "U-41", "email" to "kim@x.test", "displayName" to "Kim Kept", "role" to "manager", "status" to "active"),
+            obj("id" to " ", "email" to "blank@x.test", "firstName" to "Blank", "surname" to "Manager", "role" to "manager", "status" to "active"),
+            obj("id" to "  ", "email" to "blank2@x.test", "firstName" to "Blank", "surname" to "Operative", "role" to "operative", "status" to "active"),
+            obj("id" to "U-41", "email" to "kim@x.test", "firstName" to "Kim", "surname" to "Kept", "role" to "manager", "status" to "active"),
         )
         val people = engine().schedulablePeople(users, emptyList(), emptyList(), "job-1")!!
         assertEquals(listOf("Kim Kept"), names(people))

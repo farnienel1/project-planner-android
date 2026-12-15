@@ -109,6 +109,15 @@ open class ScheduleBookingModelTest {
         override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, timeSlot: String) =
             dayKeys.map { ScheduleDayHours(it, 8.0, "8 hours", "07:30", "16:30", "30m unpaid break") }
         override suspend fun weekendNotes(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>) = emptyList<String>()
+        /** `customHoursPrefillForDays`' kind, scripted: the test's Saturday is the only weekend day. */
+        override suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>? = Answered(
+            when {
+                dayKeys.isEmpty() -> null
+                dayKeys.all { it == SATURDAY } -> "weekend"
+                dayKeys.none { it == SATURDAY } -> "weekday"
+                else -> "none"
+            },
+        )
         override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? {
             coverageAsked += dayKeys
             return coverage
@@ -291,6 +300,29 @@ open class ScheduleBookingModelTest {
         // Never planned either: no input is built for Custom hours without times.
         assertEquals(emptyList<Pair<ScheduleBookingSelection, Map<String, String>>>(), source.inputs)
         assertNull(h.model.alert.value)
+    }
+
+    @Test
+    fun aWeekdayAfterAnUntickedSaturdayGoesBackToFullDayAsTheIphoneDoes() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        assertEquals(WizardSlot.CUSTOM, h.model.ready().slot)
+        // Untick the Saturday: the slot stays until other days are chosen (iOS resets only on a new kind of days).
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        // A Monday: the days are weekday-only now, so the slot resets to Full day (iOS `applyCustomHoursPrefillOnKindChange`).
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals(WizardSlot.FULL_DAY, ui.slot)
+        assertEquals(ConfirmBlocked.NO_PEOPLE, ui.blocked)
+        // Another weekday keeps the slot the person has.
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
     }
 
     @Test

@@ -243,6 +243,8 @@ class ScheduleBookingModel(
         val month: String? = null,
         val quick: Int? = null,
         val slot: String = WizardSlot.FULL_DAY,
+        /** The kind of days the slot was last reset for ("weekday" / "weekend"; iOS `CustomHoursKindTracker`). */
+        val kind: String? = null,
         val people: List<String> = emptyList(),
         val decisions: Map<String, String> = emptyMap(),
         val saving: Boolean = false,
@@ -490,7 +492,8 @@ class ScheduleBookingModel(
                 post(engine.weekendWeekdayMixMessage()?.let { ScheduleAlert.DateSelection(it) } ?: ScheduleAlert.RulesUnavailable)
                 return@launch
             }
-            draft.update { it.copy(days = next, quick = null, decisions = emptyMap(), slot = slotFor(next, it.slot)) }
+            val (slot, kind) = slotFor(next, d) ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            draft.update { it.copy(days = next, quick = null, decisions = emptyMap(), slot = slot, kind = kind) }
         }
     }
 
@@ -505,15 +508,31 @@ class ScheduleBookingModel(
                 post(ScheduleAlert.RulesUnavailable)
                 return@launch
             }
-            draft.update { it.copy(days = days.sorted(), quick = option.days, month = days.firstOrNull(), decisions = emptyMap(), slot = slotFor(days, it.slot)) }
+            val (slot, kind) = slotFor(days, draft.value) ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            draft.update { it.copy(days = days.sorted(), quick = option.days, month = days.firstOrNull(), decisions = emptyMap(), slot = slot, kind = kind) }
         }
     }
 
-    /** Full day stays only where the rulebook offers it; else the first slot offered. */
-    private suspend fun slotFor(days: List<String>, current: String): String {
-        val first = days.minOrNull() ?: return current
-        val offered = engine.allowedTimeSlotsOnDay(first, session.timeZone) ?: return current
-        return if (current in offered) current else offered.firstOrNull() ?: current
+    /**
+     * The slot for newly chosen [days], and the kind it was reset for. As iOS `applyCustomHoursPrefillOnKindChange`:
+     * when the days turn weekday-only or weekend-only (`customHoursPrefillForDays`' kind) and that is not the kind the
+     * slot was last reset for, it resets to that kind's default (weekday: Full day; weekend: Custom); within the same
+     * kind, or for a mix, it stays. Then a slot the rulebook does not offer on the first day (`allowedTimeSlotsOnDay`)
+     * becomes the first one offered. Null: no answer.
+     */
+    private suspend fun slotFor(days: List<String>, d: Draft): Pair<String, String?>? {
+        val first = days.minOrNull() ?: return d.slot to d.kind
+        val snap = snapshot ?: return null
+        val kind = (source.selectionKind(snap, days) ?: return null).value
+        var slot = d.slot
+        var applied = d.kind
+        if ((kind == "weekday" || kind == "weekend") && kind != d.kind) {
+            slot = if (kind == "weekday") WizardSlot.FULL_DAY else WizardSlot.CUSTOM
+            applied = kind
+        }
+        val offered = engine.allowedTimeSlotsOnDay(first, session.timeZone) ?: return null
+        if (slot !in offered) slot = offered.firstOrNull() ?: slot
+        return slot to applied
     }
 
     /** A slot picked (iOS segmented control). Custom hours are not built yet (S5 PR): ignored. The decisions clear. */
