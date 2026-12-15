@@ -15,13 +15,13 @@ import kotlinx.serialization.json.JsonPrimitive
  * - [allowsCreateDocument]: may a create builder's whole document ([FirestoreWriter.createDocument],
  *   [TransactionWriter.createDocument], [BatchWrite.CreateDocument]) be written there.
  *
- * [App] is the guard the app runs with:
- * - `bookings`, `subcontractorBookings` and `holidayBookings` are created ONLY through `createDocument`, from the
- *   rulebook's create builders (`bookingCreateDocument`, `subcontractorBookingCreateDocument`,
- *   `holidayRequestCreateDocument`, rulebook 1.123.0, web P51). Their answers name the fields that are Timestamps
- *   (`timestampFields`); a plain set of the older builders' fields would store `date` as a number, which sorts below
- *   every Timestamp and drops the booking out of every `date >=` listener (known issue #49, closed for these three);
- * - `managerSiteBookings` stays refused both ways: the rulebook has no create builder for it yet (web P52).
+ * [App] is the guard the app runs with: `bookings`, `subcontractorBookings`, `holidayBookings` and
+ * `managerSiteBookings` are created ONLY through `createDocument`, from the rulebook's create builders
+ * (`bookingCreateDocument`, `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, rulebook 1.123.0, web
+ * P51; `managerSiteBookingCreateDocument`, 1.124.0, web P52). Their answers name the fields that are Timestamps
+ * (`timestampFields`); a plain set of the older builders' fields would store `date` as a number, which sorts below
+ * every Timestamp and drops the booking out of every `date >=` listener (known issue #49, closed for these four
+ * collections' creates).
  *
  * Beside the guard, each create builder's document is written only into its own builder's collection
  * ([CreateDocumentFields.BUILDER_COLLECTIONS], another safety catch).
@@ -40,14 +40,15 @@ fun interface CreateGuard {
         allows(path) || organizationCollection(path) in CREATED_THROUGH_CREATE_DOCUMENT
 
     companion object {
-        /** Created only through `createDocument`, from the rulebook's create builders (1.123.0, web P51). */
-        val CREATED_THROUGH_CREATE_DOCUMENT: Set<String> = setOf("bookings", "subcontractorBookings", "holidayBookings")
-
-        /** No create builder yet (web P52): never created by Android. */
-        val WAITING_ON_P52: Set<String> = setOf("managerSiteBookings")
+        /**
+         * Created only through `createDocument`, from the rulebook's create builders (1.123.0, web P51; manager
+         * schedule bookings 1.124.0, web P52).
+         */
+        val CREATED_THROUGH_CREATE_DOCUMENT: Set<String> =
+            setOf("bookings", "subcontractorBookings", "holidayBookings", "managerSiteBookings")
 
         /** The collections a plain set never creates in ([App.allows]). */
-        val GUARDED: Set<String> = CREATED_THROUGH_CREATE_DOCUMENT + WAITING_ON_P52
+        val GUARDED: Set<String> = CREATED_THROUGH_CREATE_DOCUMENT
 
         /**
          * The fields of a guarded booking whose rulebook value may be an instant (`date`, `createdAt`, `updatedAt`, and
@@ -77,7 +78,6 @@ fun interface CreateGuard {
         /** The guard the app runs with (see [CreateGuard]). */
         val App: CreateGuard = object : CreateGuard {
             override fun allows(path: String) = organizationCollection(path) !in GUARDED
-            override fun allowsCreateDocument(path: String) = organizationCollection(path) !in WAITING_ON_P52
         }
 
         /**

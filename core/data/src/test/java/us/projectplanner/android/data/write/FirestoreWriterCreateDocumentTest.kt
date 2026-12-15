@@ -125,7 +125,7 @@ class FirestoreWriterCreateDocumentTest {
     @Test fun aDocumentIsWrittenOnlyIntoItsOwnBuildersCollection() = runTest {
         val sink = FakeSink()
         val w = writer(sink, CreateGuard { true })
-        val docs = listOf(booking, subcontractor, leavePending)
+        val docs = listOf(booking, subcontractor, leavePending, createDocumentOf(MANAGER_SITE_CREATE_ANSWER))
         val collections = listOf("bookings", "subcontractorBookings", "holidayBookings", "managerSiteBookings", "users")
         for (doc in docs) for (collection in collections) {
             val path = "organizations/o1/$collection/${doc.documentId}"
@@ -134,11 +134,11 @@ class FirestoreWriterCreateDocumentTest {
             if (own) assertEquals("${doc.builder} into $collection", WriteResult.Saved, result)
             else assertEquals("${doc.builder} into $collection", WriteResult.NotAllowed, result)
         }
-        assertEquals(listOf("bookings", "subcontractorBookings", "holidayBookings"), sink.sets.map { it.first.split('/')[2] })
+        assertEquals(listOf("bookings", "subcontractorBookings", "holidayBookings", "managerSiteBookings"), sink.sets.map { it.first.split('/')[2] })
         for (builder in listOf("", "managerSiteBookingCreateDocument")) {
             assertEquals(WriteResult.NotAllowed, w.createDocument(bookingPath, booking.copy(builder = builder), "u1", SyncWriteTrigger.USER_ACTION))
         }
-        assertEquals(3, sink.sets.size)
+        assertEquals(4, sink.sets.size)
     }
 
     @Test fun aServerTimeFieldAlsoInSetIsRefused() = runTest {
@@ -156,12 +156,33 @@ class FirestoreWriterCreateDocumentTest {
         assertTrue(sink.written.isEmpty())
     }
 
-    @Test fun aManagerScheduleBookingIsNeverCreatedUntilP52() = runTest {
+    /** Rulebook 1.124.0 (web P52, #203 L1): a new manager schedule booking is written whole from its own builder. */
+    @Test fun aNewManagerScheduleBookingIsWrittenWholeFromItsBuilder() = runTest {
         val sink = FakeSink()
         val w = writer(sink)
-        val doc = booking.copy()
-        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/o1/managerSiteBookings/A1B2C3D4-0000-4000-8000-000000000001", doc, "u1", SyncWriteTrigger.USER_ACTION))
-        assertFalse(w.createDocumentAllowed("organizations/o1/managerSiteBookings/x"))
+        val manager = createDocumentOf(MANAGER_SITE_CREATE_ANSWER)
+        assertTrue(w.createDocumentAllowed("organizations/o1/managerSiteBookings/M-1"))
+        assertEquals(WriteResult.Saved, w.createDocument("organizations/o1/managerSiteBookings/M-1", manager, "u1", SyncWriteTrigger.USER_ACTION))
+        val (path, written, merge) = sink.sets.single()
+        assertEquals("organizations/o1/managerSiteBookings/M-1", path)
+        assertFalse(merge)
+        assertEquals(
+            mapOf(
+                "id" to "M-1", "organizationId" to "org", "userId" to "u1", "date" to "TIMESTAMP(1765670400000)",
+                "createdAt" to "TIMESTAMP(1765600000000)", "timeSlot" to "FULL_DAY", "locationType" to "project",
+                "isBreakRemoved" to false, "locationId" to "job-1", "otMultiplierOverride" to 2L, "jobCollection" to "projects",
+            ) + metadata,
+            written,
+        )
+    }
+
+    /** A labour booking's document is never written as a manager schedule booking, nor the other way round. */
+    @Test fun aManagerAndALabourDocumentNeverSwapCollections() = runTest {
+        val sink = FakeSink()
+        val w = writer(sink)
+        val manager = createDocumentOf(MANAGER_SITE_CREATE_ANSWER)
+        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/o1/managerSiteBookings/A1B2C3D4-0000-4000-8000-000000000001", booking, "u1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/o1/bookings/M-1", manager, "u1", SyncWriteTrigger.USER_ACTION))
         assertTrue(sink.written.isEmpty())
     }
 

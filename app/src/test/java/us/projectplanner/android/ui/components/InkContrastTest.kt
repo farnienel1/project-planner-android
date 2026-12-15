@@ -257,6 +257,24 @@ class InkContrastTest {
         assertTrue(fadedWithRow < 4.5)
     }
 
+    /**
+     * The booking save's orange double-booking rows (S4): the detail words ([PPInk.textFor] of the orange) on the orange
+     * tint, and Replace's words chosen (the dark ink on the orange fill), reach 4.5:1 in both modes. iOS draws the
+     * orange itself as the words, 3.0:1 on the tint in light mode (known issue #23).
+     */
+    @Test fun clashRowWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val dark = mode == ThemeChoice.Dark
+            val tone = if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight
+            val tint = if (dark) LeaveTones.OrangeTintDark else LeaveTones.OrangeTintLight
+            val onTint = contrast(PPInk.textFor(tone), tint)
+            assertTrue("clash detail on its tint in $mode: ${"%.2f".format(onTint)}:1 < 4.5:1", onTint >= 4.5)
+            val onFill = contrast(PPInk.OnAmberFill, tone)
+            assertTrue("Replace chosen in $mode: ${"%.2f".format(onFill)}:1 < 4.5:1", onFill >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertTrue(contrast(LeaveTones.OrangeLight, LeaveTones.OrangeTintLight) < 4.5) }
+    }
+
     /** People's role badges keep iOS's light tints in both modes, so their words are fixed light text colours. */
     @Test fun peopleBadgesReachFourAndAHalfToOne() {
         val badges = listOf(

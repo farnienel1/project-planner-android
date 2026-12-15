@@ -11,7 +11,7 @@ import us.projectplanner.android.rulebook.CreateDocumentBuilder
 
 /*
  * Create builder answers for the writer's JVM tests. Each one is the `expected` answer of a `ruleCalls` entry of
- * core/rulebook/src/androidTest/assets/CrossPlatformContract.json (rulebook 1.123.0), copied byte for byte. Web
+ * core/rulebook/src/androidTest/assets/CrossPlatformContract.json (rulebook 1.123.0; the manager schedule answer 1.124.0), copied byte for byte. Web
  * generates those answers with node from lib/canonical and its test "the packed script reproduces every direct rule
  * call" runs each one through the packed canonical-business.js, so they are the 1.123.0 pack's real answers; on the
  * emulator `RuleCallsContractTest` runs the same entries through the app's own engine.
@@ -33,12 +33,17 @@ internal const val LEAVE_PENDING_CREATE_ANSWER =
 internal const val LEAVE_APPROVED_CREATE_ANSWER =
     """{"ok":true,"documentId":"H-2","set":{"id":"H-2","organizationId":"org-1","userId":"U-1","operativeId":null,"startDate":1783292400000,"endDate":1783292400000,"status":"approved","timeSlot":"AM","approvedByUserId":"U-1","cancellationRequestedAt":null,"cancellationRequestedByUserId":null,"decisionNote":null},"timestampFields":["startDate","endDate"],"serverTimeFields":["createdAt","updatedAt","approvedAt"],"withWriteMetadata":true}"""
 
+/** `managerSiteBookingCreateDocument`, "project full day with a rate" (rulebook 1.124.0, web P52). */
+internal const val MANAGER_SITE_CREATE_ANSWER =
+    """{"ok":true,"documentId":"M-1","set":{"id":"M-1","organizationId":"org","userId":"u1","date":1765670400000,"createdAt":1765600000000,"timeSlot":"FULL_DAY","locationType":"project","isBreakRemoved":false,"locationId":"job-1","otMultiplierOverride":2,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}"""
+
 /** The builder each answer above came from. */
 private val BUILDERS = mapOf(
     BOOKING_CREATE_ANSWER to CreateDocumentBuilder.BOOKING,
     SUBCONTRACTOR_CREATE_ANSWER to CreateDocumentBuilder.SUBCONTRACTOR_BOOKING,
     LEAVE_PENDING_CREATE_ANSWER to CreateDocumentBuilder.HOLIDAY_REQUEST,
     LEAVE_APPROVED_CREATE_ANSWER to CreateDocumentBuilder.HOLIDAY_REQUEST,
+    MANAGER_SITE_CREATE_ANSWER to CreateDocumentBuilder.MANAGER_SITE_BOOKING,
 )
 
 /** One of the answers above as the rulebook module reads it (`CreateDocumentAnswer.Ok`), with the builder that made it. */

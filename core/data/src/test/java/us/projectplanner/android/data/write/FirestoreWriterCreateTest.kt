@@ -33,15 +33,20 @@ class FirestoreWriterCreateTest {
         assertNull(CreateGuard.organizationCollection("organizations/o1/bookings"))
     }
 
-    /** Rulebook 1.123.0 (web P51): three collections are created only from a create builder's document; P52 still waits. */
+    /**
+     * Rulebook 1.123.0 (web P51) and 1.124.0 (web P52, #203 L1): the four booking and leave collections are created only
+     * from a create builder's document, never by a plain set.
+     */
     @Test fun theGuardAllowsACreateDocumentOnlyWhereTheRulebookHasABuilder() {
-        for (c in listOf("bookings", "subcontractorBookings", "holidayBookings")) {
+        for (c in listOf("bookings", "subcontractorBookings", "holidayBookings", "managerSiteBookings")) {
             assertTrue(c, CreateGuard.App.allowsCreateDocument("organizations/o1/$c/n1"))
             assertFalse(c, writer(FakeSink()).createAllowed("organizations/o1/$c/n1"))
             assertTrue(c, writer(FakeSink()).createDocumentAllowed("organizations/o1/$c/n1"))
         }
-        assertFalse(CreateGuard.App.allowsCreateDocument("organizations/o1/managerSiteBookings/n1"))
         assertTrue(CreateGuard.App.allowsCreateDocument("organizations/o1/notifications/n1"))
+        // Each builder has exactly one collection, and every guarded collection has a builder.
+        assertEquals(CreateGuard.CREATED_THROUGH_CREATE_DOCUMENT, CreateDocumentFields.BUILDER_COLLECTIONS.values.toSet())
+        assertEquals(4, CreateDocumentFields.BUILDER_COLLECTIONS.size)
     }
 
     @Test fun aGuardedCreateWritesNothing() = runTest {

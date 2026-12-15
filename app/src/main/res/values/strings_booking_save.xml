@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A booking save (S4): the iPhone's words for "Check these days" double-booking rows, the "remove them" blocks, the
+     outcome alert and the "Booking Confirmed" sheet (iOS BookingConflictRowsView, ScheduleOverlapWarningViews,
+     MultiPersonBookingBlocksView, ScheduleBookingSaveOutcome, BookingConfirmationView). The heading, the leave rows'
+     labels, Replace's words and the blocks' message are the rulebook's. The double-booking row words are web proposal
+     P186 and the outcome words P187: until web has them, these are the iPhone's literals. The sheet's title, Cancel,
+     Book, the legend and the confirmed / dropped suffixes are the leave_gate_* strings (strings_booking_edit.xml). -->
+<resources>
+    <!-- iOS: (["Already booked"] + lines).joined(separator: " · ") -->
+    <string name="booking_save_already_booked">Already booked</string>
+    <!-- iOS: "\(scheduleLabel) · \(jobNumber siteName)", or "Another job" when the job is not loaded. -->
+    <string name="booking_save_clash_line">%1$s · %2$s</string>
+    <string name="booking_save_another_job">Another job</string>
+    <string name="booking_save_detail_join">%1$s · %2$s</string>
+    <!-- iOS Book labour, a manager schedule clash. -->
+    <string name="booking_save_overlaps_another">Already booked · overlaps another booking that day</string>
+    <!-- iOS: "\(BOOKING_REPLACE_HELP): \(dayLabel) for \(personName)" -->
+    <string name="booking_save_replace_a11y">%1$s: %2$s for %3$s</string>
+
+    <!-- iOS MultiPersonBookingBlocksView: "\(name) · \(days)". -->
+    <string name="booking_save_block_title">%1$s · %2$s</string>
+    <string name="booking_save_block_days_join">%1$s, %2$s</string>
+
+    <!-- iOS ScheduleBookingSaveAlert.title -->
+    <string name="booking_save_outcome_confirmed">Booking confirmed</string>
+    <string name="booking_save_outcome_pending">Booking saved — Pending sync</string>
+    <string name="booking_save_outcome_problem">Some bookings not saved</string>
+    <string name="booking_save_outcome_not_saved">Booking not saved</string>
+    <string name="booking_save_outcome_nothing">Nothing to save</string>
+    <!-- iOS ScheduleBookingSaveOutcome messages -->
+    <string name="booking_save_nothing_message">Nothing new to save. These people are already booked at these times.</string>
+    <string name="booking_save_all_dropped_message">Nothing booked. Every clashing day was dropped.</string>
+    <string name="booking_save_not_saved_fallback">This booking could not be saved.</string>
+
+    <!-- iOS BookingConfirmationView -->
+    <string name="booking_save_confirmed_title">Booking Confirmed</string>
+    <string name="booking_save_confirmed_message">Operatives have been successfully booked.</string>
+    <string name="booking_save_done">Done</string>
+</resources>

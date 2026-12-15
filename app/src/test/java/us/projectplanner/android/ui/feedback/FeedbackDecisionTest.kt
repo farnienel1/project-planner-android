@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClashApprovalResult
@@ -201,5 +202,15 @@ class FeedbackDecisionTest {
             LeaveRequestResult.Failed("x"),
             LeaveRequestResult.PartlySent(selfBooked = false, pendingSync = false, savedDayKeys = setOf("2026-12-14"), problem = LeaveRequestResult.Failed("x")),
         ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.leave(it)) }
+    }
+
+    @Test fun aBookingSavePlaysOneEventFromItsOwnOutcome() {
+        assertEquals(FeedbackEvent.BOOKING_SAVED, FeedbackDecision.bookingSave(BookingSaveOutcome.Confirmed))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.bookingSave(BookingSaveOutcome.PendingSync(null)))
+        listOf(
+            BookingSaveOutcome.SavedWithProblem("x"), BookingSaveOutcome.NotSaved(null), BookingSaveOutcome.OnlineOnly("x"),
+            BookingSaveOutcome.RulesUnavailable,
+        ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(it)) }
+        assertNull(FeedbackDecision.bookingSave(BookingSaveOutcome.NothingToSave(everyDayDropped = true)))
     }
 }

@@ -95,7 +95,7 @@ class FirestorePersonTimesheetReads(
  * The warning itself is [BookingEditor.deleteWarning] (`bookingDeleteSignedTimesheetWarning` for the booking's day).
  * A firm's booking is never checked (iOS and web warn only for labour and manager schedule bookings).
  */
-class SignedTimesheetSheets(private val engine: RulebookEngine, private val reads: PersonTimesheetReads) {
+class SignedTimesheetSheets(private val engine: RulebookEngine, private val reads: PersonTimesheetReads) : BookedPersonSheets {
     /**
      * The sheets for [booking]'s person. Empty when there is nothing to check (a firm's booking, no stored person);
      * null when the engine had no answer (no warning is shown then, as on iOS when its read gives nothing).
@@ -104,7 +104,7 @@ class SignedTimesheetSheets(private val engine: RulebookEngine, private val read
      * @param operatives the `operatives` rows (`parseOperativeDocument`).
      * @param timeZone the organisation's IANA zone, never the phone's.
      */
-    suspend fun sheets(
+    override suspend fun sheets(
         organizationId: String,
         booking: EditableBooking,
         users: List<JsonObject>,

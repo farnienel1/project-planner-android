@@ -24,13 +24,14 @@ import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
+import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
 
 /**
  * Booking items replayed with the real packed rulebook (RULEBOOK §2 "Offline delete", "Offline Replace", "Not
  * synced") and a stand-in for Firestore that runs transactions in memory: no Firestore, so it runs in CI's emulator
  * job. Every expected value was checked with node against canonical-business.js. The app's [CreateGuard] is on: a new
  * labour booking is written only as the rulebook's `bookingCreateDocument` gives it (rulebook 1.123.0, known issue #49
- * closed for creates); a manager schedule booking's create waits for web P52.
+ * closed for creates); a manager schedule booking only as `managerSiteBookingCreateDocument` gives it (1.124.0, web P52).
  */
 @RunWith(AndroidJUnit4::class)
 class BookingReplayEngineTest {
@@ -92,14 +93,24 @@ class BookingReplayEngineTest {
     private val dayMs = 1795478400000L
 
     /** A queued create of a new labour booking, as the real `bookingCreateDocument` builds it. */
-    private suspend fun created(documentId: String, slot: String = "FULL DAY", collection: String = "bookings"): BookingSavePayload {
+    private suspend fun created(documentId: String, slot: String = "FULL DAY"): BookingSavePayload {
         val input = JsonObject(mapOf(
             "id" to JsonPrimitive(documentId), "operativeId" to JsonPrimitive("OP-1"), "projectId" to JsonPrimitive("Job-1"),
             "dateMs" to JsonPrimitive(dayMs), "timeSlot" to JsonPrimitive(slot), "status" to JsonPrimitive("Confirmed"),
             "bookedBy" to JsonPrimitive("Booker"), "createdAtMs" to JsonPrimitive(now),
         ))
         val doc = (engine.bookingCreateDocument(input) as CreateDocumentAnswer.Ok).document
-        return BookingSavePayload.create(collection, doc, zone, SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = slot))
+        return checkNotNull(BookingSavePayload.create("o1", "bookings", doc, zone, SyncSummaryBooking(dayKey = "2026-11-24", timeSlot = slot)))
+    }
+
+    /** A new manager schedule booking, as the real `managerSiteBookingCreateDocument` builds it (1.124.0, web P52). */
+    private suspend fun managerDocument(documentId: String): us.projectplanner.android.rulebook.CreateDocument {
+        val input = JsonObject(mapOf(
+            "id" to JsonPrimitive(documentId), "organizationId" to JsonPrimitive("o1"), "userId" to JsonPrimitive("U-1"),
+            "dateMs" to JsonPrimitive(dayMs), "createdAtMs" to JsonPrimitive(now), "timeSlot" to JsonPrimitive("FULL DAY"),
+            "locationType" to JsonPrimitive("office"),
+        ))
+        return (engine.managerSiteBookingCreateDocument(input) as CreateDocumentAnswer.Ok).document
     }
 
     private fun saveEntry(payload: BookingSavePayload, id: String) = entry(
@@ -202,13 +213,28 @@ class BookingReplayEngineTest {
         assertTrue(store.entries.value.isEmpty())
     }
 
-    /** A new manager schedule booking is never written until web P52: kept, not counted as a try. */
-    @Test fun aNewManagerScheduleBookingWaitsForP52() = runTest {
-        store.enqueueBookingSave(saveEntry(created("n1", collection = "managerSiteBookings"), "c1"))
-        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
-        assertTrue(sink.updates.isEmpty())
-        assertTrue(sink.sets.isEmpty())
-        assertEquals(0, store.entries.value.single().attemptCount)
+    /**
+     * Since 1.124.0 (web P52) a new manager schedule booking is written as `managerSiteBookingCreateDocument` gives it:
+     * through `createDocument`, its `date` a Timestamp, into `managerSiteBookings` only.
+     */
+    @Test fun aNewManagerScheduleBookingIsWrittenWithTimestamps() = runTest {
+        val payload = checkNotNull(BookingSavePayload.create("o1", "managerSiteBookings", managerDocument("n1"), zone))
+        store.enqueueBookingSave(saveEntry(payload, "c1"))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields) = sink.sets.single()
+        assertEquals("organizations/o1/managerSiteBookings/n1", path)
+        assertEquals("TIMESTAMP($dayMs)", fields["date"])
+        assertEquals("TIMESTAMP($now)", fields["createdAt"])
+        assertEquals("android", fields["updatedFrom"])
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** A labour booking's document is never queued into `managerSiteBookings` (#203 L3): there is nothing to queue. */
+    @Test fun aLabourDocumentIsNeverQueuedAsAManagerScheduleBooking() = runTest {
+        val labour = created("n1")
+        val doc = checkNotNull(labour.createDocument())
+        assertEquals(null, BookingSavePayload.create("o1", "managerSiteBookings", doc, zone))
+        assertEquals(null, BookingSavePayload.create("o1", "bookings", managerDocument("n2"), zone))
     }
 
     // MARK: - Replace

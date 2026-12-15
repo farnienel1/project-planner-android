@@ -395,7 +395,7 @@ class BookingWriteRulesEmulatorTest {
         val outbox = store()
         val fingerprint = engine.bookingDeleteFingerprint(JsonObject(editable(manager, old).stored + ("collection" to JsonPrimitive("bookings"))), zone)!!
         val payload = BookingReplacePayload(
-            BookingSavePayload.create(BookingCollection.LABOUR, createDocumentFor(manager, newId), zone),
+            checkNotNull(BookingSavePayload.create(r.org, BookingCollection.LABOUR, createDocumentFor(manager, newId), zone)),
             listOf(ReplacedBookingPayload(BookingCollection.LABOUR, old, fingerprint)),
         )
         val entry = OutboxEntry(

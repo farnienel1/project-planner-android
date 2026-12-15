@@ -161,6 +161,14 @@ interface LeaveRequestNotices {
     fun settled(entityId: String, organizationId: String, confirmed: Boolean)
 }
 
+/**
+ * Where a booking save hands its "You've Been Booked" notices ([BookingLeaveNotices.bookingCreated]; a fake in tests).
+ * [BookingSaver] calls it once per save, with every kept labour booking grouped per person.
+ */
+fun interface BookingCreatedNotices {
+    suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport
+}
+
 /** An organisation's people for the recipient rules (parsed users), or null when they could not be read. */
 fun interface NoticeRosterSource {
     suspend fun roster(organizationId: String): List<JsonObject>?
@@ -224,7 +232,7 @@ class BookingLeaveNotices(
      */
     private val signedInUid: () -> String?,
     private val nowMs: () -> Long = System::currentTimeMillis,
-) : OutboxFollowUps, LeaveRequestNotices {
+) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices {
 
     // MARK: - Bookings
 
@@ -234,7 +242,7 @@ class BookingLeaveNotices(
      * nobody), every day booked under that id in the row (`bookingCreatedNotice`, P55). Two booked ids that are one
      * account give two rows, as on iOS: the rulebook has no rule that joins them yet (a web proposal).
      */
-    suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport {
+    override suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport {
         if (save.people.isEmpty()) return NoticeReport()
         val bookedBy = engine.bookingBookedByText(save.booker) ?: return NoticeReport(rulesUnavailable = true)
         var report = NoticeReport()

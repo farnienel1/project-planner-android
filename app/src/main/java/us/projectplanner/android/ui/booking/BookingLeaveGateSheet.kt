@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.booking
 
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,7 +115,12 @@ internal object LeaveTones {
     val PurpleTintDark = Color(0xFF2E224A)
     val OrangeLight = Color(0xFFD97706)
     val OrangeDark = Color(0xFFFBB45E)
+    val OrangeTintLight = Color(0xFFFFF7ED)
+    val OrangeTintDark = Color(0xFF452E14)
     val ConfirmBlue: Color get() = PPColor.Brand
+
+    /** iOS `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark): the "Check these days" sheet's page. */
+    val Canvas: Color get() = ppDynamic(Color(0xFFF7F8FA), Color(0xFF12141A))
 
     /**
      * Pending leave is shown softer until it is answered (iOS fades the whole row to 0.8). Here only the tint, border,

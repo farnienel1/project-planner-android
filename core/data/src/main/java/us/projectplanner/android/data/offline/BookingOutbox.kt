@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.CreateDocumentFields
 import us.projectplanner.android.rulebook.CreateDocument
 
 /*
@@ -44,8 +45,9 @@ data class SyncSummaryBooking(
  * @property collection `bookings` or `managerSiteBookings`.
  * @property documentId the stored document id (a create's new id, made by the screen that queued it).
  * @property isCreate true for a new booking: replayed whole through
- *   [us.projectplanner.android.data.write.FirestoreWriter.createDocument], never a merge (a manager schedule booking
- *   waits for web P52, [us.projectplanner.android.data.write.CreateGuard]); false for an edit, replayed as a partial
+ *   [us.projectplanner.android.data.write.FirestoreWriter.createDocument], never a merge (a labour booking's
+ *   `bookingCreateDocument`, a manager schedule booking's `managerSiteBookingCreateDocument` since 1.124.0, web P52);
+ *   false for an edit, replayed as a partial
  *   update.
  * @property set a create's whole document (`bookingCreateDocument` `set`), or an edit's changed fields
  *   (`bookingUpdateWriteFields` `set`).
@@ -84,19 +86,34 @@ data class BookingSavePayload(
         builder?.let { CreateDocument(it, documentId, set, timestampFields, serverTimeFields, withWriteMetadata) }
 
     companion object {
-        /** A queued create of [document] (a `bookingCreateDocument` answer) in [collection], taken in [timeZone]. */
-        fun create(collection: String, document: CreateDocument, timeZone: String, summary: SyncSummaryBooking? = null) = BookingSavePayload(
-            collection = collection,
-            documentId = document.documentId,
-            isCreate = true,
-            set = document.set,
-            serverTimeFields = document.serverTimeFields,
-            timeZone = timeZone,
-            summary = summary,
-            timestampFields = document.timestampFields,
-            withWriteMetadata = document.withWriteMetadata,
-            builder = document.builder,
-        )
+        /**
+         * A queued create of [document] (a `bookingCreateDocument` or `managerSiteBookingCreateDocument` answer) in
+         * [collection] of [organizationId], taken in [timeZone]. Null, nothing to queue, when the writer would never
+         * write it there ([CreateDocumentFields.problem]: another builder's collection, an id mismatch, a Timestamp field
+         * that is not a number, a dotted key; plan 1.123.0 #203 L3): queued, it would only fail at the replay.
+         */
+        fun create(
+            organizationId: String,
+            collection: String,
+            document: CreateDocument,
+            timeZone: String,
+            summary: SyncSummaryBooking? = null,
+        ): BookingSavePayload? {
+            val path = "organizations/${organizationId.trim()}/$collection/${document.documentId}"
+            if (CreateDocumentFields.problem(document, path) != null) return null
+            return BookingSavePayload(
+                collection = collection,
+                documentId = document.documentId,
+                isCreate = true,
+                set = document.set,
+                serverTimeFields = document.serverTimeFields,
+                timeZone = timeZone,
+                summary = summary,
+                timestampFields = document.timestampFields,
+                withWriteMetadata = document.withWriteMetadata,
+                builder = document.builder,
+            )
+        }
     }
 }
 
@@ -176,14 +193,20 @@ data class DocumentCreatePayload(
         builder?.let { CreateDocument(it, documentId, set, timestampFields, serverTimeFields, withMetadata) }
 
     companion object {
-        /** A queued create of [document] (a `holidayRequestCreateDocument` answer) at [documentPath]. */
-        fun of(documentPath: String, document: CreateDocument) = DocumentCreatePayload(
-            documentPath = documentPath,
-            set = document.set,
-            withMetadata = document.withWriteMetadata,
-            serverTimeFields = document.serverTimeFields,
-            timestampFields = document.timestampFields,
-            builder = document.builder,
-        )
+        /**
+         * A queued create of [document] (a `holidayRequestCreateDocument` answer) at [documentPath]. Null, nothing to
+         * queue, when the writer would never write it there ([CreateDocumentFields.problem]; plan 1.123.0 #203 L3).
+         */
+        fun of(documentPath: String, document: CreateDocument): DocumentCreatePayload? {
+            if (CreateDocumentFields.problem(document, documentPath) != null) return null
+            return DocumentCreatePayload(
+                documentPath = documentPath,
+                set = document.set,
+                withMetadata = document.withWriteMetadata,
+                serverTimeFields = document.serverTimeFields,
+                timestampFields = document.timestampFields,
+                builder = document.builder,
+            )
+        }
     }
 }

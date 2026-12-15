@@ -212,8 +212,8 @@ sealed interface WriteResult {
  *   never a plain create ([CreateGuard.App]);
  * - [createDocument] writes a new document a rulebook create builder gave whole (RULEBOOK §1 "Create documents",
  *   1.123.0): its `timestampFields` as Timestamps, its `serverTimeFields` as the server time, the write metadata when
- *   it says so ([CreateDocumentFields]). The only way a labour or subcontractor booking or a leave request is created
- *   (known issue #49 closed for those three; manager schedule bookings wait on web P52);
+ *   it says so ([CreateDocumentFields]). The only way a labour, subcontractor or manager schedule booking or a leave request is created
+ *   (known issue #49 closed for those creates; manager schedule bookings since 1.124.0, web P52);
  * - [batch] writes several documents all or nothing (sets, updates and deletes), with the same wait, Pending sync and
  *   refusal reading as a single write (wave 4: clash approvals, un-approve, dismissals, the catalogue).
  */
@@ -323,7 +323,7 @@ class FirestoreWriter(
      * Writes a NEW document at [path] whole: a plain `set`, never a merge (RULEBOOK §2: a create always writes a new
      * document id). [path] holds the new id the caller made. Refused with [WriteResult.NotAllowed], nothing written,
      * when [createGuard] does not allow the path: every new booking and leave request, which are created only through
-     * [createDocument] (manager schedule bookings not at all until web P52)
+     * [createDocument] (manager schedule bookings too since 1.124.0, web P52)
      * ([CreateGuard.App]). [setMerge] and [setDocument] pass the same guard (a set can create a document).
      *
      * The parameters are [setMerge]'s. [onSending] is called just after the sink took the write (no suspension point
@@ -356,10 +356,10 @@ class FirestoreWriter(
      * `timestampFields` number as [WriteSink.timestamp], each `serverTimeFields` key as the server time, and
      * `writeMetadataFields(uid, 'android')` with the server `updatedAt` only when `withWriteMetadata`.
      *
-     * [WriteResult.NotAllowed], nothing written: [CreateGuard.allowsCreateDocument] refuses [path] (manager schedule
-     * bookings until web P52), the trigger may not write, or the document is a caller's mistake (its id is not [path]'s
-     * last part or its `id` field, a server-time field is also in `set`, a dotted key). [WriteResult.RulesUnavailable],
-     * nothing written: no rulebook answer, or a Timestamp field that is neither a number nor null.
+     * [WriteResult.NotAllowed], nothing written: [CreateGuard.allowsCreateDocument] refuses [path] (a guard that holds a
+     * collection back; the app's own holds none since 1.124.0, web P52), the trigger may not write, or the document is
+     * a caller's mistake (its id is not [path]'s last part or its `id` field, a server-time field is also in `set`, a
+     * dotted key). [WriteResult.RulesUnavailable], nothing written: no rulebook answer, or a Timestamp field that is neither a number nor null.
      *
      * The other parameters are [create]'s.
      */
@@ -389,7 +389,7 @@ class FirestoreWriter(
 
     /**
      * True when a create builder's document may be written at [path] ([CreateGuard.allowsCreateDocument]). A caller
-     * that got [WriteResult.NotAllowed] from [createDocument] asks this to tell "waits for an app update" (web P52) from
+     * that got [WriteResult.NotAllowed] from [createDocument] asks this to tell "waits for an app update" (a guard that holds the collection back) from
      * a refused trigger or a caller's mistake.
      */
     fun createDocumentAllowed(path: String): Boolean = createGuard.allowsCreateDocument(path)

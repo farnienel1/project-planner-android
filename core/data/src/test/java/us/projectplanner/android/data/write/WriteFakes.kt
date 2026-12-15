@@ -92,7 +92,18 @@ internal class FakeSink : WriteSink {
     var transactionRuns = 0
     /** Runs before each transaction with its number (1 for the first): another device's change in between. */
     var beforeTransaction: ((Int) -> Unit)? = null
+    /** When true, a transaction's answer is held in [heldTransaction] until the test runs it (a server that is slow). */
+    var holdTransactions = false
+    var heldTransaction: (() -> Unit)? = null
     override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
+        if (holdTransactions) {
+            heldTransaction = { runTransactionNow(body, onComplete) }
+            return
+        }
+        runTransactionNow(body, onComplete)
+    }
+
+    private fun runTransactionNow(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {
         transactionRuns++
         beforeTransaction?.invoke(transactionRuns)
         val staged = mutableListOf<Pair<String, Map<String, Any?>?>>()

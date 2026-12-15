@@ -40,6 +40,15 @@ class BookingReplayTest {
 
     private val allowAll = CreateGuard { true }
 
+    /**
+     * A guard that holds new manager schedule bookings back, as the app's own did until rulebook 1.124.0 (web P52). The
+     * "waits for an app update" path still exists for any guard that holds a collection; these tests keep it covered.
+     */
+    private val holdingManagerBookings = object : CreateGuard {
+        override fun allows(path: String) = CreateGuard.App.allows(path)
+        override fun allowsCreateDocument(path: String) = CreateGuard.organizationCollection(path) != "managerSiteBookings"
+    }
+
     // MARK: - Delete
 
     @Test fun anUnchangedBookingIsDeletedWithItsTombstoneInOneTransaction() = runTest {
@@ -187,17 +196,61 @@ class BookingReplayTest {
         assertEquals("missing", record.reason)
     }
 
-    /**
-     * Until web P52 a new manager schedule booking is never written (CreateGuard): it stays queued and is not counted as
-     * a try.
-     */
-    @Test fun aQueuedManagerScheduleCreateWaitsForP52AndIsNotCounted() = runTest {
+    /** A create a guard holds back (as manager schedule bookings were until web P52) stays queued, not counted as a try. */
+    @Test fun aQueuedCreateTheGuardHoldsWaitsAndIsNotCounted() = runTest {
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, collection = "managerSiteBookings")))
-        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertEquals(ReplayReport(0, 1, 0), replayer(holdingManagerBookings).replay("u1"))
         assertTrue(sink.written.isEmpty())
         val kept = store.entries.value.single()
         assertEquals(0, kept.attemptCount)
         assertEquals(BookingReplay.WAITS_FOR_UPDATE, kept.lastError)
+    }
+
+    /**
+     * Rulebook 1.124.0 (web P52, #203 L1): a queued manager schedule booking create from `managerSiteBookingCreateDocument`
+     * goes out under the app's own guard, written whole with its `date` and `createdAt` as Timestamps.
+     */
+    @Test fun aQueuedManagerScheduleCreateIsWrittenUnderTheAppsGuard() = runTest {
+        val payload = savePayload(
+            documentId = "M-1", isCreate = true, collection = "managerSiteBookings", builder = "managerSiteBookingCreateDocument",
+            set = mapOf("timeSlot" to "FULL_DAY", "locationType" to "office"),
+            timestamps = mapOf("date" to 1_765_670_400_000L, "createdAt" to 1_765_600_000_000L),
+        )
+        store.enqueueBookingSave(saveEntry(payload))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("organizations/o1/managerSiteBookings/M-1", path)
+        assertFalse(merge)
+        assertEquals("TIMESTAMP(1765670400000)", fields["date"])
+        assertEquals("TIMESTAMP(1765600000000)", fields["createdAt"])
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /**
+     * #203 L4: an edit of `date` joined into a queued create is replayed with the create: one whole document, the new
+     * `date` as a Timestamp (never the edit's bare number).
+     */
+    @Test fun anEditWithADateJoinedIntoAQueuedCreateIsWrittenAsATimestamp() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(
+            documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L, "createdAt" to 1_765_700_000_000L),
+        )))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1").copy(set = JsonObject(mapOf("date" to JsonPrimitive(1_797_292_800_000L))))))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(1, sink.written.size)
+        val (path, fields, _) = sink.sets.single()
+        assertEquals("organizations/o1/bookings/n1", path)
+        assertEquals("TIMESTAMP(1797292800000)", fields["date"])
+        assertEquals("TIMESTAMP(1765700000000)", fields["createdAt"])
+    }
+
+    /** A labour booking's document queued into `managerSiteBookings` is never written there: a failed try. */
+    @Test fun aLabourDocumentInTheManagerCollectionIsNotWritten() = runTest {
+        val wrong = savePayload(documentId = "n1", isCreate = true, collection = "managerSiteBookings", timestamps = mapOf("date" to 1_797_206_400_000L))
+        store.enqueueBookingSave(saveEntry(wrong))
+        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertTrue(sink.sets.isEmpty())
+        assertEquals(1, store.entries.value.single().attemptCount)
+        assertEquals(OutboxReplayer.UNREADABLE, store.entries.value.single().lastError)
     }
 
     /**
@@ -328,7 +381,7 @@ class BookingReplayTest {
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, collection = "managerSiteBookings"), id = "c1", createdAtMs = 1L))
         // A dotted field never joins a create, so the edit is its own entry.
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "N1", set = mapOf("notes.x" to "b"), collection = "managerSiteBookings"), id = "e1", createdAtMs = 2L))
-        assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer().replay("u1"))
+        assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer(holdingManagerBookings).replay("u1"))
         assertTrue(sink.written.isEmpty())
         assertEquals(listOf("c1", "e1"), store.entries.value.map { it.id })
         val edit = store.entries.value.last()
@@ -338,11 +391,11 @@ class BookingReplayTest {
 
     @Test fun anEditOfAHeldReplacesNewBookingWaitsBehindIt() = runTest {
         sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
-        // A Replace whose new booking is a manager schedule booking is held until web P52.
+        // A Replace whose new booking the guard holds back (a manager schedule booking, as until web P52).
         store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1", createdAtMs = 1L, collection = "managerSiteBookings"))
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("notes.x" to "b"), collection = "managerSiteBookings"), id = "e1", createdAtMs = 2L))
         assertEquals(listOf("r1", "e1"), store.entries.value.map { it.id })
-        assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer().replay("u1"))
+        assertEquals(ReplayReport(0, 1, 0, waiting = 1), replayer(holdingManagerBookings).replay("u1"))
         assertTrue(sink.written.isEmpty())
         assertTrue(sink.committed.isEmpty())
         assertNull(store.entries.value.last().lastError)
@@ -396,10 +449,10 @@ class BookingReplayTest {
 
     // MARK: - Replace
 
-    @Test fun aReplaceWaitsForP52WhenItCreatesAManagerScheduleBooking() = runTest {
+    @Test fun aReplaceWaitsWhenTheGuardHoldsItsNewBooking() = runTest {
         sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
         store.enqueueBookingReplace(replaceEntry(collection = "managerSiteBookings"))
-        assertEquals(ReplayReport(0, 1, 0), replayer().replay("u1"))
+        assertEquals(ReplayReport(0, 1, 0), replayer(holdingManagerBookings).replay("u1"))
         assertTrue(sink.committed.isEmpty())
         assertTrue("organizations/o1/bookings/old1" in sink.docs)
         assertEquals(BookingReplay.WAITS_FOR_UPDATE, store.entries.value.single().lastError)

@@ -72,7 +72,8 @@ object FirestoreValues {
 
 /**
  * The one converter from a create builder's answer ([CreateDocument]: `bookingCreateDocument`,
- * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, RULEBOOK §1 "Create documents") to the field
+ * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, `managerSiteBookingCreateDocument`, RULEBOOK
+ * §1 "Create documents") to the field
  * map of one whole-document Firestore `set`. Used by [FirestoreWriter.createDocument], [TransactionWriter.createDocument]
  * and [BatchWrite.CreateDocument]. Plain conversion, no business rule: which fields are Timestamps or the server time,
  * and whether metadata is added, are the rulebook's answer.
@@ -92,12 +93,14 @@ object CreateDocumentFields {
      * Which collection each create builder's document may be written into (`organizations/{orgId}/{collection}/{id}`).
      * A safety catch, not a business rule: it decides nothing about the data, it only keeps a document out of a
      * collection whose builder did not make it (a labour booking is never written as a leave request). The collections
-     * are where RULEBOOK §1 "Create documents" (labour booking, subcontractor booking, leave request) and §2 store them.
+     * are where RULEBOOK §1 "Create documents" (labour booking, subcontractor booking, leave request, manager schedule
+     * booking) and §2 store them.
      */
     val BUILDER_COLLECTIONS: Map<String, String> = mapOf(
         CreateDocumentBuilder.BOOKING to "bookings",
         CreateDocumentBuilder.SUBCONTRACTOR_BOOKING to "subcontractorBookings",
         CreateDocumentBuilder.HOLIDAY_REQUEST to "holidayBookings",
+        CreateDocumentBuilder.MANAGER_SITE_BOOKING to "managerSiteBookings",
     )
 
     /**
