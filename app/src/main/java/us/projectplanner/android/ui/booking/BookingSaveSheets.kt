@@ -144,7 +144,12 @@ fun CheckDaysSheet(
 ) {
     if (LocalAppLockCovering.current) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = state, modifier = Modifier.testTag("checkDays.sheet")) {
+    ModalBottomSheet(
+        onDismissRequest = onCancel,
+        sheetState = state,
+        containerColor = LeaveTones.Canvas,
+        modifier = Modifier.testTag("checkDays.sheet"),
+    ) {
         CheckDaysContent(ui, onDecide, onBook, onCancel)
     }
 }
@@ -157,7 +162,8 @@ fun CheckDaysContent(
     onBook: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("checkDays")) {
+    // iOS `BookingConflictSheet` draws on `ProjectWorksRevampColors.canvas`, light and dark.
+    Column(Modifier.fillMaxWidth().background(LeaveTones.Canvas).padding(bottom = 16.dp).testTag("checkDays")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("checkDays.cancel")) { Text(stringResource(R.string.leave_gate_cancel)) }
             Text(
@@ -374,6 +380,8 @@ fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (St
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
+            // iOS `Color.red.opacity(0.08)` over the sheet's page (canvas), so the card stays dark in dark mode.
+            .background(LeaveTones.Canvas)
             .background(PPSystem.Red.copy(alpha = 0.08f))
             .padding(12.dp)
             .testTag("multiPersonBlocks"),
@@ -414,7 +422,12 @@ fun BookingConfirmationSheet(onClose: () -> Unit) {
     var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; onClose() } }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { false })
-    ModalBottomSheet(onDismissRequest = {}, sheetState = state, modifier = Modifier.testTag("bookingConfirmation.sheet")) {
+    ModalBottomSheet(
+        onDismissRequest = {},
+        sheetState = state,
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.testTag("bookingConfirmation.sheet"),
+    ) {
         BookingConfirmationContent(onDone = close)
     }
     LaunchedEffect(Unit) {
@@ -435,7 +448,12 @@ fun BookingConfirmationContent(onDone: () -> Unit) {
     val scale by animateFloatAsState(if (shown) 1f else 0.65f, spring, label = "tick")
     val alpha by animateFloatAsState(if (shown) 1f else 0.4f, spring, label = "tickAlpha")
     Column(
-        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp).testTag("bookingConfirmation"),
+        // iOS sheet background (`systemBackground`, elevated: white light, #1C1C1E dark).
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(top = 12.dp, bottom = 24.dp)
+            .testTag("bookingConfirmation"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
