@@ -91,6 +91,7 @@ class ScheduleBookingContentTest {
         people: List<WizardPersonUi> = emptyList(),
         blocked: ConfirmBlocked? = ConfirmBlocked.NO_DATES,
         decisions: Map<String, String> = emptyMap(),
+        chips: QuickChips = QuickChips.READY,
     ) = ScheduleBookingUi.Ready(
         jobNumber = "C1",
         siteName = "One Riverside Walk",
@@ -101,6 +102,7 @@ class ScheduleBookingContentTest {
         selectedDays = days,
         quickOptions = quick,
         quickActive = null,
+        quickChips = chips,
         selectedDaysText = when (days.size) {
             0 -> null
             1 -> "Mon 14 Dec"
@@ -150,6 +152,19 @@ class ScheduleBookingContentTest {
         on("scheduleOperative.day.2026-12-14").assertUsable().performClick()
         on("scheduleOperative.quick.next3").assertUsable().performClick()
         assertEquals(listOf("2026-12-14", "quick3"), tapped)
+    }
+
+    @Test fun theQuickChipsWaitForTheBankHolidays() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { ScheduleBookingContent(ready(chips = QuickChips.LOADING), ScheduleBookingActions(onQuick = { tapped += "quick$it" })) }
+        on("scheduleOperative.quickWaiting").assertUsable().assertTextEquals("Loading bank holidays…")
+        on("scheduleOperative.quick.next3").performClick()
+        assertEquals(emptyList<String>(), tapped)
+    }
+
+    @Test fun confirmSaysWhyItWaits() {
+        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-14"), people = listOf(maxRow), blocked = ConfirmBlocked.LOADING), ScheduleBookingActions()) }
+        rule.onNodeWithTag("scheduleOperative.checkmark").assertIsNotEnabled().assertTextEquals("Loading bookings…")
     }
 
     @Test fun customHoursAreShownButOffWithTheNote() {
