@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DecimalFormat
@@ -79,6 +80,7 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
@@ -386,14 +388,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                     .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // iOS `teamPersonRow` (HolidayView.swift:1096–1099): the initials in a fixed 38 pt circle, no line limit and
-                // no scale factor, so at the largest text they end in "…" as on the iPhone.
-                Box(Modifier.size(38.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
+                // iOS `teamPersonRow` (HolidayView.swift:1093–1099): `HStack(spacing: 11)`; the initials in
+                // `.subheadline` bold (15 pt), white, in a fixed 38 pt circle of `PPFamily.people.gradient`, no line limit
+                // and no scale factor, so at the largest text they end in "…" as on the iPhone. iOS's rounded design
+                // (SF Rounded) has no Android font with letters here (Nunito is bundled for digits only).
+                Box(Modifier.size(38.dp).clip(CircleShape).background(PPFamily.People.gradient), contentAlignment = Alignment.Center) {
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
                 }
-                Spacer(Modifier.width(12.dp))
-                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): no line limit.
-                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
+                Spacer(Modifier.width(11.dp))
+                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): `.body.weight(.semibold)` (17 pt), no line
+                // limit. iOS's trade line under it (:1105–1107) needs a rulebook answer: owner question in this PR.
+                Text(person.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
             }
         }
@@ -578,7 +583,10 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
     Row(Modifier.fillMaxWidth()) {
         // iOS team weekday names (HolidayView.swift:907–910): no line limit, no scale.
-        weekdays.forEach { Text(it, Modifier.weight(1f).testTag("leave.teamWeekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
+        // `.caption2.weight(.heavy)` (11 pt, heavy = ExtraBold). iOS draws them in `AnnualLeavePalette.ink3`; small text in
+        // Ink3 is under 4.5:1 in light mode (known issue #23, `check-no-faint-small-text.sh`), so they stay Ink2 here
+        // (owner question in the "match the iPhone" PR after #191).
+        weekdays.forEach { Text(it, Modifier.weight(1f).testTag("leave.teamWeekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp), fontWeight = FontWeight.ExtraBold, color = LeavePalette.Ink2) }
     }
     cells.chunked(7).forEach { week ->
         // iOS `AnnualLeaveDayFace` (AnnualLeaveDashboardUI.swift:282): at least 44 tall (`frame(minHeight: 44)`), growing

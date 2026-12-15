@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -249,7 +250,15 @@ internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 4
 
 /** A small tinted capsule (iOS `ManagerStatusPill`). */
 @Composable
-internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f), maxLines: Int = 1) {
+internal fun Pill(
+    text: String,
+    colour: Color,
+    modifier: Modifier = Modifier,
+    background: Color = colour.copy(alpha = 0.14f),
+    maxLines: Int = 1,
+    vertical: Dp = 3.dp,
+    shape: Shape = RoundedCornerShape(8.dp),
+) {
     // iOS `ManagerStatusPill` (ManagersView.swift:306–319) is one line (`lineLimit(1)`, :314) and truncates. The badges,
     // profile chips and expiry pill that reuse it have no line limit on iOS and pass [maxLines] = Int.MAX_VALUE.
     Text(
@@ -259,7 +268,7 @@ internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, ba
         color = PPInk.textFor(colour),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = modifier.clip(shape).background(background).padding(horizontal = 8.dp, vertical = vertical),
     )
 }
 
@@ -626,10 +635,11 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 if (segment !in this) add(segment)
             }
             // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159) at a fixed 11 pt that does not grow
-            // with the phone's text size (`.system(size: 11)`, :153), with no line limit.
+            // with the phone's text size (`.system(size: 11)`, :153), with no line limit, each 8 either side and 4 above
+            // and below (:154–155) on a `Capsule` (:156).
             IosFixedTextSize {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
-                    chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) }
+                    chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE, vertical = 4.dp, shape = CircleShape) }
                 }
             }
         }

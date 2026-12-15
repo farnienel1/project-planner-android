@@ -28,6 +28,8 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertTextsDrawnAt
 
 @RunWith(AndroidJUnit4::class)
 class TasksContentTest {
@@ -293,6 +295,10 @@ class TasksContentTest {
             rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag("tasks.row.t-late"))
             rule.onNodeWithTag("tasks.row.t-late").assertUsable().performClick()
             rule.assertTextsNotCut("tasks.row.t-late")
+            // iOS `checklistRow`: the count at a fixed 11 pt that never grows with the text size (`.system(size: 11)`,
+            // TasksDetailView.swift:812–813); the progress bar once an item is ticked (:713–724; here 1 of 2).
+            rule.assertTextsDrawnAt("tasks.row.t-late.checklist", 11.dp)
+            rule.onNodeWithTag("tasks.row.t-late.progress", useUnmergedTree = true).assertExists()
             if (condition.dark) rule.textOf("tasks.row.t-late.due").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("scope:mine", "tab:overdue", "open:t-late") }.flatten(), picked)

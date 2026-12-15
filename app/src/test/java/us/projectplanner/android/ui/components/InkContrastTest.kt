@@ -52,6 +52,7 @@ class InkContrastTest {
         "RedText" to { PPInk.RedText },
         "BlueText" to { PPInk.BlueText },
         "VioletText" to { PPInk.VioletText },
+        "IndigoText" to { PPInk.IndigoText },
     )
 
     /**
@@ -76,6 +77,7 @@ class InkContrastTest {
         "PPSystem.Red" to { PPSystem.Red },
         "PPSystem.Blue" to { PPSystem.Blue },
         "PPSystem.Purple" to { PPSystem.Purple },
+        "PPSystem.Indigo" to { PPSystem.Indigo },
         "Palette.Red" to { dyn(0xFFD3453F, 0xFFFF6B6B) },
         "Palette.Violet" to { dyn(0xFF7A5BF0, 0xFFA78BFF) },
         "Palette.Sw" to { dyn(0xFFE07B22, 0xFFF59A45) },
@@ -134,8 +136,8 @@ class InkContrastTest {
      * does not reach it fails here.
      */
     @Test fun everyToneTextForListsReachesFourAndAHalfToOne() {
-        val light = PPInk.LightAmbers + PPInk.LightGreens + PPInk.LightReds + PPInk.LightViolets + PPInk.LightBlues + PPInk.LightSlate
-        val dark = PPInk.DarkBlues + PPInk.DarkGreens + PPInk.DarkPurples + PPInk.DarkReds
+        val light = PPInk.LightAmbers + PPInk.LightGreens + PPInk.LightReds + PPInk.LightViolets + PPInk.LightBlues + PPInk.LightSlate + PPInk.LightIndigo
+        val dark = PPInk.DarkBlues + PPInk.DarkGreens + PPInk.DarkPurples + PPInk.DarkReds + PPInk.DarkIndigo
         for ((mode, listed) in listOf(ThemeChoice.Light to light, ThemeChoice.Dark to dark)) inMode(mode) {
             for (tone in listed) {
                 val text = PPInk.textFor(tone)
@@ -290,6 +292,21 @@ class InkContrastTest {
             assertEquals(PPInk.AmberText, PPInkLight.AmberText)
             assertEquals(PPInk.GreenText, PPInkLight.GreenText)
             assertEquals(PPInk.RedText, PPInkLight.RedText)
+        }
+    }
+
+    /**
+     * The "REV N" badge (iOS `TimesheetRevisionBadge`, SignedTimesheetChangeViews.swift:77–82): its words on indigo's
+     * 14 % capsule over a card or the page in both modes, and on the navy header of a timesheet.
+     */
+    @Test fun revisionBadgeWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            for (base in listOf(PPInk.Page, PPInk.Card)) {
+                val ratio = contrast(PPInk.textFor(PPSystem.Indigo), over(PPSystem.Indigo.copy(alpha = 0.14f), base))
+                assertTrue("REV badge in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+            val onNavy = contrast(PPInk.IndigoTextOnNavy, over(PPSystem.Indigo.copy(alpha = 0.14f), PPColor.Navy))
+            assertTrue("REV badge on the navy in $mode: ${"%.2f".format(onNavy)}:1 < 4.5:1", onNavy >= 4.5)
         }
     }
 
