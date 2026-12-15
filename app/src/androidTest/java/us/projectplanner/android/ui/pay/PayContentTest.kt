@@ -333,10 +333,10 @@ class PayContentTest {
         // chevron }` with no `fixedSize()` or `layoutPriority` on the pill or "REV N". SwiftUI's `HStack` sizes each
         // item once, least flexible first, each offered an equal share of what is left, and never gives room back.
         // With "REV 1" the group (about 129 dp: "REV 1" 45.6, gap 4, pill about 80) is less flexible than the words
-        // (116 dp) and is offered half of what is left after the avatar, chevron, gaps and the spacer's 8: about 98 dp
-        // at 360, 105 at 375 and 123 at 412. Each is under 129, so on every one of these phones its pill ends in "…",
-        // as `lineLimit(1)` (:5549) makes the iPhone do. Without "REV N" the pill alone (about 81–96 dp) fits that
-        // offer, so it is whole.
+        // (116 dp) and is offered half of what is left after the avatar, chevron and gaps (the spacer keeps no minimum
+        // here): about 102 dp at 360, 109 at 375 and 127 at 412. Each is under 129, so on every one of these phones
+        // its pill ends in "…", as `lineLimit(1)` (:5549) makes the iPhone do. Without "REV N" the pill alone (about
+        // 81–96 dp) fits that offer, so it is whole.
         val phones = listOf(DpSize(360.dp, 640.dp), DpSize(375.dp, 667.dp), DpSize(412.dp, 915.dp))
         rule.showAtNormalTextOn(sizes = phones, content = {
             UserTimesheetsContent(
