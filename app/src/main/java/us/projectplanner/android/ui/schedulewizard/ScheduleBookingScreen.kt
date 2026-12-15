@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -50,10 +51,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -554,7 +555,8 @@ private fun InitialsAvatar(name: String, size: Dp) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     val fontSize = with(LocalDensity.current) { (size * 0.36f).toSp() }
     Box(Modifier.size(size).clip(CircleShape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
-        Text(initials, color = Color.White, fontSize = fontSize, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        // The line height is fixed too: the theme's grows with the text size and would not fit the circle.
+        Text(initials, color = Color.White, style = LocalTextStyle.current.copy(fontSize = fontSize, lineHeight = fontSize * 1.2f), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 

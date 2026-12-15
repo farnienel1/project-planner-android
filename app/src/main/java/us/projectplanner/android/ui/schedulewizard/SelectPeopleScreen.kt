@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,12 +45,14 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -107,7 +110,20 @@ internal fun SelectPeopleContent(
                         onClick = { onFilter(f) },
                         shape = SegmentedButtonDefaults.itemShape(i, filters.size),
                         modifier = Modifier.testTag("selectOperatives.filter.${f.name}"),
-                    ) { Text(filterName(f), maxLines = 2, style = MaterialTheme.typography.labelMedium) }
+                        // iOS's segmented control: no tick, little padding, each name on its own and shrunk to fit
+                        // before a word would break (four segments on a 320 dp phone at large text).
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                        icon = {},
+                    ) {
+                        Text(
+                            filterName(f),
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            autoSize = IosLineLimitShrink(MaterialTheme.typography.labelMedium.fontSize, minScale = 0.5f),
+                        )
+                    }
                 }
             }
         }
