@@ -400,7 +400,7 @@ private fun ChoiceCircle(selected: Boolean, color: Color, label: String, tag: St
 /**
  * The people to remove before a booking for more than one person saves (iOS `MultiPersonBookingBlocksView`): a red
  * card, each person with a warning sign, "name · days", the rulebook's message and its Remove. [blocks] null: the
- * rulebook did not answer ("Couldn't check who is already booked — try again.").
+ * rulebook did not answer: the standard "Couldn't load the rules — try again" (AGENTS rule 3; iOS words its own, owner question).
  */
 @Composable
 fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -409,7 +409,7 @@ fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (St
     val words = if (dark) PPInk.RedText else Color(0xFFA32E2E)
     if (blocks == null) {
         Text(
-            stringResource(R.string.booking_save_blocks_unavailable),
+            stringResource(R.string.engine_failed),
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = PPInk.RedText,

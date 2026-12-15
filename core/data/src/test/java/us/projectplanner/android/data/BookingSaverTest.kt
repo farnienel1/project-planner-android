@@ -26,6 +26,8 @@ import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.offline.cannedBookingRules
+import us.projectplanner.android.data.offline.saveEntry
+import us.projectplanner.android.data.offline.savePayload
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -69,13 +71,30 @@ class BookingSaverTest {
         return CannedEngine(answers)
     }
 
-    private fun TestScope.saver(engine: CannedEngine, store: OutboxStore = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)): Pair<BookingSaver, OutboxStore> {
+    /** The bookings each Replace removed, as its follow-ups heard them (iOS `reopenOvertime`). */
+    private val followedUp = mutableListOf<List<String>>()
+    private val followUps = BookingReplaceFollowUps { _, replaced -> followedUp += replaced.map { it.id } }
+    private var openOrganization: String? = "o1"
+
+    private fun TestScope.saver(
+        engine: CannedEngine,
+        store: OutboxStore = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined),
+        sheets: BookedPersonSheets? = null,
+    ): Pair<BookingSaver, OutboxStore> {
         val ids = ArrayDeque(listOf("G-NEW", "ID-2", "ID-3", "ID-4"))
         return BookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), store, notices, online,
-            scope = backgroundScope, now = { 1_765_700_000_000L }, newId = { ids.removeFirst() },
+            scope = backgroundScope, signedSheets = sheets, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
+            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() },
         ) to store
     }
+
+    /** A replaced booking as the server holds it: the fake fingerprint is its `fp` field. */
+    private fun stored(id: String, fp: String = "fp-$id") {
+        sink.docs["organizations/o1/bookings/$id"] = JsonObject(mapOf("fp" to JsonPrimitive(fp)))
+    }
+
+    private fun saverInput(name: String): JsonObject = Json.parseToJsonElement(SAVER_INPUTS.getValue(name)).jsonObject
 
     private fun case(name: String): JsonObject = Json.parseToJsonElement(SAVE_PLAN_CASES.getValue(name)).jsonObject
 
@@ -154,6 +173,7 @@ class BookingSaverTest {
     }
 
     @Test fun aReplaceWritesTheNewBookingAndTheReplacedOnesDeleteWithItsTombstoneTogether() = runTest {
+        stored("B-9")
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("CLASH_REPLACE"))
         assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
@@ -166,6 +186,154 @@ class BookingSaverTest {
         assertNull(writes[2].second!!["updatedBy"])
         report.notices!!.join()
         assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"))), told.single().people)
+        testScheduler.runCurrent()
+        assertEquals(listOf(listOf("B-9")), followedUp)
+    }
+
+    @Test fun anOvernightBookingIsReplacedOnceAcrossTheTwoDaysItReaches() = runTest {
+        stored("B-7")
+        val (saver, _) = saver(engine())
+        val report = saver.save(session, input("OVERNIGHT_REPLACE"))
+        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        assertEquals(mapOf("r1" to BookingRequestResult.Saved, "r2" to BookingRequestResult.Saved), report.results)
+        // The first day's Replace removes it; the second day is then a plain create (iOS `alreadyReplaced`).
+        val writes = sink.committed.single()
+        assertEquals(
+            listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/B-7", "organizations/o1/deletedBookings/B-7"),
+            writes.map { it.first },
+        )
+        assertEquals("20:00", writes[0].second!!["workStartTime"])
+        assertEquals(listOf("organizations/o1/bookings/ID-3"), sink.sets.map { it.first })
+        assertEquals("05:00", sink.sets.single().second["workStartTime"])
+        testScheduler.runCurrent()
+        assertEquals(listOf(listOf("B-7")), followedUp)
+        report.notices!!.join()
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14", "2026-12-15"))), told.single().people)
+    }
+
+    @Test fun aReplacedBookingChangedOnAnotherDeviceRefusesTheReplaceWithNothingWritten() = runTest {
+        stored("B-9", fp = "fp-changed")
+        val (saver, store) = saver(engine())
+        val report = saver.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.CHANGED), report.outcome)
+        // The transaction ran its reads and wrote nothing.
+        assertTrue(sink.committed.flatten().isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+        testScheduler.runCurrent()
+        assertTrue(followedUp.isEmpty())
+        assertNull(report.notices)
+    }
+
+    @Test fun aReplacedBookingAlreadyRemovedRefusesTheReplaceWithNothingWritten() = runTest {
+        // Not on the server (or tombstoned): iOS refuses the whole Replace online, where a queued one would still create.
+        val (saver, _) = saver(engine())
+        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.ALREADY_GONE), saver.save(session, input("CLASH_REPLACE")).outcome)
+        assertTrue(sink.committed.flatten().isEmpty())
+        stored("B-9")
+        sink.docs["organizations/o1/deletedBookings/B-9"] = JsonObject(emptyMap())
+        val (again, _) = saver(engine())
+        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.ALREADY_GONE), again.save(session, input("CLASH_REPLACE")).outcome)
+        assertTrue(sink.committed.flatten().isEmpty())
+    }
+
+    @Test fun anOnlineReplaceTheServerRefusesIsNotSavedAndNeverQueued() = runTest {
+        stored("B-9")
+        sink.transactionErrors.add(Refusal("permission-denied"))
+        val (saver, store) = saver(engine())
+        val report = saver.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.REFUSED), report.outcome)
+        assertTrue(sink.committed.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+        assertNull(report.notices)
+        // Any other failure is "not confirmed", even when the phone has gone offline meanwhile: a transaction is never queued.
+        stored("B-9")
+        sink.transactionErrors.add(Refusal("unavailable"))
+        sink.beforeTransaction = { online.value = false }
+        val (again, againStore) = saver(engine())
+        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.NOT_CONFIRMED), again.save(session, input("CLASH_REPLACE")).outcome)
+        assertTrue(againStore.entries.value.isEmpty())
+    }
+
+    @Test fun anOnlineReplaceWaitsAtMostTheAckTimeAndItsFollowUpsRunWhenItCommitsLate() = runTest {
+        stored("B-9")
+        sink.holdTransactions = true
+        val (saver, _) = saver(engine())
+        val report = saver.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingSaveOutcome.NotSaved(BookingReplaceMessages.NOT_CONFIRMED), report.outcome)
+        // `WRITE_TIMINGS.ackSeconds` (15 s), iOS `FirestoreWriteAck.defaultTimeoutSeconds`.
+        assertEquals(15_000L, testScheduler.currentTime)
+        assertTrue(followedUp.isEmpty())
+        sink.heldTransaction!!.invoke()
+        // The background answer and its follow-ups run now (backgroundScope work runs on runCurrent, not advanceUntilIdle).
+        testScheduler.runCurrent()
+        assertEquals(3, sink.committed.single().size)
+        assertEquals(listOf(listOf("B-9")), followedUp)
+    }
+
+    @Test fun aReplaceOfABookingWithAnUnsentChangeIsQueuedBehindIt() = runTest {
+        stored("B-9")
+        val engine = engine()
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "B-9", baseline = "fp-B-9")))
+        val (saver, _) = saver(engine, store)
+        val report = saver.save(session, input("CLASH_REPLACE"))
+        assertEquals(BookingSaveOutcome.PendingSync(null), report.outcome)
+        assertTrue(sink.committed.isEmpty())
+        // Queued behind the unsent edit (the queue's own §2 rules then decide how the two go out).
+        assertEquals("booking.replace", store.entries.value.last().actionId)
+        val payload = Json.decodeFromJsonElement(BookingReplacePayload.serializer(), store.entries.value.last().payload)
+        assertEquals("fp-B-9", payload.replaced.single().fingerprint)
+    }
+
+    @Test fun aReplacedBookingOnASignedTimesheetGivesTheDeletesWarningAndStillReplaces() = runTest {
+        stored("B-9")
+        val asked = mutableListOf<String>()
+        val sheets = BookedPersonSheets { org, booking, _, _, zone ->
+            asked += "$org/${booking.collection}/${booking.id}/$zone"
+            listOf(saverInput("SIGNED_SHEET"))
+        }
+        val (saver, _) = saver(engine(), sheets = sheets)
+        val report = saver.save(session, input("CLASH_REPLACE").copy(people = BookingSavePeople(emptyList(), emptyList())))
+        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        val warning = SAVER_RULE_CALLS.first { it.first == "bookingDeleteSignedTimesheetWarning" }.third
+        assertEquals(Json.parseToJsonElement(warning).jsonPrimitive.content, report.replaceWarning)
+        assertEquals(listOf("o1/bookings/B-9/Europe/London"), asked)
+        assertEquals(1, sink.committed.size)
+    }
+
+    // MARK: - Who it is filed under, which company
+
+    @Test fun aLabourBookingIsFiledUnderTheLoginAccountOfItsOperativesRow() = runTest {
+        val (saver, _) = saver(engine())
+        val report = saver.save(session, input("FILED").copy(personContext = saverInput("PERSON_CONTEXT")))
+        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        assertEquals("U-1", sink.sets.single().second["operativeId"])
+    }
+
+    @Test fun noFilingAnswerKeepsTheChosenIdAsIos() = runTest {
+        // iOS `BookingPersonFiling.forCreate`: no answer (or an empty one) leaves the booking as chosen.
+        val (saver, _) = saver(engine("bookingPersonIdForWrite" to { _ -> JsonPrimitive("") }, "bookingCreateDocument" to { a ->
+            assertEquals("OP-1", a[0].jsonObject.text("operativeId"))
+            Json.parseToJsonElement(SAVER_RULE_CALLS.first { it.first == "bookingCreateDocument" && "\"ID-2\"" in it.second && "G-NEW" !in it.second && "07:00" in it.second }.third)
+        }))
+        assertEquals(BookingSaveOutcome.Confirmed, saver.save(session, input("FILED").copy(personContext = saverInput("PERSON_CONTEXT"))).outcome)
+    }
+
+    @Test fun aCompanySwitchedWhileSavingSavesNothingMore() = runTest {
+        openOrganization = "o2"
+        val (saver, store) = saver(engine())
+        val report = saver.save(session, input("TWO_PEOPLE"))
+        assertEquals(BookingSaveOutcome.NotSaved(BookingSaveMessages.ORGANIZATION_CHANGED), report.outcome)
+        assertTrue(sink.written.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+        assertNull(report.notices)
+        // Switched after the first booking was written: the second is not.
+        openOrganization = "o1"
+        sink.onUpdate = { openOrganization = "o2" }
+        val (again, _) = saver(engine())
+        val second = again.save(session, input("TWO_PEOPLE"))
+        assertEquals(BookingSaveOutcome.SavedWithProblem(BookingSaveMessages.ORGANIZATION_CHANGED), second.outcome)
+        assertEquals(1, sink.sets.size)
     }
 
     // MARK: - Not yet, nothing to do
@@ -252,6 +420,19 @@ class BookingSaverTest {
         assertEquals("bookingCreateDocument", payload.booking.builder)
         assertEquals(listOf("bookings" to "B-9"), payload.replaced.map { it.collection to it.documentId })
         assertEquals("fp-B-9", payload.replaced.single().fingerprint)
+    }
+
+    @Test fun aPhoneThatGoesOfflineMidSaveQueuesTheRest() = runTest {
+        sink.onUpdate = { path -> if (path.endsWith("ID-2")) online.value = false }
+        val (saver, store) = saver(engine())
+        val report = saver.save(session, input("TWO_PEOPLE"))
+        assertEquals(BookingSaveOutcome.PendingSync(null), report.outcome)
+        assertEquals(BookingRequestResult.Saved, report.results["r1"])
+        assertEquals(BookingRequestResult.Pending(null), report.results["r2"])
+        assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
+        assertEquals(listOf("ID-3"), store.entries.value.map { it.entityId })
+        report.notices!!.join()
+        assertEquals(2, told.single().people.size)
     }
 
     @Test fun offlineAnOnlineOnlySaveWritesAndQueuesNothing() = runTest {

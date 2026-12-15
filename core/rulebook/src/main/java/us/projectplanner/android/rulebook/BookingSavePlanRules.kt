@@ -224,18 +224,29 @@ suspend fun RulebookEngine.bookingReplaceChosenText(): String? = textConstant("B
 // MARK: - Write timings (1.124.0, web P37)
 
 /**
- * The booking save's waits from `WRITE_TIMINGS` (1.124.0, web P37): [bookingFirstWaitSeconds] the first wait for the
- * server's confirmation of a booking write. The whole budget and the wait after a timeout are applied by
- * [bookingWriteWaitSeconds]. iOS: `BookingWriteSession.firstWaitSeconds` (a Swift constant there).
+ * `WRITE_TIMINGS` (1.124.0, P37): [bookingFirstWaitSeconds] the first wait of a booking save (iOS `BookingWriteSession`),
+ * [ackSeconds] a single write's or transaction's wait for the server (iOS `FirestoreWriteAck.defaultTimeoutSeconds`,
+ * the online Replace's bound).
  */
-data class BookingWriteTimings(val bookingFirstWaitSeconds: Double)
+data class BookingWriteTimings(val bookingFirstWaitSeconds: Double, val ackSeconds: Double)
 
 /** `WRITE_TIMINGS`' booking waits; null without an answer or when they are not numbers. */
 suspend fun RulebookEngine.bookingWriteTimings(): BookingWriteTimings? {
     val o = constant("WRITE_TIMINGS").valueOrNull() as? JsonObject ?: return null
-    val first = (o["bookingFirstWaitSeconds"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
-    return BookingWriteTimings(first)
+    fun seconds(key: String) = (o[key] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+    return BookingWriteTimings(seconds("bookingFirstWaitSeconds") ?: return null, seconds("ackSeconds") ?: return null)
 }
+
+/**
+ * `bookingPersonIdForWrite({ ...context, candidateId })` (RULEBOOK 1.101.0 §11): the id a new labour booking is filed
+ * under: the person's login account when [candidateId] is their Operatives row, else [candidateId] as given. [context]
+ * is `{ organizationId, operatives: [{ id, data }], users: [{ id, data }], matchUsersByEmail: true }` (iOS
+ * `BookingPersonIdContext`). Null without an answer. iOS: `CanonicalBusinessEngine.bookingPersonIdForWrite`
+ * (Rulebook+BookingPersonId.swift), used by `BookingPersonFiling.forCreate`.
+ */
+suspend fun RulebookEngine.bookingPersonIdForWrite(context: JsonObject, candidateId: String): String? =
+    (call("bookingPersonIdForWrite", args(JsonObject(context + ("candidateId" to JsonPrimitive(candidateId))))).valueOrNull() as? JsonPrimitive)
+        ?.takeIf { it.isString }?.content
 
 /**
  * `bookingWriteWaitSeconds({ full, elapsedSeconds, timedOut })` (1.124.0, web P37): how long the next wait of one

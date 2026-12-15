@@ -84,11 +84,22 @@ class BookingSavePlanRulesTest {
     }
 
     @Test fun aBookingSaveSharesOneShortBudget() = runTest {
-        assertEquals(BookingWriteTimings(2.0), engine.bookingWriteTimings())
+        assertEquals(BookingWriteTimings(2.0, 15.0), engine.bookingWriteTimings())
         assertEquals(2.0, engine.bookingWriteWaitSeconds(2.0, 0.0, timedOut = false)!!, 0.0)
         assertEquals(1.0, engine.bookingWriteWaitSeconds(2.0, 3.5, timedOut = false)!!, 0.0)
         assertEquals(1.0, engine.bookingWriteWaitSeconds(2.0, 10.0, timedOut = false)!!, 0.0)
         assertEquals(1.0, engine.bookingWriteWaitSeconds(2.0, 0.0, timedOut = true)!!, 0.0)
+    }
+
+    @Test fun aNewLabourBookingIsFiledUnderTheLoginAccountOfItsOperativesRow() = runTest {
+        val context = Json.parseToJsonElement(
+            """{"organizationId":"o1","operatives":[{"id":"OP-1","data":{"id":"OP-1","email":"ann@x.test","isActive":true}}],""" +
+                """"users":[{"id":"U-1","data":{"organizationId":"o1","email":"ann@x.test","ghost":false,"passwordSet":true,""" +
+                """"isActive":true,"firstName":"Ann","surname":"Ay"}}],"matchUsersByEmail":true}""",
+        ).jsonObject
+        assertEquals("U-1", engine.bookingPersonIdForWrite(context, "OP-1"))
+        assertEquals("OP-9", engine.bookingPersonIdForWrite(context, "OP-9"))
+        assertEquals("", engine.bookingPersonIdForWrite(context, ""))
     }
 
     private companion object {

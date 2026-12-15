@@ -20,7 +20,6 @@
     <!-- iOS MultiPersonBookingBlocksView: "\(name) · \(days)". -->
     <string name="booking_save_block_title">%1$s · %2$s</string>
     <string name="booking_save_block_days_join">%1$s, %2$s</string>
-    <string name="booking_save_blocks_unavailable">Couldn\'t check who is already booked — try again.</string>
 
     <!-- iOS ScheduleBookingSaveAlert.title -->
     <string name="booking_save_outcome_confirmed">Booking confirmed</string>

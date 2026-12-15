@@ -114,7 +114,7 @@ class BookingSaveSheetsContentTest {
         }) { condition ->
             rule.onNodeWithTag("multiPersonBlocks.U-2.title").assertTextEquals("Bob Builder · Mon 14 Dec, Tue 15 Dec")
             rule.onNodeWithTag("multiPersonBlocks.U-2.remove").assertUsable().performClick()
-            rule.onNodeWithTag("multiPersonBlocks.unavailable").assertTextEquals("Couldn't check who is already booked — try again.")
+            rule.onNodeWithTag("multiPersonBlocks.unavailable").assertTextEquals("Couldn't load the rules — try again")
             rule.assertTextsNotCut("multiPersonBlocks")
             if (condition.dark) rule.textOf("multiPersonBlocks.U-2.message").assertStandsOutInDark()
         }
