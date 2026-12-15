@@ -271,7 +271,6 @@ class LeaveRequesterTest {
         assertEquals("-0.5", preview.remainingAfter)
         assertTrue(preview.over)
         assertEquals("Over", preview.warning)
-        assertNull(preview.refusal)
     }
 
     @Test fun thePreviewShowsNoRemainingWhileTheBalanceLoads() = runTest {

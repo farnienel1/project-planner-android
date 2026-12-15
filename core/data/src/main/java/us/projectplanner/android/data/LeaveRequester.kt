@@ -158,7 +158,8 @@ data class LeaveRequestBasis(
  * (`leaveDaysInRange` per pick, written by `leaveAllowanceDaysText`), [totalDays] the same as a number (for "day" /
  * "days"), [remainingAfter] `annualLeaveBalance`'s `remaining` with the picks counted as pending (`leaveAllowanceDaysText`;
  * null without an allowance or while the balance loads), [over] when that is below zero, and `leaveRequestCheck`'s
- * [warning] (P56: the allowance warning, sending is still allowed) and [refusal] (a day already taken).
+ * [warning] (P56: the allowance warning, sending is still allowed). A day already taken is said only after Submit
+ * ([LeaveRequester.submit]'s [LeaveRequestResult.Refused]), as iOS.
  */
 data class LeaveSelectionPreview(
     val total: String,
@@ -166,7 +167,6 @@ data class LeaveSelectionPreview(
     val remainingAfter: String?,
     val over: Boolean,
     val warning: String?,
-    val refusal: String?,
 )
 
 /** What saving the person's picks did ([LeaveRequester.submit]). */
@@ -430,7 +430,7 @@ class LeaveRequester(
 /**
  * [LeaveSelectionPreview] for [picks]: `leaveDaysInRange` for each pick on its own day, `leaveAllowanceDaysText` for the
  * figures, `annualLeaveBalance` with the picks counted as pending for "Remaining after", `leaveRequestCheck` for the
- * warning and the refusal. Null when the engine had no answer.
+ * warning. Null when the engine had no answer.
  */
 suspend fun leaveSelectionPreview(engine: RulebookEngine, basis: LeaveRequestBasis, picks: List<LeavePick>): LeaveSelectionPreview? {
     val pickRecords = picks.map { pick ->
@@ -462,7 +462,7 @@ suspend fun leaveSelectionPreview(engine: RulebookEngine, basis: LeaveRequestBas
             over = remaining < -OVER_EPSILON
         }
     }
-    return LeaveSelectionPreview(total, totalDays, remainingAfter, over, check.warning, check.refusal)
+    return LeaveSelectionPreview(total, totalDays, remainingAfter, over, check.warning)
 }
 
 /** iOS `remainingAfter < -0.001`: below zero, for the red figure only. */

@@ -4,8 +4,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -58,6 +60,13 @@ sealed interface OwnSave {
 
     /** The server refused it, or it could not be sent. [message] is Firestore's or the rulebook's. */
     data class Failed(val message: String) : OwnSave
+
+    /**
+     * Online, the save joined a change already in the phone's queue, and the queue then let it go unsent (the server
+     * refused it for good, or it was discarded from the sync list). The queue's own refusal says why
+     * ([us.projectplanner.android.data.offline.OutboxReplayer.refused]); only My list can answer this.
+     */
+    data object NotSent : OwnSave
 }
 
 /**
@@ -77,6 +86,11 @@ class OwnAccountWriter(
     private val online: StateFlow<Boolean>,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /**
+     * How long an online My list that joined the queue waits for the queue to send it before it shows Pending sync:
+     * iOS's write wait ([FirestoreWriter.DEFAULT_WAIT_MILLIS], `FirestoreWriteAck.defaultTimeoutSeconds`).
+     */
+    private val queueWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
@@ -174,6 +188,10 @@ class OwnAccountWriter(
      * the try limit), the save goes into the queue too, so the two are sent in the order they were made and the older
      * one never lands over the newer (iOS gets this from Firestore's queue, which keeps writes in order). It joins the
      * queued one when it can (the later list of a kind wins), else waits behind it. Plumbing, not a rule.
+     *
+     * The save then waits for the queue to send it, as iOS waits for Firestore's answer (`MyWorksPicksSaveOutcome.run`,
+     * [queueWaitMillis]): sent → [OwnSave.Saved]; still waiting → [OwnSave.Queued] (Pending sync); left unsent →
+     * [OwnSave.NotSent].
      */
     suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>): OwnSave {
         val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
@@ -181,12 +199,14 @@ class OwnAccountWriter(
         val serverTime = listOf(UPDATED_AT)
         val isOnline = online.value
         if (!isOnline || myListQueued(session, path)) {
-            val queued = queue(
+            val (queued, id) = queueWithId(
                 session, MY_LIST_ACTION,
                 PartialUpdatePayload(path, fields, withMetadata = false, serverTimeFields = serverTime, mergesDocument = true),
             )
+            if (!isOnline) return queued
+            if (queued == OwnSave.Queued && id != null) return sentOrWaiting(id)
             // Online, a rulebook that no longer allows it offline never stops an online save: it is written now.
-            if (!isOnline || queued !is OwnSave.OnlineOnly) return queued
+            if (queued !is OwnSave.OnlineOnly) return queued
         }
         return outcome(
             writer.setMerge(
@@ -263,7 +283,24 @@ class OwnAccountWriter(
         )
     }
 
-    private suspend fun queue(session: Session, actionId: String, payload: PartialUpdatePayload): OwnSave {
+    /**
+     * An online My list in the queue as [id]: waits up to [queueWaitMillis] for the queue to send it. Sent →
+     * [OwnSave.Saved]; still queued → [OwnSave.Queued]; gone unsent (refused, discarded) → [OwnSave.NotSent].
+     */
+    private suspend fun sentOrWaiting(id: String): OwnSave {
+        val left = withTimeoutOrNull(queueWaitMillis) { outbox.entries.first { list -> list.none { it.id == id } } } != null
+        return when {
+            !left -> OwnSave.Queued
+            outbox.wasSent(id) -> OwnSave.Saved
+            else -> OwnSave.NotSent
+        }
+    }
+
+    private suspend fun queue(session: Session, actionId: String, payload: PartialUpdatePayload): OwnSave =
+        queueWithId(session, actionId, payload).first
+
+    /** [queue], with the id the change waits under ([OutboxStore.enqueueWithId]); null when nothing was queued. */
+    private suspend fun queueWithId(session: Session, actionId: String, payload: PartialUpdatePayload): Pair<OwnSave, String?> {
         val entry = OutboxEntry(
             id = newId(),
             actionId = actionId,
@@ -274,10 +311,11 @@ class OwnAccountWriter(
             payload = json.encodeToJsonElement(payload) as JsonObject,
             createdAtMs = now(),
         )
-        return when (outbox.enqueue(entry)) {
-            OutboxStore.EnqueueResult.Queued -> OwnSave.Queued
-            OutboxStore.EnqueueResult.RulesUnavailable -> OwnSave.RulesUnavailable
-            OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly()
+        val (result, id) = outbox.enqueueWithId(entry)
+        return when (result) {
+            OutboxStore.EnqueueResult.Queued -> OwnSave.Queued to id
+            OutboxStore.EnqueueResult.RulesUnavailable -> OwnSave.RulesUnavailable to null
+            OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly() to null
         }
     }
 
