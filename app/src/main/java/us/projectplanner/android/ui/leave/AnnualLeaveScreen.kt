@@ -51,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -709,6 +711,9 @@ internal fun Legend() {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
+        // iOS `halfItem("Half day")` (AnnualLeaveDashboardUI.swift:233–246): the half day's green fading to its tint, top
+        // left to bottom right; the green is the cells' own [LeavePalette.ApprovedHalfFill], so the key matches the days.
+        LegendItem(Brush.linearGradient(listOf(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint)), stringResource(R.string.leave_legend_half_day), tag = "leave.legend.halfDay")
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))
         LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))
@@ -716,8 +721,11 @@ internal fun Legend() {
 }
 
 @Composable
-private fun LegendItem(fill: Color, label: String, border: Color? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun LegendItem(fill: Color, label: String, border: Color? = null) = LegendItem(SolidColor(fill), label, border)
+
+@Composable
+private fun LegendItem(fill: Brush, label: String, border: Color? = null, tag: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = if (tag != null) Modifier.testTag(tag) else Modifier) {
         Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(fill).then(if (border != null) Modifier.border(1.5.dp, border, RoundedCornerShape(4.dp)) else Modifier))
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2)
@@ -753,8 +761,12 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
     else when (cell.kind) {
         "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.ApprovedFill, LeavePalette.ApprovedFill)), Color.White, null)
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
-        "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.ApprovedHalfFill, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
-        "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to LeavePalette.Card), LeavePalette.Amber, LeavePalette.Amber)
+        // iOS `AnnualLeaveDayFace` `.approvedHalf` (AnnualLeaveDashboardUI.swift:308–318): a hard diagonal split at 0.5,
+        // top left to bottom right ([leaveHalfDayBrush]).
+        "approvedHalf" -> Triple(leaveHalfDayBrush(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint), LeavePalette.Ink, null)
+        // iOS draws a pending half day as any pending day (`faceVisual`: `.pendingFull, .pendingHalf` → `.pending`,
+        // HolidayView.swift:1708): the amber tint, all over, with the amber edge.
+        "pendingHalf" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
         // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
         else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
@@ -793,6 +805,13 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
         }
     }
 }
+
+/**
+ * iOS's half-day face: `LinearGradient(stops: [top at 0.5, bottom at 0.5], startPoint: .topLeading, endPoint:
+ * .bottomTrailing)`, a hard split along the diagonal from the top left corner to the bottom right corner of the cell.
+ */
+internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
+    Brush.linearGradient(0.5f to top, 0.5f to bottom, start = Offset.Zero, end = Offset.Infinite)
 
 private val dayCount = DecimalFormat("0.#")
 

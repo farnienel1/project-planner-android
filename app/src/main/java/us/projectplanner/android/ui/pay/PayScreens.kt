@@ -186,17 +186,18 @@ private fun NavyEyebrow(text: String) {
 
 /**
  * iOS `TimesheetRevisionBadge` (SignedTimesheetChangeViews.swift:73–86): "REV N" in `.caption2.weight(.bold)` (11 pt),
- * 6 either side and 2 above and below, in `.systemIndigo` on a capsule of indigo at 14 %. The words use indigo's text
- * variant ([PPInk.IndigoText], 4.5:1 or better, known issue #23); [onNavy] for the timesheet page's navy header.
+ * 6 either side and 2 above and below, in `.systemIndigo` on a capsule of indigo at 14 %. On a card the words are
+ * iOS's own indigo in light mode ([PPInk.IndigoTextOnCard]); elsewhere ([onCard] false: the timesheet page's header on
+ * the page colour) indigo's text variant ([PPInk.IndigoText]), as iOS's is under 4.5:1 there (known issue #23).
  */
 @Composable
-private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp, onNavy: Boolean = false) {
+private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp, onCard: Boolean = true) {
     if (label.isBlank()) return
     Text(
         label,
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp),
         fontWeight = FontWeight.Bold,
-        color = if (onNavy) PPInk.IndigoTextOnNavy else PPInk.textFor(PPSystem.Indigo),
+        color = if (onCard) PPInk.IndigoTextOnCard else PPInk.textFor(PPSystem.Indigo),
         modifier = Modifier.padding(start = start).clip(CircleShape).background(PPSystem.Indigo.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
     )
 }
@@ -239,7 +240,8 @@ private fun SignaturePill(text: String, colour: Color, tag: String) {
         text,
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
         fontWeight = FontWeight.SemiBold,
-        color = colour,
+        // On the page now (no navy): the hue's 4.5:1 text variant (known issue #23).
+        color = PPInk.textFor(colour),
         modifier = Modifier.clip(CircleShape).background(colour.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag(tag),
     )
 }
@@ -568,7 +570,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
-        plainBar = true,
+        systemBar = true,
         title = stringResource(R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
@@ -576,8 +578,9 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
-                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev", onNavy = true)
+                    // On the page (iOS has the system bar here, InvoicingView.swift:3850–3851), not the navy.
+                    Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
+                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev", onCard = false)
                 }
                 // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
                 // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).

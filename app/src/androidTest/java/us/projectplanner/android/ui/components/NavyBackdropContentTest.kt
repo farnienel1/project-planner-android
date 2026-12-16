@@ -113,6 +113,50 @@ class NavyBackdropContentTest {
         }
     }
 
+    /**
+     * Pages whose iOS twin has no navy at all (only an inline `.navigationTitle`, the system's bar; owner ruling 16 Dec,
+     * #217 owner question 6) draw no navy: no flat bar and no backdrop. The title is inline and whole, the back chevron
+     * usable, and a header chip reads on the page colour, under every condition.
+     */
+    @Test fun aSystemBarPageDrawsNoNavyUnderEveryCondition() {
+        rule.showUnderEachCondition(content = {
+            PPPage(
+                title = "Timesheet", tag = "system", onBack = {}, subtitle = "Subtitle under the title", systemBar = true,
+                header = { HeaderChip("Active · 3", selected = false, tag = "system.chip") {} },
+            ) {
+                item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "system.row", onClick = {}, family = PPFamily.Sites) } }
+            }
+        }) {
+            val navy = rule.onAllNodes(
+                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(PPNavyPlainBarKey) or androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(PPNavyBackdropKey),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes()
+            assertTrue("navy drawn on a page whose iOS twin has the system's bar", navy.isEmpty())
+            rule.onNodeWithTag("system.systemBar").assertUsable()
+            rule.onNodeWithTag("system.back").assertUsable()
+            rule.onNodeWithTag("system.title").assertUsable()
+            rule.onNodeWithTag("system.chip").assertUsable()
+            rule.onNodeWithTag("system.row").assertUsable()
+        }
+    }
+
+    /** The system bar's pixels are the page colour (no navy), as iOS's bar on `systemGroupedBackground`. */
+    @Test fun theSystemBarIsThePageColour() {
+        rule.setContent { PPPage(title = "Timesheet", tag = "system", onBack = {}, systemBar = true) { item { PPCard { InfoRow("Hours", "8") } } } }
+        val bar = rule.onNodeWithTag("system.systemBar").captureToImage().toPixelMap()
+        assertNear("the system bar's bottom right", PPInk.Page, bar[bar.width - 2, bar.height - 2])
+        assertNear("the system bar's top right", PPInk.Page, bar[bar.width - 2, 1])
+    }
+
+    /** A system-bar page with its own colour (the job location's works canvas): the bar and page are that colour. */
+    @Test fun aSystemBarPageCanTakeItsOwnColour() {
+        rule.setContent { PPPage(title = "Site location", tag = "system", onBack = {}, systemBar = true, systemBarPage = PPInk.WorksCanvas) { item { PPCard { InfoRow("Hours", "8") } } } }
+        val bar = rule.onNodeWithTag("system.systemBar").captureToImage().toPixelMap()
+        assertNear("the system bar's bottom right", PPInk.WorksCanvas, bar[bar.width - 2, bar.height - 2])
+        val page = rule.onNodeWithTag("system.page").captureToImage().toPixelMap()
+        assertNear("the page's bottom right", PPInk.WorksCanvas, page[page.width - 2, page.height - 2])
+    }
+
     @Test fun theOvertimeLinesPageKeepsIosFlatBar() {
         rule.showUnderEachCondition(content = {
             OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {})

@@ -362,7 +362,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
             email = p.text("email").orEmpty(),
             mobile = p.text("mobileNumber")?.trim().orEmpty(),
             lastActive = (p["lastSeenAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { lastActive(it.toLong(), zone) },
-            trade = tradeOf(p),
+            trade = state.trade,
             pay = state.pay,
             lineManager = state.lineManager,
             qualifications = state.qualifications?.map(::qualificationUi)?.sortedBy { it.name.lowercase(Locale.UK) },
@@ -400,7 +400,8 @@ internal fun rowUi(row: RosterRow): PersonRowUi {
         email = p.text("email").orEmpty(),
         ghostBadge = row.ghostBadge,
         segment = segmentOf(row.segment),
-        trade = tradeOf(p),
+        // As iOS rows (`if displayTradeType != "—"`): the rulebook's "no trade" is not shown on a list row.
+        trade = row.trade.takeUnless { it == NO_TRADE },
         mobile = p.text("mobileNumber")?.trim()?.ifEmpty { null },
     )
 }
@@ -416,16 +417,5 @@ internal fun initialsOf(p: JsonObject): String {
     return p.text("email")?.trim()?.firstOrNull()?.uppercase() ?: "?"
 }
 
-/**
- * The stored trade as iOS `StaffTradeType.displayLabel` writes it: the preset, or the custom text for "Other" or no
- * preset. Display of the stored fields only.
- */
-internal fun tradeOf(p: JsonObject): String? {
-    val custom = p.text("tradeTypeCustom")?.trim().orEmpty()
-    val preset = p.text("tradeTypePreset")?.trim().orEmpty()
-    return when {
-        preset.isEmpty() -> custom.ifEmpty { null }
-        preset == "Other" -> custom.ifEmpty { preset }
-        else -> preset
-    }
-}
+/** `staffTradeLabel`'s answer for a person with no trade (iOS rows compare with the same "—"). */
+private const val NO_TRADE = "\u2014"
