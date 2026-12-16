@@ -110,7 +110,7 @@ class UserEditorTest {
     ): EditUserState.Ready {
         val person = parsed(engine, stored)
         val parsedRoster = roster.map { parsed(engine, it) }
-        val summary = PersonState.Ready(person, "Operative", "", "active", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false)
+        val summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false)
         return EditUserState.Ready(
             summary = summary, stored = stored, person = person, roster = parsedRoster, storedRoster = roster,
             members = json("""{"a1":"admin","m1":"manager","m2":"manager","o1":"operative"}"""),

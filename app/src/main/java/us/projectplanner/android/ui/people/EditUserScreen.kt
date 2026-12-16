@@ -315,7 +315,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             RowDivider(start = 60.dp)
         }
         // The trade picker's list and its "complete" check are Swift only (web proposal P227): the stored trade is shown.
-        StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), tradeOf(loaded.summary.person) ?: "—", "$tag.trade")
+        StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
     }
     if (picking) {
         LineManagersSheet(
