@@ -148,7 +148,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         // Add user (A57): the menu and Manage Users open it as the admin wizard; Operatives' "+" opens it for an
         // operative only ("mode" = "operative", iOS `managerAddingOperative`). AddUserController also keeps a non-admin to
-        // operatives (the session's level as the rulebook reads it).
+        // operatives (the session's level as the rulebook reads it). While invites are off (`UserAdder.INVITES_ON`, web
+        // P229) it is the ghost form, and the "Add" and "+" entries show only when `ghostToggleVisible` (`addEntryAvailable`).
         Routes.ADD_USER -> {
             val vm: AddUserViewModel = hiltViewModel(key = page.encode())
             AddUserScreen(session, shared, vm, operativeOnly = page.arg("mode") == "operative", startAsGhost = page.arg("ghost") == "true", onClose = nav::back)

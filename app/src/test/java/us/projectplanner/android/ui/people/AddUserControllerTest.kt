@@ -25,6 +25,7 @@ import us.projectplanner.android.data.LeaveDefaults
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -86,8 +87,9 @@ class AddUserControllerTest {
         timeZone = "Europe/London", permissionLevel = level, user = user, userDocument = user,
     )
 
-    private fun context(ghosts: Boolean = false, admin: Boolean = true) = AddUserContext(
-        roster = roster, claimedEmails = emptyList(), viewerIsAdmin = admin, canCreateGhost = true, ghostAccountsEnabled = ghosts,
+    private fun context(ghosts: Boolean = false, admin: Boolean = true, people: List<JsonObject> = roster) = AddUserContext(
+        roster = people, claimedEmails = emptyList(), viewerIsAdmin = admin, canManageOperatives = true, canCreateGhost = true,
+        ghostAccountsEnabled = ghosts,
         privatePay = false, canEnterTaxIds = admin, canSetOperativePay = true, canSetOtherPay = admin,
         leaveDefaults = LeaveDefaults(25.0, 4, 3, false), sensitiveMax = 20,
     )
@@ -99,11 +101,13 @@ class AddUserControllerTest {
         operativeOnly: Boolean = false,
         startAsGhost: Boolean = false,
         session: Session = session(),
+        invitesOn: Boolean = true,
     ): Setup {
         val engine = Canned(canned.map { it.jsonObject })
         val adding = Adding()
         val controller = AddUserController(
             backgroundScope, session, engine, adding, MutableStateFlow(AddUserContextState.Ready(context)), operativeOnly, startAsGhost,
+            invitesOn = invitesOn,
         )
         runCurrent()
         return Setup(engine, adding, controller)
@@ -213,8 +217,53 @@ class AddUserControllerTest {
         assertEquals("operative", invite.level)
         assertEquals(150.0, invite.dayRate!!, 0.0)
         assertEquals(listOf("m1"), invite.lineManagerIds)
-        assertEquals(25.0, invite.leave.daysPerYear, 0.0)
+        assertEquals(25.0, invite.leave.daysPerYear!!, 0.0)
         assertEquals(AddUserResult.Created("the email service answered 500"), s.ui().form.created)
+    }
+
+    @Test
+    fun aSameNamePersonWhoIsNotActiveShowsTheRulebooksStatusWord() = runTest {
+        val gone = json("""{"id":"m2","email":"m2@x.test","firstName":"Mia","surname":"Manager","organizationId":"org1","role":"manager","manager":true,"isActive":false,"passwordSet":true}""")
+        val s = setup(context = context(people = roster + gone))
+        s.controller.update { it.copy(firstName = "Mia", surname = "Manager", email = "mia2@x.test", managerRate = "150") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.adding.result = AddUserResult.SameName(listOf(SameNamePerson("m2", "Mia Manager", "m2@x.test", ghost = false, segment = "inactive")))
+        s.controller.create()
+        runCurrent()
+        assertEquals(listOf("Mia Manager · m2@x.test · Inactive"), s.ui().sameNameLines)
+    }
+
+    @Test
+    fun withInvitesOffItIsTheGhostFormAndStaysSo() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        val ui = s.ui()
+        assertTrue(ui.ghostMode)
+        assertFalse(ui.invitesOn)
+        assertEquals("operative", ui.form.level)
+        s.controller.setGhost(false)
+        runCurrent()
+        assertTrue(s.ui().ghostMode)
+    }
+
+    @Test
+    fun withInvitesOffAndNoGhostsNothingCanBeAdded() = runTest {
+        val s = setup(context = context(ghosts = false), invitesOn = false)
+        val ui = s.ui()
+        assertFalse(ui.ghostMode)
+        assertFalse(ui.canProceed)
+        assertEquals(UserAdder.INVITES_OFF_MESSAGE, ui.disabledTitle)
+    }
+
+    @Test
+    fun aGhostSendsOnlyTheTypedLeaveFigure() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertNull(s.adding.ghosts.single().leave.daysPerYear)
     }
 
     @Test

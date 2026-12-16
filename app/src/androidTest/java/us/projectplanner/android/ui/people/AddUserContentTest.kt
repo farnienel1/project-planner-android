@@ -39,7 +39,8 @@ class AddUserContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val context = AddUserContext(
-        roster = emptyList(), claimedEmails = emptyList(), viewerIsAdmin = true, canCreateGhost = true, ghostAccountsEnabled = true,
+        roster = emptyList(), claimedEmails = emptyList(), viewerIsAdmin = true, canManageOperatives = true, canCreateGhost = true,
+        ghostAccountsEnabled = true,
         privatePay = false, canEnterTaxIds = true, canSetOperativePay = true, canSetOtherPay = true,
         leaveDefaults = LeaveDefaults(25.0, 1, 12, false), sensitiveMax = 20,
     )
@@ -57,6 +58,8 @@ class AddUserContentTest {
         online: Boolean = true,
         operativeOnly: Boolean = false,
         sameNameLines: List<String> = emptyList(),
+        maySetPay: Boolean = true,
+        invitesOn: Boolean = true,
     ) = AddUserUi(
         form = form, context = context, operativeOnly = operativeOnly, ghostToggleShown = true, ghostMode = ghost,
         visible = if (ghost) emptySet() else setOf("accountType", "email", "mobileNumber", "permissions", "taxIds"),
@@ -71,10 +74,11 @@ class AddUserContentTest {
         candidates = listOf(LineManagerCandidate("m1", "Mia Manager", "manager")),
         lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "No line manager", noLineManagerHelp = "For directors."),
         lineManagerLabel = "Mia Manager", mayChangeLineManager = true, lineManagerRequired = true, lineManagerMessage = null,
-        rateRequired = false, rateRequiredMessage = "", allowanceTitle = "Annual leave allowance",
+        maySetPay = maySetPay, rateRequired = false, rateRequiredMessage = "", allowanceTitle = "Annual leave allowance",
         allowanceDescription = "Turn off annual leave allowances using this toggle.", allowanceNote = "When off, this person can still book and see annual leave.",
         canProceed = canProceed, onlineOnlyMessage = "You're offline. This needs an internet connection.",
         disabledTitle = if (canProceed) null else "Fill in the required fields to continue", online = online,
+        invitesOn = invitesOn,
     )
 
     private val filled = AddUserForm(
@@ -155,6 +159,27 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.done"))
         rule.onNodeWithTag("addUser.done").performClick()
         assertEquals(true, closed)
+    }
+
+    @Test fun theRateIsHiddenFromAnAdderWhoMayNotSetPay() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled, maySetPay = false)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.employmentType.paye").assertExists()
+        rule.onNodeWithTag("addUser.eG250").assertDoesNotExist()
+    }
+
+    @Test fun withInvitesOffTheGhostToggleCannotBeTurnedOff() {
+        val actions = Recorder()
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1, ghost = true), ghost = true, invitesOn = false)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostToggle"))
+        rule.onNodeWithTag("addUser.ghostToggle").performClick()
+        assertEquals(emptyList<String>(), actions.calls)
+    }
+
+    @Test fun theSuccessPageSaysWhatWasNotSaved() {
+        rule.setContent {
+            AddUserContent(PageState.Ready(ui(filled.copy(step = 4, ghost = true, created = AddUserResult.Created(null, "Pay was not saved")), ghost = true)), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.success.notSaved").assertUsable()
     }
 
     /** Launch checklist 6.7: one Add user step at the largest text, in dark mode, on a small phone and all together. */

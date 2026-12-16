@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +20,15 @@ import kotlin.coroutines.cancellation.CancellationException
  * The invitation's set-up email, as iOS `FirebaseBackend.sendInvitationEmail` → `AppEmailClient.send(template:
  * .inviteSetup)`: one authenticated `POST` to the `sendEmail` function (`https://us-central1-{projectId}.cloudfunctions.net/sendEmail`,
  * iOS `MaterialRequestEmailPayload.functionURL`) with `{ orgId, template: "invite_setup", to: [email], data: { invitationId } }`
- * and the signed-in person's ID token. The function renders and sends the welcome pack only to the email stored on the
+ * and the signed-in person's ID token, plus the App Check token in `X-Firebase-AppCheck` when one is to hand (iOS
+ * `AppEmailClient`: `AppCheck.appCheck().token(forcingRefresh: false)`, sent only when it succeeds). The function renders and sends the welcome pack only to the email stored on the
  * invitation. Nothing about the function changes here. A failed send is reported in iOS's words; the invitation stays.
  */
 class FirebaseInviteEmailSender(
     private val auth: FirebaseAuth,
     private val projectId: () -> String?,
+    /** The App Check token's task, or null when there is no App Check (the request then goes without the header, as iOS). */
+    private val appCheckToken: () -> Task<String>? = { null },
 ) : InviteEmailSender {
     override suspend fun send(organizationId: String, email: String, invitationId: String): String? {
         val orgId = organizationId.trim()
@@ -39,6 +43,13 @@ class FirebaseInviteEmailSender(
         } catch (_: Exception) {
             null
         } ?: return SIGN_IN_AGAIN
+        val appCheck = try {
+            appCheckToken()?.await()?.takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         val body = JsonObject(
             mapOf(
                 "orgId" to JsonPrimitive(orgId),
@@ -52,7 +63,7 @@ class FirebaseInviteEmailSender(
         } catch (_: IOException) {
             return UNCONFIRMED
         }
-        val work = CoroutineScope(Dispatchers.IO).async { exchange(connection, token, body) }
+        val work = CoroutineScope(Dispatchers.IO).async { exchange(connection, token, appCheck, body) }
         val answer = try {
             withTimeoutOrNull(TIMEOUT_MS.toLong()) { work.await() }
         } finally {
@@ -62,7 +73,7 @@ class FirebaseInviteEmailSender(
         return inviteEmailProblem(answer.first, answer.second)
     }
 
-    private fun exchange(connection: HttpURLConnection, token: String, body: String): Pair<Int, String>? = try {
+    private fun exchange(connection: HttpURLConnection, token: String, appCheck: String?, body: String): Pair<Int, String>? = try {
         connection.requestMethod = "POST"
         connection.instanceFollowRedirects = false
         connection.connectTimeout = TIMEOUT_MS
@@ -71,6 +82,7 @@ class FirebaseInviteEmailSender(
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         connection.setRequestProperty("Authorization", "Bearer $token")
+        if (appCheck != null) connection.setRequestProperty(APP_CHECK_HEADER, appCheck)
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -84,6 +96,7 @@ class FirebaseInviteEmailSender(
     companion object {
         const val FUNCTION = "sendEmail"
         const val TEMPLATE = "invite_setup"
+        const val APP_CHECK_HEADER = "X-Firebase-AppCheck"
 
         /** iOS `MaterialRequestEmailPayload.requestTimeout`. */
         const val TIMEOUT_MS = 20_000

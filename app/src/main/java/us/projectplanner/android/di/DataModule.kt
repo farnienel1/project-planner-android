@@ -2,6 +2,7 @@ package us.projectplanner.android.di
 
 import android.content.Context
 import com.google.firebase.Firebase
+import com.google.firebase.appcheck.appCheck
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.firestore
 import dagger.Module
@@ -359,7 +360,12 @@ object DataModule {
         connectivity: Connectivity,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
-        FirebaseInviteEmailSender(Firebase.auth) { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
+        FirebaseInviteEmailSender(
+            Firebase.auth,
+            projectId = { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
+            // iOS `AppEmailClient`: the App Check token when one comes, else no header.
+            appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+        ),
         newId = { java.util.UUID.randomUUID().toString() },
     )
 

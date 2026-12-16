@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserData
+import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -114,7 +115,7 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
         stateItems(ui, TAG) { value ->
             val created = value.form.created
             if (created != null) {
-                item { Success(value, created.emailProblem, onClose) }
+                item { Success(value, created, onClose) }
                 return@stateItems
             }
             item {
@@ -274,7 +275,7 @@ private fun GhostToggleCard(ui: AddUserUi, actions: AddUserActions) {
     Card {
         ToggleRow(
             Icons.Rounded.PersonSearch, PPInk.Amber, PPInk.AmberTint, ui.ghostWords.toggleLabel, ui.ghostWords.toggleHelp,
-            ui.form.ghost, enabled = true, tag = "$TAG.ghostToggle",
+            ui.form.ghost, enabled = ui.invitesOn, tag = "$TAG.ghostToggle",
         ) { actions.setGhost(it) }
         if (ui.ghostWords.explanation.isNotEmpty()) {
             Text(
@@ -389,19 +390,22 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
         f.employmentType, "$TAG.employmentType",
     ) { v -> actions.update { it.copy(employmentType = v) } }
     val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
-    Label(stringResource(if (ui.rateRequired) R.string.add_user_day_rate_required else R.string.add_user_day_rate_optional))
-    RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250") { v ->
-        actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
+    // The rate shows only to an adder who may set this person's pay (`canChangePersonPay`); otherwise none is sent.
+    if (ui.maySetPay) {
+        Label(stringResource(if (ui.rateRequired) R.string.add_user_day_rate_required else R.string.add_user_day_rate_optional))
+        RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250") { v ->
+            actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
+        }
+        f.rateFieldError?.let { Text(it, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("$TAG.payRateRequired")) }
+        Text(
+            when {
+                ui.rateRequired -> ui.rateRequiredMessage
+                operative -> stringResource(R.string.add_user_rate_stored)
+                else -> stringResource(R.string.add_user_rate_optional)
+            },
+            fontSize = 12.sp, color = PPInk.Ink2,
+        )
     }
-    f.rateFieldError?.let { Text(it, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("$TAG.payRateRequired")) }
-    Text(
-        when {
-            ui.rateRequired -> ui.rateRequiredMessage
-            operative -> stringResource(R.string.add_user_rate_stored)
-            else -> stringResource(R.string.add_user_rate_optional)
-        },
-        fontSize = 12.sp, color = PPInk.Ink2,
-    )
     if (ui.context.canEnterTaxIds && "taxIds" in ui.visible) {
         val max = ui.context.sensitiveMax
         Label(stringResource(R.string.add_user_vat))
@@ -513,7 +517,7 @@ private fun ReviewStep(ui: AddUserUi) {
                 val hourly = ui.ghostMode && f.ghostBasis == AddUserForm.HOURLY
                 val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
                 val rate = if (hourly) f.ghostHourly else if (operative) f.operativeRate else f.managerRate
-                if (rate.isNotBlank()) ReviewRow(stringResource(if (hourly) R.string.add_user_review_hourly_rate else R.string.add_user_review_day_rate), rate)
+                if (rate.isNotBlank() && (ui.ghostMode || ui.maySetPay)) ReviewRow(stringResource(if (hourly) R.string.add_user_review_hourly_rate else R.string.add_user_review_day_rate), rate)
                 val leave = if (f.leaveEnabled) {
                     listOf(
                         stringResource(R.string.add_user_review_leave_days, f.leaveDays),
@@ -613,8 +617,9 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
 }
 
 @Composable
-private fun Success(ui: AddUserUi, emailProblem: String?, onClose: () -> Unit) {
+private fun Success(ui: AddUserUi, created: AddUserResult.Created, onClose: () -> Unit) {
     val f = ui.form
+    val emailProblem = created.emailProblem
     val name = "${f.firstName} ${f.surname}".trim()
     Column(Modifier.fillMaxWidth().padding(24.dp).testTag("$TAG.success"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(24.dp))
@@ -627,6 +632,12 @@ private fun Success(ui: AddUserUi, emailProblem: String?, onClose: () -> Unit) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("$TAG.success.emailNotSent"),
             )
             else -> Text(stringResource(R.string.add_user_success_invite, f.email.trim().lowercase()), fontSize = 14.sp, color = PPInk.Ink2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        created.notSaved?.let {
+            Text(
+                stringResource(R.string.add_user_success_not_saved, name, it), fontSize = 14.sp, color = PPInk.Red,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notSaved"),
+            )
         }
         Spacer(Modifier.height(12.dp))
         val shape = RoundedCornerShape(15.dp)

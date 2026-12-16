@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.AccountTypeSyncNotice
+import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
@@ -28,7 +29,12 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.rulebook.canCreateGhost
+import us.projectplanner.android.rulebook.canManageOperatives
+import us.projectplanner.android.rulebook.ghostAccountsEnabled
+import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -151,14 +157,34 @@ data class QualificationUi(val id: String, val name: String, val expiry: String?
  * Builds the session's [PeopleData] once per view model, with the `platformConfig/app` document and where each answer
  * came from ([PlatformConfigRepository.configSnapshots]) for `privatePay`: a cache-only miss waits for the server.
  */
-internal fun peopleData(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository, vm: ViewModel): PeopleData {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val platformConfig: Flow<PlatformConfigSnapshot> = flow { emit(shared.engine.platformConfigAppPath()) }
+internal fun peopleData(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository, vm: ViewModel): PeopleData =
+    PeopleData(shared.engine, shared.organization(session), shared.listener, session, platformConfigSnapshots(shared, config), vm.viewModelScope)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun platformConfigSnapshots(shared: SessionDataViewModel, config: PlatformConfigRepository): Flow<PlatformConfigSnapshot> =
+    flow { emit(shared.engine.platformConfigAppPath()) }
         .flatMapLatest { path ->
             // No path from the rules: no config to read (the switch reads as off after the wait), as the leave report.
             if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path)
         }
-    return PeopleData(shared.engine, shared.organization(session), shared.listener, session, platformConfig, vm.viewModelScope)
+
+/**
+ * Whether the Add entry shows (Manage Users "Add", Operatives "+"), from the rulebook. While invites are off
+ * ([UserAdder.INVITES_ON], web P229) only a ghost can be added, so it is `ghostToggleVisible(canCreateGhost(viewer),
+ * ghostAccountsEnabled(platformConfig, org))`, iOS `canShowGhostToggle`; with invites on, an admin or
+ * `canManageOperatives(viewer)` (iOS `canAddUsers`). No answer: no entry.
+ */
+internal fun addEntryAvailable(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository): Flow<Boolean> {
+    val engine = shared.engine
+    if (UserAdder.INVITES_ON) {
+        return flow { emit(session.permissionLevel == AddUserData.ADMIN || engine.canManageOperatives(session.userDocument) == true) }
+    }
+    val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+    return platformConfigSnapshots(shared, config).map { snapshot ->
+        val canCreate = engine.canCreateGhost(viewer) ?: return@map false
+        val switchOn = engine.ghostAccountsEnabled(snapshot.config, session.organizationId) ?: return@map false
+        engine.ghostToggleVisible(canCreate, switchOn) ?: false
+    }
 }
 
 private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.failedSources > 0 }, ready: (PeopleState.Ready) -> T): PageState<T> = when (this) {
@@ -175,6 +201,11 @@ private fun <T> PeopleState.page(offline: (PeopleState.Ready) -> Boolean = { it.
 @HiltViewModel
 class RosterViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
     private val data = MutableStateFlow<Pair<PeopleData, String>?>(null)
+    private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
+
+    /** The Operatives "+" shows ([addEntryAvailable]). */
+    val canAdd: StateFlow<Boolean> = addEntry.flatMapLatest { it ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private val segment = MutableStateFlow(RosterSegment.Active)
 
     val ui: StateFlow<PageState<RosterUi>> = data
@@ -197,6 +228,7 @@ class RosterViewModel @Inject constructor(private val config: PlatformConfigRepo
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
         data.value = peopleData(session, shared, config, this) to kind
+        addEntry.value = addEntryAvailable(session, shared, config)
     }
 
     fun show(next: RosterSegment) {
@@ -214,6 +246,11 @@ class ManageUsersViewModel @Inject constructor(
     /** iOS `ManageUsersView`: "Add" is disabled offline (RULEBOOK §2: invites are online only). */
     val online: StateFlow<Boolean> = connectivity.isOnline
     private val data = MutableStateFlow<PeopleData?>(null)
+    private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
+
+    /** "Add" shows ([addEntryAvailable]). */
+    val canAdd: StateFlow<Boolean> = addEntry.flatMapLatest { it ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     private val tab = MutableStateFlow(RoleTab.Admins)
     private val segment = MutableStateFlow(RosterSegment.Active)
 
@@ -226,6 +263,7 @@ class ManageUsersViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = peopleData(session, shared, config, this)
+        addEntry.value = addEntryAvailable(session, shared, config)
     }
 
     /** iOS: changing tab resets the segment to Active. */

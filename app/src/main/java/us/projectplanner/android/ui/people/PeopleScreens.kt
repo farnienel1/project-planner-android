@@ -134,7 +134,12 @@ fun RosterScreen(
     // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
     // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() }, onAdd = onAdd)
+    // "+" only when the rulebook says this viewer can add here (`addEntryAvailable`).
+    val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
+    RosterContent(
+        ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() },
+        onAdd = onAdd?.takeIf { canAdd },
+    )
 }
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
@@ -340,10 +345,11 @@ fun ManageUsersScreen(
     // #85); a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
+    val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
-        onAdd = onAdd, addEnabled = online,
+        onAdd = onAdd?.takeIf { canAdd }, addEnabled = online,
     )
 }
 

@@ -49,6 +49,7 @@ import us.projectplanner.android.rulebook.lineManagerSummaryLabel
 import us.projectplanner.android.rulebook.payRateRequiredError
 import us.projectplanner.android.rulebook.payRateRequiredMessage
 import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.rulebook.rosterStatusLabel
 import us.projectplanner.android.rulebook.sameNamePersonContactLabel
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PageState
@@ -134,6 +135,8 @@ data class AddUserUi(
     val lineManagerRequired: Boolean,
     /** The rulebook's line-manager message on the details step (iOS `lineManagerInlineMessage`). */
     val lineManagerMessage: String?,
+    /** The adder may set this person's pay (`canChangePersonPay`); the rate field shows only then. */
+    val maySetPay: Boolean,
     /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
     val rateRequired: Boolean,
     val rateRequiredMessage: String,
@@ -147,6 +150,8 @@ data class AddUserUi(
     /** What the disabled Next says (iOS `nextDisabledTitle`); null when Next is enabled. */
     val disabledTitle: String?,
     val online: Boolean,
+    /** Adding by email is on ([UserAdder.INVITES_ON]); while off the Ghost account toggle stays on. */
+    val invitesOn: Boolean = true,
 ) {
     val step: Int get() = form.step
     val review: Boolean get() = form.step == AddUserForm.STEPS
@@ -189,6 +194,7 @@ object NoAddUserActions : AddUserActions {
  *
  * @param operativeOnly opened from Operatives (iOS `AddUserMode.managerAddingOperative`); also whenever the viewer is not an admin.
  * @param startAsGhost opened with the Ghost account toggle on (iOS Home "new operative").
+ * @param invitesOn adding by email ([UserAdder.INVITES_ON], off until web P229). While off the page is the ghost form only.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AddUserController(
@@ -199,9 +205,11 @@ class AddUserController(
     contexts: Flow<AddUserContextState>,
     private val operativeOnly: Boolean,
     startAsGhost: Boolean = false,
+    private val invitesOn: Boolean = UserAdder.INVITES_ON,
 ) : AddUserActions {
+    private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
-        AddUserForm(level = if (operativeOnly || startAsGhost) AddUserData.OPERATIVE else AddUserData.MANAGER, ghost = startAsGhost),
+        AddUserForm(level = if (operativeOnly || startGhost) AddUserData.OPERATIVE else AddUserData.MANAGER, ghost = startGhost),
     )
     private var context: AddUserContext? = null
 
@@ -252,6 +260,8 @@ class AddUserController(
         val toggleShown = rows.firstOrNull { it.field == GHOST_TOGGLE }?.visible ?: false
         val visible = rows.filter { it.visible }.map { it.field }.toSet()
         val ghostMode = f.ghost && toggleShown
+        // Invites off and no ghost form (`ghostToggleVisible` false): nothing can be added here.
+        val nothingToAdd = !invitesOn && !ghostMode
         val ghostWords = engine.ghostWords() ?: return null
         val duplicateWords = engine.duplicateNameWords() ?: return null
         val subject = subject(f) ?: return null
@@ -270,6 +280,7 @@ class AddUserController(
         val maySetPay = if (operative) c.canSetOperativePay else c.canSetOtherPay
         val rateRequired = maySetPay && (engine.payRateRequiredError(f.employmentType, DAY, null) ?: return null).value != null
         val copy = engine.annualLeaveAllowanceCopy() ?: return null
+        // The invite path's own checks (off until P229; web P230 / P231 to move them into the rulebook).
         val names = f.firstName.isNotBlank() && f.surname.isNotBlank()
 
         // The details step's rule (iOS `footerBlockingMessage` / `canProceed`).
@@ -277,13 +288,14 @@ class AddUserController(
         val inviteLineManagerError = if (ghostMode) null else (engine.lineManagerRequiredError(picked, c.roster) ?: return null).value
         val emailValid = ghostMode || (engine.emailHasValidShape(f.email) ?: return null)
         val lineManagerMessage = when {
-            f.errorMessage != null || f.step != 2 || !names -> null
+            f.errorMessage != null || f.step != 2 -> null
             ghostMode -> ghostError?.takeIf { it == ghostWords.lineManagerRequired || it == ghostWords.lineManagerInvalid }
-            f.email.isBlank() -> null
+            !names || f.email.isBlank() -> null
             else -> inviteLineManagerError
         }
-        val canProceed = when (f.step) {
-            2 -> if (ghostMode) ghostError == null else names && f.email.isNotBlank() && emailValid && inviteLineManagerError == null
+        val canProceed = when {
+            nothingToAdd -> false
+            f.step == 2 -> if (ghostMode) ghostError == null else names && f.email.isNotBlank() && emailValid && inviteLineManagerError == null
             else -> true
         }
         val sameNameLines = mutableListOf<String>()
@@ -291,11 +303,15 @@ class AddUserController(
             val contact = engine.sameNamePersonContactLabel(person.email, person.ghost) ?: return null
             val parts = mutableListOf(person.displayName)
             if (contact.isNotEmpty()) parts += contact
-            if (person.segment == "inactive") parts += INACTIVE
-            if (person.segment == "pending") parts += PENDING
+            // iOS adds the status for someone not active; the word is `rosterStatusLabel`'s for that person's row.
+            if (person.segment != ACTIVE) {
+                val row = c.roster.firstOrNull { (it["id"] as? JsonPrimitive)?.content == person.id } ?: return null
+                parts += engine.rosterStatusLabel(row) ?: return null
+            }
             sameNameLines += parts.joinToString(" · ")
         }
         val disabledTitle = when {
+            nothingToAdd -> UserAdder.INVITES_OFF_MESSAGE
             canProceed || f.step == AddUserForm.STEPS -> null
             lineManagerMessage != null -> lineManagerMessage
             ghostMode && f.step == 2 && ghostError != null -> ghostError
@@ -319,6 +335,7 @@ class AddUserController(
             mayChangeLineManager = mayChange,
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
+            maySetPay = maySetPay,
             rateRequired = rateRequired,
             rateRequiredMessage = engine.payRateRequiredMessage() ?: return null,
             allowanceTitle = copy.textOf("toggleTitle"),
@@ -328,6 +345,7 @@ class AddUserController(
             onlineOnlyMessage = engine.textConstant("OFFLINE_ONLINE_ONLY_MESSAGE") ?: return null,
             disabledTitle = disabledTitle,
             online = online,
+            invitesOn = invitesOn,
         )
     }
 
@@ -391,6 +409,7 @@ class AddUserController(
 
     override fun setGhost(on: Boolean) {
         val c = context ?: return
+        if (!on && !invitesOn) return
         scope.launch {
             form.update { it.copy(ghost = on, errorMessage = null, rateFieldError = null) }
             if (!on) return@launch
@@ -467,8 +486,8 @@ class AddUserController(
             toggles = f.toggles,
             lineManagerIds = if (f.hasNoLineManager) emptyList() else f.lineManagerIds.sorted(),
             hasNoLineManager = f.hasNoLineManager,
-            dayRate = rate(if (operative) f.operativeRate else f.managerRate),
-            leave = leaveOf(f),
+            dayRate = rate(if (operative) f.operativeRate else f.managerRate).takeIf { if (operative) c.canSetOperativePay else c.canSetOtherPay },
+            leave = leaveOf(f, orgDefault = true),
             vatNumber = if (c.canEnterTaxIds) f.vat else "",
             utrNumber = if (c.canEnterTaxIds) f.utr else "",
         )
@@ -480,12 +499,16 @@ class AddUserController(
         payBasis = f.ghostBasis,
         rate = rate(if (f.ghostBasis == AddUserForm.HOURLY) f.ghostHourly else f.operativeRate),
         lineManagerIds = f.lineManagerIds,
-        leave = leaveOf(f),
+        leave = leaveOf(f, orgDefault = false),
     )
 
-    private fun leaveOf(f: AddUserForm): NewLeave = NewLeave(
+    /**
+     * The leave fields as typed. [orgDefault]: the invite path's iOS fallback to the organisation's figure (P231); a ghost
+     * sends only the typed number, and `ghostCreateWrites` decides what is stored.
+     */
+    private fun leaveOf(f: AddUserForm, orgDefault: Boolean): NewLeave = NewLeave(
         enabled = f.leaveEnabled,
-        daysPerYear = leaveDays(f.leaveDays) ?: context?.leaveDefaults?.daysPerYear ?: 0.0,
+        daysPerYear = if (orgDefault) leaveDays(f.leaveDays) ?: context?.leaveDefaults?.daysPerYear else rate(f.leaveDays),
         startMonth = f.leaveStart,
         endMonth = f.leaveEnd,
         carriesOver = f.leaveCarries,
@@ -500,8 +523,8 @@ class AddUserController(
         // iOS wording.
         const val FILL_IN = "Fill in the required fields to continue"
         const val RULES = "Couldn't load the rules — try again"
-        const val INACTIVE = "Inactive"
-        const val PENDING = "Pending"
+        /** `rosterSegment`'s word for an active person. */
+        const val ACTIVE = "active"
 
         /** iOS `parseDayRate`: the typed number, a comma read as a decimal point; null when blank or not a number. */
         fun rate(text: String): Double? = text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()

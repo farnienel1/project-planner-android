@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.defaultTimesheetsEnabled
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostCreateError
 import us.projectplanner.android.rulebook.ghostCreateWrites
+import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.invitationCreateFields
 import us.projectplanner.android.rulebook.invitationIsOperativeOnly
 import us.projectplanner.android.rulebook.invitationProfileFields
@@ -84,6 +85,8 @@ data class AddUserContext(
     val claimedEmails: List<String>?,
     /** The viewer's `permissionLevelOf` is "admin" (iOS `AddUserMode.admin`); else Add user adds an operative only. */
     val viewerIsAdmin: Boolean,
+    /** `canManageOperatives(viewer)`: a non-admin may add operatives only with it. */
+    val canManageOperatives: Boolean,
     /** `canCreateGhost(viewer)`. */
     val canCreateGhost: Boolean,
     /** `ghostAccountsEnabled(config, org)`. */
@@ -160,6 +163,7 @@ class AddUserData(
                 roster = users,
                 claimedEmails = inputs.claimedEmails,
                 viewerIsAdmin = level == ADMIN,
+                canManageOperatives = operatives,
                 canCreateGhost = engine.canCreateGhost(viewer) ?: return unavailable,
                 ghostAccountsEnabled = engine.ghostAccountsEnabled(inputs.config, session.organizationId) ?: return unavailable,
                 privatePay = engine.securitySwitchOn(inputs.config, session.organizationId, "privatePay") ?: return unavailable,
@@ -181,7 +185,14 @@ class AddUserData(
 }
 
 /** The leave year typed on Add user (iOS `annualLeaveInvitationSection`). */
-data class NewLeave(val enabled: Boolean, val daysPerYear: Double, val startMonth: Int, val endMonth: Int, val carriesOver: Boolean)
+data class NewLeave(
+    val enabled: Boolean,
+    /** As typed; null when it is not a number (a ghost then stores none: `ghostCreateWrites` keeps only a number). */
+    val daysPerYear: Double?,
+    val startMonth: Int,
+    val endMonth: Int,
+    val carriesOver: Boolean,
+)
 
 /** An invitation as the wizard typed it (iOS `AddUserView.createUser` → `UserStore.inviteUser`). */
 data class NewInvite(
@@ -215,8 +226,11 @@ data class NewGhost(
 )
 
 sealed interface AddUserResult {
-    /** Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost. */
-    data class Created(val emailProblem: String?) : AddUserResult
+    /**
+     * Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost.
+     * [notSaved]: the person was added, but their pay details or tax ids were not saved (the save's own words).
+     */
+    data class Created(val emailProblem: String?, val notSaved: String? = null) : AddUserResult
     data object Offline : AddUserResult
     data object RulesUnavailable : AddUserResult
     /** `usersWithSameName` found people: the warning; Add anyway saves with `nameConfirmed`. */
@@ -263,12 +277,17 @@ class UserAdder(
     private val email: InviteEmailSender,
     private val newId: () -> String,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
+    /** Invites by email: off until web P229 ([INVITES_ON]); the tests switch them on to check the built code. */
+    private val invitesOn: Boolean = INVITES_ON,
 ) : UserAdding {
 
     override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
+        if (!invitesOn) return AddUserResult.Refused(INVITES_OFF_MESSAGE)
         if (!connection.value) return AddUserResult.Offline
         val rules = AddUserResult.RulesUnavailable
         val operative = invite.level == AddUserData.OPERATIVE
+        // Who may add at all: an admin, or a manager with the Operatives permission (operatives only, checked below).
+        if (!context.viewerIsAdmin && !context.canManageOperatives) return AddUserResult.Refused(NOT_ALLOWED_MESSAGE)
 
         // 1. The leave year and the rate (iOS `createUser` before the name check).
         if (invite.leave.enabled) {
@@ -276,6 +295,8 @@ class UserAdder(
             yearError.value?.let { return AddUserResult.Refused(it) }
         }
         val maySetPay = if (operative) context.canSetOperativePay else context.canSetOtherPay
+        // A rate the adder may not set is never sent (`canChangePersonPay`).
+        val dayRate = invite.dayRate.takeIf { maySetPay }
         if (maySetPay) {
             val rateError = engine.payRateRequiredError(invite.employmentType, DAY, invite.dayRate) ?: return rules
             rateError.value?.let { return AddUserResult.Refused(it, rateField = true) }
@@ -283,8 +304,7 @@ class UserAdder(
 
         // 2. The toggles stored (`permissionsWriteMap`: an admin's locked toggles on) and the level check.
         val draft = permissionDraft(invite.level, invite.employmentType, invite.toggles)
-        val written = engine.permissionsWriteMap(draft, invite.level) ?: return rules
-        val permissions = JsonObject(invite.toggles.mapValues { JsonPrimitive(it.value) } + written)
+        val permissions = engine.permissionsWriteMap(draft, invite.level) ?: return rules
         if (engine.userMissingLevel(JsonObject(mapOf("id" to JsonPrimitive("invite"), "email" to JsonPrimitive("invite")) + permissions)) ?: return rules) {
             return AddUserResult.Refused(MISSING_LEVEL_MESSAGE)
         }
@@ -325,13 +345,13 @@ class UserAdder(
                     put("mobileNumber", JsonPrimitive(invite.mobileNumber))
                     put("assignedManagerUserIds", JsonArray((if (invite.hasNoLineManager) emptyList() else invite.lineManagerIds).map(::JsonPrimitive)))
                     put("hasNoLineManager", JsonPrimitive(invite.hasNoLineManager))
-                    if (invite.dayRate != null) {
+                    if (dayRate != null) {
                         put("payBasis", JsonPrimitive(DAY))
-                        put("dayRate", JsonPrimitive(invite.dayRate))
+                        put("dayRate", JsonPrimitive(dayRate))
                     }
                     put("timesheetsEnabled", JsonPrimitive(timesheets))
                     put("annualLeaveEnabled", JsonPrimitive(invite.leave.enabled))
-                    put("annualLeaveDaysPerYear", JsonPrimitive(invite.leave.daysPerYear))
+                    invite.leave.daysPerYear?.let { put("annualLeaveDaysPerYear", JsonPrimitive(it)) }
                     put("annualLeaveYearStartMonth", JsonPrimitive(invite.leave.startMonth))
                     put("annualLeaveYearEndMonth", JsonPrimitive(invite.leave.endMonth))
                     put("annualLeaveCarriesOver", JsonPrimitive(invite.leave.carriesOver))
@@ -376,24 +396,29 @@ class UserAdder(
             BatchWrite.SetDocument("organizations/$organizationId/$CLAIMS/$emailLower", JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
         )
         failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return it }
+        // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
+        // and the set-up email is still sent.
+        var notSaved: String? = null
         if (payPath != null) {
             val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
-            failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true)?.let { return it }
+            notSaved = (failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true) as? AddUserResult.Failed)?.message
         }
         if (tax != null) {
             val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-            failure(result, partly = true)?.let { return it }
+            notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
         }
 
         // 9. The set-up email. The invitation stands either way; a failed send is shown (Resend from Manage Users).
-        return AddUserResult.Created(email.send(organizationId, emailLower, invitationId))
+        return AddUserResult.Created(email.send(organizationId, emailLower, invitationId), notSaved)
     }
 
     override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
         if (!connection.value) return AddUserResult.Offline
         val rules = AddUserResult.RulesUnavailable
         val words = engine.textConstant("GHOST_CREATE_REFUSED_MESSAGE")
-        if (!context.canCreateGhost) return AddUserResult.Refused(words ?: return rules)
+        // `ghostToggleVisible`: `canCreateGhost` (the Operatives permission) and the `ghostAccounts` switch, as the form.
+        val allowed = engine.ghostToggleVisible(context.canCreateGhost, context.ghostAccountsEnabled) ?: return rules
+        if (!allowed) return AddUserResult.Refused(words ?: return rules)
         if (ghost.leave.enabled) {
             val yearError = engine.validateLeaveYearMonths(ghost.leave.startMonth, ghost.leave.endMonth) ?: return rules
             yearError.value?.let { return AddUserResult.Refused(it) }
@@ -406,11 +431,12 @@ class UserAdder(
         // `users/{ghostId}` first: the pay profile's rules read it.
         val user = writer.setDocument(plan.user.path, plan.user.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = plan.user.serverTimeFields)
         failure(user, partly = false)?.let { return it }
-        plan.payProfile?.let { pay ->
+        // The ghost exists from here: a failed pay profile is reported with the success.
+        val notSaved = plan.payProfile?.let { pay ->
             val result = writer.setDocument(pay.path, pay.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = pay.serverTimeFields)
-            failure(result, partly = true)?.let { return it }
+            (failure(result, partly = true) as? AddUserResult.Failed)?.message
         }
-        return AddUserResult.Created(null)
+        return AddUserResult.Created(null, notSaved)
     }
 
     private suspend fun sameName(context: AddUserContext, firstName: String, surname: String, confirmed: Boolean): AddUserResult? {
@@ -422,7 +448,8 @@ class UserAdder(
     /**
      * iOS `inviteEmailClaimInput` / web `loadInviteClaimState`: the organisation's users with this email, the
      * `userEmails/{email}` pointer and the user it points at, each the server's first answer. A pointer that could not
-     * be read is null (the rulebook then keeps the claim). Null when the users could not be read in time.
+     * be read is null (the rulebook then keeps the claim). Null (the invite is refused) when the users, or the user a
+     * pointer names, could not be read in time.
      */
     private suspend fun claimInput(organizationId: String, email: String): Pair<List<JsonObject>, JsonObject?>? {
         val users = serverRead(listener.listenUsers(organizationId)) ?: return null
@@ -434,8 +461,10 @@ class UserAdder(
             ?: return existing to null
         val pointerDoc = pointerRows.documents.firstOrNull()
         val pointedId = (pointerDoc?.data?.get("userId") as? JsonPrimitive)?.content?.trim().orEmpty()
+        // A pointer to a user that could not be read refuses the invite (web `loadInviteClaimState`): nothing is guessed.
         val pointedUser = if (pointedId.isNotEmpty()) {
-            serverRead(listener.listenDocument("$USERS/$pointedId"))?.documents?.firstOrNull()?.let { claimUser(pointedId, it.data) }
+            val rows = serverRead(listener.listenDocument("$USERS/$pointedId")) ?: return null
+            rows.documents.firstOrNull()?.let { claimUser(pointedId, it.data) }
         } else null
         if (pointedUser != null && existing.none { (it["userId"] as? JsonPrimitive)?.content == pointedId }) existing += pointedUser
         val pointer = JsonObject(
@@ -463,6 +492,13 @@ class UserAdder(
 
     companion object {
         const val READ_WAIT_MILLIS = 8_000L
+
+        /**
+         * Invites by email (known issue #151): off until web P229 gives the whole placeholder users document
+         * (`invitePlaceholderUserCreateFields`). Android would otherwise put it together in Kotlin. Ghosts are on.
+         */
+        const val INVITES_ON: Boolean = false
+        const val INVITES_OFF_MESSAGE = "Adding someone by email is done on the iPhone or web for now."
 
         private const val DAY = "day"
         private const val ALLOW = "allow"
@@ -524,7 +560,7 @@ class UserAdder(
                         buildMap {
                             put("enabled", JsonPrimitive(ghost.leave.enabled))
                             if (ghost.leave.enabled) {
-                                put("daysPerYear", JsonPrimitive(ghost.leave.daysPerYear))
+                                ghost.leave.daysPerYear?.let { put("daysPerYear", JsonPrimitive(it)) }
                                 put("startMonth", JsonPrimitive(ghost.leave.startMonth))
                                 put("endMonth", JsonPrimitive(ghost.leave.endMonth))
                                 put("carriesOver", JsonPrimitive(ghost.leave.carriesOver))

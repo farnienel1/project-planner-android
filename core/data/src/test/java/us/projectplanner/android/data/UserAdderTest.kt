@@ -21,6 +21,7 @@ import org.junit.Test
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -31,11 +32,12 @@ import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * The Add user wizard's writes (parity A57) against canned rulebook answers. `add-user-canned.json` was produced by
- * running the packed `canonical-business.js` 1.124.0 with node for exactly the calls these tests make: the fake engine
+ * running the packed `canonical-business.js` 1.125.0 with node for exactly the calls these tests make: the fake engine
  * answers only a call whose arguments match exactly, so the tests also prove the input Android builds. The tests check
  * that the adder writes what the builders answer (`invitationCreateFields`, `invitationProfileFields`,
  * `invitePlaceholderUserWriteFields`, `ghostCreateWrites`, `sharedDocumentPayWrite`), where and in the order web and iOS
- * write them, and nothing when a rule refuses. The real engine is tested on the emulator (`AddUserRulesTest`).
+ * write them, and nothing when a rule refuses. Invites are off in the app until web P229 ([UserAdder.INVITES_ON]); these
+ * tests switch them on to keep the built code checked. The real engine is tested on the emulator (`AddUserRulesTest`).
  */
 class UserAdderTest {
     private val canned: JsonArray = Json.parseToJsonElement(javaClass.getResource("/add-user-canned.json")!!.readText()).jsonArray
@@ -59,12 +61,16 @@ class UserAdderTest {
     }
 
     /** The organisation's users and the `userEmails` pointer, from the server. */
-    private class Server(private val users: List<StoredDocument>, private val docs: Map<String, StoredDocument>) : PlannedListener {
+    private class Server(
+        private val users: List<StoredDocument>,
+        private val docs: Map<String, StoredDocument>,
+        private val unreadable: Set<String> = emptySet(),
+    ) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(users, fromCache = false, failedSources = 0))
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> =
-            flowOf(PlannedRows(listOfNotNull(docs[path]), fromCache = false, failedSources = 0))
+            flowOf(PlannedRows(listOfNotNull(docs[path]), fromCache = false, failedSources = if (path in unreadable) 1 else 0))
     }
 
     private class Emails : InviteEmailSender {
@@ -88,10 +94,16 @@ class UserAdderTest {
         permissionLevel = level, user = admin, userDocument = admin,
     )
 
-    private fun context(admin: Boolean = true, privatePay: Boolean = false) = AddUserContext(
+    private fun context(
+        admin: Boolean = true,
+        privatePay: Boolean = false,
+        operatives: Boolean = true,
+        ghostSwitch: Boolean = true,
+        operativePay: Boolean = true,
+    ) = AddUserContext(
         roster = roster, claimedEmails = listOf("a@x.test", "m1@x.test", "o1@x.test"), viewerIsAdmin = admin,
-        canCreateGhost = true, ghostAccountsEnabled = true, privatePay = privatePay, canEnterTaxIds = admin,
-        canSetOperativePay = true, canSetOtherPay = admin,
+        canManageOperatives = operatives, canCreateGhost = operatives, ghostAccountsEnabled = ghostSwitch, privatePay = privatePay,
+        canEnterTaxIds = admin, canSetOperativePay = operativePay, canSetOtherPay = admin,
         leaveDefaults = LeaveDefaults(25.0, 1, 12, false), sensitiveMax = 20,
     )
 
@@ -120,13 +132,18 @@ class UserAdderTest {
 
     private class Setup(val engine: Canned, val sink: FakeSink, val emails: Emails, val adder: UserAdder, val online: MutableStateFlow<Boolean>)
 
-    private fun setup(users: List<StoredDocument> = emptyList(), docs: Map<String, StoredDocument> = emptyMap()): Setup {
+    private fun setup(
+        users: List<StoredDocument> = emptyList(),
+        docs: Map<String, StoredDocument> = emptyMap(),
+        unreadable: Set<String> = emptySet(),
+        invitesOn: Boolean = true,
+    ): Setup {
         val engine = Canned(canned.map { it.jsonObject })
         val sink = FakeSink()
         val emails = Emails()
         val online = MutableStateFlow(true)
         val ids = ArrayDeque(listOf("id1", "id2", "id3"))
-        val adder = UserAdder(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Server(users, docs), online, emails, { ids.removeFirst() }, readWaitMillis = 1_000)
+        val adder = UserAdder(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Server(users, docs, unreadable), online, emails, { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn)
         return Setup(engine, sink, emails, adder, online)
     }
 
@@ -275,6 +292,68 @@ class UserAdderTest {
         val result = s.adder.createGhost(session(), context(), ghost.copy(lineManagerIds = emptyList()), nameConfirmed = false)
         assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused)
         assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun invitesAreOffUntilP229() = runTest {
+        val s = setup(invitesOn = false)
+        assertEquals(AddUserResult.Refused(UserAdder.INVITES_OFF_MESSAGE), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        assertTrue(s.sink.written.isEmpty())
+        assertTrue(s.emails.sent.isEmpty())
+    }
+
+    @Test
+    fun aManagerWithoutTheOperativesPermissionMayNotInvite() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session("manager"), context(admin = false, operatives = false), invite(), nameConfirmed = false)
+        assertEquals(AddUserResult.Refused(UserAdder.NOT_ALLOWED_MESSAGE), result)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun aRateTheAdderMayNotSetIsNotSent() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session(), context(operativePay = false), invite(), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        val placeholder = (s.sink.batches[0][1] as SinkOp.SetDoc).fields
+        assertFalse(placeholder.containsKey("dayRate"))
+        assertEquals(1, s.sink.batches.size)
+    }
+
+    @Test
+    fun aRefusedPayWriteIsReportedWithTheSuccessAndTheEmailStillGoes() = runTest {
+        val s = setup()
+        s.sink.onUpdate = { path -> if ("/payProfiles/" in path) s.sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val result = s.adder.invite(session(), context(privatePay = true), invite(), nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), result is AddUserResult.Created && result.emailProblem == null && result.notSaved != null)
+        assertEquals(1, s.emails.sent.size)
+    }
+
+    @Test
+    fun aPointedUserThatCannotBeReadRefusesTheInvite() = runTest {
+        val pointer = StoredDocument("nia@x.test", json("""{"userId":"u9"}"""))
+        val s = setup(docs = mapOf("organizations/org1/userEmails/nia@x.test" to pointer), unreadable = setOf("users/u9"))
+        val result = s.adder.invite(session(), context(), invite(), nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun aGhostNeedsTheGhostSwitchAndTheOperativesPermission() = runTest {
+        val s = setup()
+        val off = s.adder.createGhost(session(), context(ghostSwitch = false), ghost, nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), off is AddUserResult.Refused)
+        val noOperatives = s.adder.createGhost(session("manager"), context(admin = false, operatives = false), ghost, nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), noOperatives is AddUserResult.Refused)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun aGhostWithNoLeaveFigureStoresNone() = runTest {
+        val s = setup()
+        val result = s.adder.createGhost(session(), context(), ghost.copy(leave = leave.copy(daysPerYear = null)), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        assertFalse(s.sink.sets.single().second.containsKey("annualLeaveDaysPerYear"))
     }
 
     @Test

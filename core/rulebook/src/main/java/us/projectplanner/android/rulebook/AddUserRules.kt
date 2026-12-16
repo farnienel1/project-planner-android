@@ -179,6 +179,9 @@ suspend fun RulebookEngine.usersWithSameName(roster: List<JsonObject>, firstName
 suspend fun RulebookEngine.sameNamePersonContactLabel(email: String, ghost: Boolean): String? =
     answer("sameNamePersonContactLabel", JsonObject(mapOf("email" to JsonPrimitive(email), "ghost" to JsonPrimitive(ghost)))).asText()
 
+/** `rosterStatusLabel(profile)`: "Active", "Inactive" or "Pending" for a roster row (`rosterSegment`'s words). */
+suspend fun RulebookEngine.rosterStatusLabel(profile: JsonObject): String? = answer("rosterStatusLabel", profile).asText()
+
 /** The duplicate-name warning words (`DUPLICATE_NAME_*`). */
 data class DuplicateNameWords(val title: String, val message: String, val confirm: String, val cancel: String)
 

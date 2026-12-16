@@ -108,6 +108,7 @@
     <string name="add_user_success_invite">An invitation email has been sent to %1$s</string>
     <string name="add_user_success_ghost">%1$s has been added. They have no app login and can be booked straight away.</string>
     <string name="add_user_success_email_problem">The invitation was created, but the email to %1$s was not sent: %2$s. Use Resend on their profile in Manage Users.</string>
+    <string name="add_user_success_not_saved">%1$s was added, but: %2$s</string>
     <string name="add_user_done">Done</string>
     <string name="add_user_add">Add</string>
     <string name="add_user_add_operative">Add operative</string>
