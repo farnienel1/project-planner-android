@@ -1,6 +1,6 @@
 # Web prompt: Android proposals P226–P228 (people, Edit user)
 
-Written 16 Dec 2026 from the Android chat (PR #228, branch `edit-user`), against the packed rulebook 1.124.0, web `2e16412` and iOS as read the same day. Android's Edit user and Change user type are built and switched off (`PeopleFeatures.editUser = false`, known issue #150) until P226 ships.
+Written 16 Dec 2026 from the Android chat (PR #228, branch `edit-user`), against the packed rulebook 1.125.0, web `2e16412` and iOS as read the same day. Android's Edit user and Change user type are built and switched off (`PeopleFeatures.editUser = false`, known issue #150) until P226 ships.
 
 ## For you
 
@@ -40,7 +40,8 @@ Reuse what exists: permissionLevelOf, isSuperAdminAccount, canManageOperatives, 
 
 P227 — the staff trade list and its "complete" check
 Today: iOS Models/StaffTradeType.swift (the presets, raw values and labels, displayLabel(presetRaw:custom:)) and Views/StaffTradeTypeFormSection.swift (isValid(presetRaw:customText:): "other" needs custom text). Edit user and Add user both use them; Add user requires a valid trade before Next (AddUserView.swift L1385).
-Ask: STAFF_TRADE_TYPES (value, label), staffTradeLabel(preset, custom) and staffTradeComplete(preset, custom), with the stored field names (tradeTypePreset, tradeTypeCustom). Fixtures: each preset's label; "other" with and without custom text.
+Already in 1.125.0: staffTradeLabel(preset, custom) (P197). Still Swift: the list the picker offers and the check.
+Ask: STAFF_TRADE_TYPES (the presets in the iPhone's order, each stored value and label) and staffTradeComplete(preset, custom) ("Other" needs custom text), with the stored field names (tradeTypePreset, tradeTypeCustom). Fixtures: the list; "Other" with and without custom text; no preset.
 
 P228 — employmentEffectiveLabel with a day key
 Today: employmentEffectiveLabel(user, now = new Date(), timeZone) takes a JavaScript Date for now. iOS builds the call as script text (CanonicalBusinessEngine.swift L1903, new Date(nowJSON)); Android's engine passes JSON only, so it cannot call it.
