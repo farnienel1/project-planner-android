@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -128,10 +129,13 @@ class JobEditorTest {
         OfflineGate(engine),
         MutableStateFlow(online),
         newId = { "NEW-ID" },
-        timestamp = { ms -> "TS($ms)" },
     )
 
-    @Test fun aNewProjectIsTheRulebooksFieldsWrittenWholeAtANewId() = runTest {
+    /**
+     * The iPhone's document shape (`jobDocumentPayload`), built in Kotlin: the rulebook has no job create builder yet
+     * (web proposal P222), so no screen reaches this (`JobEditFlags.ENABLED` is off).
+     */
+    @Test fun aNewProjectIsWrittenWholeAtANewIdInTheIphonesShape() = runTest {
         val engine = Canned(canned)
         val sink = FakeSink()
         val outcome = editor(engine, sink).save(session, context(), newProject)
@@ -150,8 +154,8 @@ class JobEditorTest {
                 "siteAddress" to "2 Kings Road, London, SW3 4RP",
                 "client" to mapOf("id" to "c1", "name" to "Acme", "email" to "a@acme.test", "phone" to ""),
                 // Organisation-zone midnights (`organizationDayStartMs`) as SDK Timestamps.
-                "startDate" to "TS(1796083200000)",
-                "endDate" to "TS(1798675200000)",
+                "startDate" to "TIMESTAMP(1796083200000)",
+                "endDate" to "TIMESTAMP(1798675200000)",
                 "jobType" to "Maintenance",
                 "customJobType" to "Maintenance",
                 "managerIds" to listOf("u1"),
@@ -241,7 +245,7 @@ class JobEditorTest {
         val (_, fields) = sink.written.single()
         assertEquals(setOf("endDate", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
         // 15 Jan 2027 is GMT in London: the organisation's midnight is 00:00 UTC.
-        assertEquals("TS(1799971200000)", fields["endDate"])
+        assertEquals("TIMESTAMP(1799971200000)", fields["endDate"])
     }
 
     @Test fun anEditThatChangesNothingWritesNothing() = runTest {
@@ -279,5 +283,77 @@ class JobEditorTest {
         val outcome = editor(Canned(emptyList()), sink).save(session, context(), newProject)
         assertEquals(JobSaveOutcome.RulesUnavailable, outcome)
         assertTrue(sink.written.isEmpty())
+    }
+
+    /** Another device changed the description after Edit opened: the save diffs against the job as opened. */
+    @Test fun anEditDoesNotWriteBackAChangeMadeMeanwhileOnAnotherDevice() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val openedContext = context(job = stored)
+        val meanwhile = JsonObject(stored + ("description" to JsonPrimitive("Changed on the iPhone")))
+        val latest = context(job = meanwhile)
+        val frozen = openedContext.refreshedFrom(latest)
+        assertEquals(stored, frozen.job)
+        val outcome = editor(engine, sink).save(session, frozen, opened.copy(siteName = "Lancelot Place East"))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
+
+    @Test fun refreshingTakesTheNewLookupsButKeepsTheOpenedJob() {
+        val openedContext = context(job = stored)
+        val latest = context(job = null, canChangeManagers = false).copy(clients = emptyList(), today = "2026-12-02")
+        val frozen = openedContext.refreshedFrom(latest)
+        assertEquals(stored, frozen.job)
+        assertEquals(openedContext.assigned, frozen.assigned)
+        assertEquals("CAT A", frozen.openedType)
+        assertEquals("SW7 1DR", frozen.openedPostcode)
+        assertFalse(frozen.canChangeManagers)
+        assertTrue(frozen.clients.isEmpty())
+        assertEquals("2026-12-02", frozen.today)
+    }
+
+    /** Managers left as opened: `managerUserIds` is not rebuilt from today's accounts, though it differs. */
+    @Test fun anEditThatKeepsTheManagersDoesNotRewriteThem() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val staleIds = JsonObject(stored + ("managerUserIds" to JsonArray(listOf(JsonPrimitive("u1"), JsonPrimitive("u9")))))
+        val outcome = editor(engine, sink).save(session, context(job = staleIds), opened.copy(siteName = "Lancelot Place East"))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
+
+    @Test fun aStoredPinIsKeptOnAnEdit() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val pinned = JsonObject(
+            stored + mapOf("usesMapPinForLocation" to JsonPrimitive(true), "latitude" to JsonPrimitive(51.4975), "longitude" to JsonPrimitive(-0.1612)),
+        )
+        val form = opened.copy(usesPin = true, latitude = 51.4975, longitude = -0.1612, siteName = "Lancelot Place East")
+        val outcome = editor(engine, sink).save(session, context(job = pinned), form)
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
+
+    /** The job's client was deleted since: an edit keeping it keeps the stored client and writes no client. */
+    @Test fun anEditKeepsADeletedClientAsStored() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val outcome = editor(engine, sink).save(session, context(job = stored).copy(clients = emptyList()), opened.copy(jobNumber = "C647"))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals(setOf("jobNumber", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
+
+    /** iOS trims the address lines on a create only: Edit saves them as typed. */
+    @Test fun anEditSavesTheAddressLinesAsTyped() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val outcome = editor(engine, sink).save(session, context(job = stored), opened.copy(addressLine2 = "Flat 2 "))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals("Flat 2 ", fields["addressLine2"])
     }
 }
