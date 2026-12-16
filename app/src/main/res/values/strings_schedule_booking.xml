@@ -46,7 +46,11 @@
     <string name="schedule_booking_hours_line">%1$s · %2$s</string>
     <string name="schedule_booking_quick_holidays_loading">Loading bank holidays…</string>
     <string name="schedule_booking_quick_holidays_missing">Bank holidays could not be loaded, so the quick picks are off. Tap the days instead, or check your connection and try again.</string>
-    <string name="schedule_booking_custom_not_built">Custom hours aren\'t on Android yet. Book custom hours on the iPhone or the web.</string>
+    <string name="schedule_booking_tile_hint">Opens the hours for every selected person and date</string>
+    <string name="schedule_booking_set_hours">Tap Custom to set the hours.</string>
+    <string name="schedule_booking_times">%1$s–%2$s</string>
+    <string name="schedule_booking_varies">Varies by day · tap to edit</string>
+    <string name="schedule_booking_person_hours_hint">Edit %1$s\'s hours</string>
 
     <!-- Operatives -->
     <string name="schedule_booking_operatives">Operatives</string>
@@ -77,7 +81,7 @@
     </plurals>
     <string name="schedule_booking_confirm">Confirm booking</string>
     <string name="schedule_booking_blocked_dates">Choose dates to confirm</string>
-    <string name="schedule_booking_blocked_custom">Custom hours aren\'t on Android yet</string>
+    <string name="schedule_booking_blocked_hours">Set the hours to confirm</string>
     <string name="schedule_booking_blocked_loading">Loading bookings…</string>
     <string name="schedule_booking_blocked_people">Add operatives to confirm</string>
     <string name="schedule_booking_blocked_booking">Booking…</string>
@@ -98,6 +102,7 @@
     <string name="schedule_booking_missing_dates">No dates yet</string>
     <string name="schedule_booking_missing_people">No one added yet</string>
     <string name="schedule_booking_missing_clashes">Clashes to acknowledge</string>
+    <string name="schedule_booking_some_custom">Some people have custom hours — tap a name above to review.</string>
 
     <!-- Select people (iOS SelectOperativesView) -->
     <string name="select_people_title">Select people</string>

@@ -237,8 +237,8 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             NavyPill(stringResource(R.string.booking_edit_cancel), "bookingEditor.cancel", actions.onCancel)
             Text(
-                stringResource(R.string.booking_edit_title),
-                modifier = Modifier.weight(1f),
+                stringResource(if (ui.create != null && ui.create.personName == null) R.string.booking_create_hours_title else R.string.booking_edit_title),
+                modifier = Modifier.weight(1f).testTag("bookingEditor.title"),
                 textAlign = TextAlign.Center,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
@@ -262,7 +262,13 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 else -> NavyPill(stringResource(R.string.booking_edit_save), "bookingEditor.saveTop", actions.onSave)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // A create sheet has no person row: only its subtitle (iOS `headerSection` without `headerName`).
+        if (ui.create != null) Text(
+            ui.create.personName?.let { stringResource(R.string.booking_create_subtitle_person, it) } ?: stringResource(R.string.booking_create_subtitle_all),
+            style = MaterialTheme.typography.bodyMedium,
+            color = PPColor.OnNavySecondary,
+            modifier = Modifier.testTag("bookingEditor.subtitle"),
+        ) else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
                 Text(ui.initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
@@ -274,7 +280,7 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 }
             }
         }
-        ui.glance?.let { glance -> GlanceBlock(glance) }
+        ui.glance?.let { glance -> GlanceBlock(glance, create = ui.create != null, perDay = ui.perDay) }
         if (!ui.rulesUnavailable && !ui.loading) TheDayCard(ui)
     }
 }
@@ -296,17 +302,17 @@ private fun NavyPill(text: String, tag: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GlanceBlock(glance: Glance) {
+private fun GlanceBlock(glance: Glance, create: Boolean, perDay: Boolean) {
     Column(Modifier.testTag("bookingEditor.glance")) {
         Text(
-            stringResource(R.string.booking_edit_at_a_glance).uppercase(),
+            stringResource(if (create) R.string.booking_create_at_a_glance else R.string.booking_edit_at_a_glance).uppercase(),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = PPColor.OnNavySecondary,
             letterSpacing = 1.1.sp,
         )
-        Text(glance.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("bookingEditor.total"))
-        Text(stringResource(R.string.booking_edit_on_site, glance.onSiteHours), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption)
+        Text(if (perDay) stringResource(R.string.booking_create_per_day, glance.primary) else glance.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("bookingEditor.total"))
+        glance.onSiteHours?.let { Text(stringResource(R.string.booking_edit_on_site, it), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption) }
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             glance.tiles.forEach { tile ->
                 Column(Modifier.weight(1f)) {
@@ -445,6 +451,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                 }
                 ui.rateCard?.let { RateCardView(it, actions) }
                 ui.breakdown?.let { BreakdownCard(it) }
+                ui.moreBreakdowns.forEach { BreakdownCard(it) }
                 ui.error?.let { error ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))

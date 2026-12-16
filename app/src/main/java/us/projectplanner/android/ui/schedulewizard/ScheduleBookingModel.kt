@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
@@ -24,6 +26,7 @@ import us.projectplanner.android.data.ScheduleBookingSnapshot
 import us.projectplanner.android.data.ScheduleBookingSource
 import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleDayHours
+import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingLeaveConflict
@@ -39,8 +42,10 @@ import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
 import us.projectplanner.android.rulebook.bookingReplaceLabel
 import us.projectplanner.android.rulebook.calendarDaysBetween
+import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.formatOverviewHours
 import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
+import us.projectplanner.android.rulebook.namedSlotKind
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.scheduleQuickSelectDays
 import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
@@ -52,7 +57,10 @@ import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 
-/** The time slots the wizard books (`BOOKING_TIME_SLOTS` values). Names only: which are offered is the rulebook's. */
+/**
+ * The time slots on the wizard's control (`allowedTimeSlotsOnDay` words). Names only: which are offered is the rulebook's,
+ * and the word custom hours are stored as is `BOOKING_TIME_SLOTS`' (`namedSlotKind` "CUSTOM").
+ */
 object WizardSlot {
     const val FULL_DAY = "FULL DAY"
     const val CUSTOM = "CUSTOM"
@@ -80,18 +88,38 @@ data class WizardPersonUi(
     val role: String,
     /** The days left after the ✕'d ones, as "N" (iOS shows the count beside the hours). */
     val effectiveDays: Int,
+    /** Their hours line (iOS `operativeHoursSubtitle`). */
+    val hoursLine: PersonHoursLine,
     /** `formatOverviewHours` of their paid hours over their effective days, or null with no answer. */
     val hours: String?,
     /** Their rows, in day order. */
     val rows: List<WizardConflictRow>,
 )
 
+/**
+ * STOPGAP pending web proposal P210 (a person hours-line rule); known issue #140.
+ *
+ * A person's hours line on the main screen (iOS `operativeHoursSubtitle`): which of the three is shown is put together
+ * as iOS does, from the hours the booker set (no figure is worked out). iOS's "· no break" and "· OT n×" extras are
+ * not shown.
+ */
+sealed interface PersonHoursLine {
+    /** A named slot for every day ([slot]: a [WizardSlot] word). */
+    data class Slot(val slot: String) : PersonHoursLine
+
+    /** The same custom hours every day ("07:00–16:00", the times as set). */
+    data class Times(val start: String, val end: String) : PersonHoursLine
+
+    /** Different hours on different days: "Varies by day · tap to edit". */
+    data object Varies : PersonHoursLine
+}
+
 /** Why Confirm is greyed out (iOS `confirmDisabledReason`), in iOS's order. The screen words each one. */
 enum class ConfirmBlocked {
     NO_DATES,
 
-    /** The days take Custom hours only (a weekend): custom hours are not built on Android yet, so nothing is saved. */
-    CUSTOM_NOT_BUILT,
+    /** Custom is the slot but no hours have been set for it yet: the Hours sheet sets them. */
+    NO_HOURS,
     NO_PEOPLE,
     BOOKING,
 
@@ -153,6 +181,10 @@ sealed interface ScheduleBookingUi {
         val range: WizardRange?,
         val slots: List<WizardSlotUi>,
         val slot: String,
+        /** The custom hours everyone takes (Custom chosen and set), for the bottom bar's chip; null otherwise. */
+        val customTimes: Pair<String, String>?,
+        /** Someone has their own hours (iOS `hasAnyOperativeOverrides`): "Mixed / custom" and the amber chip. */
+        val mixed: Boolean,
         val weekendNotes: List<String>,
         /** The first day's figures for the slot (iOS shows the first day's tiles); null with no days or no answer. */
         val firstDay: ScheduleDayHours?,
@@ -243,9 +275,13 @@ class ScheduleBookingModel(
         val month: String? = null,
         val quick: Int? = null,
         val slot: String = WizardSlot.FULL_DAY,
+        /** The custom hours everyone takes when [slot] is Custom (iOS `sharedBulkChoice`); null until set. */
+        val custom: ScheduleHoursChoice? = null,
         /** The kind of days the slot was last reset for ("weekday" / "weekend"; iOS `CustomHoursKindTracker`). */
         val kind: String? = null,
         val people: List<String> = emptyList(),
+        /** One person's own hours on a day, by request id (iOS `operativeSlotOverrides`). */
+        val overrides: Map<String, ScheduleHoursChoice> = emptyMap(),
         val decisions: Map<String, String> = emptyMap(),
         val saving: Boolean = false,
     )
@@ -258,6 +294,7 @@ class ScheduleBookingModel(
     private val _picker = MutableStateFlow<PickerUi?>(null)
     private val _alert = MutableStateFlow<ScheduleAlert?>(null)
     private val _confirmed = MutableStateFlow(false)
+    private val _sheet = MutableStateFlow<WizardHoursSheet?>(null)
     private val alerts = ArrayDeque<ScheduleAlert>()
 
     val ui: StateFlow<ScheduleBookingUi> = _ui.asStateFlow()
@@ -266,6 +303,9 @@ class ScheduleBookingModel(
 
     /** The "Booking Confirmed" sheet is up; its close closes the screen. */
     val confirmed: StateFlow<Boolean> = _confirmed.asStateFlow()
+
+    /** The Hours sheet while it is open (iOS `operativeCustomHoursPick`). */
+    val sheet: StateFlow<WizardHoursSheet?> = _sheet.asStateFlow()
 
     @Volatile private var snapshot: ScheduleBookingSnapshot? = null
     @Volatile private var lastPlan: BookingSavePlan? = null
@@ -308,17 +348,17 @@ class ScheduleBookingModel(
         }
         val refDay = d.days.firstOrNull() ?: snap.todayKey
         val offered = engine.allowedTimeSlotsOnDay(refDay, session.timeZone) ?: return unavailable
-        val hours = source.hours(snap, d.days, d.slot) ?: return unavailable
+        val shared = shared(d)
+        val hours = if (shared == null) emptyList() else source.hours(snap, d.days, shared) ?: return unavailable
         val first = hours.firstOrNull()
         // Full day needs the organisation's standard window (iOS `canBookStandardDayWindow`): the rulebook gives the
         // slot its times only when there is one.
         // STOPGAP pending web proposal `canBookStandardDayWindow`; owner decision required. "Both times present" is
         // read here as iOS reads it, until the rulebook answers whether Full day may be booked (PR #208).
-        val window = source.hours(snap, listOf(refDay), WizardSlot.FULL_DAY)?.firstOrNull() ?: return unavailable
-        val slots = offered.map { WizardSlotUi(it, if (it == WizardSlot.FULL_DAY) window.start != null && window.end != null else false) }
+        val window = source.hours(snap, listOf(refDay), ScheduleHoursChoice(WizardSlot.FULL_DAY))?.firstOrNull() ?: return unavailable
+        // Custom is always on (iOS `isEnabled: true`): it opens the Hours sheet.
+        val slots = offered.map { WizardSlotUi(it, if (it == WizardSlot.FULL_DAY) window.start != null && window.end != null else true) }
         val notes = source.weekendNotes(snap, d.days) ?: return unavailable
-        val perDayTexts = hours.map { engine.formatOverviewHours(it.paidHours) ?: return unavailable }
-        val perDay = perDayTexts.distinct().singleOrNull()
         val replaceAvailability = engine.offlineAvailability(REPLACE_ACTION) ?: return unavailable
         val heading = engine.bookingConflictsHeading() ?: return unavailable
         val replaceLabel = engine.bookingReplaceLabel() ?: return unavailable
@@ -327,17 +367,25 @@ class ScheduleBookingModel(
         val removeLabel = engine.multiPersonAlreadyBookedRemoveLabel() ?: return unavailable
 
         val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
-        // Custom hours are not built (S5 PR): days that take Custom only (a weekend) are never planned or saved.
-        val customOnly = d.days.isNotEmpty() && d.slot == WizardSlot.CUSTOM
+        // One person's own hours on the chosen days (iOS `hasAnyOperativeOverrides`).
+        val overrides = overridesOf(d, picked)
+        // iOS `paidHoursPerDay`: one figure only when everyone takes the shared hours and every day pays the same.
+        val perDayTexts = hours.map { engine.formatOverviewHours(it.paidHours) ?: return unavailable }
+        val perDay = if (overrides.isNotEmpty()) null else perDayTexts.distinct().singleOrNull()
+        // Each person's own hours priced on the days they take them.
+        val ownHours = HashMap<Pair<ScheduleHoursChoice, String>, ScheduleDayHours>()
+        for ((choice, days) in overrides.entries.groupBy({ it.value }, { it.key.substringAfterLast('|') })) {
+            for (h in source.hours(snap, days.distinct().sorted(), choice) ?: return unavailable) ownHours[choice to h.dayKey] = h
+        }
         var plan: BookingSavePlan? = null
         var planUnavailable = false
         var waiting = false
-        if (picked.isNotEmpty() && d.days.isNotEmpty() && !customOnly) {
+        if (picked.isNotEmpty() && d.days.isNotEmpty() && shared != null) {
             when (source.covered(snap, d.days)) {
                 null -> planUnavailable = true
                 false -> waiting = true
                 true -> {
-                    val input = source.input(snap, session, ScheduleBookingSelection(d.days, picked, d.slot), d.decisions, saver)
+                    val input = source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overrides), d.decisions, saver)
                     plan = input?.let { saver.plan(it, session.timeZone) }
                     lastExisting = input?.existing.orEmpty()
                     planUnavailable = plan == null
@@ -356,14 +404,24 @@ class ScheduleBookingModel(
             // are the rulebook's (`totalPaidHours` from ScheduleSources.price); adding them up per person and
             // for the glance total is done here as iOS adds them, until the rulebook sums them (PR #208).
             var theirs = 0.0
-            for (day in days) theirs += hoursByDay[day]?.paidHours ?: 0.0
+            for (day in days) {
+                val own = overrides[ScheduleBookingData.requestId(person.key, day)]
+                theirs += (if (own != null) ownHours[own to day] else hoursByDay[day])?.paidHours ?: 0.0
+            }
             total += theirs
             shifts += days.size
+            val choices = d.days.map { day -> overrides[ScheduleBookingData.requestId(person.key, day)] ?: shared }.distinct()
+            val line = when {
+                choices.size > 1 -> PersonHoursLine.Varies
+                else -> choices.singleOrNull()?.let(::timesOf)?.let { (start, end) -> PersonHoursLine.Times(start, end) }
+                    ?: PersonHoursLine.Slot(d.slot)
+            }
             WizardPersonUi(
                 key = person.key,
                 name = person.name,
                 role = person.role,
                 effectiveDays = days.size,
+                hoursLine = line,
                 hours = engine.formatOverviewHours(theirs) ?: return unavailable,
                 rows = rows.filter { it.personKey == person.key },
             )
@@ -372,7 +430,7 @@ class ScheduleBookingModel(
         val unacknowledged = plan != null && plan.unresolvedRequestIds.isNotEmpty()
         val blocked = when {
             d.days.isEmpty() -> ConfirmBlocked.NO_DATES
-            customOnly -> ConfirmBlocked.CUSTOM_NOT_BUILT
+            shared == null -> ConfirmBlocked.NO_HOURS
             picked.isEmpty() -> ConfirmBlocked.NO_PEOPLE
             d.saving -> ConfirmBlocked.BOOKING
             waiting -> ConfirmBlocked.LOADING
@@ -409,6 +467,8 @@ class ScheduleBookingModel(
             range = range,
             slots = slots,
             slot = d.slot,
+            customTimes = shared?.takeIf { d.slot == WizardSlot.CUSTOM }?.let(::timesOf),
+            mixed = overrides.isNotEmpty(),
             weekendNotes = notes,
             firstDay = first,
             perDay = perDay,
@@ -492,8 +552,8 @@ class ScheduleBookingModel(
                 post(engine.weekendWeekdayMixMessage()?.let { ScheduleAlert.DateSelection(it) } ?: ScheduleAlert.RulesUnavailable)
                 return@launch
             }
-            val (slot, kind) = slotFor(next, d) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            draft.update { it.copy(days = next, quick = null, decisions = emptyMap(), slot = slot, kind = kind) }
+            val hours = slotFor(next, d) ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            draft.update { it.copy(days = next, quick = null, decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
         }
     }
 
@@ -508,39 +568,141 @@ class ScheduleBookingModel(
                 post(ScheduleAlert.RulesUnavailable)
                 return@launch
             }
-            val (slot, kind) = slotFor(days, draft.value) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            draft.update { it.copy(days = days.sorted(), quick = option.days, month = days.firstOrNull(), decisions = emptyMap(), slot = slot, kind = kind) }
+            val hours = slotFor(days, draft.value) ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            draft.update { it.copy(days = days.sorted(), quick = option.days, month = days.firstOrNull(), decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
+        }
+    }
+
+    private data class SlotHours(val slot: String, val custom: ScheduleHoursChoice?, val kind: String?)
+
+    /**
+     * The hours for newly chosen [days], and the kind they were reset for. As iOS `applyCustomHoursPrefillOnKindChange`:
+     * when the days turn weekday-only or weekend-only (`customHoursPrefillForDays`' kind) and that is not the kind the
+     * hours were last reset for, they reset to that kind's default (weekday: Full day; weekend: custom hours at the
+     * prefill's start and finish, break on, the organisation's rate); within the same kind, or for a mix, they stay.
+     * Then a slot the rulebook does not offer on the first day (`allowedTimeSlotsOnDay`) becomes the first one offered.
+     * Null: no answer.
+     */
+    private suspend fun slotFor(days: List<String>, d: Draft): SlotHours? {
+        val first = days.minOrNull() ?: return SlotHours(d.slot, d.custom, d.kind)
+        val snap = snapshot ?: return null
+        val prefill = (source.prefill(snap, days) ?: return null).value
+        val kind = prefill?.kind
+        var slot = d.slot
+        var custom = d.custom
+        var applied = d.kind
+        if ((kind == "weekday" || kind == "weekend") && kind != d.kind) {
+            applied = kind
+            if (kind == "weekday") {
+                slot = WizardSlot.FULL_DAY
+                custom = null
+            } else {
+                slot = WizardSlot.CUSTOM
+                custom = ScheduleHoursChoice(customWord() ?: return null, prefill.start, prefill.end)
+            }
+        }
+        val offered = engine.allowedTimeSlotsOnDay(first, session.timeZone) ?: return null
+        if (slot !in offered) slot = offered.firstOrNull() ?: slot
+        return SlotHours(slot, custom, applied)
+    }
+
+    /**
+     * A slot picked (iOS segmented control): Custom opens the Hours sheet for everyone (iOS `openBulkHoursSheet`); a
+     * named slot is everyone's hours, and the per-person hours and the decisions clear (iOS `applyBulkTimeSlot`).
+     */
+    fun selectSlot(slot: String) {
+        val ready = _ui.value as? ScheduleBookingUi.Ready ?: return
+        if (ready.slots.none { it.value == slot && it.enabled }) return
+        if (slot == WizardSlot.CUSTOM) return openHours()
+        if (slot == ready.slot && !ready.mixed) return
+        draft.update { it.copy(slot = slot, custom = null, overrides = emptyMap(), decisions = emptyMap()) }
+        slotChangedAt = draft.value
+    }
+
+    /** The hours everyone shares (iOS `sharedBulkChoice`): the slot's, or the custom hours set; null when Custom has none yet. */
+    private fun shared(d: Draft): ScheduleHoursChoice? = if (d.slot == WizardSlot.CUSTOM) d.custom else ScheduleHoursChoice(d.slot)
+
+    /** The picked people's own hours on the chosen days (request id → hours). */
+    private fun overridesOf(d: Draft, people: List<SchedulablePerson>): Map<String, ScheduleHoursChoice> {
+        val ids = people.flatMap { p -> d.days.map { ScheduleBookingData.requestId(p.key, it) } }.toSet()
+        return d.overrides.filterKeys { it in ids }
+    }
+
+    private var customWordCache: String? = null
+
+    /**
+     * The `BOOKING_TIME_SLOTS` word custom hours are stored as: the first whose `namedSlotKind` is "CUSTOM" (iOS
+     * `TimeSlot.customHours`). Null: no answer.
+     */
+    private suspend fun customWord(): String? {
+        customWordCache?.let { return it }
+        val words = engine.constantStrings(BOOKING_TIME_SLOTS) ?: return null
+        for (word in words) if (engine.namedSlotKind(word) == CUSTOM_KIND) return word.also { customWordCache = it }
+        return null
+    }
+
+    // MARK: - Hours sheet
+
+    /**
+     * Opens the Hours sheet (iOS `operativeCustomHoursPick`): [personKey] null for everyone on every chosen day ("Hours",
+     * from Custom or the Start / End tiles), else that person's own hours ("Edit booking", from their row). It opens on
+     * the hours shown now (everyone's, or the person's on the first day); with no days it opens on today.
+     */
+    fun openHours(personKey: String? = null) {
+        if (_sheet.value != null) return
+        val snap = snapshot ?: return
+        val d = draft.value
+        if (personKey != null && d.days.isEmpty()) return post(ScheduleAlert.SelectDatesFirst)
+        val person = personKey?.let { key -> snap.people.firstOrNull { it.key == key } ?: return }
+        scope.launch {
+            val days = d.days.ifEmpty { listOf(snap.todayKey) }
+            val word = customWord() ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            val settings = source.settings(snap, days) ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            val notes = source.weekendNotes(snap, days) ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            // The times the sheet opens on when the hours have none (iOS `openingHoursAndMinutes`: `customHoursPrefillForDays`).
+            val prefill = (source.prefill(snap, days) ?: return@launch post(ScheduleAlert.RulesUnavailable)).value
+                ?: return@launch post(ScheduleAlert.RulesUnavailable)
+            val opening = (prefill.start ?: return@launch post(ScheduleAlert.RulesUnavailable)) to
+                (prefill.end ?: return@launch post(ScheduleAlert.RulesUnavailable))
+            val shared = shared(d)
+            val initial = if (person == null) shared else d.overrides[ScheduleBookingData.requestId(person.key, days.first())] ?: shared
+            val input = WizardHoursSheetInput(
+                dayKeys = days,
+                policies = days.associateWith { day -> settings[day]?.get("payrollPolicy") as? JsonObject ?: return@launch post(ScheduleAlert.RulesUnavailable) },
+                policyState = settings[days.first()]?.get("payrollPolicyState") ?: JsonNull,
+                organization = snap.organization,
+                weekendNotes = notes,
+                customWord = word,
+                opening = opening,
+                initial = initial?.takeIf { it.timeSlot == word },
+                personName = person?.name,
+            )
+            _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
+                _sheet.value = null
+                if (chosen != null) hoursChosen(person?.key, chosen)
+            }
         }
     }
 
     /**
-     * The slot for newly chosen [days], and the kind it was reset for. As iOS `applyCustomHoursPrefillOnKindChange`:
-     * when the days turn weekday-only or weekend-only (`customHoursPrefillForDays`' kind) and that is not the kind the
-     * slot was last reset for, it resets to that kind's default (weekday: Full day; weekend: Custom); within the same
-     * kind, or for a mix, it stays. Then a slot the rulebook does not offer on the first day (`allowedTimeSlotsOnDay`)
-     * becomes the first one offered. Null: no answer.
+     * The sheet's Save. Everyone's (iOS `sharedBulkChoice = …`, `operativeSlotOverrides.removeAll()`): Custom with these
+     * hours on every day, and nobody keeps their own. One person's (iOS `applyOperativeOverride`): their hours on each
+     * chosen day, none kept where they match everyone's. The decisions the change touches clear.
      */
-    private suspend fun slotFor(days: List<String>, d: Draft): Pair<String, String?>? {
-        val first = days.minOrNull() ?: return d.slot to d.kind
-        val snap = snapshot ?: return null
-        val kind = (source.selectionKind(snap, days) ?: return null).value
-        var slot = d.slot
-        var applied = d.kind
-        if ((kind == "weekday" || kind == "weekend") && kind != d.kind) {
-            slot = if (kind == "weekday") WizardSlot.FULL_DAY else WizardSlot.CUSTOM
-            applied = kind
+    private fun hoursChosen(personKey: String?, chosen: ScheduleHoursChoice) {
+        draft.update { d ->
+            if (personKey == null) {
+                d.copy(slot = WizardSlot.CUSTOM, custom = chosen, overrides = emptyMap(), decisions = emptyMap())
+            } else {
+                val shared = shared(d)
+                val next = d.overrides.toMutableMap()
+                for (day in d.days) {
+                    val id = ScheduleBookingData.requestId(personKey, day)
+                    if (chosen == shared) next.remove(id) else next[id] = chosen
+                }
+                d.copy(overrides = next, decisions = d.decisions.filterKeys { !it.startsWith("$personKey|") })
+            }
         }
-        val offered = engine.allowedTimeSlotsOnDay(first, session.timeZone) ?: return null
-        if (slot !in offered) slot = offered.firstOrNull() ?: slot
-        return slot to applied
-    }
-
-    /** A slot picked (iOS segmented control). Custom hours are not built yet (S5 PR): ignored. The decisions clear. */
-    fun selectSlot(slot: String) {
-        if (slot == WizardSlot.CUSTOM) return
-        val ready = _ui.value as? ScheduleBookingUi.Ready ?: return
-        if (ready.slots.none { it.value == slot && it.enabled } || slot == ready.slot) return
-        draft.update { it.copy(slot = slot, decisions = emptyMap()) }
         slotChangedAt = draft.value
     }
 
@@ -551,7 +713,14 @@ class ScheduleBookingModel(
 
     /** A person taken off the booking (the ✕ beside their name, or a block's remove). Their decisions go. */
     fun removePerson(key: String) {
-        draft.update { d -> d.copy(people = d.people - key, decisions = d.decisions.filterKeys { !it.startsWith("$key|") }) }
+        draft.update { d ->
+            d.copy(
+                people = d.people - key,
+                decisions = d.decisions.filterKeys { !it.startsWith("$key|") },
+                // iOS `clearOverrides(for:)`: their own hours go with them.
+                overrides = d.overrides.filterKeys { !it.startsWith("$key|") },
+            )
+        }
         picking.update { p -> p?.copy(selected = p.selected - key) }
     }
 
@@ -594,13 +763,13 @@ class ScheduleBookingModel(
         // Every listed person on the chosen days (their rows), and the ticked ones (the blocks and Save).
         val everyone = snap.people
         val ticked = everyone.filter { it.key in p.selected }
-        // No plan for Custom-only days (not built) or before the bookings reach the days; no answer says so.
-        val customOnly = d.slot == WizardSlot.CUSTOM
-        val covered = if (d.days.isEmpty() || customOnly) true else source.covered(snap, d.days)
-        val planning = d.days.isNotEmpty() && !customOnly && covered == true
-        val probe = if (!planning) null else source.input(snap, session, ScheduleBookingSelection(d.days, everyone, d.slot), d.decisions, saver)
+        // No plan before Custom has hours or before the bookings reach the days; no answer says so.
+        val shared = shared(d)
+        val covered = if (d.days.isEmpty() || shared == null) true else source.covered(snap, d.days)
+        val planning = d.days.isNotEmpty() && shared != null && covered == true
+        val probe = if (!planning) null else source.input(snap, session, ScheduleBookingSelection(d.days, everyone, shared!!, overridesOf(d, everyone)), d.decisions, saver)
             ?.let { input -> saver.plan(input, session.timeZone)?.let { it to input.existing } }
-        val chosen = if (!planning || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, d.slot), d.decisions, saver)
+        val chosen = if (!planning || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, shared!!, overridesOf(d, ticked)), d.decisions, saver)
             ?.let { saver.plan(it, session.timeZone) }
         val loading = covered == false
         val unavailable = covered == null || (planning && (probe == null || (ticked.isNotEmpty() && chosen == null)))
@@ -636,7 +805,8 @@ class ScheduleBookingModel(
         draft.update { it.copy(saving = true) }
         scope.launch {
             val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
-            val input = source.input(snap, session, ScheduleBookingSelection(d.days, picked, d.slot), d.decisions, saver)
+            val shared = shared(d)
+            val input = shared?.let { source.input(snap, session, ScheduleBookingSelection(d.days, picked, it, overridesOf(d, picked)), d.decisions, saver) }
             val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
             finished(report, d)
@@ -682,6 +852,17 @@ class ScheduleBookingModel(
     companion object {
         private const val REPLACE_ACTION = "booking.replace"
         private const val SMALL_WORKS = "smallWorks"
+        private const val BOOKING_TIME_SLOTS = "BOOKING_TIME_SLOTS"
+
+        /** `namedSlotKind`'s answer for custom hours. */
+        private const val CUSTOM_KIND = "CUSTOM"
+
+        /** The times of custom hours (null for a named slot). */
+        private fun timesOf(choice: ScheduleHoursChoice): Pair<String, String>? {
+            val start = choice.start ?: return null
+            val end = choice.end ?: return null
+            return start to end
+        }
 
         /** The request id of [personKey] on [dayKey] (as [ScheduleBookingData.requestId]). */
         fun requestId(personKey: String, dayKey: String) = ScheduleBookingData.requestId(personKey, dayKey)

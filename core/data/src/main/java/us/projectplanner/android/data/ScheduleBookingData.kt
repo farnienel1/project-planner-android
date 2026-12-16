@@ -31,6 +31,8 @@ import us.projectplanner.android.rulebook.isBookablePeople
 import us.projectplanner.android.rulebook.labourBookingKinds
 import us.projectplanner.android.rulebook.listedCurrentLabourPeople
 import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.overtimeMultiplierCreateFields
+import us.projectplanner.android.rulebook.overtimeRateCreateControl
 import us.projectplanner.android.rulebook.personDedupeKeys
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.personSignUpPendingEach
@@ -100,13 +102,56 @@ sealed interface ScheduleBookingState {
     data class Ready(val snapshot: ScheduleBookingSnapshot) : ScheduleBookingState
 }
 
-/** What the booker picked: the organisation days, the people and the hours (one slot for everyone, iOS shared choice). */
+/**
+ * The hours one booking takes (iOS `OperativeDayBookingChoice`): a named slot, or custom hours with their times, the
+ * unpaid break switch and the overtime rate the Hours sheet left. Values only, as the booker set them; what they cost and
+ * what is stored is the rulebook's.
+ *
+ * @property timeSlot the `BOOKING_TIME_SLOTS` word stored (`FULL DAY`, or `CUSTOM_HOURS` for custom hours).
+ * @property start custom hours' start ("HH:mm"), null for a named slot.
+ * @property end custom hours' end ("HH:mm"), null for a named slot.
+ * @property breakRemoved the Unpaid break switch is off (`isBreakRemoved`).
+ * @property rate the overtime rate the sheet left (`overtimeMultiplierCreateFields` there); null is the organisation's.
+ *   What each day stores is asked again per day at save ([buildScheduleRequests]).
+ */
+data class ScheduleHoursChoice(
+    val timeSlot: String,
+    val start: String? = null,
+    val end: String? = null,
+    val breakRemoved: Boolean = false,
+    val rate: Double? = null,
+) {
+    /** The booking as the hours rules take it (`{ timeSlot, workStartTime?, workEndTime?, isBreakRemoved, otMultiplierOverride? }`). */
+    fun json(): JsonObject = JsonObject(buildMap {
+        put("timeSlot", JsonPrimitive(timeSlot))
+        start?.let { put("workStartTime", JsonPrimitive(it)) }
+        end?.let { put("workEndTime", JsonPrimitive(it)) }
+        put("isBreakRemoved", JsonPrimitive(breakRemoved))
+        rate?.let { put("otMultiplierOverride", JsonPrimitive(it)) }
+    })
+}
+
+/** `customHoursPrefillForDays`' answer: the kind of days ("weekday", "weekend", "none" for a mix) and the times to open on. */
+data class ScheduleHoursPrefill(val kind: String?, val start: String?, val end: String?)
+
+/**
+ * What the booker picked: the organisation days, the people and the hours: one choice for everyone (iOS
+ * `sharedBulkChoice`), and per person and day the custom hours set for one person (iOS `operativeSlotOverrides`).
+ */
 data class ScheduleBookingSelection(
     val dayKeys: List<String>,
     val people: List<SchedulablePerson>,
-    /** `BOOKING_TIME_SLOTS` value: `AM`, `PM`, `FULL DAY` (custom hours: not built yet, see the S5 PR). */
-    val timeSlot: String,
-)
+    val hours: ScheduleHoursChoice,
+    /** [ScheduleBookingData.requestId] → that person's hours on that day, where they differ from [hours]. */
+    val overrides: Map<String, ScheduleHoursChoice> = emptyMap(),
+) {
+    /** The slot word everyone shares. */
+    val timeSlot: String get() = hours.timeSlot
+
+    /** The hours [personKey] takes on [dayKey]. */
+    fun hoursFor(personKey: String, dayKey: String): ScheduleHoursChoice =
+        overrides[ScheduleBookingData.requestId(personKey, dayKey)] ?: hours
+}
 
 /**
  * One day's figures for the chosen slot (`ScheduleSources.price`): paid hours, the label, the times, and the unpaid
@@ -125,8 +170,14 @@ data class ScheduleDayHours(
 interface ScheduleBookingSource {
     fun state(): Flow<ScheduleBookingState>
 
-    /** The slot priced on each day. Null: no answer. */
-    suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, timeSlot: String): List<ScheduleDayHours>?
+    /** [choice] priced on each day. Null: no answer. */
+    suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours>?
+
+    /**
+     * The organisation's working hours for each of [dayKeys] (`dailyOverviewSettings`): `payrollPolicy` (the
+     * `OrgPayrollTimePolicy` in effect that day) and `payrollPolicyState`, by day. Null: no answer.
+     */
+    suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject>?
 
     /** `weekendBookingNotes` for the days. Null: no answer. */
     suspend fun weekendNotes(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): List<String>?
@@ -139,11 +190,11 @@ interface ScheduleBookingSource {
     suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean?
 
     /**
-     * The kind of the chosen days (`customHoursPrefillForDays(…).kind`: "weekday", "weekend" or "none" for a mix) under
-     * the first day's working hours, as iOS `applyCustomHoursPrefillOnKindChange` reads it. [Answered.value] null with
-     * no days; null: no answer.
+     * `customHoursPrefillForDays` for the chosen days under the first day's working-hours state, as iOS
+     * `applyCustomHoursPrefillOnKindChange` and the Hours sheet read it: the kind ("weekday", "weekend" or "none" for a
+     * mix) and the times. [Answered.value] null with no days; null: no answer.
      */
-    suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>?
+    suspend fun prefill(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<ScheduleHoursPrefill>?
 
     /** The save plan's input. Null: no answer, or the bookings do not yet cover the days ([covered]). */
     suspend fun input(
@@ -248,14 +299,17 @@ class ScheduleBookingData(
      * The organisation's working-hours state for each of [dayKeys] (`dailyOverviewSettings`): `payrollPolicy` and
      * `payrollPolicyState` by day. Null: no answer.
      */
-    suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject>? =
+    override suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject>? =
         sources.settings(snapshot.organization, dayKeys, snapshot.now)
 
-    /** The chosen slot priced on each day under that day's working hours (`ScheduleSources.price`). Null: no answer. */
-    override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, timeSlot: String): List<ScheduleDayHours>? {
+    /**
+     * [choice] priced on each day under that day's working hours (`ScheduleSources.price`: `payrollHoursResult` with the
+     * custom times, break and rate when there are some). Null: no answer.
+     */
+    override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours>? {
         if (dayKeys.isEmpty()) return emptyList()
         val settings = settings(snapshot, dayKeys) ?: return null
-        val booking = JsonObject(mapOf("timeSlot" to JsonPrimitive(timeSlot), "isBreakRemoved" to JsonPrimitive(false)))
+        val booking = choice.json()
         return dayKeys.map { day ->
             val policy = settings.getValue(day)["payrollPolicy"] ?: JsonNull
             val priced = sources.price(booking, day, policy) ?: return null
@@ -279,12 +333,12 @@ class ScheduleBookingData(
      * `canDeleteBooking`, the leave, the booker, `bookingPersonIdForWrite`'s context and the notices' context.
      * Null: no rulebook answer.
      */
-    override suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>? {
+    override suspend fun prefill(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<ScheduleHoursPrefill>? {
         if (dayKeys.isEmpty()) return Answered(null)
         val settings = settings(snapshot, dayKeys) ?: return null
         val state = settings.getValue(dayKeys.min())["payrollPolicyState"] ?: JsonNull
         val prefill = engine.customHoursPrefillForDays(state, dayKeys, zone) ?: return null
-        return Answered(prefill.value?.text("kind"))
+        return Answered(prefill.value?.let { ScheduleHoursPrefill(it.text("kind"), it.text("start"), it.text("end")) })
     }
 
     override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? =
@@ -303,25 +357,10 @@ class ScheduleBookingData(
         if (covered(snapshot, days) != true) return null
         val settings = settings(snapshot, days) ?: return null
         val place = listOf(snapshot.job.text("jobNumber").orEmpty(), snapshot.job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
-        val hours = hours(snapshot, days, selection.timeSlot) ?: return null
-        val timesByDay = hours.associateBy { it.dayKey }
         val jobId = snapshot.job.text("id") ?: return null
-        val requests = selection.people.flatMap { person ->
-            days.map { day ->
-                BookingSaveRequest(
-                    requestId = requestId(person.key, day),
-                    collection = BookingCollection.LABOUR,
-                    personId = person.personId,
-                    personIds = person.personIds,
-                    personName = person.name,
-                    dayKey = day,
-                    timeSlot = selection.timeSlot,
-                    locationId = jobId,
-                    jobCollection = snapshot.jobCollection,
-                    summary = SyncSummaryBooking(day, place, timesByDay[day]?.start, timesByDay[day]?.end, selection.timeSlot),
-                )
-            }
-        }
+        val requests = buildScheduleRequests(
+            engine, selection.copy(dayKeys = days), jobId, snapshot.jobCollection, place, snapshot.organization, zone,
+        ) { choice, choiceDays -> hours(snapshot, choiceDays, choice) } ?: return null
         val from = engine.addCalendarDayKeys(days.first(), -1) ?: return null
         val to = engine.addCalendarDayKeys(days.last(), 1) ?: return null
         val ids = selection.people.flatMap { it.personIds }.distinct()
@@ -523,6 +562,72 @@ internal data class ExistingCandidate(val collection: String, val id: String, va
  */
 internal suspend fun readExistingBookings(saver: BookingSaving, candidates: List<ExistingCandidate>, timeZone: String): List<BookingSaveExisting>? =
     candidates.mapNotNull { c -> (saver.existing(c.collection, c.id, c.stored, c.mayDelete, timeZone) ?: return null).value }
+
+/**
+ * The save plan's requests for [selection] (iOS `proceedWithBooking`'s loop over people and their effective days): one
+ * labour request per person and day ([ScheduleBookingData.requestId]) with that person's hours that day
+ * ([ScheduleBookingSelection.hoursFor]): the slot word, and for custom hours their times and break. The rate a custom
+ * booking stores is asked per day, as iOS `createOtMultiplierOverride(chosen:on:)` asks it: `overtimeRateCreateControl`
+ * for that day's organisation rate, then `overtimeMultiplierCreateFields` (nothing stored when it is the
+ * organisation's). [price] gives each choice's times for "Not synced" (`ScheduleSources.price`). Null: no answer
+ * (nothing is planned or saved on a guess).
+ */
+internal suspend fun buildScheduleRequests(
+    engine: RulebookEngine,
+    selection: ScheduleBookingSelection,
+    jobId: String,
+    jobCollection: String,
+    place: String,
+    organization: JsonObject,
+    timeZone: String,
+    price: suspend (ScheduleHoursChoice, List<String>) -> List<ScheduleDayHours>?,
+): List<BookingSaveRequest>? {
+    val days = selection.dayKeys
+    // Each choice priced once on the days it is booked.
+    val daysOf = LinkedHashMap<ScheduleHoursChoice, MutableSet<String>>()
+    for (person in selection.people) for (day in days) daysOf.getOrPut(selection.hoursFor(person.key, day)) { LinkedHashSet() } += day
+    val priced = HashMap<Pair<ScheduleHoursChoice, String>, ScheduleDayHours>()
+    for ((choice, on) in daysOf) {
+        val sorted = on.sorted()
+        val hours = price(choice, sorted) ?: return null
+        for (h in hours) priced[choice to h.dayKey] = h
+    }
+    // The stored rate per (rate, day): only a choice with a rate asks.
+    val stored = HashMap<Pair<Double, String>, Double?>()
+    suspend fun storedRate(rate: Double?, day: String): Answered<Double>? {
+        rate ?: return Answered(null)
+        val key = rate to day
+        if (key !in stored) {
+            val control = engine.overtimeRateCreateControl(organization, day, timeZone) ?: return null
+            val orgRate = (control["organizationMultiplier"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
+            val fields = engine.overtimeMultiplierCreateFields(rate, orgRate) ?: return null
+            stored[key] = (fields["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+        }
+        return Answered(stored[key])
+    }
+    return selection.people.flatMap { person ->
+        days.map { day ->
+            val choice = selection.hoursFor(person.key, day)
+            val times = priced[choice to day] ?: return null
+            BookingSaveRequest(
+                requestId = ScheduleBookingData.requestId(person.key, day),
+                collection = BookingCollection.LABOUR,
+                personId = person.personId,
+                personIds = person.personIds,
+                personName = person.name,
+                dayKey = day,
+                timeSlot = choice.timeSlot,
+                workStartTime = choice.start,
+                workEndTime = choice.end,
+                isBreakRemoved = choice.breakRemoved,
+                locationId = jobId,
+                otMultiplierOverride = (storedRate(choice.rate, day) ?: return null).value,
+                jobCollection = jobCollection,
+                summary = SyncSummaryBooking(day, place, times.start, times.end, choice.timeSlot),
+            )
+        }
+    }
+}
 
 /**
  * Whether booking downloads starting at [windows] hold every one of [dayKeys] and the day before the first (an
