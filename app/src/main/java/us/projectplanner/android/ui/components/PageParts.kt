@@ -808,11 +808,11 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
 fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy, rounded: Boolean = false) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        // One line in the fixed circle (iOS `.frame(width: 40, height: 40)`): at the largest text the initials shrink to fit
-        // rather than break onto a second line.
+        // No line limit, as iOS (its initials `Text` has none), in the fixed circle (iOS `.frame(width: 40, height: 40)`):
+        // at the largest text the initials shrink until they fit whole rather than break mid-word or spill out of the circle.
         Text(
             initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, style = MaterialTheme.typography.labelLarge,
-            maxLines = 1, autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f),
+            autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f),
         )
     }
 }
