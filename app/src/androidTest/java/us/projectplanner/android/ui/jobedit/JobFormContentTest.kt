@@ -1,0 +1,161 @@
+package us.projectplanner.android.ui.jobedit
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.FormManager
+import us.projectplanner.android.data.JobFormInput
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+
+@RunWith(AndroidJUnit4::class)
+class JobFormContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val mo = FormManager(id = "u-mo", candidateId = "u-mo", name = "Mo Manager", email = "mo@example.com", note = null)
+    private val fay = FormManager(id = "old", candidateId = null, name = "Fay Former", email = "fay@example.com", note = "Former manager — no longer a manager")
+
+    private val filled = JobFormInput(
+        jobNumber = "P-104", siteName = "High Street", addressLine1 = "1 High St", townCity = "London", postcode = "SW1X 9HR",
+        startDayKey = "2027-01-01", endDayKey = "2027-01-15", clientId = "c1", jobType = "CAT A", managers = listOf(mo),
+    )
+
+    private fun ready(
+        creating: Boolean,
+        input: JobFormInput = filled,
+        canChangeManagers: Boolean = true,
+        offline: String? = null,
+        error: JobFormError? = null,
+        smallWorks: Boolean = false,
+    ): JobFormUi.Ready {
+        val required = JobFormViewModel.requiredFilled(input)
+        return JobFormUi.Ready(
+            creating = creating, smallWorks = smallWorks, input = input,
+            clients = listOf(ClientOption("c1", "Acme")), clientName = if (input.clientId == "c1") "Acme" else null,
+            jobTypes = listOf("CAT A", "CAT B"), canChangeManagers = canChangeManagers,
+            pickRows = listOf(ManagerPickRow("u-mo", "Mo Manager", "mo@example.com", null), ManagerPickRow("u-al", "Al Admin", "al@example.com", null)),
+            hasNoCandidates = false, noCandidatesMessage = "",
+            requiredFilled = required, durationDays = 14,
+            pin = input.latitude?.let { lat -> input.longitude?.let { lng -> lat to lng } },
+            canSave = offline == null && (if (creating) required == JobFormUi.REQUIRED_TOTAL else JobFormViewModel.editValid(input)),
+            busy = false, offlineMessage = offline, error = error,
+        )
+    }
+
+    private var saves = 0
+    private var cancels = 0
+    private val picks = mutableListOf<Set<String>>()
+    private val actions = JobFormActions(onCancel = { cancels++ }, onSave = { saves++ }, onApplyPicks = { picks += it })
+
+    private fun show(ui: JobFormUi.Ready) = rule.setContent { JobFormContent(ui, creating = ui.creating, smallWorks = ui.smallWorks, actions = actions) }
+
+    @Test fun createShowsTheRequiredCountAndCreates() {
+        show(ready(creating = true))
+        rule.onNodeWithText("Create project").assertIsDisplayed()
+        rule.onNodeWithTag("jobForm.required.count").assertTextEquals("7 of 7")
+        rule.onNodeWithTag("jobForm.create").assertIsEnabled().performClick()
+        assertEquals(1, saves)
+    }
+
+    @Test fun anUnfinishedCreateIsGreyedWithTheHint() {
+        show(ready(creating = true, input = filled.copy(siteName = "", managers = emptyList())))
+        rule.onNodeWithTag("jobForm.required.count").assertTextEquals("5 of 7")
+        rule.onNodeWithTag("jobForm.create").assertIsNotEnabled()
+        rule.onNodeWithTag("jobForm.createHint").assertIsDisplayed()
+    }
+
+    @Test fun smallWorksSaysSmallWorks() {
+        show(ready(creating = true, smallWorks = true))
+        rule.onNodeWithText("Create small works").assertIsDisplayed()
+    }
+
+    @Test fun editSavesFromTheBar() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.save").assertIsEnabled().performClick()
+        assertEquals(1, saves)
+        rule.onNodeWithTag("jobForm.cancel").performClick()
+        assertEquals(1, cancels)
+    }
+
+    @Test fun offlineEditCannotSaveAndSaysWhy() {
+        show(ready(creating = false, offline = "Connect to the internet to change this"))
+        rule.onNodeWithTag("jobForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("jobForm.offline").assertTextEquals("Connect to the internet to change this")
+    }
+
+    @Test fun aFormerManagerShowsTheRulebooksNote() {
+        show(ready(creating = false, input = filled.copy(managers = listOf(mo, fay))))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.manager.old"))
+        rule.onNodeWithText("Former manager — no longer a manager", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun thePickSheetHandsBackTheTicks() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
+        rule.onNodeWithTag("jobForm.managers.add").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.row.u-al").performClick()
+        rule.onNodeWithTag("jobForm.pickSheet.done").performClick()
+        assertEquals(listOf(setOf("u-mo", "u-al")), picks)
+    }
+
+    @Test fun withoutManagerRightsTheListIsReadOnly() {
+        show(ready(creating = false, canChangeManagers = false))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managersReadOnly"))
+        rule.onNodeWithTag("jobForm.managersReadOnly").assertIsDisplayed()
+        rule.onNodeWithTag("jobForm.managers.add").assertDoesNotExist()
+    }
+
+    @Test fun aPinnedEditShowsWhereItIsPinned() {
+        show(ready(creating = false, input = filled.copy(usesPin = true, addressLine1 = "", townCity = "", postcode = "", latitude = 51.5, longitude = -0.12)))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.pin"))
+        rule.onNodeWithTag("jobForm.pin").assertTextEquals("Pinned at 51.50000, -0.12000")
+    }
+
+    @Test fun createUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            JobFormContent(ready(creating = true), creating = true, smallWorks = false, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("jobForm.cancel").assertUsable()
+            rule.onNodeWithTag("jobForm.create").assertUsable()
+            rule.onNodeWithText("Create project", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("jobForm.required.count").assertUsable().assertTextNotCut()
+            // Checked while it is on screen, before the page scrolls (a capture needs the node drawn).
+            if (condition.dark) rule.onNodeWithTag("jobForm.required.count").assertStandsOutInDark()
+            listOf("jobForm.reference", "jobForm.siteName", "jobForm.postcode", "jobForm.timeline", "jobForm.classification", "jobForm.managers").forEach { tag ->
+                rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.onNodeWithTag("jobForm.manager.u-mo").assertUsable()
+        }
+    }
+
+    @Test fun editUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            JobFormContent(ready(creating = false, input = filled.copy(managers = listOf(mo, fay))), creating = false, smallWorks = false, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("jobForm.save").assertUsable()
+            rule.onNodeWithTag("jobForm.cancel").assertUsable()
+            listOf("jobForm.reference", "jobForm.postcode", "jobForm.timeline", "jobForm.manager.old", "jobForm.managers.add").forEach { tag ->
+                rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.onNodeWithText("Fay Former", useUnmergedTree = true).assertTextNotCut()
+            if (condition.dark) rule.onNodeWithText("Fay Former", useUnmergedTree = true).assertStandsOutInDark()
+        }
+    }
+}
