@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.ui.components.LocalOnNavy
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -354,7 +355,8 @@ internal fun TaskActionBar(
 @Composable
 internal fun NewTaskButton(label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.testTag("jobTasks.newTask")) {
-        Icon(Icons.Rounded.Add, contentDescription = label, tint = Color.White)
+        // On the navy, white; under the system bar (the job's Tasks page, as iOS), the app's tint like the back chevron.
+        Icon(Icons.Rounded.Add, contentDescription = label, tint = if (LocalOnNavy.current) Color.White else PPColor.Tint)
     }
 }
 

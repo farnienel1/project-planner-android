@@ -110,6 +110,8 @@ class TasksContentTest {
             )
         }
         rule.onNodeWithTag("task.title").assertTextEquals("Fix fuse board")
+        // iOS's bar says "Task"; the task's own title is the first line of the page (ProjectDetailView.swift:6663, :6772).
+        rule.onNodeWithTag("task.barTitle").assertTextEquals("Task")
         rule.onNodeWithText("Bo Boss · 20 Nov").assertIsDisplayed()
         rule.onNodeWithText("Mo Manager, Al Op").assertIsDisplayed()
         rule.onNodeWithTag("task.removedNote").assertIsDisplayed()
@@ -311,7 +313,8 @@ class TasksContentTest {
         rule.showUnderEachCondition(content = {
             TaskDetailContent(
                 TaskDetailUi.Ready(
-                    card = late, createdDay = "20 Nov", removedNote = "Someone on this task was removed. Edit the task to assign someone else.",
+                    // A long title: it is the page's first line, whole, with no line limit (iOS `.fixedSize`, :6775).
+                    card = late.copy(title = "Fix the fuse board in the riser cupboard on the third floor before the electrician's second visit"), createdDay = "20 Nov", removedNote = "Someone on this task was removed. Edit the task to assign someone else.",
                     checklist = listOf("Isolate" to true, "Replace" to false), photos = 1, hasFile = true, fileName = "spec.pdf",
                     completedBy = null, completedDay = null, completionNotes = null, completionPhotos = emptyList(), completionFiles = emptyList(), offline = false,
                 ),
@@ -320,6 +323,7 @@ class TasksContentTest {
         }) { condition ->
             rule.onNodeWithTag("task.back").assertUsable()
             rule.onNodeWithTag("task.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("task.barTitle").assertUsable().assertTextNotCut()
             listOf("task.status", "task.priority").forEach { rule.onNodeWithTag(it).assertUsable().assertTextNotCut() }
             rule.onNode(hasText("P-104 · High Street") and hasAnyAncestor(hasTestTag("task.page")), useUnmergedTree = true).assertUsable().assertTextNotCut()
             listOf("task.createdBy", "task.due", "task.assigned").forEach { row ->
