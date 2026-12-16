@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.lineManagerRequiredError
+import us.projectplanner.android.rulebook.memberLineManagerWriteFields
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.ui.components.PageState
@@ -93,6 +94,9 @@ interface EditUserRules {
      * level flags changed; iOS `applyDraftsForChangeUserTypeSelection`).
      */
     suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>?
+
+    /** `memberLineManagerWriteFields({ assignedManagerUserIds, hasNoLineManager, writerUserId })`: the fields a pick saves. */
+    suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject?
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
@@ -106,6 +110,9 @@ class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
         val user = UserEditor.withToggles(stored, toggles)
         return engine.permissionToggleRows(kind, user, "edit", isSelf)?.filter { it.visible && it.editable }
     }
+
+    override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject? =
+        engine.memberLineManagerWriteFields(ids, none, writerUserId)
 }
 
 /** One Edit user page as shown. */
@@ -221,7 +228,8 @@ class EditUserController(
 
     private suspend fun present(loaded: EditUserState.Ready, d: EditUserDraft, c: Chrome, online: Boolean): EditUserUi? {
         val edit = edit(loaded, d)
-        val person = UserEditor.draftPerson(loaded.person, edit)
+        val record = edit.lineManagers?.let { pick -> rules.lineManagerFields(pick.ids, pick.none, session.uid) ?: return null }
+        val person = UserEditor.draftPerson(loaded.person, edit, record)
         val label = rules.lineManagerLabel(person, loaded.roster)
         val required = rules.lineManagerRequired(person, loaded.roster) ?: return null
         val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
@@ -281,6 +289,8 @@ class EditUserController(
     override fun save() {
         val loaded = latest.value as? EditUserState.Ready ?: return
         if (saving.value) return
+        // Only what the page offers: Save is on (`canSave`: may edit, a change, online, nothing blocking).
+        if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
         val edit = edit(loaded, draft.value)
         run(edit, closeOnSave = true)
     }
@@ -292,7 +302,7 @@ class EditUserController(
     override fun setActiveNow(active: Boolean) {
         confirmDeactivate.value = false
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (saving.value) return
+        if (saving.value || !loaded.canEdit || !editing.connection.value) return
         run(UserEdit(loaded.copy(repairLevel = null), active = active), closeOnSave = true)
     }
 
@@ -344,7 +354,10 @@ class EditUserController(
         if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
         sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
         scope.launch {
-            val screen = rows.associate { it.field to current.value(it) }
+            // Only the toggles the admin tapped on the sheet: an untouched row is the rulebook's own value
+            // (`accountTypeWritePermissions` starts from `accountTypePermissions`), so nothing in effect is written over it.
+            val shown = rows.map { it.field }.toSet()
+            val screen = current.toggles.filterKeys { it in shown }
             val result = editing.changeType(session, loaded, current.kind, screen)
             when (result) {
                 is UserEditSave.Saved -> { sheet.value = null; note.value = result.note }
