@@ -133,6 +133,15 @@ object PPInk {
     /** #6A3FD0 light: 5.4:1 on the worst tint, 5.9 page ([Violet] 4.47 on its own tint). Dark: [Violet]'s own, 5.0+. */
     val VioletText: Color get() = ppDynamic(Color(0xFF6A3FD0), Color(0xFFA78BFF))
 
+    /**
+     * [PPSystem.Indigo] as small text (the "REV N" badge). #4B49C8 light: 5.0:1 on the worst tint and on indigo's own
+     * 14–16 % capsule ([PPSystem.Indigo] #5856D6 4.1). #9796F2 dark: 5.1:1 on the worst tint (#5E5CE6 2.7).
+     */
+    val IndigoText: Color get() = ppDynamic(Color(0xFF4B49C8), Color(0xFF9796F2))
+
+    /** [IndigoText] on the navy header, which is the same in both modes: dark mode's value, 5.1:1 on indigo's 14 % there. */
+    val IndigoTextOnNavy: Color = Color(0xFF9796F2)
+
     // Fills under white text (known issue #23). A solid status fill with white words on it (a pill, a badge, a selected
     // chip, a filled button) needs the words at 4.5:1 too. Several base tones are too light for that (white on [Green]
     // 3.0:1 light / 2.1 dark, on [PPColor.Brand] 3.2 dark, on [Red] 2.9 dark, on [Violet] 2.7 dark, on [Blue] 3.4 dark),
@@ -177,6 +186,8 @@ object PPInk {
             !dark && tone in LightReds -> RedText
             !dark && tone in LightViolets -> VioletText
             !dark && tone in LightBlues -> BlueText
+            !dark && tone == LightIndigo -> IndigoText
+            dark && tone == DarkIndigo -> IndigoText
             !dark && tone == LightSlate -> Ink2
             dark && tone in DarkBlues -> BlueText
             dark && tone in DarkGreens -> GreenText
@@ -196,6 +207,8 @@ object PPInk {
     internal val LightViolets = setOf(Color(0xFF7C4DDB), Color(0xFF7A5BF0), Color(0xFFAF52DE), Color(0xFF6D5AE6), Color(0xFF7C3AED))
     internal val LightBlues = setOf(Color(0xFF2563C9), Color(0xFF2457D6), Color(0xFF007AFF), Color(0xFF2F6BFF))
     internal val LightSlate = Color(0xFF64748B)
+    internal val LightIndigo = Color(0xFF5856D6)
+    internal val DarkIndigo = Color(0xFF5E5CE6)
     internal val DarkBlues = setOf(Color(0xFF4C8BE6), Color(0xFF0A84FF), Color(0xFF5A8BFF))
     internal val DarkGreens = setOf(Color(0xFF15A34A))
     internal val DarkPurples = setOf(Color(0xFFBF5AF2), Color(0xFF9585F5))
@@ -449,20 +462,25 @@ fun MenuRow(
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
 ) {
+    // iOS `HStack(spacing: 13)` (PPMenuComponents.swift:72), 14 either side and no padding above or below (:103), at least
+    // 54 high, 64 with a subtitle (`frame(minHeight:)`, :104). The stack's 13 sits on both sides of its
+    // `Spacer(minLength: 8)` (:87) too, so the words keep 13 + 8 + 13 from the detail or the chevron. The chevron is iOS's
+    // (`chevron.right`, footnote semibold, :98–102).
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = if (subtitle == null) 54.dp else 64.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+            .padding(horizontal = 14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         IconTile(icon, tint, tile)
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
+        Spacer(Modifier.width(8.dp))
         // iOS `PPMenuRow` detail: one line (`lineLimit(1)`, PPMenuComponents.swift:89–93).
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).testTag("$tag.detail")) }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.detail")) }
+        IosRowChevron()
     }
 }
 

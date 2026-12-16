@@ -243,7 +243,11 @@ class PayContentTest {
             val status = "pay.users.row.${ollie.key}.status"
             rule.assertTextsMatchIosLimit(status, lines = 1, ellipsis = true)
             rule.assertTextsMatchIosLimit("pay.users.row.${ollie.key}", lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true, except = hasAnyAncestor(hasTestTag(status)))
-            if (condition.dark) rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("pay.users.row.${ollie.key}")), useUnmergedTree = true).assertStandsOutInDark()
+            if (condition.dark) {
+                rule.onNode(hasText("Ollie Op") and hasAnyAncestor(hasTestTag("pay.users.row.${ollie.key}")), useUnmergedTree = true).assertStandsOutInDark()
+                // "REV 1" in indigo on its 14 % capsule (iOS `TimesheetRevisionBadge`, SignedTimesheetChangeViews.swift:77–82).
+                rule.onNodeWithTag("pay.users.row.${ollie.key}.rev", useUnmergedTree = true).assertStandsOutInDark()
+            }
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { UserTimesheetsTab.Exported }, picked)

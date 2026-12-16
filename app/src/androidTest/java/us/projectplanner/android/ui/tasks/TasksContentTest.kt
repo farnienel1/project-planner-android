@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,8 +16,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -293,6 +297,10 @@ class TasksContentTest {
             rule.onNodeWithTag("tasks.page").performScrollToNode(hasTestTag("tasks.row.t-late"))
             rule.onNodeWithTag("tasks.row.t-late").assertUsable().performClick()
             rule.assertTextsNotCut("tasks.row.t-late")
+            // iOS `checklistRow`: the count at a fixed 11 pt that never grows with the text size (`.system(size: 11)`,
+            // TasksDetailView.swift:797–799); the progress bar once an item is ticked (:713–724; here 1 of 2).
+            assertTextsAtFixedPoints("tasks.row.t-late.checklist", 11f)
+            rule.onNodeWithTag("tasks.row.t-late.progress", useUnmergedTree = true).assertExists()
             if (condition.dark) rule.textOf("tasks.row.t-late.due").assertStandsOutInDark()
         }
         assertEquals(List(PhoneCondition.entries.size) { listOf("scope:mine", "tab:overdue", "open:t-late") }.flatten(), picked)
@@ -330,6 +338,25 @@ class TasksContentTest {
             rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.attachments"))
             rule.onNodeWithTag("task.attachments").assertUsable()
             rule.assertTextsNotCut("task.attachments")
+        }
+    }
+
+    /**
+     * Every text under [tag] is laid out at [points] dp whatever the phone's text size: its font size times the
+     * font scale it was laid out with (iOS `.system(size:)`, a fixed size).
+     */
+    private fun assertTextsAtFixedPoints(tag: String, points: Float) {
+        val texts = rule.onAllNodes(
+            (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag))) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        assertTrue("no text under $tag", texts.isNotEmpty())
+        texts.forEach { node ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            val input = layouts.first().layoutInput
+            val drawn = input.style.fontSize.value * input.density.fontScale
+            assertEquals("\"${input.text}\" drawn at $drawn dp, iOS $points pt", points, drawn, 0.01f)
         }
     }
 }

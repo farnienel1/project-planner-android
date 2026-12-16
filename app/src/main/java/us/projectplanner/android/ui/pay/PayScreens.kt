@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -10,10 +9,6 @@ import androidx.compose.material.icons.rounded.Outbox
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -81,6 +76,7 @@ import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -97,6 +93,7 @@ import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPSystem
 
 /** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
 enum class UserTimesheetsTab { Awaiting, Signed, Exported }
@@ -186,15 +183,20 @@ private fun NavyEyebrow(text: String) {
     Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp))
 }
 
+/**
+ * iOS `TimesheetRevisionBadge` (SignedTimesheetChangeViews.swift:73–86): "REV N" in `.caption2.weight(.bold)` (11 pt),
+ * 6 either side and 2 above and below, in `.systemIndigo` on a capsule of indigo at 14 %. The words use indigo's text
+ * variant ([PPInk.IndigoText], 4.5:1 or better, known issue #23); [onNavy] for the timesheet page's navy header.
+ */
 @Composable
-private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp) {
+private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp, onNavy: Boolean = false) {
     if (label.isBlank()) return
     Text(
         label,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Black,
-        color = Color.White,
-        modifier = Modifier.padding(start = start).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+        fontWeight = FontWeight.Bold,
+        color = if (onNavy) PPInk.IndigoTextOnNavy else PPInk.textFor(PPSystem.Indigo),
+        modifier = Modifier.padding(start = start).clip(CircleShape).background(PPSystem.Indigo.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
     )
 }
 
@@ -224,6 +226,24 @@ private fun BucketPill(bucket: String, tag: String, modifier: Modifier = Modifie
 }
 
 /**
+ * iOS `statusLine` (InvoicingView.swift:8304–8322): "Operative signed" in `.green`, "Awaiting operative signature" in
+ * `.orange`, `.caption.weight(.semibold)` (12 pt), 8 either side and 3 above and below, on a capsule of the colour at
+ * 15 %, with no dot and no line limit. iOS draws it on its white header card; here it sits on the navy header, where
+ * the system colour itself reads at 6:1 or better on its 15 % (green 6.0, orange 6.3), so it is not swapped for a
+ * text variant.
+ */
+@Composable
+private fun SignaturePill(text: String, colour: Color, tag: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = colour,
+        modifier = Modifier.clip(CircleShape).background(colour.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag(tag),
+    )
+}
+
+/**
  * iOS `statusPillLabel` (InvoicingView.swift:5542–5555), the status on a person's timesheet row: `HStack(spacing: 4)` of
  * the status symbol (`.caption2.weight(.bold)`, 11 pt) and the words (`.caption.weight(.semibold)`, 12 pt,
  * `lineLimit(1)`), 9 either side, `.frame(height: 24)` on a capsule of the colour at 14 %. Both sizes grow with the text
@@ -248,25 +268,6 @@ private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modi
             look.text, style = style, color = PPInk.textFor(look.colour), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.wrapContentHeight(unbounded = true),
         )
-    }
-}
-
-/**
- * iOS's row chevron, `Image(systemName: "chevron.right")` in `.footnote.weight(.semibold)` and `.tertiary`
- * (InvoicingView.swift:5258–5260): about 8 × 13 at footnote's 13 pt, growing with the text size as Dynamic Type.
- */
-@Composable
-private fun RowChevron() {
-    val colour = PPInk.Ink3
-    val (width, height) = with(LocalDensity.current) { 8.sp.toDp() to 13.sp.toDp() }
-    Canvas(Modifier.size(width, height)) {
-        val stroke = this.size.width * 0.25f
-        val path = Path().apply {
-            moveTo(stroke / 2, stroke / 2)
-            lineTo(this@Canvas.size.width - stroke / 2, this@Canvas.size.height / 2)
-            lineTo(stroke / 2, this@Canvas.size.height - stroke / 2)
-        }
-        drawPath(path, colour, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -553,7 +554,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
             RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
         }
-        RowChevron()
+        IosRowChevron()
     }
 }
 
@@ -571,13 +572,13 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
             if (ready != null) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
-                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
+                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev", onNavy = true)
                 }
                 // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
                 // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).
                 IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
-                    if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
-                    else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
+                    if (ready.operativeSigned) SignaturePill(stringResource(R.string.pay_operative_signed), PPSystem.Green, "pay.sheet.operativeSigned")
+                    else SignaturePill(stringResource(R.string.pay_awaiting_operative_signature), PPSystem.Orange, "pay.sheet.awaitingOperative")
                     BucketPill(ready.bucket, "pay.sheet.status")
                 }
             }

@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.warnings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -72,6 +73,10 @@ class WarningsContentTest {
 
     @Test fun theSortChipsAskForTheOtherOrder() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        // iOS `warningsSortControl` sits on the page under the filter chips, each button a fixed 32 pt high capsule
+        // (WarningsDetailView.swift:482–484, :546).
+        rule.onNodeWithTag("warnings.sort").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.sort.oldest").assertHeightIsEqualTo(32.dp)
         rule.onNodeWithTag("warnings.sort.newest").performClick()
         assertEquals(listOf("newest"), sorts)
     }

@@ -50,6 +50,12 @@ object PPSystem {
     val Orange: Color get() = ppDynamic(Color(0xFFFF9500), Color(0xFFFF9F0A))
     val Green: Color get() = ppDynamic(Color(0xFF34C759), Color(0xFF30D158))
     val Purple: Color get() = ppDynamic(Color(0xFFAF52DE), Color(0xFFBF5AF2))
+
+    /**
+     * `.systemIndigo` (iOS `TimesheetRevisionBadge`, SignedTimesheetChangeViews.swift:81–82: the "REV N" words and, at
+     * 14 %, their capsule). For icons and tints; small words in it use `PPInk.IndigoText` (known issue #23).
+     */
+    val Indigo: Color get() = ppDynamic(Color(0xFF5856D6), Color(0xFF5E5CE6))
     val Gray: Color get() = Color(0xFF8E8E93)
 
     /**

@@ -44,6 +44,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.components.iosSpacer
+import us.projectplanner.android.ui.components.iosShrinksTo
+import us.projectplanner.android.ui.components.IosHStack
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ClashCard
@@ -137,13 +154,6 @@ internal fun WarningsContent(
                         HeaderChip(stringResource(R.string.warnings_filter_materials, materials), selected = filter == FILTER_MATERIALS, tag = "warnings.filter.materials") { filter = FILTER_MATERIALS }
                         HeaderChip(stringResource(R.string.warnings_filter_qualifications, qualifications), selected = filter == FILTER_QUALIFICATIONS, tag = "warnings.filter.qualifications") { filter = FILTER_QUALIFICATIONS }
                     }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.warnings_sort_label), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-                        // iOS `sortDirectionButton` (WarningsDetailView.swift:537–551): no line limit but a fixed height
-                        // (`frame(height: 32)`, :546), so one line, then "…".
-                        HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest", maxLines = 1) { onSort("oldest") }
-                        HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest", maxLines = 1) { onSort("newest") }
-                    }
                 }
             },
         ) {
@@ -153,6 +163,9 @@ internal fun WarningsContent(
                 }
             }
             stateItems(state, "warnings") { r ->
+                // iOS puts the sort row under the filter chips, on the page (`warningsSortControl` in the content sheet,
+                // WarningsDetailView.swift:482–484), not on the navy header.
+                item { SortRow(r.direction, onSort) }
                 r.fallbackNotice?.let { text ->
                     item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                 }
@@ -295,6 +308,37 @@ private fun NoticeRowView(row: NoticeRow) {
                 }
             }
         }
+    }
+}
+
+/**
+ * iOS `warningsSortControl` (WarningsDetailView.swift:524–535): `HStack(spacing: 6)` of "Sort" (`.subheadline`
+ * semibold, secondary), the two `sortDirectionButton`s and `Spacer(minLength: 0)`, sharing the width as `HStack` does
+ * ([IosHStack]). Each button (:537–558): `.subheadline` semibold, 14 either side, a fixed 32 high capsule (`frame(height:
+ * 32)`), the chosen one navy with white words, the other the card colour with a 0.5 separator edge and primary words.
+ * No line limit, but the fixed height keeps it to one line, then "…"; at large text the words spill over the 32, as
+ * iOS's frame (nothing is clipped).
+ */
+@Composable
+private fun SortRow(direction: String, onSort: (String) -> Unit) {
+    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val ellipsis = with(LocalDensity.current) { measurer.measure("…", style).size.width.toDp() }
+    IosHStack(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 9.dp).testTag("warnings.sort"), spacing = 6.dp) {
+        Text(stringResource(R.string.warnings_sort_label), style = style, color = PPInk.Ink2)
+        listOf("oldest" to R.string.warnings_sort_oldest, "newest" to R.string.warnings_sort_newest).forEach { (key, words) ->
+            val on = direction == key
+            Text(
+                stringResource(words), style = style, color = if (on) Color.White else PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.iosShrinksTo(14.dp + ellipsis + 14.dp).height(32.dp).testTag("warnings.sort.$key")
+                    .background(if (on) PPColor.Navy else PPInk.Card, CircleShape)
+                    .then(if (on) Modifier else Modifier.border(0.5.dp, PPSystem.Separator, CircleShape))
+                    .clickable(role = Role.Tab) { onSort(key) }
+                    .semantics { selected = on }
+                    .padding(horizontal = 14.dp).wrapContentHeight(unbounded = true),
+            )
+        }
+        Spacer(Modifier.iosSpacer())
     }
 }
 
