@@ -44,7 +44,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -263,10 +266,23 @@ private fun HoursBreakdownCard(breakdown: Breakdown) {
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("booking.hoursBreakdownCard"),
     ) {
-        Row(Modifier.padding(bottom = 6.dp).semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.Bottom) {
-            Text(stringResource(R.string.booking_edit_how_hours_add_up).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = QuickAddColors.Muted)
-            if (breakdown.headerDetail.isNotBlank()) Text("  " + breakdown.headerDetail, style = MaterialTheme.typography.bodySmall, color = QuickAddColors.Muted)
+        // iOS joins the title and the day's detail into one Text, so they wrap together word by word.
+        val title = stringResource(R.string.booking_edit_how_hours_add_up).uppercase()
+        val detailSize = MaterialTheme.typography.bodySmall.fontSize
+        val header = buildAnnotatedString {
+            append(title)
+            if (breakdown.headerDetail.isNotBlank()) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Normal, letterSpacing = 0.sp, fontSize = detailSize)) { append("  " + breakdown.headerDetail) }
+            }
         }
+        Text(
+            header,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = QuickAddColors.Muted,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).semantics { heading() },
+        )
         breakdown.rows.forEachIndexed { index, row ->
             val overtime = row.kind == "overtime"
             val total = row.kind == "total"
@@ -277,6 +293,8 @@ private fun HoursBreakdownCard(breakdown: Breakdown) {
             val spoken = row.accessibilityLabel
             Row(
                 Modifier
+                    // The tag sits outside the spoken row: `clearAndSetSemantics` hides what comes after it.
+                    .testTag("booking.hoursBreakdownRow.${row.kind}")
                     .fillMaxWidth()
                     .padding(vertical = if (overtime) 4.dp else 0.dp)
                     .then(
@@ -288,8 +306,7 @@ private fun HoursBreakdownCard(breakdown: Breakdown) {
                     )
                     // iOS reads the rulebook's spoken row (`accessibilityLabel`) in place of the row's texts.
                     .then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier)
-                    .padding(horizontal = if (overtime) 12.dp else 0.dp, vertical = if (overtime) 10.dp else 9.dp)
-                    .testTag("booking.hoursBreakdownRow.${row.kind}"),
+                    .padding(horizontal = if (overtime) 12.dp else 0.dp, vertical = if (overtime) 10.dp else 9.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
