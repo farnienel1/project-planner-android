@@ -48,6 +48,7 @@ import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
 import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.jobedit.JobFormScreen
 import us.projectplanner.android.ui.leave.LeaveReportScreen
 import us.projectplanner.android.ui.leave.PersonLeaveScreen
 import us.projectplanner.android.ui.tasks.JobTasksScreen
@@ -316,8 +317,17 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                     }
                 },
                 onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
+                onEdit = { nav.open(Routes.JOB_EDIT, "id" to id, "kind" to kind) },
             )
         }
+        Routes.JOB_CREATE -> JobFormScreen(
+            session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
+            onClose = nav::back,
+        )
+        Routes.JOB_EDIT -> JobFormScreen(
+            session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
+            onClose = nav::back,
+        )
         Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
         Routes.JOB_TASKS -> JobTasksScreen(

@@ -21,6 +21,7 @@ import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TasksData
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.jobedit.JobEditFlags
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -59,6 +60,8 @@ sealed interface JobUi {
         /** The address, or the pin as "lat, lng" when only a pin is stored; null when neither. */
         val location: String?,
         val offline: Boolean,
+        /** `canEditJob`: the bar's Edit button (A40). */
+        val canEdit: Boolean = false,
     ) : JobUi
 }
 
@@ -129,6 +132,7 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                     description = job.text("description")?.takeIf { it.isNotBlank() },
                     location = location(job),
                     offline = state.failedSources > 0,
+                    canEdit = state.canEdit && JobEditFlags.ENABLED,
                 )
             }
         }
