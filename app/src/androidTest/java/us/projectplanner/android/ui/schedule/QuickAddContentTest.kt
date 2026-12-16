@@ -111,11 +111,12 @@ class QuickAddContentTest {
             rule.assertTextsDrawnAt("scheduleQuickAdd.date", 12.dp)
             rule.assertTextsDrawnAt("scheduleQuickAdd.save", 15.dp)
             if (condition.dark) {
-                rule.textOf("scheduleQuickAdd.date").assertStandsOutInDark()
-                rule.textOf("scheduleQuickAdd.fullDay").assertStandsOutInDark()
-                // Below the hours card the note can sit under the fold (large text): bring it on screen to picture it.
-                rule.onNodeWithTag("scheduleQuickAdd.saveNotBuilt").performScrollTo()
-                rule.textOf("scheduleQuickAdd.saveNotBuilt").assertStandsOutInDark()
+                // The checks above scroll the page (large text makes it longer than the screen): bring each text on
+                // screen before picturing it.
+                for (tag in listOf("scheduleQuickAdd.date", "scheduleQuickAdd.fullDay", "scheduleQuickAdd.saveNotBuilt")) {
+                    rule.onNodeWithTag(tag).performScrollTo()
+                    rule.textOf(tag).assertStandsOutInDark()
+                }
             }
         }
     }
@@ -126,8 +127,10 @@ class QuickAddContentTest {
             rule.onNodeWithTag("booking.weekendNote").assertUsable()
             rule.assertTextsNotCut("scheduleQuickAdd")
             if (condition.dark) {
-                rule.textOf("booking.weekendNote").assertStandsOutInDark()
-                rule.textOf("scheduleQuickAdd.customNotBuilt").assertStandsOutInDark()
+                for (tag in listOf("booking.weekendNote", "scheduleQuickAdd.customNotBuilt")) {
+                    rule.onNodeWithTag(tag).performScrollTo()
+                    rule.textOf(tag).assertStandsOutInDark()
+                }
             }
         }
     }
