@@ -92,6 +92,9 @@ class ScheduleBookingContentTest {
         blocked: ConfirmBlocked? = ConfirmBlocked.NO_DATES,
         decisions: Map<String, String> = emptyMap(),
         chips: QuickChips = QuickChips.READY,
+        slot: String = WizardSlot.FULL_DAY,
+        customTimes: Pair<String, String>? = null,
+        mixed: Boolean = false,
     ) = ScheduleBookingUi.Ready(
         jobNumber = "C1",
         siteName = "One Riverside Walk",
@@ -113,11 +116,16 @@ class ScheduleBookingContentTest {
             1 -> WizardRange("Mon 14 Dec", "Mon 14 Dec", 1, true)
             else -> WizardRange("Mon 14 Dec", "Tue 15 Dec", 2, true)
         },
-        slots = listOf(WizardSlotUi(WizardSlot.FULL_DAY, true), WizardSlotUi(WizardSlot.CUSTOM, false)),
-        slot = WizardSlot.FULL_DAY,
+        slots = listOf(WizardSlotUi(WizardSlot.FULL_DAY, true), WizardSlotUi(WizardSlot.CUSTOM, true)),
+        slot = slot,
+        customTimes = customTimes,
+        mixed = mixed,
         weekendNotes = emptyList(),
-        firstDay = days.firstOrNull()?.let { ScheduleDayHours(it, 8.0, "8 hours", "07:30", "16:30", "30m unpaid break") },
-        perDay = if (days.isEmpty()) null else "8",
+        firstDay = days.firstOrNull()?.takeIf { blocked != ConfirmBlocked.NO_HOURS }?.let {
+            customTimes?.let { (start, end) -> ScheduleDayHours(it, 9.0, "9 hours", start, end, "30m unpaid break") }
+                ?: ScheduleDayHours(it, 8.0, "8 hours", "07:30", "16:30", "30m unpaid break")
+        },
+        perDay = if (days.isEmpty() || mixed) null else "8",
         people = people,
         blocks = emptyList(),
         removeLabel = "Remove",
@@ -139,6 +147,7 @@ class ScheduleBookingContentTest {
 
     private val annRow = WizardPersonUi("ann@x.test", "Ann Ay", "Operative", 2, "16", listOf(clashRow))
     private val maxRow = WizardPersonUi("max@x.test", "Max Mo", "Manager", 2, "16", emptyList())
+    private val annOwn = annRow.copy(hours = "18", rows = emptyList())
 
     @Test fun anEmptyWizardAsksForDatesFirst() {
         val tapped = mutableListOf<String>()
@@ -167,12 +176,82 @@ class ScheduleBookingContentTest {
         rule.onNodeWithTag("scheduleOperative.checkmark").assertIsNotEnabled().assertTextEquals("Loading bookings…")
     }
 
-    @Test fun customHoursAreShownButOffWithTheNote() {
-        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-14")), ScheduleBookingActions()) }
+    @Test fun customAndTheHoursTilesOpenTheHoursForEveryone() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            ScheduleBookingContent(
+                ready(days = listOf("2026-12-14")),
+                ScheduleBookingActions(onSlot = { tapped += it }, onHours = { tapped += "hours" }),
+            )
+        }
         on("scheduleOperative.slot.FULL_DAY").assertUsable().assertIsSelected()
-        on("scheduleOperative.slot.CUSTOM").assertIsNotEnabled()
-        on("scheduleOperative.customNotBuilt").assertUsable()
+        on("scheduleOperative.slot.CUSTOM").assertUsable().assertIsEnabled().performClick()
+        on("scheduleOperative.startTile").assertUsable().performClick()
+        on("scheduleOperative.endTile").assertUsable().performClick()
         on("scheduleOperative.hoursLine").assertUsable().assertTextEquals("8 hours · 30m unpaid break")
+        assertEquals(listOf(WizardSlot.CUSTOM, "hours", "hours"), tapped)
+    }
+
+    @Test fun customHoursShowTheirTimes() {
+        rule.setContent {
+            ScheduleBookingContent(
+                ready(days = listOf("2026-12-14"), people = listOf(maxRow), blocked = null, slot = WizardSlot.CUSTOM, customTimes = "06:00" to "15:30"),
+                ScheduleBookingActions(),
+            )
+        }
+        on("scheduleOperative.slot.CUSTOM").assertIsSelected()
+        rule.onNodeWithTag("scheduleOperative.startTile").assertExists()
+        rule.onNodeWithText("06:00").assertExists()
+        rule.onNodeWithText("15:30").assertExists()
+        rule.onNodeWithText("06:00\u2060–\u206015:30").assertExists()
+    }
+
+    @Test fun customNotSetYetSaysSo() {
+        rule.setContent {
+            ScheduleBookingContent(
+                ready(days = listOf("2026-12-14"), people = listOf(maxRow), blocked = ConfirmBlocked.NO_HOURS, slot = WizardSlot.CUSTOM),
+                ScheduleBookingActions(),
+            )
+        }
+        on("scheduleOperative.setHours").assertUsable().assertTextEquals("Tap Custom to set the hours.")
+        rule.onNodeWithTag("scheduleOperative.checkmark").assertIsNotEnabled().assertTextEquals("Set the hours to confirm")
+    }
+
+    @Test fun aPersonsRowOpensTheirOwnHoursAndMixedHoursAreFlagged() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            ScheduleBookingContent(
+                ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annOwn, maxRow), blocked = null, mixed = true),
+                ScheduleBookingActions(onPersonHours = { opened += it }),
+            )
+        }
+        on("scheduleOperative.row.ann@x.test").let { rule.onNodeWithTag("scheduleOperative.row.ann@x.test.line", useUnmergedTree = true) }
+            // The role only: iOS's hours line (`operativeHoursSubtitle`) waits on a rule (web P210).
+            .assertTextEquals("Operative")
+        on("scheduleOperative.row.max@x.test").let { rule.onNodeWithTag("scheduleOperative.row.max@x.test.line", useUnmergedTree = true) }
+            .assertTextEquals("Manager")
+        rule.onNodeWithText("Varies by day", substring = true).assertDoesNotExist()
+        on("scheduleOperative.row.ann@x.test.hours").assertUsable().performClick()
+        rule.onNodeWithTag("scheduleOperative.someCustom").assertUsable()
+            .assertTextEquals("Some people have custom hours — tap a name above to review.")
+        assertEquals(listOf("ann@x.test"), opened)
+    }
+
+    @Test fun mixedHoursUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            ScheduleBookingContent(
+                ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annOwn, maxRow), blocked = null, slot = WizardSlot.CUSTOM, customTimes = "06:00" to "15:30", mixed = true),
+                ScheduleBookingActions(),
+            )
+        }) { condition ->
+            on("scheduleOperative.startTile").assertUsable()
+            on("scheduleOperative.endTile").assertUsable()
+            on("scheduleOperative.row.ann@x.test.hours").assertUsable()
+            rule.onNodeWithTag("scheduleOperative.someCustom").assertUsable()
+            rule.assertTextsNotCut("scheduleOperative.page")
+            rule.assertTextsNotCut("scheduleOperative.bottomBar")
+            if (condition.dark) rule.textOf("scheduleOperative.someCustom").assertStandsOutInDark()
+        }
     }
 
     @Test fun aClashIsAcknowledgedOnThePersonsRow() {
@@ -225,7 +304,6 @@ class ScheduleBookingContentTest {
             rule.assertTextsNotCut("scheduleOperative.bottomBar")
             if (condition.dark) {
                 on("scheduleOperative.hoursLine").let { rule.textOf("scheduleOperative.hoursLine") }.assertStandsOutInDark()
-                on("scheduleOperative.customNotBuilt").let { rule.textOf("scheduleOperative.customNotBuilt") }.assertStandsOutInDark()
                 rule.textOf("scheduleOperative.missing").assertStandsOutInDark()
             }
         }
