@@ -35,8 +35,6 @@ data class BookingEditorUi(
     val rateSheet: RateSheet? = null,
     val breakdown: Breakdown? = null,
     val error: EditorMessage? = null,
-    /** The live time guard's banner (auto-hides). */
-    val banner: EditorMessage? = null,
     /** `saveHoursLabel` ("Save · 11.75 hours"); null: the plain "Save". */
     val saveLabel: String? = null,
     val breakWarning: BreakWarning? = null,

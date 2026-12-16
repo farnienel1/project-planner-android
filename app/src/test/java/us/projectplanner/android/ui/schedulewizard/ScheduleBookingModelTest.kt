@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +52,7 @@ import us.projectplanner.android.rulebook.MultiPersonBookingBlock
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 
 /**
@@ -754,8 +756,9 @@ open class ScheduleBookingModelTest {
     }
 
     @Test
-    fun theSheetRefusesNoTimesOfItsOwnAnEndBeforeTheStartIsPricedByTheRulebookUntilP206() = runTest(UnconfinedTestDispatcher()) {
-        val h = backgroundScope.harness(Source(), noClash())
+    fun anEndBeforeTheStartIsRefusedAtSaveInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.harness(Source(), saver)
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.selectSlot(WizardSlot.CUSTOM)
         advanceUntilIdle()
@@ -763,15 +766,17 @@ open class ScheduleBookingModelTest {
         sheet.setStart(16 * 60)
         sheet.setEnd(7 * 60)
         advanceUntilIdle()
-        val ui = sheet.ui.value
-        // No Kotlin check (P206 `customHoursTimesError` is the web proposal): the wheels keep 16:00 and 07:00, and the
-        // figures are the rulebook's own (`payrollHoursResult` prices it past midnight).
-        assertEquals("16:00", ui.startText)
-        assertEquals("07:00", ui.endText)
-        assertNull(ui.banner)
-        assertNull(ui.error)
-        assertFalse(ui.rulesUnavailable)
-        assertEquals("22.5 hours", ui.glance?.primary)
+        // The wheels keep any time; nothing is refused until Save.
+        assertEquals("16:00", sheet.ui.value.startText)
+        assertEquals("07:00", sheet.ui.value.endText)
+        assertNull(sheet.ui.value.error)
+        sheet.save()
+        advanceUntilIdle()
+        // `customHoursBookingFields` (1.125.0, P196): `CUSTOM_HOURS_ORDER_MESSAGE`; the sheet stays open, nothing is booked.
+        assertEquals(EditorMessage.Text("Choose an end time after the start time."), sheet.ui.value.error)
+        assertNotNull(h.model.sheet.value)
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+        assertTrue(saver.saved.isEmpty())
     }
 
     @Test
