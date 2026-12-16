@@ -91,7 +91,9 @@ class BookLabourContentTest {
         rule.setContent { BookLabourContent(ready(), BookLabourActions(onPerson = { tapped += it })) }
         rule.onNodeWithText("Select a person").assertExists()
         rule.onNodeWithText("Wednesday 16 Dec · 3 unbooked").assertExists()
-        on("bookLabourFlow.cover.U-BEA").assertUsable().assertTextEquals("AM annual leave · Not booked: 13:00–16:00")
+        // The leave-cover line is inside the tappable row, so it is found in the row's own (unmerged) tree.
+        on("bookLabourFlow.row.U-BEA")
+        rule.onNodeWithTag("bookLabourFlow.cover.U-BEA", useUnmergedTree = true).assertTextEquals("AM annual leave · Not booked: 13:00–16:00")
         on("bookLabourFlow.row.U-ANN").assertUsable().performClick()
         on("bookLabourFlow.unlisted").assertUsable()
         assertEquals(listOf("U-ANN"), tapped)
@@ -195,7 +197,7 @@ class BookLabourContentTest {
             on("bookLabourFlow.row.FULL DAY.pickSlotManager").assertUsable()
             on("bookLabourFlow.custom").assertUsable()
             rule.assertTextsNotCut("bookLabourFlow.slots")
-            if (condition.dark) rule.textOf("bookLabourFlow.custom").assertStandsOutInDark()
+            if (condition.dark) rule.textOf("bookLabourFlow.place").assertStandsOutInDark()
         }
         rule.showUnderEachCondition(content = {
             BookLabourContent(ready(step = BookLabourStep.Destination, otherNote = OtherNote.NO_LOCATIONS, otherEnabled = false), BookLabourActions())

@@ -378,17 +378,19 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SmallChip(person.role, PPInk.BlueTint, PPInk.BlueText)
                 person.trade?.let { SmallChip(it, PPInk.VioletTint, PPInk.VioletText) }
+                // The status chip sits with the others (not at the row's end), so the name keeps the row's width
+                // under large text on a small phone.
+                val cover = person.leaveCover != null
+                SmallChip(
+                    stringResource(if (cover) R.string.book_labour_chip_half_day else R.string.book_labour_chip_unbooked),
+                    if (cover) PPInk.AmberTint else PPInk.RedTint,
+                    if (cover) PPInk.AmberText else PPInk.RedText,
+                )
             }
             person.leaveCover?.message?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.testTag("bookLabourFlow.cover.${person.userId}"))
             }
         }
-        val cover = person.leaveCover != null
-        SmallChip(
-            stringResource(if (cover) R.string.book_labour_chip_half_day else R.string.book_labour_chip_unbooked),
-            if (cover) PPInk.AmberTint else PPInk.RedTint,
-            if (cover) PPInk.AmberText else PPInk.RedText,
-        )
         if (!multiSelect) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
     }
 }
