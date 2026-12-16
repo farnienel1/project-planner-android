@@ -48,6 +48,25 @@ suspend fun RulebookEngine.rosterSegments(profiles: List<JsonObject>): List<Stri
 /** [ghostBadgeLabel] for many people in trips of 100 ([batchInTrips]), in order; null when any had no answer. */
 suspend fun RulebookEngine.ghostBadgeLabels(profiles: List<JsonObject>): List<String>? = eachText("ghostBadgeLabel", profiles)
 
+/**
+ * `staffTradeLabel(preset, custom)` (1.125.0, Android P197): a person's trade as every app shows it — the preset; the
+ * typed trade for "Other" or no preset; "—" when there is none. iOS twin: `StaffTradeType.displayLabel` (Swift, the same
+ * answer; iOS hand-off v1.125.0). Null when the engine had no answer.
+ */
+suspend fun RulebookEngine.staffTradeLabel(preset: String?, custom: String?): String? =
+    call("staffTradeLabel", args(preset?.let(::JsonPrimitive) ?: JsonNull, custom?.let(::JsonPrimitive) ?: JsonNull), memo = true)
+        .valueOrNull().text()
+
+/**
+ * [staffTradeLabel] of each person's stored `tradeTypePreset` and `tradeTypeCustom`, in trips of 100 ([batchInTrips]),
+ * in order; null when any had no answer.
+ */
+suspend fun RulebookEngine.staffTradeLabels(people: List<JsonObject>): List<String>? {
+    if (people.isEmpty()) return emptyList()
+    val calls = people.map { RuleCall("staffTradeLabel", args(it["tradeTypePreset"] ?: JsonNull, it["tradeTypeCustom"] ?: JsonNull)) }
+    return batchInTrips(calls, perTrip = 100).map { it.valueOrNull().text() ?: return null }
+}
+
 private suspend fun RulebookEngine.eachText(function: String, rows: List<JsonObject>): List<String>? {
     if (rows.isEmpty()) return emptyList()
     // In trips of 100, so one trip stays well inside the engine's per-call time limit (as `readEach`).

@@ -4,7 +4,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -204,5 +208,25 @@ class PeopleRulesTest {
         )
         // Nothing stored or recovered: the restored defaults.
         assertEquals(listOf("CAT A", "CAT B", "Decarbonisation", "Maintenance", "Small Works"), engine.mergeJobTypeCatalogues(emptyList(), emptyList()))
+    }
+
+    // MARK: - 1.125.0 (P197)
+
+    @Test fun theTradeIsTheContractsLabel() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == "staffTradeLabel" }
+        assertTrue("ruleCalls for staffTradeLabel", calls.isNotEmpty())
+        for (c in calls) {
+            val args = c.getValue("args").jsonArray
+            fun arg(i: Int) = (args[i] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            assertEquals(c["name"].toString(), c.getValue("expected").jsonPrimitive.content, engine.staffTradeLabel(arg(0), arg(1)))
+        }
+        // Node, same pack: the batch gives the same answers, in order.
+        val people = listOf(
+            JsonObject(mapOf("tradeTypePreset" to JsonPrimitive("Electrician"))),
+            JsonObject(emptyMap()),
+            JsonObject(mapOf("tradeTypePreset" to JsonPrimitive("Other"), "tradeTypeCustom" to JsonPrimitive(" Glazier "))),
+        )
+        assertEquals(listOf("Electrician", "—", "Glazier"), engine.staffTradeLabels(people))
     }
 }
