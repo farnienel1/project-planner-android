@@ -108,6 +108,8 @@ object Routes {
     const val JOB_VARIATIONS = "jobVariations"
     /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */
     const val VARIATION = "variation"
+    /** A job's variation Tracker (Variations' "Tracker" button): args `id` (job document id) and `kind`. */
+    const val VARIATION_TRACKER = "variationTracker"
     /** A job's Site audits (`JobTile.SiteAudit`): args `id` and `kind`. */
     const val JOB_SITE_AUDITS = "jobSiteAudits"
     /** One submitted site audit: args `id` (audit id), `job` and `kind`. */

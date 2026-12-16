@@ -122,6 +122,8 @@ data class VariationsPage(
     val canSeeCosts: Boolean = false,
     /** `resolveOrganizationCurrency(organization)`: the export's currency (iOS `OrganizationRulebookContext.currencyCode`). */
     val currency: String = "",
+    /** The Tracker page, while the tracker is on ([trackerEnabled]); null otherwise. */
+    val tracker: VariationTracker? = null,
 )
 
 /**
@@ -187,6 +189,7 @@ class VariationsData(
                         listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId")),
                         listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem")))),
                         listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId)),
+                        org.managers,
                     ),
                 ) { it.toList() }.mapLatest { build(it) }
             }
@@ -201,8 +204,10 @@ class VariationsData(
         val jobs = values[1] as Live?
         val users = values[2] as Live
         val sources = values.subList(3, 8).map { it as PlannedRows }
+        val managers = values[8] as Live?
         if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || users is Live.RulesUnavailable) return SiteState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
+        if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows || managers !is Live.Rows) return SiteState.Loading
         users as Live.Rows
         val (organizationRows, collectionRows, fallbackRows, itemRows, trackerRows) = sources
         val offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
@@ -311,6 +316,9 @@ class VariationsData(
                 numberHistory = row.siteRows("numberHistory").map { it.text("from").orEmpty() to it.text("to").orEmpty() },
             )
         }
+        val tracker = if (trackerOn) {
+            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals) ?: return SiteState.RulesUnavailable
+        } else null
         return SiteState.Ready(
             VariationsPage(
                 job = job,
@@ -323,10 +331,12 @@ class VariationsData(
                 exportRows = merged,
                 canSeeCosts = canSeeCosts,
                 currency = currency,
+                tracker = tracker,
             ),
             offline,
         )
     }
+
 }
 
 /**

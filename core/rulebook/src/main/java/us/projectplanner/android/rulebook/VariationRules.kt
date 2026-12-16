@@ -191,3 +191,83 @@ suspend fun RulebookEngine.variationExportFileName(jobNumber: String): String? =
 /** `currencySymbol(currencyCode)`: "£" for GBP. iOS: `OrgMoney.symbol(currencyCode:)` (`RulebookFoundation.swift`). */
 suspend fun RulebookEngine.currencySymbol(currencyCode: String): String? =
     call("currencySymbol", args(JsonPrimitive(currencyCode)), memo = true).valueOrNull().textOrNull()
+
+// MARK: - Tracker (RULEBOOK §22 "Tracker order and numbers"; iOS `VariationTrackerView`, `Rulebook+Variations.swift`)
+
+/**
+ * `isJobManager(viewer, job, managers)`: the viewer is one of the job's managers (any of their ids, or a `managers` row on
+ * their email). [managers] are `{ id, email }` rows of the `managers` catalogue. iOS: `CanonicalBusinessEngine.isJobManager`.
+ */
+suspend fun RulebookEngine.isJobManager(viewer: JsonObject, job: JsonObject, managers: List<JsonObject>): Boolean? =
+    call("isJobManager", args(viewer, job, JsonArray(managers))).valueOrNull().boolOrNull()
+
+/**
+ * `canRenumberVariations(role, { managesJob })`: who changes the tracker's order and unlocks it (admins and super admins;
+ * a manager of this job; never in operative mode). iOS: `CanonicalBusinessEngine.canRenumberVariations`
+ * (`UserStore.canRenumberVariations(on:)`).
+ */
+suspend fun RulebookEngine.canRenumberVariations(role: JsonObject, managesJob: Boolean): Boolean? =
+    call("canRenumberVariations", args(role, JsonObject(mapOf("managesJob" to JsonPrimitive(managesJob))))).valueOrNull().boolOrNull()
+
+/** One row of `variationRenumberPlan`: the tracker's place ([sequence]) and number ([to]) of a variation. iOS: `RulebookVariationPlanRow`. */
+data class VariationPlanRow(val id: String, val from: String, val to: String, val changed: Boolean, val pinned: Boolean, val sequence: Int)
+
+/**
+ * `variationRenumberPlan({ rows, order: [], prefix, padding, orderLocked })` with no new order: the tracker's rows in
+ * their stored order with their numbers, pinned (Submitted and Closed) rows in their places. [rows] are every stored
+ * variation, removed ones included (their numbers stay reserved). iOS: `CanonicalBusinessEngine.variationRenumberPlan`
+ * (`VariationTrackerView.planRows`).
+ */
+suspend fun RulebookEngine.variationRenumberPlan(rows: List<JsonObject>, prefix: String?, padding: Int?, orderLocked: Boolean): List<VariationPlanRow>? {
+    val input = JsonObject(
+        mapOf(
+            "rows" to JsonArray(rows),
+            "order" to JsonArray(emptyList()),
+            "prefix" to (prefix?.let(::JsonPrimitive) ?: JsonNull),
+            "padding" to (padding?.let(::JsonPrimitive) ?: JsonNull),
+            "orderLocked" to JsonPrimitive(orderLocked),
+        ),
+    )
+    val plan = call("variationRenumberPlan", args(input)).valueOrNull() as? JsonObject ?: return null
+    return plan["rows"].objects()?.map { row ->
+        VariationPlanRow(
+            id = row["id"].textOrNull() ?: return null,
+            from = row["from"].textOrNull() ?: return null,
+            to = row["to"].textOrNull() ?: return null,
+            changed = row["changed"].boolOrNull() ?: return null,
+            pinned = row["pinned"].boolOrNull() ?: return null,
+            sequence = row["sequence"].numberOrNull()?.toInt() ?: return null,
+        )
+    }
+}
+
+/**
+ * `variationPinnedMoveText(row, {})` for many rows: "VO-003 is submitted and locked. Submitted and closed variations keep
+ * their numbers. They cannot be moved." `mayReopen` is not passed, so no reopen help is added: Android has no Reopen yet
+ * (known issue #159). iOS: `CanonicalBusinessEngine.variationPinnedMoveText` (`VariationTrackerView.showPinned`).
+ */
+suspend fun RulebookEngine.variationPinnedMoveTextEach(rows: List<JsonObject>): List<String>? =
+    each("variationPinnedMoveText", rows.map { args(it, JsonObject(emptyMap())) })?.map { it.textOrNull() ?: return null }
+
+/**
+ * `variationTrackerWriteFields(stored, { kind: 'unlockOrder' })`: the `{ set, remove }` that clears the tracker's order
+ * lock, read from the stored tracker document [stored]. [Answered.value] null: nothing to write (no tracker document,
+ * or not locked). Null: no answer. iOS: `CanonicalBusinessEngine.variationTrackerUnlockOrderFields`
+ * (`FirebaseBackend.runVariationTrackerUnlock`).
+ */
+suspend fun RulebookEngine.variationTrackerUnlockOrderFields(stored: JsonObject?): Answered<JsonObject>? {
+    val action = JsonObject(mapOf("kind" to JsonPrimitive("unlockOrder")))
+    return when (val answer = call("variationTrackerWriteFields", args(stored ?: JsonNull, action)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> (answer as? JsonObject)?.let { Answered(it) }
+    }
+}
+
+/** The tracker's words (iOS `CanonicalBusinessEngine` constants of the same names, `Rulebook+Variations.swift`). */
+object VariationTrackerText {
+    const val ORDER_LOCKED_MESSAGE = "VARIATION_ORDER_LOCKED_MESSAGE"
+    const val UNLOCK_ORDER_BUTTON_LABEL = "VARIATION_UNLOCK_ORDER_BUTTON_LABEL"
+    const val ORDER_UNLOCKED_MESSAGE = "VARIATION_ORDER_UNLOCKED_MESSAGE"
+    const val NUMBER_NOTE = "VARIATION_TRACKER_NUMBER_NOTE"
+}
