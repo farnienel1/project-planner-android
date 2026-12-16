@@ -52,7 +52,7 @@ class EditUserControllerTest {
     ): EditUserState.Ready {
         val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative"}""")
         return EditUserState.Ready(
-            summary = PersonState.Ready(person, "Operative", "", "active", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
+            summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
             level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
             canChangeLineManager = true, canWriteName = true, permissionRows = rows, candidates = emptyList(),

@@ -45,7 +45,7 @@ class EditUserContentTest {
     private val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative","email":"o1@x.test","mobileNumber":"07700 900123","passwordSet":true}""")
 
     private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true) = EditUserState.Ready(
-        summary = PersonState.Ready(person, "Operative", "", "active", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
+        summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
         stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
         level = "operative", isSelf = false, viewerIsAdmin = viewerIsAdmin, ghost = false, superAdmin = false, canEdit = canEdit,
         canChangeLineManager = canChangeLineManager, canWriteName = true,
