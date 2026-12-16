@@ -175,11 +175,13 @@ class TaskEditContentTest {
         }) { _ ->
             rule.onNodeWithTag("taskForm.save").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("taskForm.cancel").assertUsable().assertTextNotCut()
-            // The name field holds typed text (an editable text, not a drawn label), so it is checked for room only.
-            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
-            rule.onNodeWithTag("taskForm.name").assertUsable()
+            // The name and checklist fields hold typed text (an editable text, not a drawn label): checked for room only.
+            listOf("taskForm.name", "taskForm.item.1").forEach { tag ->
+                rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
             listOf("taskForm.error.title", "taskForm.location", "taskForm.manager.0", "taskForm.operative.1",
-                "taskForm.due", "taskForm.priority.Urgent", "taskForm.item.1", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
+                "taskForm.due", "taskForm.priority.Urgent", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.assertTextsNotCut(tag)
