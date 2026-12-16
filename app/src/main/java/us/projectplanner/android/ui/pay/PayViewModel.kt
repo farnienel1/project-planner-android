@@ -148,8 +148,9 @@ class PayViewModel @Inject constructor(
     fun decide(sheet: SheetDetail, entry: SheetEntry, decision: String) {
         val session = session ?: return
         val who = sheet.review?.who ?: return
+        // One save at a time, whichever sheet it is on.
         if (reviewState.value.busy != null) return
-        reviewState.value = SheetReviewUi(busy = SheetReviewUi.key(entry))
+        reviewState.value = SheetReviewUi(documentId = sheet.documentId, busy = SheetReviewUi.key(entry))
         viewModelScope.launch {
             val message = when (val outcome = reviewer.decide(session, sheet.documentId, who, entry.kind, entry.id, decision)) {
                 EntryReviewOutcome.Saved -> null
@@ -159,7 +160,7 @@ class PayViewModel @Inject constructor(
                 EntryReviewOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_not_now)
                 is EntryReviewOutcome.Failed -> outcome.message
             }
-            reviewState.value = SheetReviewUi(message = message)
+            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
         }
     }
 
@@ -179,8 +180,14 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
     is PayLoad.Ready -> PageState.Ready(value, offline)
 }
 
-/** Review Timesheet's save state: the entry being saved ([key]) and the last refusal's words. */
-data class SheetReviewUi(val busy: String? = null, val message: String? = null) {
+/**
+ * Review Timesheet's save state for the sheet [documentId]: the entry being saved ([key]) and the last refusal's words.
+ * Another sheet's page ignores it ([forSheet]).
+ */
+data class SheetReviewUi(val documentId: String? = null, val busy: String? = null, val message: String? = null) {
+    /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
+    fun forSheet(sheetId: String): SheetReviewUi = if (documentId == sheetId) this else SheetReviewUi()
+
     companion object {
         fun key(entry: SheetEntry): String = "${entry.kind}:${entry.id}"
     }

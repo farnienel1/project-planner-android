@@ -90,4 +90,34 @@ class TimesheetReviewRulesTest {
             CanonicalJson.write(write),
         )
     }
+
+    /**
+     * Why the inline decision is written with the review (RULEBOOK §8): after an inline ✕, the rulebook's review fields
+     * for ✓ alone still read declined (the lower inline decision counts); with the inline decision set to approved too,
+     * the entry reads approved. Node: "declined/inline-lower" and "approved/review".
+     */
+    @Test fun anApprovalAfterAnInlineDeclineNeedsTheInlineDecisionToo() = runTest {
+        val stored = objOf(
+            """{"userId":"op1","operativeSignedAt":{"seconds":1765540800,"nanoseconds":0},
+                "expenseEntries":[{"id":"exp-1","title":"Parking","details":"NCP","jobNumber":"J-1","amount":12.5,"date":{"seconds":1764936000,"nanoseconds":0},"managerDecision":"declined"}]}""",
+        )
+        val row = answered(engine.parseTimesheetEntries(docId, stored, "Europe/London", "org1")).getValue("expenseEntries").jsonArray[0].jsonObject
+        val entry = JsonObject(mapOf(
+            "id" to row.getValue("id"), "amount" to row.getValue("amount"), "managerDecision" to JsonPrimitive("approved"),
+            "managerRevisedAmount" to JsonNull, "reviewFingerprint" to row.getValue("reviewFingerprint"),
+        ))
+        val write = answered(engine.timesheetEntryReviewWriteFields(stored, JsonNull, listOf(entry), "mgr1", 1765627200000L, exported = false, sheetDocId = docId))
+        val reviews = JsonObject(write.mapKeys { (key, _) -> key.removePrefix("extraEntryReviews.") })
+        assertEquals(setOf("exp-1"), reviews.keys)
+        val reviewOnly = JsonObject(stored + ("extraEntryReviews" to reviews))
+        val storedRow = stored.getValue("expenseEntries").jsonArray[0].jsonObject
+        val both = JsonObject(reviewOnly + ("expenseEntries" to kotlinx.serialization.json.JsonArray(listOf(JsonObject(storedRow + ("managerDecision" to JsonPrimitive("approved")))))))
+        fun decision(sheet: JsonObject): String =
+            answered(engine.parseTimesheetEntries(docId, sheet, "Europe/London", "org1")).getValue("expenseEntries").jsonArray[0].jsonObject.text("managerDecision").orEmpty()
+        assertEquals("declined", decision(reviewOnly))
+        assertEquals("approved", decision(both))
+        // Saved again with nothing changed: the rulebook writes nothing.
+        val again = engine.timesheetEntryReviewWriteFields(both, answered(engine.parseTimesheetEntryReviews(both)), listOf(entry), "mgr1", 1765627300000L, exported = false, sheetDocId = docId)
+        assertEquals(JsonObject(emptyMap()), again)
+    }
 }

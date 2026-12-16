@@ -18,6 +18,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
@@ -49,6 +50,8 @@ class TimesheetEntryReviewerTest {
 
     private var managerSigned = false
     private var writeFieldsAnswer = true
+    /** The rulebook found nothing to change (an answer of `{}`). */
+    private var writeFieldsEmpty = false
     private var writeInput: JsonObject? = null
 
     private fun answers(): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
@@ -70,6 +73,7 @@ class TimesheetEntryReviewerTest {
         "timesheetEntryReviewWriteFields" to { a ->
             writeInput = a[0].jsonObject
             if (!writeFieldsAnswer) JsonPrimitive("not an object")
+            else if (writeFieldsEmpty) JsonObject(emptyMap())
             else JsonObject(
                 (a[0].jsonObject["entries"] as JsonArray).associate { e ->
                     "extraEntryReviews.${e.jsonObject["id"]!!.jsonPrimitive.content}" to JsonObject(mapOf("decision" to e.jsonObject["managerDecision"]!!))
@@ -108,8 +112,7 @@ class TimesheetEntryReviewerTest {
         @Suppress("UNCHECKED_CAST")
         val row = (fields["expenseEntries"] as List<Map<String, Any?>>).single()
         assertEquals("approved", row["managerDecision"])
-        assertTrue(row.containsKey("managerRevisedAmount"))
-        assertEquals(null, row["managerRevisedAmount"])
+        assertEquals("exp-1", row["id"])
         assertEquals("TIMESTAMP(1764936000500)", row["date"])
         assertEquals("Parking", row["title"])
         assertEquals(12.5, row["amount"])
@@ -133,6 +136,8 @@ class TimesheetEntryReviewerTest {
         @Suppress("UNCHECKED_CAST")
         val row = (fields["priceWorkEntries"] as List<Map<String, Any?>>).single()
         assertEquals("declined", row["managerDecision"])
+        // The row stored without an id gets the rulebook's id (RULEBOOK §8).
+        assertEquals(derivedId, row["id"])
         assertEquals("TIMESTAMP(1764849600000)", row["startDate"])
         assertTrue("expenseEntries" !in fields)
     }
@@ -163,6 +168,45 @@ class TimesheetEntryReviewerTest {
         assertEquals(gone, noEntry.reviewer.decide(session, docId, reviewer, TimesheetEntryKinds.EXPENSE, "exp-9", TimesheetEntryDecisions.APPROVED))
         assertTrue(noSheet.sink.committedUpdates.isEmpty())
         assertTrue(noEntry.sink.committedUpdates.isEmpty())
+    }
+
+    @Test
+    fun nothingIsWrittenWhenNothingChanges() = runTest {
+        writeFieldsEmpty = true
+        val alreadyApproved = json(sheet.toString().replace("\"managerDecision\":\"declined\"", "\"managerDecision\":\"approved\""))
+        val r = rig(stored = alreadyApproved)
+        val outcome = r.reviewer.decide(session, docId, reviewer, TimesheetEntryKinds.EXPENSE, "exp-1", TimesheetEntryDecisions.APPROVED)
+        assertEquals(EntryReviewOutcome.Saved, outcome)
+        assertTrue(r.sink.committedUpdates.isEmpty())
+    }
+
+    @Test
+    fun onlyTheReviewFieldsAreWrittenWhenTheInlineDecisionAlreadySaysSo() = runTest {
+        val alreadyApproved = json(sheet.toString().replace("\"managerDecision\":\"declined\"", "\"managerDecision\":\"approved\""))
+        val r = rig(stored = alreadyApproved)
+        assertEquals(EntryReviewOutcome.Saved, r.reviewer.decide(session, docId, reviewer, TimesheetEntryKinds.EXPENSE, "exp-1", TimesheetEntryDecisions.APPROVED))
+        val fields = r.sink.committedUpdates.single().second
+        assertEquals(mapOf("decision" to "approved"), fields["extraEntryReviews.exp-1"])
+        assertTrue("expenseEntries" !in fields)
+    }
+
+    @Test
+    fun aServerOutOfReachMidSaveGivesTheRulebooksOfflineWords() = runTest {
+        val r = rig()
+        r.sink.transactionErrors.addLast(Refusal("unavailable"))
+        val outcome = r.reviewer.decide(session, docId, reviewer, TimesheetEntryKinds.EXPENSE, "exp-1", TimesheetEntryDecisions.APPROVED)
+        assertEquals(EntryReviewOutcome.Offline("Connect to the internet to change this"), outcome)
+    }
+
+    @Test
+    fun aSheetWithASignedBookingsRecordIsHeldBackUntilP232() = runTest {
+        val withRecord = JsonObject(sheet + ("operativeSignedBookings" to Json.parseToJsonElement("""[{"bookingId":"b1","collection":"bookings"}]""")))
+        val r = rig(stored = withRecord)
+        assertEquals(false, r.engine.timesheetEntriesDecidable(withRecord, reviewer))
+        assertEquals(true, r.engine.timesheetEntriesOpenToReview(withRecord, reviewer))
+        val outcome = r.reviewer.decide(session, docId, reviewer, TimesheetEntryKinds.EXPENSE, "exp-1", TimesheetEntryDecisions.APPROVED)
+        assertEquals(EntryReviewOutcome.NoLongerDecidable, outcome)
+        assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
     @Test

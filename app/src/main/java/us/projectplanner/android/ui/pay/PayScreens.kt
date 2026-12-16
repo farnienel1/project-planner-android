@@ -137,7 +137,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val doc = page.arg("doc").orEmpty()
             val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
-            SheetContent(state, onBack = nav::back, review = SheetReviewActions(review) { entry, decision ->
+            SheetContent(state, onBack = nav::back, review = SheetReviewActions(review.forSheet(doc)) { entry, decision ->
                 (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) }
             })
         }

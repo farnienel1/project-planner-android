@@ -18,6 +18,7 @@ import us.projectplanner.android.rulebook.isTimesheetAwaitingSignOff
 import us.projectplanner.android.rulebook.isTimesheetExported
 import us.projectplanner.android.rulebook.isTimesheetFullySigned
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseTimesheetEntries
 import us.projectplanner.android.rulebook.parseTimesheetEntryReviews
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
@@ -60,6 +61,18 @@ data class SheetReviewer(val reviewer: Boolean, val subjectSelfSigned: Boolean)
  * sheet's live labour lines, which only Swift and web build today (proposal P232). Null: no rulebook answer.
  */
 suspend fun RulebookEngine.timesheetEntriesDecidable(sheet: JsonObject, who: SheetReviewer): Boolean? {
+    // Until P232 Android cannot tell whether the person must sign changed bookings again (iOS `canManagerReview`
+    // refuses while `bookingChange.waitingForPerson`, RULEBOOK §8 1.47.0), so it never guesses yes: no ✓ / ✕ on a
+    // sheet that carries a signed-bookings record ([hasSignedBookingsRecord]).
+    if (hasSignedBookingsRecord(sheet)) return if (timesheetEntriesOpenToReview(sheet, who) == null) null else false
+    return timesheetEntriesOpenToReview(sheet, who)
+}
+
+/**
+ * [timesheetEntriesDecidable] without the signed-bookings hold: the sheet is otherwise open to the reviewer's ✓ / ✕.
+ * Review Timesheet uses it to say why ✓ / ✕ are held back on such a sheet. Null: no rulebook answer.
+ */
+suspend fun RulebookEngine.timesheetEntriesOpenToReview(sheet: JsonObject, who: SheetReviewer): Boolean? {
     if (!who.reviewer || who.subjectSelfSigned) return false
     val fields = parseTimesheetStatusFields(sheet) ?: return null
     if (isTimesheetExported(fields) ?: return null) return false
@@ -69,6 +82,13 @@ suspend fun RulebookEngine.timesheetEntriesDecidable(sheet: JsonObject, who: She
     val waitingForManager = isTimesheetAwaitingSignOff(fields, true) ?: return null
     return signedAlone || waitingForManager
 }
+
+/**
+ * Whether [sheet] stores the person's signed-bookings record (`operativeSignedBookings`, RULEBOOK §8 1.47.0). Not a
+ * rule: it only says the rulebook's booking-change check (`signedTimesheetBookingChanges`, which needs the week's live
+ * bookings and labour lines, P232) would be needed before a decision, so Android holds ✓ / ✕ back (known issue #152).
+ */
+fun hasSignedBookingsRecord(sheet: JsonObject): Boolean = (sheet["operativeSignedBookings"] as? JsonArray)?.isNotEmpty() == true
 
 /** What a reviewer's ✓ / ✕ came to. The screen words each one. */
 sealed interface EntryReviewOutcome {
@@ -156,14 +176,28 @@ class TimesheetEntryReviewer(
             val reviews = engine.timesheetEntryReviewWriteFields(sheet, stored, entries, session.uid, reviewedAt, exported = false, sheetDocId = documentId)
                 ?: noAnswer()
             val storedRows = sheet[field] as? JsonArray ?: return@transaction Step.Gone
+            var inlineChanged = false
             val inline = storedRows.mapIndexed { index, raw ->
                 val row = raw as? JsonObject ?: return@mapIndexed raw
                 val id = engine.timesheetEntryId(documentId, kind, index, row) ?: noAnswer()
-                if (id != entryId) row
-                else JsonObject(row + mapOf("managerDecision" to JsonPrimitive(decision), "managerRevisedAmount" to JsonNull))
+                if (id != entryId) return@mapIndexed row
+                // A row stored without an id gets the rulebook's id written on it (RULEBOOK §8; iOS keeps the id it
+                // read and writes it back with the row).
+                val changes = buildMap<String, JsonElement> {
+                    if (row.text("id").isNullOrBlank()) put("id", JsonPrimitive(id))
+                    if (row.text("managerDecision") != decision) put("managerDecision", JsonPrimitive(decision))
+                    if (row["managerRevisedAmount"].let { it != null && it !is JsonNull }) put("managerRevisedAmount", JsonNull)
+                }
+                if (changes.isEmpty()) row else JsonObject(row + changes).also { inlineChanged = true }
             }
-            val (array, tokens) = StoredRows.tokenized(JsonArray(inline)) { seconds, nanos -> timestamp(seconds, nanos) }
-            update(path, RulebookWrite(JsonObject(reviews + (field to array))), withMetadata = true, tokens = tokens)
+            // Nothing changes (the rulebook wrote no review field and the row already says so): nothing is written.
+            if (reviews.isEmpty() && !inlineChanged) return@transaction Step.Written
+            if (inlineChanged) {
+                val (array, tokens) = StoredRows.tokenized(JsonArray(inline)) { seconds, nanos -> timestamp(seconds, nanos) }
+                update(path, RulebookWrite(JsonObject(reviews + (field to array))), withMetadata = true, tokens = tokens)
+            } else {
+                update(path, RulebookWrite(reviews), withMetadata = true)
+            }
             Step.Written
         }
         return when (result) {
@@ -174,7 +208,12 @@ class TimesheetEntryReviewer(
             }
             TransactionResult.RulesUnavailable -> EntryReviewOutcome.RulesUnavailable
             TransactionResult.NotAllowed -> EntryReviewOutcome.RulesUnavailable
-            is TransactionResult.Failed -> EntryReviewOutcome.Failed(result.message)
+            // The server could not be reached mid-save: the rulebook's offline words, as before the save.
+            is TransactionResult.Failed -> if (result.code == "unavailable") {
+                engine.offlineOnlineOnlyMessage()?.let(EntryReviewOutcome::Offline) ?: EntryReviewOutcome.RulesUnavailable
+            } else {
+                EntryReviewOutcome.Failed(result.message)
+            }
         }
     }
 

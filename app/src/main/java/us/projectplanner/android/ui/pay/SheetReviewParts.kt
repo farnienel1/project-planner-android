@@ -101,6 +101,12 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
             }
         }
     }
+    if (sheet.review?.heldForBookingCheck == true) item {
+        Text(
+            stringResource(R.string.pay_review_held_for_booking_check), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.review.heldForBookingCheck"),
+        )
+    }
     if (canDecide) item {
         Text(
             stringResource(R.string.pay_review_edit_not_ready), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
@@ -125,10 +131,12 @@ private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, a
     Column(Modifier.fillMaxWidth().alpha(if (declined) 0.55f else 1f).padding(14.dp).testTag("$tag.${entry.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                if (entry.details.isNotBlank()) Text(entry.details, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${entry.id}.subtitle"))
-                ReviewDecisionLabel(entry.decision, "$tag.${entry.id}.decision")
+                // iOS `managerExtraRow` :8254–8258: title and subtitle only, both struck through when declined.
+                val strike = if (declined) TextDecoration.LineThrough else null
+                Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = strike)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = strike, modifier = Modifier.testTag("$tag.${entry.id}.subtitle"))
+                // While deciding, the action bar shows the decision (iOS has no label there).
+                if (!canDecide) ReviewDecisionLabel(entry.decision, "$tag.${entry.id}.decision")
             }
             Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
                 val amount = entry.amount
@@ -148,18 +156,20 @@ private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, a
             val busy = actions.ui.busy != null
             val saving = actions.ui.busy == SheetReviewUi.key(entry)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // iOS `TimesheetManagerReviewActionBar`: a pending decision reads as an approved selection.
+                // iOS `TimesheetManagerReviewActionBar`: ✓ is selected for approved, pending (read as approved) and
+                // edited (`isReviewApproved`); ✕ for declined; the other one is greyed.
+                val approvedLike = entry.decision != TimesheetEntryDecisions.DECLINED
                 ActionButton(
-                    Icons.Rounded.Check, PPInk.Green, entry.decision == TimesheetEntryDecisions.APPROVED || entry.decision == "pending", enabled = !busy,
+                    Icons.Rounded.Check, PPInk.Green, selected = approvedLike, inactive = declined, enabled = !busy,
                     label = stringResource(R.string.pay_review_approve, entry.title), tag = "$tag.${entry.id}.approve",
                 ) { actions.onDecide(entry, TimesheetEntryDecisions.APPROVED) }
                 ActionButton(
-                    Icons.Rounded.Close, PPInk.Red, declined, enabled = !busy,
+                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approvedLike, enabled = !busy,
                     label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.${entry.id}.decline",
                 ) { actions.onDecide(entry, TimesheetEntryDecisions.DECLINED) }
-                // ⚙ (an edited amount) is not built: P233. Shown as iOS shows it, never active.
+                // ⚙ (an edited amount) is not built: P233. Drawn as iOS draws it (blue on a light blue square), never active.
                 ActionButton(
-                    Icons.Rounded.Settings, PPInk.Blue, edited, enabled = false,
+                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = false,
                     label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.${entry.id}.edit",
                 ) {}
                 if (saving) Text(stringResource(R.string.pay_review_saving), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${entry.id}.saving"))
@@ -168,16 +178,35 @@ private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, a
     }
 }
 
-/** iOS `TimesheetManagerReviewActionBar` button: 34 × 34, corners 9; selected is filled in its colour with a white symbol. */
+/**
+ * iOS `TimesheetManagerReviewActionBar` button: 34 × 34, corners 9. Selected: filled in its colour, white symbol.
+ * Inactive (the other choice is selected): grey square, grey symbol. Otherwise its colour at 14 % with a 25 % edge.
+ */
 @Composable
-private fun ActionButton(icon: ImageVector, colour: Color, selected: Boolean, enabled: Boolean, label: String, tag: String, onClick: () -> Unit) {
-    val background = if (selected) colour else PPInk.SlateTint
-    val tint = if (selected) Color.White else PPInk.Ink3
+private fun ActionButton(
+    icon: ImageVector, colour: Color, selected: Boolean, inactive: Boolean, enabled: Boolean, label: String, tag: String, onClick: () -> Unit,
+) {
+    val background = when {
+        selected -> colour
+        inactive -> PPInk.SlateTint
+        else -> colour.copy(alpha = 0.14f)
+    }
+    val tint = when {
+        selected -> Color.White
+        inactive -> PPInk.Ink3
+        else -> colour
+    }
+    val edge = when {
+        selected -> Color.Transparent
+        inactive -> PPInk.Line
+        else -> colour.copy(alpha = 0.25f)
+    }
     Box(
         Modifier
             .size(34.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(background)
+            .border(1.dp, edge, RoundedCornerShape(9.dp))
             .alpha(if (enabled) 1f else 0.6f)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label; this.selected = selected; role = Role.Button }
@@ -188,11 +217,11 @@ private fun ActionButton(icon: ImageVector, colour: Color, selected: Boolean, en
     }
 }
 
-/** iOS decision labels: Awaiting review (orange), Approved (green), Declined (red), Edited (blue). */
+/** iOS `TimesheetManagerDecision.label` / `tint`: Awaiting review (orange, also pending), Approved (green), Declined (red), Edited (blue). */
 @Composable
 private fun ReviewDecisionLabel(decision: String, tag: String) {
     val (text, colour) = when (decision) {
-        "approved", "pending" -> stringResource(R.string.pay_decision_approved) to PPInk.GreenText
+        "approved" -> stringResource(R.string.pay_decision_approved) to PPInk.GreenText
         "declined" -> stringResource(R.string.pay_decision_declined) to PPInk.RedText
         "edited" -> stringResource(R.string.pay_decision_edited) to PPInk.BlueText
         else -> stringResource(R.string.pay_decision_awaiting) to PPInk.AmberText

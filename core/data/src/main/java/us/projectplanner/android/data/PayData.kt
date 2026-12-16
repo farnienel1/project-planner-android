@@ -194,6 +194,11 @@ data class SheetEntry(
 data class SheetReview(
     val who: SheetReviewer,
     val canDecide: Boolean,
+    /**
+     * The sheet is otherwise open to ✓ / ✕ but carries the person's signed-bookings record, which Android cannot check
+     * yet (P232, known issue #152): the decisions are held back and the page says why.
+     */
+    val heldForBookingCheck: Boolean = false,
 )
 
 /** One timesheet, read only (iOS own sheet and Review Timesheet, without the actions). */
@@ -763,7 +768,11 @@ class PayData(
             (ms as? JsonPrimitive)?.doubleOrNull?.let { engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(it.toLong()), zone) }
         val priceWork = entries("priceWorkEntries", "startDayKey", TimesheetEntryKinds.PRICE_WORK) ?: return unavailable
         val expenses = entries("expenseEntries", "dayKey", TimesheetEntryKinds.EXPENSE) ?: return unavailable
-        val review = if (who.reviewer) SheetReview(who, engine.timesheetEntriesDecidable(data, who) ?: return unavailable) else null
+        val review = if (who.reviewer) {
+            val open = engine.timesheetEntriesOpenToReview(data, who) ?: return unavailable
+            val held = hasSignedBookingsRecord(data)
+            SheetReview(who, canDecide = open && !held, heldForBookingCheck = open && held)
+        } else null
         val labourTotal = if (override) money(number("labour")) else null
         val extrasTotal = if (override) money(number("extras")) else null
         val total = if (override) money(number("total")) else null
