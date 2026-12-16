@@ -494,7 +494,7 @@ class AnnualLeaveViewModel @Inject constructor(
         /** The rulebook's summary as shown ([BookPreviewUi.Shown]). Display only. */
         internal fun previewUi(preview: LeaveSelectionPreview): BookPreviewUi = BookPreviewUi.Shown(
             total = preview.total,
-            oneDay = kotlin.math.abs(preview.totalDays - 1) < 0.001,
+            oneDay = preview.oneDay,
             remainingAfter = preview.remainingAfter,
             over = preview.over,
             warning = preview.warning,
