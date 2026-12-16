@@ -36,6 +36,7 @@ import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.data.JobScheduleData
@@ -45,6 +46,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -310,8 +312,19 @@ class JobSchedulingViewModel @Inject constructor(
     private val opening = AtomicBoolean(false)
     private val editorScopes = ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
-    private fun post(outcome: GridEditRouting.Outcome) {
-        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome)
+    private fun post(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null) {
+        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome, words)
+    }
+
+    /**
+     * A save's alert, worded by the rulebook (`bookingSaveOutcome` with `edit: true`, 1.125.0 P187 / P188; iOS
+     * `ScheduleBookingSaveAlert.forEdit` until it syncs). No answer: the notice carries no words and the screen says
+     * "Couldn't load the rules — try again".
+     */
+    private suspend fun postSave(outcome: GridEditRouting.Outcome) {
+        val result = GridEditRouting.saveResult(outcome)
+        val words = result?.let { engine.bookingSaveOutcome(listOf(it), everyClashingDayDropped = false, edit = true)?.value }
+        post(outcome, words)
     }
 
     /** The screen has shown the notice [id] (a newer one stays). */
@@ -491,7 +504,7 @@ class JobSchedulingViewModel @Inject constructor(
                         rulesUnavailable = { post(GridEditRouting.Outcome.RulesUnavailable) },
                     ) {
                         visits.scope.launch {
-                            post(GridEditRouting.saveOutcome(
+                            postSave(GridEditRouting.saveOutcome(
                                 bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             ))

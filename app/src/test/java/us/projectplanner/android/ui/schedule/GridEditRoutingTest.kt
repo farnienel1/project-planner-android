@@ -6,6 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingSaveResultInput
+import us.projectplanner.android.rulebook.BookingSaveResultStatus
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditRouting.MessageKind
 import us.projectplanner.android.ui.booking.BookingEditRouting.Outcome
@@ -54,6 +56,23 @@ class GridEditRoutingTest {
             GridEditRouting.Outcome.NotSaved(Outcome.Message(MessageKind.TEXT, "Connect to the internet to change this")),
             GridEditRouting.saveOutcome(BookingEditResult.OnlineOnly("Connect to the internet to change this")),
         )
+    }
+
+    /** What each save's alert asks `bookingSaveOutcome` (1.125.0, `edit: true`): the rulebook words it from these. */
+    @Test fun aSavesOutcomeIsAskedOfTheRulebookAsSavedQueuedOrRefused() {
+        assertEquals(BookingSaveResultInput(BookingSaveResultStatus.SAVED), GridEditRouting.saveResult(GridEditRouting.Outcome.Saved))
+        assertEquals(BookingSaveResultInput(BookingSaveResultStatus.QUEUED), GridEditRouting.saveResult(GridEditRouting.Outcome.PendingSync))
+        assertEquals(
+            BookingSaveResultInput(BookingSaveResultStatus.REFUSED, "Missing or insufficient permissions."),
+            GridEditRouting.saveResult(GridEditRouting.Outcome.NotSaved(Outcome.Message(MessageKind.TEXT, "Missing or insufficient permissions."))),
+        )
+        // A refusal with no words of its own: the rulebook's `BOOKING_NOT_SAVED_MESSAGE`.
+        assertEquals(
+            BookingSaveResultInput(BookingSaveResultStatus.REFUSED),
+            GridEditRouting.saveResult(GridEditRouting.Outcome.NotSaved(Outcome.Message(MessageKind.NOT_SAVED))),
+        )
+        assertEquals(null, GridEditRouting.saveResult(GridEditRouting.Outcome.RulesUnavailable))
+        assertEquals(null, GridEditRouting.saveResult(GridEditRouting.Outcome.Deleted(Outcome.Message(MessageKind.DELETED))))
     }
 
     /** Only labour's refusal is the alert; a firm's refusal is no alert (iOS keeps its sheet open, `SubcontractorBookingEditSheet.swift:150–166`). */
