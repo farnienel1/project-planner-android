@@ -67,6 +67,7 @@ import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
@@ -350,6 +351,18 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through the rulebook's reader,
+     * `mergeStoredRows`, `wholesalerWriteFields` and the writer.
+     */
+    @Provides @Singleton
+    fun provideWholesalerEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
 
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton
