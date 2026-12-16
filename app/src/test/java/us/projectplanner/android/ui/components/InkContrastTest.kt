@@ -15,6 +15,7 @@ import us.projectplanner.android.ui.theme.DarkColors
 import us.projectplanner.android.ui.theme.LightColors
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.warnings.WarningsChosenChipFill
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -312,6 +313,51 @@ class InkContrastTest {
             }
             val onNavy = contrast(PPInk.IndigoTextOnNavy, over(PPSystem.Indigo.copy(alpha = 0.14f), PPColor.Navy))
             assertTrue("REV badge on the navy in $mode: ${"%.2f".format(onNavy)}:1 < 4.5:1", onNavy >= 4.5)
+        }
+    }
+
+    /**
+     * "REV N" on a card (owner ruling 16 Dec, the iPhone's indigo): [PPInk.IndigoTextOnCard] on indigo's 14 % capsule
+     * over [PPInk.Card] in both modes; in light mode it is iOS's `.systemIndigo` itself.
+     */
+    @Test fun revisionBadgeOnACardReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(PPInk.IndigoTextOnCard, over(PPSystem.Indigo.copy(alpha = 0.14f), PPInk.Card))
+            assertTrue("REV badge on a card in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPSystem.Indigo, PPInk.IndigoTextOnCard) }
+    }
+
+    /**
+     * The Warnings chosen filter chip: white words on [WarningsChosenChipFill] reach 4.5:1 in both modes. iOS's dark
+     * `PPColor.brand` (#5A8BFF) gives only about 3.2:1, so dark mode uses [PPInk.BrandFill]; the readability rule wins.
+     */
+    @Test fun warningsChosenChipReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(Color.White, WarningsChosenChipFill)
+            assertTrue("Warnings chosen chip in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPColor.BrandLight, WarningsChosenChipFill) }
+        inMode(ThemeChoice.Dark) { assertTrue(contrast(Color.White, PPColor.Brand) < 4.5) }
+    }
+
+    /** iOS `PPSegmentedPills`: white words on the chosen pill (`PPBookingColor.selected`) reach 4.5:1 in both modes. */
+    @Test fun segmentedPillsChosenWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(Color.White, PPSegmentedPillsSelected)
+            assertTrue("chosen pill in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+    }
+
+    /**
+     * Dark mode's page and card are iOS `PPColor.page` / `PPColor.card` (black / #1C1C1E; owner ruling 16 Dec), so a card
+     * stands out from the page as on the iPhone (about 1.23:1).
+     */
+    @Test fun darkPageAndCardAreTheIphones() {
+        inMode(ThemeChoice.Dark) {
+            assertEquals(Color.Black, PPInk.Page)
+            assertEquals(Color(0xFF1C1C1E), PPInk.Card)
+            assertTrue(contrast(PPInk.Card, PPInk.Page) in 1.22..1.25)
         }
     }
 

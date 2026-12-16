@@ -15,6 +15,8 @@
     <string name="site_audits_empty">No site audits</string>
     <string name="site_audit_items_count">%1$d items</string>
     <string name="site_audit_detail_title">Audit detail</string>
+    <!-- iOS PersonalSiteAuditDetailView's bar title (PersonalSiteAuditViews.swift:166). -->
+    <string name="site_audit_personal_bar_title">Personal site audit</string>
     <string name="site_audit_summary">Summary</string>
     <string name="site_audit_author">Author</string>
     <string name="site_audit_custom_title">Title</string>

@@ -33,11 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import android.app.Activity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,8 +57,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.gates.SignOutButton
 import us.projectplanner.android.ui.components.PPInk
-import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 
 /** iOS system colours on this screen, which iOS draws with the standard (not navy) bar; light or dark with the app. */
 private object TermsColor {
@@ -102,14 +98,7 @@ fun LegalTermsScreen(
     // The app's status bar icons are white for the navy headers (MainActivity); this page's bar is pale, as iOS's
     // standard bar, so the icons turn dark while it shows in light mode (as OfflineBanner does); in dark mode the bar is
     // dark and the icons stay white.
-    val view = LocalView.current
-    val dark = PPAppearance.isDark
-    DisposableEffect(view, dark) {
-        val window = (view.context as? Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = !dark
-        onDispose { controller?.isAppearanceLightStatusBars = false }
-    }
+    DarkStatusBarIconsWhile(true)
     LegalTermsContent(
         pack = viewModel.pack,
         organizationName = session.organizationName,
