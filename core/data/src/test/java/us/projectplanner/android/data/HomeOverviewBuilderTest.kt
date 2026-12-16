@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,8 +18,9 @@ import us.projectplanner.android.data.write.CannedEngine
 
 /**
  * Home's overview builder with a stand-in engine. The stand-ins answer like web `activeJobsCount`, `homeUpNextRows`,
- * `bookingJobId`, `rosterPersonName`, `monthDayOrdinal` and `isAdminOutsideOperativeMode`; the test checks that Kotlin
- * only passes inputs and joins each row to its booking, job and booker for the words.
+ * `bookingJobId`, `rosterPersonName`, `homeUpNextDayHeading`, `homeUpNextLabourRowText`, `homeUpNextManagerRowText` and
+ * `isAdminOutsideOperativeMode`; the test checks that Kotlin only passes inputs and joins each row to its booking, job
+ * and booker, and that every word is the rulebook's.
  */
 class HomeOverviewBuilderTest {
     private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
@@ -49,6 +51,10 @@ class HomeOverviewBuilderTest {
 
     /** The last `homeUpNextRows` input, to check what Kotlin passed. */
     private var upNextInput: JsonObject? = null
+
+    /** What the row-words rules were asked. */
+    private val labourTextInputs = mutableListOf<JsonObject>()
+    private val managerTextInputs = mutableListOf<JsonObject>()
 
     /** The last `activeJobsCount` context. */
     private var countContext: JsonObject? = null
@@ -82,7 +88,31 @@ class HomeOverviewBuilderTest {
             val p = a[0].jsonObject
             JsonPrimitive(listOfNotNull(p["firstName"]?.jsonPrimitive?.content, p["surname"]?.jsonPrimitive?.content).joinToString(" "))
         }
-        put("monthDayOrdinal") { a -> JsonPrimitive("${a[0].jsonPrimitive.content}th") }
+        put("homeUpNextDayHeading") { a -> JsonPrimitive(mapOf("2026-12-09" to "Wednesday 9th December", "2026-12-11" to "Friday 11th December")[a[0].jsonPrimitive.content].orEmpty()) }
+        // Web `homeUpNextLabourRowText`: the site name ("Scheduled work" when blank, "Unknown job" when no job), then
+        // start, job number and booker, empty parts left out.
+        put("homeUpNextLabourRowText") { a ->
+            labourTextInputs += a[0].jsonObject
+            val job = a[0].jsonObject["job"] as? JsonObject
+            val title = if (job == null) "Unknown job" else job["siteName"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content ?: "Scheduled work"
+            val parts = listOf(a[0].jsonObject["startText"]!!.jsonPrimitive.content, (job?.get("jobNumber") as? JsonPrimitive)?.contentOrNull.orEmpty(), a[0].jsonObject["bookedByName"]!!.jsonPrimitive.content)
+            obj("title" to title, "subtitle" to parts.filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+        // Web `homeUpNextManagerRowText`: the place, then "{start} · {range, else the slot's name}".
+        put("homeUpNextManagerRowText") { a ->
+            managerTextInputs += a[0].jsonObject
+            val input = a[0].jsonObject
+            val booking = input["booking"]!!.jsonObject
+            val names = input["siteNameByJobId"]!!.jsonObject
+            val title = when (booking["locationType"]?.jsonPrimitive?.content) {
+                "office" -> "Office"
+                "project" -> names[booking["locationId"]?.jsonPrimitive?.content]?.jsonPrimitive?.content ?: "Project"
+                else -> "Booking"
+            }
+            val range = input["timeRange"]!!.jsonPrimitive.content
+            val slot = range.ifEmpty { mapOf("FULL DAY" to "Full day", "AM" to "AM")[booking["timeSlot"]?.jsonPrimitive?.content] ?: booking["timeSlot"]!!.jsonPrimitive.content }
+            obj("title" to title, "subtitle" to "${input["startText"]!!.jsonPrimitive.content} · $slot")
+        }
         put("isAdminOutsideOperativeMode") { a -> JsonPrimitive(a[0].jsonObject["role"]?.jsonPrimitive?.content == "admin") }
     }
 
@@ -139,11 +169,24 @@ class HomeOverviewBuilderTest {
         assertEquals(HomeUpNextRow("b1", "labour", "2026-12-09", "Acme House", "07:30 · C123 · Ana Diaz"), today[0])
         assertEquals(HomeUpNextRow("m1", "manager", "2026-12-09", "Office", "08:00 · 08:00–16:00"), today[1])
         val friday = state.upNext[1].rows
-        // No job loaded: no title (the screen says "Scheduled work") and no job number; nobody booked it.
-        assertEquals(HomeUpNextRow("b2", "labour", "2026-12-11", null, "07:30"), friday[0])
-        // A manager site booking shows the job's site name; with no time range, the start time alone (never the stored
-        // slot code: its display name is Swift-only, P24 e).
-        assertEquals(HomeUpNextRow("m2", "manager", "2026-12-11", "Acme House", "07:30"), friday[1])
+        // No job loaded: the rulebook's words for a missing job, no job number; nobody booked it.
+        assertEquals(HomeUpNextRow("b2", "labour", "2026-12-11", "Unknown job", "07:30"), friday[0])
+        // A manager site booking shows the job's site name; with no time range, the rulebook names the slot.
+        assertEquals(HomeUpNextRow("m2", "manager", "2026-12-11", "Acme House", "07:30 · EVENING"), friday[1])
+    }
+
+    @Test fun theRowWordsAreAskedWithTheJobTheBookerAndThePlace() = runTest {
+        HomeOverviewBuilder(CannedEngine(rules()), session("admin")).build(inputs())
+        // Labour: only the job's site name and number go in (null when it isn't loaded), with the booker's name.
+        val b1 = labourTextInputs.first()
+        assertEquals(setOf("siteName", "jobNumber"), b1["job"]!!.jsonObject.keys)
+        assertEquals("Ana Diaz", b1["bookedByName"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, labourTextInputs[1]["job"])
+        // Manager: the place fields and the site name of the job `bookingJobId` found, under the booking's location id.
+        val m2 = managerTextInputs[1]
+        assertEquals(setOf("locationType", "locationId", "customLocationName", "timeSlot"), m2["booking"]!!.jsonObject.keys)
+        assertEquals("Acme House", m2["siteNameByJobId"]!!.jsonObject["p1"]!!.jsonPrimitive.content)
+        assertEquals(0, managerTextInputs[0]["siteNameByJobId"]!!.jsonObject.size)
     }
 
     @Test fun upNextGetsTheViewerAndBookingsAsTheRulebookReadsThem() = runTest {
@@ -174,8 +217,10 @@ class HomeOverviewBuilderTest {
     @Test fun noAnswerIsCouldntLoadTheRulesNeverAGuess() = runTest {
         val noUpNext = rules().toMutableMap().apply { remove("homeUpNextRows") }
         assertEquals(HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(noUpNext), session("admin")).build(inputs()))
-        val noOrdinal = rules().toMutableMap().apply { remove("monthDayOrdinal") }
-        assertEquals(HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(noOrdinal), session("admin")).build(inputs()))
+        for (rule in listOf("homeUpNextDayHeading", "homeUpNextLabourRowText", "homeUpNextManagerRowText")) {
+            val without = rules().toMutableMap().apply { remove(rule) }
+            assertEquals(rule, HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(without), session("admin")).build(inputs()))
+        }
     }
 
     @Test fun noCountAnswerLeavesTheCountOutButKeepsUpNextAndTheCards() = runTest {
