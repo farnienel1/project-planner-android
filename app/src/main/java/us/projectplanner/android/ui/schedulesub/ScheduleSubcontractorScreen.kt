@@ -62,13 +62,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -326,7 +329,18 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             for (weekday in month.weekdays) {
-                Text(weekday.short, Modifier.weight(1f).semantics { contentDescription = weekday.name }, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+                // As the app's day picker: one line, shrinking (to half at most) rather than splitting "MON" at large text.
+                Text(
+                    weekday.short,
+                    Modifier.weight(1f).semantics { contentDescription = weekday.name },
+                    textAlign = TextAlign.Center,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.Ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+                )
             }
         }
         Column(Modifier.padding(8.dp)) {
@@ -347,11 +361,15 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                                         .testTag("scheduleSubcontractor.day.${day.key}"),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    // One line in its circle, shrinking (to half at most) at large text rather than cut.
                                     Text(
                                         day.number,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (selected) FontWeight.Bold else if (today) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) Color.White else if (today) PPInk.Blue else PPInk.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        autoSize = IosLineLimitShrink(MaterialTheme.typography.bodyMedium.fontSize, minScale = 0.5f),
                                     )
                                 }
                             }
@@ -397,7 +415,15 @@ private fun SelectedDatesSection(r: ScheduleSubcontractorUi.Ready, actions: Sche
                             onClick = { actions.onSlot(day.dayKey, slot) },
                             shape = SegmentedButtonDefaults.itemShape(i, day.slots.size),
                             modifier = Modifier.testTag("scheduleSubcontractor.date.${day.dayKey}.slot.${slot.replace(' ', '_')}"),
-                        ) { Text(slotName(slot), maxLines = 1) }
+                        ) {
+                            // One line, shrinking (to half at most) at large text on a small phone rather than cut.
+                            Text(
+                                slotName(slot),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f),
+                            )
+                        }
                     }
                 }
             }
