@@ -46,7 +46,6 @@ import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.canScheduleOperatives
-import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.englishDayKeyTexts
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
@@ -88,8 +87,9 @@ data class GridTileUi(
     val weekend: Boolean = false,
     /**
      * An empty tile (no booking, no leave mark) on a person's row that opens Quick Add (slice S6, iOS
-     * `openSchedulingBooking` `.emptyDay`): the row is a resolved person (`scheduleRowPerson`) and `canWriteBooking` allows
-     * a labour booking on this job. Where Quick Add saves has no rule yet (P201), so the sheet's Save stays off.
+     * `openSchedulingBooking` `.emptyDay`): `canWriteBooking` allows a labour booking on this job and the row is one
+     * [QuickAddTiles.people] allows (bookable, booked as an operative). Where Quick Add saves has no rule yet (P201), so
+     * the sheet's Save stays off.
      */
     val quickAdd: Boolean = false,
     /** The day for TalkBack ("16 Dec 2026", `englishDayKeyText` `dayShortMonthYear`), on a Quick Add tile. */
@@ -266,13 +266,11 @@ class JobSchedulingViewModel @Inject constructor(
                 organizationId != null && marks.isPending(organizationId, collection, id)
             }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
-            val mayBook = state.viewer?.let { viewer ->
-                val booking = JsonObject(mapOf("collection" to JsonPrimitive(BookingCollection.LABOUR), "projectId" to JsonPrimitive(jobId)))
-                engine.canWriteBooking(viewer, booking, state.job, state.managers)
-            } == true
-            shown = Shown(state, editable, mayBook)
-            // TalkBack's day on a Quick Add tile; with no answer the tiles do not open Quick Add (never a guess).
-            val spoken = if (mayBook) engine.englishDayKeyTexts(state.dayKeys, SPOKEN_DAY_STYLE)?.let { state.dayKeys.zip(it).toMap() } else null
+            val mayBook = QuickAddTiles.mayBookLabour(engine, state.viewer, state.job, state.managers, jobId)
+            // The rows whose empty tiles open Quick Add (`isBookablePerson`, `labourBookingKind`); no answer: none.
+            val quickAddPeople = if (mayBook) QuickAddTiles.people(engine, state.people, state.users, state.operatives).orEmpty() else emptySet()
+            shown = Shown(state, editable, mayBook, quickAddPeople)
+            val spoken = if (quickAddPeople.isNotEmpty()) engine.englishDayKeyTexts(state.dayKeys, SPOKEN_DAY_STYLE)?.let { state.dayKeys.zip(it).toMap() } else null
             JobSchedulingUi.Ready(
                 jobNumber = state.job.text("jobNumber").orEmpty(),
                 siteName = state.job.text("siteName").orEmpty(),
@@ -280,7 +278,7 @@ class JobSchedulingViewModel @Inject constructor(
                 todayKey = state.todayKey,
                 weekStartKey = state.weekStartKey,
                 dayKeys = state.dayKeys,
-                people = state.people.map { row(it, editable, state.weekendDayKeys, spoken) },
+                people = state.people.map { row(it, editable, state.weekendDayKeys, spoken.takeIf { _ -> it.key in quickAddPeople }) },
                 subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys) },
                 legend = state.legend,
                 offline = state.failedSources > 0,
@@ -296,7 +294,13 @@ class JobSchedulingViewModel @Inject constructor(
     // MARK: - Edit booking (wave 3 slice 3 part C2; iOS ProjectDetailView handleSchedulingCellTap / bookingEditTarget)
 
     /** The week as last shown, and the tile bookings this person may edit (iOS keeps the bookings on the tiles). */
-    private data class Shown(val state: JobScheduleState.Ready, val editable: Set<String>, val mayBook: Boolean = false)
+    private data class Shown(
+        val state: JobScheduleState.Ready,
+        val editable: Set<String>,
+        val mayBook: Boolean = false,
+        /** [QuickAddTiles.people]: the rows whose empty tiles open Quick Add. */
+        val quickAddPeople: Set<String> = emptySet(),
+    )
 
     @Volatile private var shown: Shown? = null
 
@@ -360,7 +364,7 @@ class JobSchedulingViewModel @Inject constructor(
         // An editor already opening (its rules still loading) or open, or the chooser up: one at a time.
         if (_editor.value != null || _chooser.value != null || _quickAdd.value != null || leaveGate.isOpen || opening.get()) return
         val (s, row, cell) = find(rowKey, dayKey) ?: return
-        if (quickAddOpens(s, row, cell)) {
+        if (QuickAddTiles.opens(_quickAdd.value != null, s.mayBook, s.quickAddPeople, row, cell)) {
             openQuickAdd(s, row, dayKey)
             return
         }
@@ -396,9 +400,6 @@ class JobSchedulingViewModel @Inject constructor(
 
     /** Quick Add while it is open (an empty tile was tapped). */
     val quickAdd: StateFlow<QuickAddController?> = _quickAdd
-
-    private fun quickAddOpens(s: Shown, row: GridRow, cell: us.projectplanner.android.data.GridCell): Boolean =
-        s.mayBook && quickAddRow(row, s.state.people) && emptyTile(cell)
 
     private fun openQuickAdd(s: Shown, row: GridRow, dayKey: String) {
         val session = session ?: return
@@ -563,15 +564,6 @@ class JobSchedulingViewModel @Inject constructor(
         /** `englishText.ts` style "17 Nov 2026" (iOS's tile label uses the abbreviated date). */
         private const val SPOKEN_DAY_STYLE = "dayShortMonthYear"
 
-        /**
-         * A row Quick Add may open on (iOS `row.role != .subcontractor`, an unresolved row has none): a person's row
-         * (not a firm's) that `scheduleRowPerson` resolved. Whether that person can be saved to is not answered (P201).
-         */
-        internal fun quickAddRow(row: GridRow, people: List<GridRow>): Boolean = !row.unresolved && people.any { it.key == row.key }
-
-        /** iOS `SchedulingV2CellKind.empty`: a tile with no booking and no leave mark. */
-        internal fun emptyTile(cell: us.projectplanner.android.data.GridCell): Boolean = cell.bookings.isEmpty() && cell.cell == null && cell.leave == null
-
         /** [weekend]: the week's weekend days as the rulebook gave them ([JobScheduleState.Ready.weekendDayKeys]). */
         internal fun row(row: GridRow, editable: Set<String> = emptySet(), weekend: Set<String> = emptySet(), spoken: Map<String, String>? = null) = GridRowUi(
             key = row.key,
@@ -590,7 +582,7 @@ class JobSchedulingViewModel @Inject constructor(
                     bookings = c.bookings.map(::keyOf),
                     opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable),
                     weekend = c.dayKey in weekend,
-                    quickAdd = spoken?.get(c.dayKey) != null && !row.unresolved && emptyTile(c),
+                    quickAdd = spoken?.get(c.dayKey) != null && !row.unresolved && QuickAddTiles.emptyTile(c),
                     spokenDay = spoken?.get(c.dayKey),
                 )
             },

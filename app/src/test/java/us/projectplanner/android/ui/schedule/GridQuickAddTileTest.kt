@@ -12,8 +12,8 @@ import us.projectplanner.android.data.GridRow
 
 /**
  * Which grid tiles open Quick Add (slice S6; iOS `openSchedulingBooking`): an empty tile (no booking, no leave mark) on
- * a resolved person's row, only once the screen has the day's spoken words (given only when `canWriteBooking` allows a
- * labour booking on the job). Plumbing only: every answer here is already the rulebook's.
+ * a resolved person's row, only once the screen has the day's spoken words (given only to the rows
+ * [QuickAddTiles.people] allows, when `canWriteBooking` allows a labour booking on the job). Plumbing only: every answer here is already the rulebook's.
  */
 class GridQuickAddTileTest {
     private val leave = JsonObject(mapOf("label" to JsonPrimitive("AL")))
@@ -38,7 +38,6 @@ class GridQuickAddTileTest {
     @Test
     fun anUnresolvedRowHasNoQuickAdd() {
         assertTrue(JobSchedulingViewModel.row(row(unresolved = true), spoken = spoken).tiles.none { it.quickAdd })
-        assertFalse(JobSchedulingViewModel.quickAddRow(row(unresolved = true), listOf(row(unresolved = true))))
     }
 
     @Test
@@ -49,17 +48,10 @@ class GridQuickAddTileTest {
     }
 
     @Test
-    fun aFirmsRowIsNotAPersonsRow() {
-        val firm = GridRow("sub:F1", "Acme Ltd", unresolved = false, cells = listOf(GridCell(MON, null, null)))
-        assertFalse(JobSchedulingViewModel.quickAddRow(firm, listOf(row())))
-        assertTrue(JobSchedulingViewModel.quickAddRow(row(), listOf(row())))
-    }
-
-    @Test
     fun anEmptyTileHasNoBookingAndNoLeave() {
-        assertTrue(JobSchedulingViewModel.emptyTile(GridCell(MON, null, null)))
-        assertFalse(JobSchedulingViewModel.emptyTile(GridCell(TUE, booked, null)))
-        assertFalse(JobSchedulingViewModel.emptyTile(GridCell(WED, null, leave)))
+        assertTrue(QuickAddTiles.emptyTile(GridCell(MON, null, null)))
+        assertFalse(QuickAddTiles.emptyTile(GridCell(TUE, booked, null)))
+        assertFalse(QuickAddTiles.emptyTile(GridCell(WED, null, leave)))
     }
 
     private companion object {

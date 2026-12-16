@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,15 +38,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -55,10 +49,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
-import us.projectplanner.android.ui.booking.Breakdown
+import us.projectplanner.android.ui.booking.HoursBreakdownCard
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
-import us.projectplanner.android.ui.theme.ppDynamic
 
 /*
  * Quick Add (slice S6): iOS ScheduleQuickAddSheet.swift, the sheet an empty tile of a job's week grid opens. Look only:
@@ -66,20 +60,6 @@ import us.projectplanner.android.ui.theme.ppDynamic
  * not grow with the phone's text size, so those texts sit in [IosFixed]; iOS text styles (.footnote, .caption,
  * .subheadline, .body, .title3) grow.
  */
-
-/** iOS `ProjectWorksRevampColors` (ProjectSmallWorksRevampTokens.swift), light and dark. Display only. */
-internal object QuickAddColors {
-    val Canvas: Color get() = ppDynamic(Color(0xFFF7F8FA), Color(0xFF12141A))
-    val Surface: Color get() = ppDynamic(Color.White, Color(0xFF1C1F28))
-    val Ink: Color get() = ppDynamic(Color(0xFF0B1020), Color(0xFFF3F5F8))
-    val Muted: Color get() = ppDynamic(Color(0xFF6B7280), Color(0xFF9EA7B5))
-    val Border: Color get() = ppDynamic(Color(0xFFEEF0F3), Color(0xFF2E3240))
-    val SearchBorder: Color get() = ppDynamic(Color(0xFFE5E7EB), Color(0xFF383D4C))
-    val Blue: Color get() = ppDynamic(Color(0xFF185FA5), Color(0xFF61A7E8))
-    val BlueTint: Color get() = ppDynamic(Color(0xFFE6F1FB), Color(0xFF1C2C3F))
-    val UpcomingAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4C460))
-    val DisabledFill: Color get() = ppDynamic(Color(0xFFD1D6DE), Color(0xFF434857))
-}
 
 /** Text at iOS fixed point sizes: the phone's text size does not change it (iOS `.font(.system(size:))`). */
 @Composable
@@ -139,7 +119,7 @@ fun QuickAddContent(ui: QuickAddUi, onSelect: (String) -> Unit, onCancel: () -> 
                 }
                 QuickAddUi.RulesUnavailable -> Text(
                     stringResource(R.string.engine_failed),
-                    color = QuickAddColors.Ink,
+                    color = RevampColors.Ink,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("scheduleQuickAdd.rulesUnavailable"),
                 )
@@ -152,7 +132,7 @@ fun QuickAddContent(ui: QuickAddUi, onSelect: (String) -> Unit, onCancel: () -> 
 @Composable
 private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
     IosFixed {
-        Text(ui.dateText, fontSize = 12.sp, color = QuickAddColors.Muted, modifier = Modifier.testTag("scheduleQuickAdd.date"))
+        Text(ui.dateText, fontSize = 12.sp, color = RevampColors.Muted, modifier = Modifier.testTag("scheduleQuickAdd.date"))
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.quick_add_slot))
@@ -166,9 +146,9 @@ private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
         ui.weekendNotes.forEach { note ->
             IosFixed {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("booking.weekendNote")) {
-                    Icon(Icons.Rounded.EventRepeat, contentDescription = null, tint = QuickAddColors.Muted, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Rounded.EventRepeat, contentDescription = null, tint = RevampColors.Muted, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(note, fontSize = 11.sp, color = QuickAddColors.Muted)
+                    Text(note, fontSize = 11.sp, color = RevampColors.Muted)
                 }
             }
         }
@@ -177,7 +157,7 @@ private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
         Text(
             stringResource(R.string.schedule_booking_custom_not_built),
             style = MaterialTheme.typography.bodySmall,
-            color = QuickAddColors.Muted,
+            color = RevampColors.Muted,
             modifier = Modifier.testTag("scheduleQuickAdd.customNotBuilt"),
         )
     }
@@ -188,8 +168,8 @@ private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(QuickAddColors.Surface)
-                    .border(0.5.dp, QuickAddColors.Border, RoundedCornerShape(12.dp))
+                    .background(RevampColors.Surface)
+                    .border(0.5.dp, RevampColors.Border, RoundedCornerShape(12.dp))
                     .padding(12.dp)
                     .testTag("scheduleQuickAdd.breakdown"),
             ) { HoursBreakdownCard(breakdown) }
@@ -215,7 +195,7 @@ private fun SectionLabel(title: String) {
 @Composable
 private fun SlotChip(chip: QuickAddChip, selected: Boolean, modifier: Modifier, onSelect: (String) -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    val ink = if (selected) QuickAddColors.Blue else QuickAddColors.Ink
+    val ink = if (selected) RevampColors.Blue else RevampColors.Ink
     val title = stringResource(
         when (chip.kind) {
             QuickAddController.FULL_DAY -> R.string.quick_add_full_day
@@ -236,8 +216,8 @@ private fun SlotChip(chip: QuickAddChip, selected: Boolean, modifier: Modifier, 
             modifier
                 .alpha(if (chip.enabled) 1f else 0.45f)
                 .clip(shape)
-                .background(if (selected) QuickAddColors.BlueTint else QuickAddColors.Surface)
-                .border(if (selected) 1.5.dp else 0.5.dp, if (selected) QuickAddColors.Blue else QuickAddColors.Border, shape)
+                .background(if (selected) RevampColors.BlueTint else RevampColors.Surface)
+                .border(if (selected) 1.5.dp else 0.5.dp, if (selected) RevampColors.Blue else RevampColors.Border, shape)
                 .semantics { this.selected = selected }
                 .clickable(enabled = chip.enabled, role = Role.Button) { onSelect(chip.word) }
                 .heightIn(min = 48.dp)
@@ -248,84 +228,6 @@ private fun SlotChip(chip: QuickAddChip, selected: Boolean, modifier: Modifier, 
         ) {
             Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink, textAlign = TextAlign.Center)
             Text(range, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-/**
- * iOS `HoursBreakdownCardView`: "HOW THE HOURS ADD UP" with the day's header detail, then Normal hours / Overtime /
- * Total paid hours (`bookingHoursBreakdownDays`' rows, words and figures as the rulebook gives them).
- */
-@Composable
-private fun HoursBreakdownCard(breakdown: Breakdown) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(QuickAddColors.Canvas)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("booking.hoursBreakdownCard"),
-    ) {
-        // iOS joins the title and the day's detail into one Text, so they wrap together word by word.
-        val title = stringResource(R.string.booking_edit_how_hours_add_up).uppercase()
-        val detailSize = MaterialTheme.typography.bodySmall.fontSize
-        val header = buildAnnotatedString {
-            append(title)
-            if (breakdown.headerDetail.isNotBlank()) {
-                withStyle(SpanStyle(fontWeight = FontWeight.Normal, letterSpacing = 0.sp, fontSize = detailSize)) { append("  " + breakdown.headerDetail) }
-            }
-        }
-        Text(
-            header,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-            color = QuickAddColors.Muted,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).semantics { heading() },
-        )
-        breakdown.rows.forEachIndexed { index, row ->
-            val overtime = row.kind == "overtime"
-            val total = row.kind == "total"
-            if (index > 0 && !overtime && breakdown.rows[index - 1].kind != "overtime") {
-                Box(Modifier.fillMaxWidth().height(if (total) 1.5.dp else 1.dp).background(if (total) QuickAddColors.SearchBorder else QuickAddColors.Border))
-            }
-            val ink = if (overtime) QuickAddColors.UpcomingAmber else QuickAddColors.Ink
-            val spoken = row.accessibilityLabel
-            Row(
-                Modifier
-                    // The tag sits outside the spoken row: `clearAndSetSemantics` hides what comes after it.
-                    .testTag("booking.hoursBreakdownRow.${row.kind}")
-                    .fillMaxWidth()
-                    .padding(vertical = if (overtime) 4.dp else 0.dp)
-                    .then(
-                        if (overtime) {
-                            Modifier.clip(RoundedCornerShape(10.dp))
-                                .background(QuickAddColors.UpcomingAmber.copy(alpha = 0.12f))
-                                .border(1.dp, QuickAddColors.UpcomingAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        } else Modifier,
-                    )
-                    // iOS reads the rulebook's spoken row (`accessibilityLabel`) in place of the row's texts.
-                    .then(if (spoken != null) Modifier.clearAndSetSemantics { contentDescription = spoken } else Modifier)
-                    .padding(horizontal = if (overtime) 12.dp else 0.dp, vertical = if (overtime) 10.dp else 9.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        row.label,
-                        style = if (total) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold,
-                        color = ink,
-                    )
-                    row.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = if (overtime) QuickAddColors.UpcomingAmber else QuickAddColors.Muted) }
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    row.value,
-                    style = if (total) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold,
-                    color = ink,
-                )
-            }
         }
     }
 }
@@ -342,7 +244,7 @@ private fun SaveButton() {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(QuickAddColors.DisabledFill)
+                    .background(RevampColors.DisabledFill)
                     .heightIn(min = 48.dp)
                     .clickable(enabled = false, role = Role.Button) {}
                     .padding(vertical = 12.dp)
@@ -355,7 +257,7 @@ private fun SaveButton() {
         Text(
             stringResource(R.string.quick_add_save_not_built),
             style = MaterialTheme.typography.bodySmall,
-            color = QuickAddColors.Muted,
+            color = RevampColors.Muted,
             modifier = Modifier.testTag("scheduleQuickAdd.saveNotBuilt"),
         )
     }

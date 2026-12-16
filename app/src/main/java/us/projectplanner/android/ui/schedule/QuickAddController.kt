@@ -19,10 +19,9 @@ import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.formatClockMinutes
 import us.projectplanner.android.rulebook.halfDayWindows
 import us.projectplanner.android.rulebook.namedSlotKind
-import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.ui.booking.Breakdown
-import us.projectplanner.android.ui.booking.BreakdownRow
+import us.projectplanner.android.ui.booking.breakdownOf
 
 /**
  * One slot chip of Quick Add (iOS `ScheduleQuickAddSheet.slotChip`).
@@ -43,7 +42,7 @@ sealed interface QuickAddUi {
     data class Ready(
         /** `englishDayKeyText(day, "weekdayDayShortMonth")`: "Wednesday 16 Dec". */
         val dateText: String,
-        /** First row: Full day and AM when offered; second row: PM when offered, then Custom (iOS's two `HStack`s). */
+        /** First row: Full day and AM when offered; second row: PM and Custom when offered (iOS's two `HStack`s). */
         val firstRow: List<QuickAddChip>,
         val secondRow: List<QuickAddChip>,
         /** The chip picked (its word). */
@@ -109,14 +108,14 @@ class QuickAddController(
             QuickAddChip(word, kind, times, enabled = kind != CUSTOM && times != null)
         }
         fun chip(kind: String) = chips.firstOrNull { it.kind == kind }
-        // iOS lays the chips out in two rows (Full day, AM / PM, Custom); Custom is always shown.
-        val custom = chip(CUSTOM) ?: QuickAddChip(CUSTOM_WORD, CUSTOM, null, enabled = false)
+        // Exactly the slots the rulebook offers, laid out in iOS's two rows (Full day, AM / PM, Custom).
         val firstRow = listOfNotNull(chip(FULL_DAY), chip(AM))
-        val secondRow = listOfNotNull(chip(PM)) + custom
-        // iOS opens on Full day when the day offers it, else on Custom (a weekend).
-        val opening = chip(FULL_DAY)?.word ?: custom.word
-        val selected = pick?.takeIf { p -> (firstRow + secondRow).any { it.word == p && it.enabled } } ?: opening
-        val selectedChip = (firstRow + secondRow).first { it.word == selected }
+        val secondRow = listOfNotNull(chip(PM), chip(CUSTOM))
+        // The chip it opens on: the rulebook has no default slot, so this is iOS's display choice (Full day when the
+        // day offers it, else Custom), disclosed to the owner. A day the rulebook offers nothing on has no sheet.
+        val opening = (chip(FULL_DAY) ?: chip(CUSTOM) ?: chips.firstOrNull())?.word ?: return null
+        val selected = pick?.takeIf { p -> chips.any { it.word == p && it.enabled } } ?: opening
+        val selectedChip = chips.first { it.word == selected }
         val notes = engine.weekendBookingNotes(policy, listOf(dayKey), timeZone) ?: return null
         val times = selectedChip.range
         val breakdown = if (selectedChip.kind == CUSTOM || times == null) null else {
@@ -127,7 +126,7 @@ class QuickAddController(
                 "isBreakRemoved" to JsonPrimitive(false),
             ))
             val answer = engine.bookingHoursBreakdownDays(policy, listOf(dayKey), probe, timeZone) ?: return null
-            (answer.value?.get("groups") as? JsonArray)?.firstOrNull()?.let { breakdownOf(it) }
+            breakdownOf((answer.value?.get("groups") as? JsonArray)?.firstOrNull())
         }
         return QuickAddUi.Ready(
             dateText = dateText,
@@ -156,30 +155,10 @@ class QuickAddController(
         const val PM = "PM"
         const val CUSTOM = "CUSTOM"
 
-        /** The `BOOKING_TIME_SLOTS` word for Custom, used only to draw the chip when the day's list leaves it out. */
-        private const val CUSTOM_WORD = "CUSTOM"
-
         /** `englishText.ts` style "Tuesday 17 Nov" (iOS `weekday(.wide).day().month(.abbreviated)`). */
         const val DATE_STYLE = "weekdayDayShortMonth"
 
         /** Which `halfDayWindows` window a named slot shows (iOS `slotClocks`: day, am, pm). */
         private val WINDOW_OF = mapOf(FULL_DAY to "day", AM to "am", PM to "pm")
-
-        internal fun breakdownOf(group: JsonElement): Breakdown? {
-            val g = group as? JsonObject ?: return null
-            return Breakdown(
-                headerDetail = g.text("headerDetail").orEmpty(),
-                rows = (g["rows"] as? JsonArray).orEmpty().mapNotNull { r ->
-                    val row = r as? JsonObject ?: return@mapNotNull null
-                    BreakdownRow(
-                        kind = row.text("kind").orEmpty(),
-                        label = row.text("label").orEmpty(),
-                        details = (row["details"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
-                        value = row.text("value").orEmpty(),
-                        accessibilityLabel = row.text("accessibilityLabel")?.ifBlank { null },
-                    )
-                },
-            )
-        }
     }
 }

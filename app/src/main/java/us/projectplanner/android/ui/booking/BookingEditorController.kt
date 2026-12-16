@@ -510,21 +510,7 @@ class BookingEditorController(
 
         val breakdown = if (valid && options.showsBreakdown) {
             val answer = engine.bookingHoursBreakdownDays(policy, listOf(day), probe, timeZone) ?: return null
-            (answer.value?.get("groups") as? JsonArray)?.firstOrNull()?.let { g ->
-                val group = g as? JsonObject ?: return@let null
-                Breakdown(
-                    headerDetail = group.text("headerDetail").orEmpty(),
-                    rows = (group["rows"] as? JsonArray).orEmpty().mapNotNull { r ->
-                        val row = r as? JsonObject ?: return@mapNotNull null
-                        BreakdownRow(
-                            kind = row.text("kind").orEmpty(),
-                            label = row.text("label").orEmpty(),
-                            details = (row["details"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
-                            value = row.text("value").orEmpty(),
-                        )
-                    },
-                )
-            }
+            breakdownOf((answer.value?.get("groups") as? JsonArray)?.firstOrNull())
         } else null
 
         return BookingEditorUi(

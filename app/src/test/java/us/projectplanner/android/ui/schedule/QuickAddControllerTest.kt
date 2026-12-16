@@ -78,6 +78,17 @@ class QuickAddControllerTest {
     }
 
     @Test
+    fun onlyTheSlotsTheRulebookOffersAreDrawn() = runTest(UnconfinedTestDispatcher()) {
+        // A made-up answer (not the pack's): a day offering Full day alone gets no Custom chip; Android never adds one.
+        val onlyFullDay = QUICK_ADD_ANSWERS + ("""allowedTimeSlotsOnDay ["$WEDNESDAY",null,"$ZONE"]""" to """["FULL DAY"]""")
+        val c = QuickAddController(Canned(onlyFullDay), "Ann Ay", WEDNESDAY, policy, ZONE, backgroundScope) {}
+        val r = c.ready()
+        assertEquals(listOf("FULL DAY"), r.firstRow.map { it.word })
+        assertTrue(r.secondRow.isEmpty())
+        assertEquals("FULL DAY", r.selected)
+    }
+
+    @Test
     fun aSaturdayOffersOnlyCustomWithItsWeekendLineAndNoCard() = runTest(UnconfinedTestDispatcher()) {
         val c = QuickAddController(Canned(QUICK_ADD_ANSWERS), "Ann Ay", SATURDAY, policy, ZONE, backgroundScope) {}
         val r = c.ready()
