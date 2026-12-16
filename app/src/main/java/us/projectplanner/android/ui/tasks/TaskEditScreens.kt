@@ -281,19 +281,20 @@ internal fun TaskCompleteContent(
             }
         }
         item {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // One button per line, so neither label is squeezed at the largest text on a small phone.
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = onSaveProgress,
                     enabled = !ui.busy && ui.step.saveProgressEnabled,
                     shape = CircleShape,
-                    modifier = Modifier.weight(1f).testTag("taskComplete.saveProgress"),
+                    modifier = Modifier.fillMaxWidth().testTag("taskComplete.saveProgress"),
                 ) { Text(word("saveProgress")) }
                 Button(
                     onClick = onComplete,
                     enabled = !ui.busy && ui.step.completeEnabled,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
-                    modifier = Modifier.weight(1f).testTag("taskComplete.confirm"),
+                    modifier = Modifier.fillMaxWidth().testTag("taskComplete.confirm"),
                 ) { Text(word("confirm"), fontWeight = FontWeight.SemiBold) }
             }
         }

@@ -96,7 +96,7 @@ class TaskEditContentTest {
         rule.onNodeWithTag("taskForm.save").assertIsEnabled().performClick()
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
         rule.onNodeWithTag("taskForm.operative.0").performClick()
-        rule.onNodeWithTag("taskForm.due.value").assertTextEquals("12 Dec")
+        rule.onNodeWithTag("taskForm.due.value", useUnmergedTree = true).assertTextEquals("12 Dec")
         rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
         assertEquals(1, saves)
         assertEquals(listOf("false:op1"), toggled)
@@ -175,7 +175,10 @@ class TaskEditContentTest {
         }) { _ ->
             rule.onNodeWithTag("taskForm.save").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("taskForm.cancel").assertUsable().assertTextNotCut()
-            listOf("taskForm.name", "taskForm.error.title", "taskForm.location", "taskForm.manager.0", "taskForm.operative.1",
+            // The name field holds typed text (an editable text, not a drawn label), so it is checked for room only.
+            rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.name"))
+            rule.onNodeWithTag("taskForm.name").assertUsable()
+            listOf("taskForm.error.title", "taskForm.location", "taskForm.manager.0", "taskForm.operative.1",
                 "taskForm.due", "taskForm.priority.Urgent", "taskForm.item.1", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
                 rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
