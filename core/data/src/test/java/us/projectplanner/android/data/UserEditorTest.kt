@@ -272,4 +272,14 @@ class UserEditorTest {
         assertEquals(UserEditSave.NothingToSave, s.editor.save(session(), UserEdit(loaded(s.engine, operative))))
         assertTrue(s.sink.written.isEmpty())
     }
+
+    // iOS `UserStore.membersKeyId`: the plan is built for the id the organisation's members map knows.
+    @Test
+    fun thePlanIsBuiltForTheIdTheMembersMapKnows() {
+        val members = JsonObject(mapOf("o9" to JsonPrimitive("operative")))
+        assertEquals("o9", UserEditor.membersKeyId("o1", listOf("o9"), members))
+        assertEquals("o1", UserEditor.membersKeyId("o1", listOf("o9"), null))
+        assertEquals("o1", UserEditor.membersKeyId("o1", listOf("o9"), JsonObject(mapOf(" O1" to JsonPrimitive("operative")))))
+        assertEquals("o1", UserEditor.membersKeyId("o1", emptyList(), members))
+    }
 }

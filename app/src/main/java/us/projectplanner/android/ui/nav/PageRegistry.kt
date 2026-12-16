@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.people.EditUserScreen
 import us.projectplanner.android.ui.people.EditUserViewModel
 import us.projectplanner.android.ui.people.ManageUsersScreen
+import us.projectplanner.android.ui.people.PeopleFeatures
 import us.projectplanner.android.ui.people.ManageUsersViewModel
 import us.projectplanner.android.ui.people.PersonScreen
 import us.projectplanner.android.ui.people.PersonViewModel
@@ -137,7 +138,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val id = page.arg("id").orEmpty()
             PersonScreen(session, shared, vm, id, onBack = nav::back, onEdit = { nav.open(Routes.EDIT_USER, "id" to id) })
         }
-        Routes.EDIT_USER -> {
+        // Off until web P226 (`PeopleFeatures.editUser`, known issue #150): the page is built but not opened.
+        Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
             EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }

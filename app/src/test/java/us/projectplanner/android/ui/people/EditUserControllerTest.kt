@@ -8,6 +8,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +85,11 @@ class EditUserControllerTest {
             return if (kind == "admin") listOf(PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "", true, true, false, null))
             else listOf(PermissionToggleRow("materials", "Materials", "", true, true, true, null))
         }
+        override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject = JsonObject(mapOf(
+            "assignedManagerUserIds" to JsonArray(ids.map(::JsonPrimitive)),
+            "assignedManagerUserId" to (ids.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
+            "hasNoLineManager" to JsonPrimitive(none),
+        ))
     }
 
     private class Run(val controller: EditUserController, val editing: FakeEditing, val rules: FakeRules, val state: MutableStateFlow<EditUserState>) {
@@ -215,7 +223,7 @@ class EditUserControllerTest {
         assertTrue(run.editing.types.isEmpty())
         run.controller.applyType(confirmed = true)
         runCurrent()
-        assertEquals("admin" to mapOf("annualLeaveSelfBook" to false), run.editing.types.single())
+        assertEquals("nothing tapped: nothing sent", "admin" to emptyMap<String, Boolean>(), run.editing.types.single())
         assertNull(run.ui.typeSheet)
         assertEquals("Their other company keeps its own type.", run.ui.note)
         assertEquals(listOf("operative", "admin"), run.rules.typeKinds)
@@ -232,5 +240,31 @@ class EditUserControllerTest {
         runCurrent()
         assertEquals("Choose a user type.", run.ui.typeSheet!!.message)
         assertFalse(run.ui.typeSheet!!.busy)
+    }
+
+    @Test
+    fun changeTypeSendsOnlyTheTogglesTapped() = runTest {
+        val run = start()
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        run.controller.setTypeToggle("materials", false)
+        run.controller.applyType()
+        runCurrent()
+        assertEquals("manager" to mapOf("materials" to false), run.editing.types.single())
+    }
+
+    @Test
+    fun saveDoesNothingWhileSaveIsOff() = runTest {
+        val editing = FakeEditing()
+        editing.connection.value = false
+        val run = start(editing = editing)
+        run.controller.setAllowance(false)
+        runCurrent()
+        run.controller.save()
+        run.controller.setActiveNow(false)
+        runCurrent()
+        assertTrue(run.editing.saves.isEmpty())
     }
 }

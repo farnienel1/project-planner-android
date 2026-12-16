@@ -592,7 +592,8 @@ fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: Pers
     var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_certificate_title)
     val noun = stringResource(R.string.viewer_certificate_noun)
-    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) }, canEdit = canEdit, onEdit = onEdit)
+    // Edit user is built but off until P226 (known issue #150): no "Edit profile" button while it is off.
+    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) }, canEdit = canEdit.takeIf { PeopleFeatures.editUser }, onEdit = onEdit)
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 

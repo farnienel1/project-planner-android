@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
+import us.projectplanner.android.rulebook.isSuperAdminAccount
 import us.projectplanner.android.rulebook.jobManagerRemovalWrites
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
 import us.projectplanner.android.rulebook.lineManagerChanged
@@ -118,7 +119,11 @@ class UserEditor(
         if (!edit.hasChanges) return UserEditSave.NothingToSave
         if (!connection.value) return UserEditSave.Offline
         val loaded = edit.loaded
-        val draft = draftPerson(loaded.person, edit)
+        // The line manager fields as the rulebook writes them (`memberLineManagerWriteFields`), for the checks and the save.
+        val lineManagerRecord = edit.lineManagers?.let { pick ->
+            engine.memberLineManagerWriteFields(pick.ids, pick.none, session.uid) ?: return UserEditSave.RulesUnavailable
+        }
+        val draft = draftPerson(loaded.person, edit, lineManagerRecord)
 
         // 1. The checks iOS runs before any write (`saveChanges` 1–2).
         if (edit.lineManagers != null) {
@@ -143,7 +148,7 @@ class UserEditor(
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit) ?: return failedRules(partly)
+        val profile = profileOps(session, loaded, edit, lineManagerRecord) ?: return failedRules(partly)
         when (profile) {
             is ProfileOps.Refused -> return if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message)
             is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
@@ -190,31 +195,55 @@ class UserEditor(
         return if (jobs is UserEditSave.Saved || jobs == UserEditSave.NothingToSave) out else jobs
     }
 
-    /** `accountTypeChangeWrites` as one batch (web `prepareChangeAccountType`). */
+    /**
+     * `accountTypeChangeWrites` as one batch (web `prepareChangeAccountType`, iOS `UserStore.changeAccountType`). The plan
+     * is built for the id the organisation's `members` map knows for this person ([membersKeyId], iOS `membersKeyId`);
+     * the person's other same-email documents of this organisation are in the roster it scans, as iOS reads them. Every
+     * write must be one of the plan's kinds on the path it names for this person; anything else is refused unsent.
+     */
     private suspend fun typeBatch(session: Session, loaded: EditUserState.Ready, kind: String, screen: JsonObject?): UserEditSave {
+        val org = session.organizationId
         val members = loaded.members
-        val roster = loaded.storedRoster.map { row ->
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
+        val storedId = loaded.stored.text("id").orEmpty()
+        val planId = membersKeyId(storedId, sameEmailIds(loaded.person), members)
+        val person = if (planId == storedId) loaded.stored else JsonObject(loaded.stored + ("id" to JsonPrimitive(planId)))
+        val roster = loaded.storedRoster.map(::rosterRow).toMutableList()
+        for (alias in listOf(storedId) + sameEmailIds(loaded.person)) {
+            if (alias.equals(planId, ignoreCase = true) || roster.any { it.text("id").equals(alias, ignoreCase = true) }) continue
+            val doc = readUser(alias) ?: continue
+            if (engine.isSuperAdminAccount(doc) != false) continue
+            roster += rosterRow(doc)
         }
-        val plan = when (val p = engine.accountTypeChangeWrites(loaded.stored, kind, session.organizationId, roster, screen, members)) {
+        val plan = when (val p = engine.accountTypeChangeWrites(person, kind, org, roster, screen, members)) {
             null -> return UserEditSave.RulesUnavailable
             is AccountTypeChange.Refused -> return UserEditSave.Refused(p.message)
             is AccountTypeChange.Plan -> p
         }
+        val profilePaths = (listOf(planId) + roster.mapNotNull { it.text("id") }).map { "$USERS/$it".lowercase() }.toSet()
         val ops = plan.writes.map { w ->
             when (w.kind) {
-                USER_PROFILE -> BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = true)
+                USER_PROFILE -> {
+                    if (w.path.lowercase() !in profilePaths) return UserEditSave.Failed(NOT_ALLOWED)
+                    BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = true)
+                }
+                ORGANIZATION_MEMBER -> {
+                    if (w.path != "$ORGANIZATIONS/$org") return UserEditSave.Failed(NOT_ALLOWED)
+                    BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = false)
+                }
                 MEMBERSHIP -> {
+                    if (w.path != "$USERS/$planId/$MEMBERSHIPS/$org") return UserEditSave.Failed(NOT_ALLOWED)
                     // Admins may not read another person's membership: a merge-set of its role and nested permissions
-                    // (created when missing), as web and iOS write it.
+                    // (created when missing), as web and iOS write it. Both come from the plan; none is filled in here.
+                    val role = w.role ?: return UserEditSave.RulesUnavailable
+                    val permissions = w.permissions ?: return UserEditSave.RulesUnavailable
                     val fields = JsonObject(mapOf(
-                        "organizationId" to JsonPrimitive(session.organizationId),
-                        "role" to JsonPrimitive(w.role ?: kind),
-                        "permissions" to (w.permissions ?: JsonObject(emptyMap())),
+                        "organizationId" to JsonPrimitive(org),
+                        "role" to JsonPrimitive(role),
+                        "permissions" to permissions,
                     ))
                     BatchWrite.SetDocument(w.path, fields, withMetadata = false, merge = true, serverTimeFields = listOf(UPDATED_AT))
                 }
-                else -> BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = false)
+                else -> return UserEditSave.Failed(NOT_ALLOWED)
             }
         }
         return when (val out = outcome(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)) {
@@ -223,13 +252,19 @@ class UserEditor(
         }
     }
 
+    /** `users/{id}` as the server has it (with its `id`), or null when it is missing or could not be read in time. */
+    private suspend fun readUser(id: String): JsonObject? =
+        withTimeoutOrNull(readWaitMillis) {
+            listener.listenDocument("$USERS/$id").first { !it.fromCache || it.failedSources > 0 }
+        }?.takeIf { it.failedSources == 0 }?.documents?.firstOrNull()?.let { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+
     private sealed interface ProfileOps {
         data class Ops(val ops: List<BatchWrite>) : ProfileOps
         data class Refused(val message: String) : ProfileOps
     }
 
     /** The profile batch's writes (null: no rulebook answer). */
-    private suspend fun profileOps(session: Session, loaded: EditUserState.Ready, edit: UserEdit): ProfileOps? {
+    private suspend fun profileOps(session: Session, loaded: EditUserState.Ready, edit: UserEdit, lineManagerRecord: JsonObject?): ProfileOps? {
         val id = loaded.stored.text("id").orEmpty()
         val next = LinkedHashMap<String, JsonElement>()
         val ops = mutableListOf<BatchWrite>()
@@ -240,8 +275,8 @@ class UserEditor(
             map.forEach { (key, value) -> next[key] = value }
         }
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
-        edit.lineManagers?.let { pick ->
-            val record = engine.memberLineManagerWriteFields(pick.ids, pick.none, session.uid) ?: return null
+        if (edit.lineManagers != null) {
+            val record = lineManagerRecord ?: return null
             val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null
             when (target.value) {
                 TARGET_USERS -> LINE_MANAGER_FIELDS.forEach { key -> next[key] = record[key] ?: JsonNull }
@@ -333,7 +368,8 @@ class UserEditor(
     private fun outcome(result: WriteResult, partly: Boolean): UserEditSave = when (result) {
         WriteResult.Saved -> UserEditSave.Saved()
         WriteResult.NothingToWrite -> UserEditSave.Saved()
-        WriteResult.PendingSync -> UserEditSave.PendingSync
+        // Online only (RULEBOOK §2): a write the server has not confirmed is not saved, as Add user.
+        WriteResult.PendingSync -> UserEditSave.Failed(NOT_CONFIRMED, partly)
         WriteResult.RulesUnavailable -> failedRules(partly)
         WriteResult.NotAllowed -> UserEditSave.Failed(NOT_ALLOWED, partly)
         is WriteResult.Refused -> UserEditSave.Failed(result.message, partly)
@@ -350,6 +386,9 @@ class UserEditor(
         private const val USERS = "users"
         private const val USER_PROFILE = "userProfile"
         private const val MEMBERSHIP = "membership"
+        private const val ORGANIZATION_MEMBER = "organizationMember"
+        private const val ORGANIZATIONS = "organizations"
+        private const val MEMBERSHIPS = "orgMemberships"
         private const val UPDATED_AT = "updatedAt"
         private const val ADMIN = "admin"
         private const val LEVEL = "level"
@@ -361,10 +400,11 @@ class UserEditor(
         private const val MANAGERS = "managers"
         private const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
         private const val NOT_ALLOWED = "This change can't be saved."
+        const val NOT_CONFIRMED = "The server did not confirm the save. Check your connection and try again."
         private const val JOBS_UNREAD = "Saved, but the jobs this person managed could not be read, so they are still named on them. Try again online."
 
         /** `LINE_MANAGER_WRITE_GROUP`'s keys, the shape `memberLineManagerWriteFields` gives. */
-        private val LINE_MANAGER_FIELDS = listOf("assignedManagerUserIds", "assignedManagerUserId", "hasNoLineManager")
+        val LINE_MANAGER_FIELDS = listOf("assignedManagerUserIds", "assignedManagerUserId", "hasNoLineManager")
 
         /** The job fields `jobManagerRemovalWrites` reads (`JobManagerRemovalJob`). */
         private val JOB_MANAGER_FIELDS = listOf("managerId", "managerIds", "managerUserIds", "assignedManagerUserIds")
@@ -375,6 +415,25 @@ class UserEditor(
             return listOfNotNull(message, names.ifEmpty { null }).joinToString("\n\n")
         }
 
+        /**
+         * iOS `UserStore.membersKeyId`: the id the organisation's `members` map is keyed by — the person's own id when the
+         * map has it (or there is no map), else the first of their same-email ids it has. It only picks which of the
+         * person's own document ids the plan is built for.
+         */
+        internal fun membersKeyId(id: String, sameEmailIds: List<String>, members: JsonObject?): String {
+            if (members == null || members.isEmpty()) return id
+            fun isKey(candidate: String) = members.keys.any { it.trim().equals(candidate, ignoreCase = true) }
+            if (isKey(id)) return id
+            return sameEmailIds.firstOrNull(::isKey) ?: id
+        }
+
+        /** The parsed person's `sameEmailUserIds` (the reader's list; empty when it has none). */
+        internal fun sameEmailIds(person: JsonObject): List<String> =
+            (person["sameEmailUserIds"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.ifEmpty { null } }
+
+        private fun rosterRow(row: JsonObject) =
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
+
         /** The stored person with the screen's toggles, top level and under `permissions` (the builder's draft). */
         fun withToggles(stored: JsonObject, toggles: Map<String, Boolean>): JsonObject {
             val map = LinkedHashMap((stored["permissions"] as? JsonObject).orEmpty())
@@ -384,15 +443,14 @@ class UserEditor(
             return JsonObject(out)
         }
 
-        /** The parsed person as this save would leave them: the toggles and the line managers (`lineManagerRequiredError`'s input). */
-        fun draftPerson(person: JsonObject, edit: UserEdit): JsonObject {
+        /**
+         * The parsed person as this save would leave them (`lineManagerRequiredError`'s input): the toggles, and the line
+         * manager fields exactly as `memberLineManagerWriteFields` answered them ([lineManagerRecord]; null leaves them).
+         */
+        fun draftPerson(person: JsonObject, edit: UserEdit, lineManagerRecord: JsonObject?): JsonObject {
             var out = edit.toggles?.let { withToggles(person, it) } ?: person
-            edit.lineManagers?.let { pick ->
-                out = JsonObject(out + mapOf(
-                    "assignedManagerUserIds" to JsonArray(if (pick.none) emptyList() else pick.ids.map(::JsonPrimitive)),
-                    "assignedManagerUserId" to (if (pick.none) JsonNull else pick.ids.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
-                    "hasNoLineManager" to JsonPrimitive(pick.none),
-                ))
+            lineManagerRecord?.let { record ->
+                out = JsonObject(out + LINE_MANAGER_FIELDS.associateWith { key -> record[key] ?: JsonNull })
             }
             edit.active?.let { out = JsonObject(out + ("isActive" to JsonPrimitive(it))) }
             return out
