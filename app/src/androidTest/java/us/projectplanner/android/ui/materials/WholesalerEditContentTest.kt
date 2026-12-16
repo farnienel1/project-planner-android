@@ -178,6 +178,8 @@ class WholesalerEditContentTest {
             }
             rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contact.C1.primary"))
             rule.textOf("wholesalerEditor.contact.C1.primary").assertTextNotCut()
+            // Captured while it is on screen (scrolled to above): a node scrolled out of the list has no pixels.
+            if (condition.dark) rule.textOf("wholesalerEditor.contact.C1.primary").assertStandsOutInDark()
             rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contact.C2.makePrimary"))
             rule.onNodeWithTag("wholesalerEditor.contact.C2.makePrimary").assertUsable()
             rule.textOf("wholesalerEditor.contact.C2.makePrimary").assertTextNotCut()
@@ -186,7 +188,6 @@ class WholesalerEditContentTest {
                 rule.onNodeWithTag(tag).assertUsable()
                 rule.textOf(tag).assertTextNotCut()
             }
-            if (condition.dark) rule.textOf("wholesalerEditor.contact.C1.primary").assertStandsOutInDark()
         }
         assertEquals(PhoneCondition.entries.size, saves)
     }
