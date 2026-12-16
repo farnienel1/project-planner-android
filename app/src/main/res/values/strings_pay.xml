@@ -146,6 +146,9 @@
     <string name="pay_claims_saving">Saving…</string>
     <string name="pay_claims_uploading">Uploading %1$d of %2$d…</string>
     <string name="pay_claims_edit_price_work">Edit Price Work</string>
+    <!-- iOS PayeClaimDetailSheet's bar title (PayeClaimsViews.swift:792). -->
+    <string name="pay_claims_detail_bar_price_work">Price work</string>
+    <string name="pay_claims_detail_bar_expense">Expense</string>
     <string name="pay_claims_edit_expense">Edit Expense</string>
     <string name="pay_claims_details">Details</string>
     <string name="pay_claims_price_work_name">Price work name</string>
