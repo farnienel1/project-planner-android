@@ -171,7 +171,7 @@ sealed interface BookLabourUi {
         val weekendNotes: List<String>,
         val saving: Boolean,
         val offline: Boolean,
-    )
+    ) : BookLabourUi
 }
 
 /**
