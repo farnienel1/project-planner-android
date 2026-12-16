@@ -177,7 +177,6 @@
     <string name="overview_small_works_caps">SMALL WORKS</string>
     <string name="home_greeting">Hi, %1$s</string>
     <string name="home_greeting_fallback">there</string>
-    <string name="home_open_overview">Open daily overview</string>
     <plurals name="overview_people">
         <item quantity="one">· %d person</item>
         <item quantity="other">· %d people</item>
@@ -220,6 +219,7 @@
     <string name="leave_calendar_title">Calendar</string>
     <string name="leave_legend_approved">Approved</string>
     <string name="leave_legend_pending">Pending</string>
+    <string name="leave_legend_half_day">Half day</string>
     <string name="leave_legend_weekend">Weekend</string>
     <string name="leave_yours_title">Your leave</string>
     <string name="leave_year">Leave year: %1$s</string>

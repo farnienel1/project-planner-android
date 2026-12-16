@@ -115,6 +115,13 @@ object PPColor {
     val DangerLight = Color(0xFFD93A3F)
     val DangerDark = Color(0xFFFF6369)
 
+    /**
+     * The app's tint on the system's own bar (the back chevron of a page with no navy): iOS `.tint(Color.theme.primary)`
+     * (ContentView.swift:386), whose default is #0D67ED (`Theme.swift:55`, the `AccentColor` asset), the same in both modes.
+     * An icon: 4.6:1 on the light page, 4.2:1 on black (3:1 needed).
+     */
+    val Tint = Color(0xFF0D67ED)
+
     /** iOS `PPColor.brand`: `ppDynamic(light: 0x2457D6, dark: 0x5A8BFF)`. */
     val Brand: Color get() = ppDynamic(BrandLight, BrandDark)
 

@@ -103,6 +103,8 @@ class PeopleDataTest {
         assertEquals(listOf("gus", "ollie", "pat"), s.ids("operatives"))
         assertEquals(listOf("active", "active", "pending"), s.lists.getValue("operatives").map { it.segment })
         assertEquals(listOf("No app login", "", ""), s.lists.getValue("operatives").map { it.ghostBadge })
+        // `staffTradeLabel` (1.125.0 P197): the preset, else "—".
+        assertEquals(listOf("—", "Electrician", "—"), s.lists.getValue("operatives").map { it.trade })
         assertEquals(true, s.viewerIsAdmin)
     }
 
@@ -228,6 +230,7 @@ class PeopleDataTest {
         assertEquals("Operative", s.levelLabel)
         assertEquals("", s.ghostBadge)
         assertEquals("active", s.segment)
+        assertEquals("Electrician", s.trade)
         assertEquals("Mia Manager", s.lineManager)
         assertEquals(ProfilePay.Shown("self_employed", "day", "£150.00"), s.pay)
         val quals = s.qualifications!!
