@@ -101,7 +101,7 @@ open class ScheduleBookingModelTest {
     )
 
     /**
-     * The wizard's reads: the snapshot, 8 paid hours a day 07:30–16:30 for Full day and 9 for any custom hours (at their
+     * The wizard's reads: the snapshot, 8 paid hours a day 07:30–16:30 for Full day and 9.25 for any custom hours (at their
      * own times), the organisation's default working hours (`parsePayrollPolicy(null)`) on every day, and the plan's
      * input built as the app builds it.
      */
@@ -121,11 +121,14 @@ open class ScheduleBookingModelTest {
             priced += choice
             return dayKeys.map {
                 if (choice.start == null) ScheduleDayHours(it, 8.0, "8 hours", "07:30", "16:30", "30m unpaid break")
-                else ScheduleDayHours(it, 9.0, "9 hours", choice.start, choice.end, null)
+                else ScheduleDayHours(it, 9.25, "9.25 hours", choice.start, choice.end, null)
             }
         }
         override suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject> =
-            dayKeys.associateWith { JsonObject(mapOf("payrollPolicy" to POLICY, "payrollPolicyState" to if (noStoredState) JsonNull else POLICY)) }
+            dayKeys.associateWith { JsonObject(mapOf("payrollPolicy" to policy, "payrollPolicyState" to if (noStoredState) JsonNull else policy)) }
+
+        /** The working hours on every day ([POLICY] unless a test stores others). */
+        var policy: JsonObject = POLICY
 
         /** The organisation has no working-hours state stored (`dailyOverviewSettings` answers `payrollPolicyState: null`). */
         var noStoredState = false
@@ -200,10 +203,10 @@ open class ScheduleBookingModelTest {
 
     private class Harness(val model: ScheduleBookingModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true): Harness {
+    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true, engine: RulebookEngine = engine()): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleBookingModel(
-            engine = engine(),
+            engine = engine,
             source = source,
             saver = saver,
             session = session,
@@ -244,6 +247,26 @@ open class ScheduleBookingModelTest {
         advanceUntilIdle()
         // `canBookStandardDayWindow` reads the day's `payrollPolicy` when no state is stored (iOS `payrollPolicy(for:)`).
         assertEquals(listOf(WizardSlotUi("FULL DAY", true), WizardSlotUi("CUSTOM", true)), h.model.ready().slots)
+    }
+
+    /**
+     * Full day chosen on days `canBookStandardDayWindow` refuses (here a working day stored as finishing before it
+     * starts; a weekday with a Saturday cannot be chosen at all, `bookingDaysMixWeekdayAndWeekend`): the segment is off
+     * and the hours count as not chosen, so Confirm books nothing (P195).
+     */
+    @Test
+    fun fullDayTheRulebookRefusesIsNotBooked() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { policy = JsonObject(POLICY + ("standardDayEnd" to JsonPrimitive("07:00"))) }
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        val ui = h.model.ready()
+        assertEquals(WizardSlot.FULL_DAY, ui.slot)
+        assertEquals(WizardSlotUi("FULL DAY", false), ui.slots.first())
+        assertEquals(ConfirmBlocked.NO_HOURS, ui.blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
     }
 
     @Test
@@ -448,6 +471,31 @@ open class ScheduleBookingModelTest {
         assertEquals("16", ui.totalHours)
         assertEquals("8", ui.perDay)
         assertNull(ui.blocked)
+    }
+
+    /**
+     * No `bookingClashRowText` answer: Select people says the rules could not be loaded, lists nobody as available and
+     * cannot save; it never shows a booked person as free.
+     */
+    @Test
+    fun withoutTheClashWordsSelectPeopleShowsNobodyAsFree() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val saver = Saver(
+            plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" && it.dayKey == MONDAY }.map { clash(input, it.dayKey) }) },
+            report = { BookingSaveReport(CONFIRMED) },
+        )
+        val h = backgroundScope.harness(source, saver, engine = Canned(SCHEDULE_WIZARD_ANSWERS.filterKeys { !it.startsWith("bookingClashRowText ") }))
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        val picker = h.model.picker.value!!
+        assertTrue(picker.planUnavailable)
+        assertFalse(picker.canSave)
+        h.model.filter(PeopleFilter.AVAILABLE)
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.rows.isEmpty())
     }
 
     @Test

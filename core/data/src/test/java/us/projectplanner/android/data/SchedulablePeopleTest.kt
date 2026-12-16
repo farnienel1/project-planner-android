@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,6 +18,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.schedulablePersonKind
 
@@ -89,5 +91,34 @@ class SchedulablePeopleTest {
     fun noRulebookAnswerListsNobody() = runTest {
         assertNull(people("BASE", Canned(emptyMap())))
         assertNull(Canned(emptyMap()).schedulablePersonKind(JsonObject(emptyMap())))
+    }
+
+    /**
+     * The production input: the stored `operatives` and `users` documents each get their document id, and each loaded
+     * labour booking goes in as its `operativeId`, `projectId` and `status` only (the pack's recorded call matches it
+     * exactly). A `users` listener that failed with nothing read runs no rule and lists nobody.
+     */
+    @Test
+    fun theWizardsInputIsTheStoredDocumentsWithTheirIds() = runTest {
+        val i = input("BASE")
+        fun stored(key: String) = i.getValue(key).jsonArray.map {
+            val row = it.jsonObject
+            StoredDocument(row.getValue("id").jsonPrimitive.content, JsonObject(row - "id"))
+        }
+        val labour = i.getValue("bookings").jsonArray.map { JsonObject(it.jsonObject + ("date" to JsonPrimitive(1L)) + ("notes" to JsonPrimitive("x"))) }
+        val users = PlannedRows(stored("users"), fromCache = false, failedSources = 0)
+        val people = ScheduleBookingData.schedulablePeopleOf(engine, users, stored("operatives"), labour, "job-1")
+        assertEquals(people("BASE"), people)
+
+        var asked = false
+        val watching = object : RulebookEngine by engine {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                asked = true
+                return engine.call(function, args, memo)
+            }
+        }
+        val failed = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        assertEquals(emptyList<SchedulablePerson>(), ScheduleBookingData.schedulablePeopleOf(watching, failed, stored("operatives"), labour, "job-1"))
+        assertEquals(false, asked)
     }
 }
