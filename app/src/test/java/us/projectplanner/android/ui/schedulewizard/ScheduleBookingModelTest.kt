@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -25,6 +26,7 @@ import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
@@ -123,7 +125,10 @@ open class ScheduleBookingModelTest {
             }
         }
         override suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject> =
-            dayKeys.associateWith { JsonObject(mapOf("payrollPolicy" to POLICY, "payrollPolicyState" to POLICY)) }
+            dayKeys.associateWith { JsonObject(mapOf("payrollPolicy" to POLICY, "payrollPolicyState" to if (noStoredState) JsonNull else POLICY)) }
+
+        /** The organisation has no working-hours state stored (`dailyOverviewSettings` answers `payrollPolicyState: null`). */
+        var noStoredState = false
         override suspend fun weekendNotes(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>) = emptyList<String>()
         /** `customHoursPrefillForDays`, scripted: the test's Saturday is the only weekend day (its window 07:30–13:00). */
         override suspend fun prefill(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<ScheduleHoursPrefill>? = Answered(
@@ -181,6 +186,7 @@ open class ScheduleBookingModelTest {
         replace = emptyList(),
         bookedBy = "Sam",
         bookingGroupId = null,
+        everyClashingDayDropped = false,
     )
 
     /** Ann's clash on [day] with B-9 (C2 Two, 08:00–12:00), decided as [input]'s decisions say. */
@@ -212,7 +218,7 @@ open class ScheduleBookingModelTest {
 
     private suspend fun ScheduleBookingModel.ready(): ScheduleBookingUi.Ready = ui.first { it is ScheduleBookingUi.Ready } as ScheduleBookingUi.Ready
 
-    private fun noClash() = Saver(plan = { plan(it) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+    private fun noClash() = Saver(plan = { plan(it) }, report = { BookingSaveReport(CONFIRMED) })
 
     // MARK: - Selection and days
 
@@ -224,9 +230,20 @@ open class ScheduleBookingModelTest {
         assertEquals(listOf("Today", "Next 3 working days", "Next 5 working days"), ui.quickOptions.map { it.label })
         assertEquals(emptyList<String>(), ui.selectedDays)
         assertEquals(ConfirmBlocked.NO_DATES, ui.blocked)
-        // Weekdays offer Full day and Custom (`allowedTimeSlotsOnDay`); Full day has the organisation's window.
-        // Custom is always on: it opens the Hours sheet (iOS `isEnabled: true`).
-        assertEquals(listOf(WizardSlotUi("FULL DAY", true), WizardSlotUi("CUSTOM", true)), ui.slots)
+        // Weekdays offer Full day and Custom (`allowedTimeSlotsOnDay`). With no day chosen `canBookStandardDayWindow`
+        // answers false, so Full day is off until a day is tapped. Custom is always on: it opens the Hours sheet (iOS `isEnabled: true`).
+        assertEquals(listOf(WizardSlotUi("FULL DAY", false), WizardSlotUi("CUSTOM", true)), ui.slots)
+    }
+
+    @Test
+    fun withNoWorkingHoursStoredFullDayIsOnUnderTheOrganisationsPolicy() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { noStoredState = true }
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        // `canBookStandardDayWindow` reads the day's `payrollPolicy` when no state is stored (iOS `payrollPolicy(for:)`).
+        assertEquals(listOf(WizardSlotUi("FULL DAY", true), WizardSlotUi("CUSTOM", true)), h.model.ready().slots)
     }
 
     @Test
@@ -458,7 +475,7 @@ open class ScheduleBookingModelTest {
     fun thePlanIsAskedAboutEachPersonOnEachDayInTheLabourCollection() = runTest(UnconfinedTestDispatcher()) {
         val source = Source()
         val asked = mutableListOf<BookingSaveInput>()
-        val saver = Saver(plan = { asked += it; plan(it) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+        val saver = Saver(plan = { asked += it; plan(it) }, report = { BookingSaveReport(CONFIRMED) })
         val h = backgroundScope.harness(source, saver)
         choose(h, listOf(MONDAY, TUESDAY), listOf(ann, max))
         val input = asked.last()
@@ -475,7 +492,7 @@ open class ScheduleBookingModelTest {
         val source = Source().apply { existing = listOf(b9) }
         val saver = Saver(
             plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" && it.dayKey == MONDAY }.map { clash(input, it.dayKey) }) },
-            report = { BookingSaveReport(BookingSaveOutcome.Confirmed) },
+            report = { BookingSaveReport(CONFIRMED) },
         )
         val h = backgroundScope.harness(source, saver)
         h.model.ready()
@@ -487,7 +504,7 @@ open class ScheduleBookingModelTest {
         var picker = h.model.picker.value!!
         val row = picker.rows.first { it.person.key == ann.key }.rows.single()
         assertEquals("Mon 14 Dec", row.dayLabel)
-        assertEquals(listOf("08:00–12:00" to "C2 Two"), row.clashLines)
+        assertEquals("Already booked · 08:00–12:00 · C2 Two", row.clashDetail)
         assertTrue(row.replaceOffered)
         assertFalse(row.resolved)
         assertFalse(picker.canSave)
@@ -524,7 +541,7 @@ open class ScheduleBookingModelTest {
                     dropped = if (annIn && row.decision == BookingConflictDecision.DROP) listOf(DroppedBookingDay(row.requestId, "OP-1", MONDAY)) else emptyList(),
                 )
             },
-            report = { BookingSaveReport(BookingSaveOutcome.Confirmed) },
+            report = { BookingSaveReport(CONFIRMED) },
         )
         val h = backgroundScope.harness(Source(), saver)
         choose(h, listOf(MONDAY, TUESDAY), listOf(ann)) { h.model.decide(ScheduleBookingModel.requestId(ann.key, MONDAY), BookingConflictDecision.DROP) }
@@ -542,7 +559,7 @@ open class ScheduleBookingModelTest {
                 val people = input.requests.map { it.personId }.distinct().size
                 plan(input, blocks = if (annIn && people > 1) listOf(MultiPersonBookingBlock(ann.key, "Ann Ay", listOf(MONDAY), "Already booked")) else emptyList())
             },
-            report = { BookingSaveReport(BookingSaveOutcome.Confirmed) },
+            report = { BookingSaveReport(CONFIRMED) },
         )
         val h = backgroundScope.harness(Source(), saver)
         h.model.ready()
@@ -603,7 +620,7 @@ open class ScheduleBookingModelTest {
         h.model.confirm()
         advanceUntilIdle()
         assertEquals(1, saver.saved.size)
-        assertTrue(h.model.confirmed.value)
+        assertEquals(CONFIRMED.text, h.model.confirmed.value)
         assertEquals(emptyList<String>(), h.model.ready().selectedDays)
         h.model.confirmationClosed()
         assertEquals(listOf(listOf(MONDAY, TUESDAY)), h.closed)
@@ -611,20 +628,20 @@ open class ScheduleBookingModelTest {
 
     @Test
     fun pendingSyncShowsTheAlertAndItsOkClosesTheScreen() = runTest(UnconfinedTestDispatcher()) {
-        val report = BookingSaveReport(BookingSaveOutcome.PendingSync(null), mapOf("r" to BookingRequestResult.Pending(null)))
+        val report = BookingSaveReport(BookingSaveOutcome.Finished(BookingSaveOutcomeText(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone. Pending sync — the server has not confirmed it yet.", clearsSelection = true, closesScreen = true)), mapOf("r" to BookingRequestResult.Pending(null)))
         val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.confirm()
         advanceUntilIdle()
         assertEquals(ScheduleAlert.Outcome(report), h.model.alert.value)
-        assertFalse(h.model.confirmed.value)
+        assertNull(h.model.confirmed.value)
         h.model.alertDone(closes = true)
         assertEquals(listOf(listOf(MONDAY)), h.closed)
     }
 
     @Test
     fun notSavedKeepsTheChoicesAndItsOkLeavesTheScreenOpen() = runTest(UnconfinedTestDispatcher()) {
-        val report = BookingSaveReport(BookingSaveOutcome.NotSaved("Refused"))
+        val report = BookingSaveReport(BookingSaveOutcome.Finished(BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Refused", clearsSelection = false, closesScreen = false)))
         val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.confirm()
@@ -641,7 +658,7 @@ open class ScheduleBookingModelTest {
 
     @Test
     fun aReplaceWarningFollowsTheOutcome() = runTest(UnconfinedTestDispatcher()) {
-        val report = BookingSaveReport(BookingSaveOutcome.Confirmed, replaceWarning = "This day is on a signed timesheet.")
+        val report = BookingSaveReport(CONFIRMED, replaceWarning = "This day is on a signed timesheet.")
         val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.confirm()
@@ -712,8 +729,8 @@ open class ScheduleBookingModelTest {
         assertEquals(WizardSlot.CUSTOM, after.slot)
         assertEquals("07:00" to "16:00", after.customTimes)
         assertFalse(after.mixed)
-        assertEquals("9", after.perDay)
-        assertEquals("36 hours", after.totalText)
+        assertEquals("9.25", after.perDay)
+        assertEquals("37 hours", after.totalText)
         h.model.confirm()
         advanceUntilIdle()
         val requests = saver.saved.single().requests
@@ -837,7 +854,8 @@ open class ScheduleBookingModelTest {
         assertTrue(after.mixed)
         assertNull(after.perDay)
         assertEquals(WizardSlot.FULL_DAY, after.slot)
-        assertEquals(listOf("18", "16"), after.people.map { it.hours })
+        // `scheduleBookingHoursTotals`: 06:00–16:00 with no break is 10.75 paid hours a day (06:00–07:30 at 1.5).
+        assertEquals(listOf("21.5", "16"), after.people.map { it.hours })
         h.model.confirm()
         advanceUntilIdle()
         val requests = saver.saved.single().requests
@@ -883,6 +901,11 @@ open class ScheduleBookingModelTest {
     }
 
     companion object {
+        /** What the rulebook's `bookingSaveOutcome` words a booking with every request saved. */
+        val CONFIRMED = BookingSaveOutcome.Finished(
+            BookingSaveOutcomeText(BookingSaveOutcomeText.CONFIRMED, "Booking Confirmed", "Operatives have been successfully booked.", clearsSelection = true, closesScreen = true),
+        )
+
         const val ZONE = "Europe/London"
         const val TODAY = "2026-12-14"
         const val MONDAY = "2026-12-14"

@@ -83,7 +83,6 @@ import us.projectplanner.android.ui.booking.ConflictRowUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.booking.TextThenControls
-import us.projectplanner.android.ui.booking.clashDetail
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -185,7 +184,7 @@ fun ScheduleBookingScreen(
         }
     }
     ScheduleAlertHost(alert, onDone = m::alertDone)
-    if (confirmed) BookingConfirmationSheet(onClose = m::confirmationClosed)
+    confirmed?.let { text -> BookingConfirmationSheet(text.title, text.message, onClose = m::confirmationClosed) }
 }
 
 /** The alerts over the screen, one at a time (iOS `.alert`s). */
@@ -225,6 +224,7 @@ internal fun checkDaysOf(ready: ScheduleBookingUi.Ready, rows: List<WizardConfli
     replaceLabel = ready.replaceLabel,
     replaceHelp = ready.replaceHelp,
     replaceChosenText = ready.replaceChosenText,
+    bookedLegend = ready.bookedLegend,
 )
 
 @Composable
@@ -233,10 +233,8 @@ internal fun conflictRowUi(row: WizardConflictRow): ConflictRowUi {
     val detail = if (leave != null) {
         val slot = if (leave.leaveSlot == BookingLeaveConflict.FULL_DAY) stringResource(R.string.leave_gate_full_day) else leave.leaveSlot
         stringResource(R.string.leave_gate_row_detail, leave.label, slot)
-    } else if (row.clashLines.isEmpty()) {
-        stringResource(R.string.booking_save_overlaps_another)
     } else {
-        clashDetail(row.clashLines)
+        row.clashDetail.orEmpty()
     }
     return ConflictRowUi(
         id = row.requestId,
@@ -312,7 +310,7 @@ private fun Header(r: ScheduleBookingUi.Ready) {
             EqualOrStacked(8.dp, Modifier.padding(top = 12.dp).fillMaxWidth()) {
                 Stat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), Modifier)
                 Stat(r.people.size.toString(), stringResource(R.string.schedule_booking_people_label), Modifier)
-                Stat(perDayText(r), stringResource(R.string.schedule_booking_per_day_label), Modifier)
+                Stat(r.perDayText, stringResource(R.string.schedule_booking_per_day_label), Modifier)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("scheduleOperative.steps")) {
@@ -323,13 +321,6 @@ private fun Header(r: ScheduleBookingUi.Ready) {
             }
         }
     }
-}
-
-@Composable
-private fun perDayText(r: ScheduleBookingUi.Ready): String = when {
-    r.selectedDays.isEmpty() -> stringResource(R.string.schedule_booking_dash)
-    r.perDay != null -> r.perDay
-    else -> stringResource(R.string.schedule_booking_mixed)
 }
 
 /**
