@@ -291,6 +291,33 @@ sealed interface BookingSaveOutcome {
         get() = (this as? Finished)?.text?.kind
 }
 
+/**
+ * `bookingSaveOutcome` (1.125.0, P187) for [results], in the order they ran, with the plan's [everyClashingDayDropped]
+ * (false where there is no plan, as for a firm booking): saved, queued (Pending sync, with the timed-out words when the
+ * server did not answer) or refused with its own words. No words: [BookingSaveOutcome.Unworded] when something ran,
+ * else [BookingSaveOutcome.RulesUnavailable]. Used by [BookingSaver] and [SubcontractorBookingSaver]; iOS
+ * `ScheduleBookingSaveOutcome.decide` until it syncs 1.125.0.
+ */
+internal suspend fun bookingSaveOutcomeOf(
+    engine: RulebookEngine,
+    results: Collection<BookingRequestResult>,
+    everyClashingDayDropped: Boolean,
+): BookingSaveOutcome {
+    val inputs = results.map { r ->
+        when (r) {
+            BookingRequestResult.Saved -> BookingSaveResultInput(BookingSaveResultStatus.SAVED)
+            is BookingRequestResult.Pending -> BookingSaveResultInput(BookingSaveResultStatus.QUEUED, r.message)
+            is BookingRequestResult.NotSaved -> BookingSaveResultInput(BookingSaveResultStatus.REFUSED, r.message)
+        }
+    }
+    val text = engine.bookingSaveOutcome(inputs, everyClashingDayDropped)?.value
+        ?: return if (results.isEmpty()) BookingSaveOutcome.RulesUnavailable else BookingSaveOutcome.Unworded
+    // The refusal the rule takes its words from is the first; with none of its own because the rulebook did not
+    // answer, the screen says so rather than a generic "could not be saved".
+    val first = results.filterIsInstance<BookingRequestResult.NotSaved>().firstOrNull()
+    return BookingSaveOutcome.Finished(text, rulesUnavailable = first != null && first.message.isNullOrBlank() && first.rulesUnavailable)
+}
+
 /** What a booking screen asks of [BookingSaver] (a fake in the screens' tests). */
 interface BookingSaving {
     /** `bookingSavePlan` for [input]. Null: no answer. */
@@ -487,27 +514,8 @@ class BookingSaver(
         return BookingSaveReport(outcome(results.values, plan), results, tellBooked(session, input, results, byId), run.warning)
     }
 
-    /**
-     * `bookingSaveOutcome` (1.125.0, P187) for [results], in the order they ran, with the plan's
-     * `everyClashingDayDropped`: saved, queued (Pending sync, with the timed-out words when the server did not answer)
-     * or refused with its own words. No words: [BookingSaveOutcome.Unworded] when something ran, else
-     * [BookingSaveOutcome.RulesUnavailable].
-     */
-    private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome {
-        val inputs = results.map { r ->
-            when (r) {
-                BookingRequestResult.Saved -> BookingSaveResultInput(BookingSaveResultStatus.SAVED)
-                is BookingRequestResult.Pending -> BookingSaveResultInput(BookingSaveResultStatus.QUEUED, r.message)
-                is BookingRequestResult.NotSaved -> BookingSaveResultInput(BookingSaveResultStatus.REFUSED, r.message)
-            }
-        }
-        val text = engine.bookingSaveOutcome(inputs, plan.everyClashingDayDropped)?.value
-            ?: return if (results.isEmpty()) BookingSaveOutcome.RulesUnavailable else BookingSaveOutcome.Unworded
-        // The refusal the rule takes its words from is the first; with none of its own because the rulebook did not
-        // answer, the screen says so rather than a generic "could not be saved".
-        val first = results.filterIsInstance<BookingRequestResult.NotSaved>().firstOrNull()
-        return BookingSaveOutcome.Finished(text, rulesUnavailable = first != null && first.message.isNullOrBlank() && first.rulesUnavailable)
-    }
+    private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =
+        bookingSaveOutcomeOf(engine, results, plan.everyClashingDayDropped)
 
     // MARK: - Build
 
