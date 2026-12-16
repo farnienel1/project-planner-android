@@ -26,6 +26,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.data.offline.BookingReplay
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.BookingSavePlan
@@ -325,6 +326,18 @@ sealed interface BookingSaveOutcome {
     }
 }
 
+/** What a booking screen asks of [BookingSaver] (a fake in the screens' tests). */
+interface BookingSaving {
+    /** `bookingSavePlan` for [input]. Null: no answer. */
+    suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String? = null): BookingSavePlan?
+
+    /** A stored booking as the plan reads it. Null: no answer; a null value: the reader rejects it. */
+    suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>?
+
+    /** Saves [input]. */
+    suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport
+}
+
 /** A save's outcome, each request's own result, and the "You've Been Booked" notices sent after it (null: none). */
 data class BookingSaveReport(
     val outcome: BookingSaveOutcome,
@@ -384,32 +397,41 @@ class BookingSaver(
     private val openOrganizationId: () -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
-) {
+    /**
+     * Told when a create the server had not answered in time is refused afterwards (iOS
+     * `SDKPendingWrites.lateRefusalNotification`, the app-wide "Change not saved" alert: `LATE_REFUSAL_TITLE` /
+     * `LATE_REFUSAL_MESSAGE`). The booking already showed as Pending sync; nothing else is undone here.
+     */
+    private val lateRefusal: () -> Unit = {},
+) : BookingSaving {
     private val json = Json { encodeDefaults = true }
 
     /** `bookingSavePlan` for [input] (the rows, blocks and Book button of "Check these days"). Null: no answer. */
-    suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String? = null): BookingSavePlan? =
+    override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? =
         engine.bookingSavePlan(planInput(input, timeZone, newGroupId))
 
     /**
      * A stored booking as the plan reads it, through its document reader (`parseBookingDocument` /
-     * `parseManagerSiteBookingDocument`) and its day in the organisation zone. Null when the reader rejects it or the
-     * rulebook did not answer.
+     * `parseManagerSiteBookingDocument`) and its day in the organisation zone. Null when the rulebook did not answer
+     * (the screen then says "Couldn't load the rules — try again"); a null value when the reader rejects the document
+     * (it is not a booking the plan can read, so it is left out, as every list leaves it out).
      */
-    suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): BookingSaveExisting? {
+    override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? {
         val docs = listOf(StoredDocument(id, stored))
+        val rejected = Answered<BookingSaveExisting>(null)
         val row = when (collection) {
             BookingCollection.LABOUR -> engine.parseBookings(docs, timeZone)
             BookingCollection.MANAGER_SCHEDULE -> engine.parseManagerSiteBookings(docs, timeZone)
-            else -> return null
-        }?.firstOrNull() ?: return null
-        val dateMs = row.number("dateMs")?.toLong() ?: return null
+            else -> return rejected
+        }?.let { it.firstOrNull() ?: return rejected } ?: return null
+        val dateMs = row.number("dateMs")?.toLong() ?: return rejected
         val dayKey = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(dateMs), timeZone) ?: return null
         val labour = collection == BookingCollection.LABOUR
-        return BookingSaveExisting(
+        val personId = row.text(if (labour) "operativeId" else "userId") ?: return rejected
+        return Answered(BookingSaveExisting(
             id = id,
             collection = collection,
-            personId = row.text(if (labour) "operativeId" else "userId") ?: return null,
+            personId = personId,
             dayKey = dayKey,
             timeSlot = row.text("timeSlot"),
             workStartTime = row.text("workStartTime"),
@@ -421,11 +443,11 @@ class BookingSaver(
             customLocationName = row.text("customLocationName"),
             mayDelete = mayDelete,
             stored = stored,
-        )
+        ))
     }
 
     /** Saves [input] for [session] (see the class comment). */
-    suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+    override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
         val startedAt = now()
         val zone = session.timeZone
         val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
@@ -600,6 +622,8 @@ class BookingSaver(
             uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION,
             wait = (seconds * 1000).toLong(),
+            // A refusal heard after the wait ran out: the app-wide "Change not saved" alert (iOS `lateRefusal`).
+            onSettledAfterTimeout = { error -> if (error != null) lateRefusal() },
         )
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite -> BookingRequestResult.Saved

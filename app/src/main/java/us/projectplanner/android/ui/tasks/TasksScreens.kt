@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.tasks
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,13 +20,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -111,23 +117,42 @@ private fun Capsule(text: String, tone: String, tag: String? = null) {
 /**
  * A task card's status or priority capsule as iOS draws it: a fixed 9 pt (`.font(.system(size: 9, weight: .medium))`,
  * TasksDetailView.swift:936–960) that never grows with the phone's text size, drawn at a font scale of 1 as the tab
- * bar's `BarName`; the priority pill with its 6 pt dot (:951–954). Layout only.
+ * bar's `BarName`; 7 either side and 2 above and below. The status capsule leads with its symbol, a fixed 10 pt, 3 from
+ * the words (`statusCapsule`, :925–948: `circle.dashed` To do, `chart.line.uptrend.xyaxis` In progress,
+ * `checkmark.circle.fill` Completed, here by the rulebook's tone of that status, `taskStatusTone`); the priority pill
+ * its 6 pt dot (:951–954). Layout only.
  */
 @Composable
-private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Boolean = false) {
+private fun CardCapsule(text: String, tone: String, tag: String? = null, dot: Boolean = false, statusSymbol: Boolean = false) {
     val (ink, tint) = toneColour(tone)
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
         Row(
             Modifier.clip(CircleShape).background(tint).padding(horizontal = 7.dp, vertical = 2.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            if (dot) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(ink))
-                Spacer(Modifier.width(3.dp))
-            }
+            if (dot) Box(Modifier.size(6.dp).clip(CircleShape).background(ink))
+            if (statusSymbol) StatusSymbol(tone, ink)
             // No line limit, as iOS (TasksDetailView.swift:940–941, :956–957).
             Text(text, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.textFor(ink))
+        }
+    }
+}
+
+/** The status capsule's symbol (iOS `statusCapsule` icons, TasksDetailView.swift:925–933, :937–939), a fixed 10 pt. */
+@Composable
+private fun StatusSymbol(tone: String, ink: Color) {
+    val size = Modifier.size(10.dp)
+    when (tone) {
+        "green" -> Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ink, modifier = size)
+        "blue" -> Icon(Icons.Rounded.ShowChart, contentDescription = null, tint = ink, modifier = size)
+        // `circle.dashed`: no Material symbol, so a dashed ring.
+        else -> Canvas(size) {
+            val stroke = 1.2.dp.toPx()
+            drawCircle(
+                ink, radius = this.size.minDimension / 2 - stroke, style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.6.dp.toPx(), 1.4.dp.toPx()))),
+            )
         }
     }
 }
@@ -147,16 +172,22 @@ private fun PeopleLine(icon: ImageVector, names: List<String>) {
 internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: () -> Unit) {
     val stripe = if (task.overdue) PPInk.Red else toneColour(task.statusTone).first
     StripeCard(stripe, tag = "$tag.${task.id}", onClick = onOpen) {
-        // iOS `MyTasksRedesignTaskCard` (TasksDetailView.swift:665–733): the title (no line limit, :676–679) with the
-        // status capsule; the job line (no limit, :687–689); the due date on its own line, on the right (:692–703); and
-        // last the priority pill on its own row, on the right (:726–730). Both capsules are a fixed 9 pt (:936–960).
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(task.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            CardCapsule(task.statusLabel, task.statusTone, "$tag.${task.id}.status")
+        // iOS `MyTasksRedesignTaskCard` (TasksDetailView.swift:665–733), rows 8 apart (`VStack(spacing: 8)`, :672, :674):
+        // the title (`.body.weight(.semibold)`, no line limit, :676–679) with the status capsule, top-aligned
+        // (`HStack(alignment: .top, spacing: 8)` around `Spacer(minLength: 0)`, so 16 between them, :675–681); the job
+        // line (no limit, :683–690); the due date on its own line on the right, after a calendar symbol (:692–703); the
+        // checklist line (:711, :805–836); the progress bar once an item is ticked (:713–724); and last the priority
+        // pill on its own row, on the right (:726–730). Both capsules are a fixed 9 pt (:936–960).
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                task.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+                fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(16.dp))
+            CardCapsule(task.statusLabel, task.statusTone, "$tag.${task.id}.status", statusSymbol = true)
         }
         if (showJob) task.jobLine?.let { line ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 Icon(if (task.jobIsSmallWorks) Icons.Rounded.Construction else Icons.Rounded.Folder, contentDescription = null, tint = PPInk.Ink3, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -165,20 +196,43 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         if (!showJob) task.details?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
         PeopleLine(Icons.Rounded.Badge, task.managers)
         PeopleLine(Icons.Rounded.Person, task.operatives)
-        Text(
-            task.dueLabel,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            color = PPInk.textFor(toneColour(task.dueTone).first),
-            textAlign = TextAlign.End,
-            modifier = Modifier.padding(top = 8.dp).fillMaxWidth().testTag("$tag.${task.id}.due"),
-        )
-        Text(
-            if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
-            style = MaterialTheme.typography.bodySmall,
-            color = PPInk.Ink2,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+        // iOS due line (:692–703): `HStack { Spacer(); HStack(spacing: 5) { calendar; due } }`, the symbol a fixed 12 pt
+        // and the words `.footnote` (13 pt), medium when overdue (`dueWeight`, :911–913), both in the due colour.
+        val dueColour = toneColour(task.dueTone).first
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = dueColour, modifier = Modifier.size(12.dp))
+            Text(
+                task.dueLabel,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+                fontWeight = if (task.dueTone == "red") FontWeight.Medium else FontWeight.Normal,
+                color = PPInk.textFor(dueColour),
+                textAlign = TextAlign.End,
+                modifier = Modifier.testTag("$tag.${task.id}.due"),
+            )
+        }
+        // iOS `checklistRow` (:791–822): `HStack(spacing: 5)` of the `checklist` symbol (a fixed 12 pt) and the count at a
+        // fixed 11 pt (`.system(size: 11)`), in the muted grey. Here the symbol is Slate and the words Ink2, the
+        // nearest tokens that read at 4.5:1 (known issue #23). iOS's Start / Complete / Reopen button on the right
+        // needs task writes, which Android does not have yet (owner question in the PR).
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Checklist, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(12.dp))
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+                Text(
+                    if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
+                    fontSize = 11.sp, lineHeight = 13.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${task.id}.checklist"),
+                )
+            }
+        }
+        // iOS progress bar (:713–724): once an item is ticked, a 4 pt capsule in the border colour with the ticked share
+        // in blue, red when overdue (`progressBarFill`, :886–890). The share is the rulebook's done of total
+        // (`taskCompleteStep`), drawn only.
+        if (task.checklistTotal > 0 && task.checklistDone > 0) {
+            val share = (task.checklistDone.toFloat() / task.checklistTotal).coerceIn(0f, 1f)
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(PPInk.Line).testTag("$tag.${task.id}.progress")) {
+                Box(Modifier.fillMaxWidth(share).height(4.dp).clip(CircleShape).background(if (task.overdue) PPInk.Red else PPInk.Blue))
+            }
+        }
         Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             CardCapsule(task.priorityLabel, task.priorityTone, dot = true)
         }
@@ -330,6 +384,7 @@ internal fun JobTasksContent(
     var showingFilters by rememberSaveable { mutableStateOf(false) }
     ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
+        systemBar = true,
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
         onBack = onBack,
@@ -423,6 +478,9 @@ internal fun TaskDetailContent(
 ) {
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
+        systemBar = true,
+        // iOS's bar says "Task" (ProjectDetailView.swift:6663); the task's own title is the first line, whole.
+        systemBarTitle = stringResource(R.string.task_title),
         title = ready?.card?.title ?: stringResource(R.string.task_title),
         tag = "task",
         onBack = onBack,
@@ -433,7 +491,8 @@ internal fun TaskDetailContent(
                 Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
                 ready.card.jobLine?.let { line ->
                     // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6797): the job line has no line limit.
-                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
+                    // Off the navy (iOS has the system bar here): blue words on the blue tint, as iOS (:6791–6795).
+                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.BlueText, modifier = Modifier.clip(CircleShape).background(PPInk.BlueTint).padding(horizontal = 9.dp, vertical = 3.dp))
                 }
             }
         },

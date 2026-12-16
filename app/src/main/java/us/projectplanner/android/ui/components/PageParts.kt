@@ -41,24 +41,33 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +76,8 @@ import us.projectplanner.android.ui.filereport.FileReportMenuState
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
@@ -94,8 +105,14 @@ object PPInk {
      */
     val Ink3: Color get() = ppDynamic(PPInkLight.Ink3, Color(0xFF7E8CA5))
     val Line: Color get() = ppDynamic(PPInkLight.Line, Color(0xFF24314B))
-    val Page: Color get() = ppDynamic(Color(0xFFF2F4F8), Color(0xFF0B1220))
-    val Card: Color get() = ppDynamic(Color.White, Color(0xFF131C2E))
+    /**
+     * The page and the card. Dark mode is iOS `PPColor.page` / `PPColor.card` (`PPTheme.swift`: the system's
+     * `systemGroupedBackground`, black, and `secondarySystemGroupedBackground`, #1C1C1E; 1.23:1 between them), so a card
+     * stands out from the page as much as on the iPhone (owner ruling 16 Dec, match the iPhone; was iOS
+     * `WorksDashboardPalette`'s #0B1220 / #131C2E, 1.10:1, known issue #141 item 5).
+     */
+    val Page: Color get() = ppDynamic(Color(0xFFF2F4F8), Color.Black)
+    val Card: Color get() = ppDynamic(Color.White, Color(0xFF1C1C1E))
     val Green: Color get() = ppDynamic(Color(0xFF0EA97C), Color(0xFF3BCB98))
     val GreenTint: Color get() = ppDynamic(Color(0xFFE1F7EF), Color(0xFF11322A))
     val Amber: Color get() = ppDynamic(Color(0xFFC98400), Color(0xFFF5B93A))
@@ -132,6 +149,26 @@ object PPInk {
 
     /** #6A3FD0 light: 5.4:1 on the worst tint, 5.9 page ([Violet] 4.47 on its own tint). Dark: [Violet]'s own, 5.0+. */
     val VioletText: Color get() = ppDynamic(Color(0xFF6A3FD0), Color(0xFFA78BFF))
+
+    /**
+     * [PPSystem.Indigo] as small text (the "REV N" badge). #4B49C8 light: 5.0:1 on the worst tint and on indigo's own
+     * 14–16 % capsule ([PPSystem.Indigo] #5856D6 4.1). #9796F2 dark: 5.1:1 on the worst tint (#5E5CE6 2.7).
+     */
+    val IndigoText: Color get() = ppDynamic(Color(0xFF4B49C8), Color(0xFF9796F2))
+
+    /** [IndigoText] on the navy header, which is the same in both modes: dark mode's value, 5.1:1 on indigo's 14 % there. */
+    val IndigoTextOnNavy: Color = Color(0xFF9796F2)
+
+    /**
+     * "REV N" on a white card (owner ruling 16 Dec: REV figures in the iPhone's indigo; #214 owner question 7). Light mode
+     * is iOS's own `.systemIndigo` #5856D6: 4.6:1 on its 14 % capsule over a white card (4.3 over the page, so the page
+     * keeps [IndigoText]). Dark mode keeps [IndigoText] #9796F2: iOS's #5E5CE6 is 3.0:1 there, under the 4.5:1 rule for
+     * small text (known issue #23, `InkContrastTest`).
+     */
+    val IndigoTextOnCard: Color get() = ppDynamic(Color(0xFF5856D6), Color(0xFF9796F2))
+
+    /** iOS `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark): the works pages' own page colour. */
+    val WorksCanvas: Color get() = ppDynamic(Color(0xFFF7F8FA), Color(0xFF12141A))
 
     // Fills under white text (known issue #23). A solid status fill with white words on it (a pill, a badge, a selected
     // chip, a filled button) needs the words at 4.5:1 too. Several base tones are too light for that (white on [Green]
@@ -177,6 +214,8 @@ object PPInk {
             !dark && tone in LightReds -> RedText
             !dark && tone in LightViolets -> VioletText
             !dark && tone in LightBlues -> BlueText
+            !dark && tone == LightIndigo -> IndigoText
+            dark && tone == DarkIndigo -> IndigoText
             !dark && tone == LightSlate -> Ink2
             dark && tone in DarkBlues -> BlueText
             dark && tone in DarkGreens -> GreenText
@@ -196,6 +235,8 @@ object PPInk {
     internal val LightViolets = setOf(Color(0xFF7C4DDB), Color(0xFF7A5BF0), Color(0xFFAF52DE), Color(0xFF6D5AE6), Color(0xFF7C3AED))
     internal val LightBlues = setOf(Color(0xFF2563C9), Color(0xFF2457D6), Color(0xFF007AFF), Color(0xFF2F6BFF))
     internal val LightSlate = Color(0xFF64748B)
+    internal val LightIndigo = Color(0xFF5856D6)
+    internal val DarkIndigo = Color(0xFF5E5CE6)
     internal val DarkBlues = setOf(Color(0xFF4C8BE6), Color(0xFF0A84FF), Color(0xFF5A8BFF))
     internal val DarkGreens = setOf(Color(0xFF15A34A))
     internal val DarkPurples = setOf(Color(0xFFBF5AF2), Color(0xFF9585F5))
@@ -247,20 +288,57 @@ fun PPPage(
     contentSheet: Boolean = false,
     /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
     refresh: PageRefresh? = null,
+    /**
+     * The iOS twin has only `.ppNavyNavigationBar()` (flat navy, `PPNavyPageComponents.swift:16–21`) and no
+     * `ppNavyHeader()`: the header is plain navy with no grid or glow ([ppNavyPlainBar]). The pages that set it are
+     * listed in known issue #140.
+     */
+    plainBar: Boolean = false,
+    /**
+     * The iOS twin has no navy at all: only `.navigationTitle` with `.navigationBarTitleDisplayMode(.inline)`, so iOS
+     * draws the system's own bar ([PPSystemBar]): the page colour, the title small and centred in `.label`, the back
+     * chevron in the app's tint. Owner ruling 16 Dec (match the iPhone; #217 owner question 6). The pages that set it
+     * are listed in known issue #140 item 6.
+     */
+    systemBar: Boolean = false,
+    /**
+     * With [systemBar]: iOS's fixed word in the bar ("Task", "Personal site audit", "Expense"). The bar shows it and
+     * [title] becomes the first line of the content, whole (tags `$tag.barTitle` and `$tag.title`). Null: the bar shows
+     * [title].
+     */
+    systemBarTitle: String? = null,
+    /** With [systemBar]: the page's colour when the iOS twin sets its own (the job location's works canvas); null: [PPInk.Page]. */
+    systemBarPage: Color? = null,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, body = body)
+        }
+        return
+    }
+    if (systemBar) {
+        // The bar is pale in light mode: dark status bar icons while the page shows (kept here, outside the list, so
+        // scrolling the bar away does not turn them white over the pale page).
+        DarkStatusBarIconsWhile(true)
+        val page = systemBarPage ?: PPInk.Page
+        LazyColumn(Modifier.fillMaxSize().background(page).testTag("$tag.page")) {
+            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, page) }
+            body()
+            item { Spacer(Modifier.height(32.dp)) }
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
             // One column: an item's root children would otherwise be laid over each other.
-            Column(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
+            // (flat navy where the iOS twin has only the navy bar).
+            val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
+            Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+                    // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                         if (onBack != null && glassBack) {
                             OnNavyCircleButton(36.dp, "$tag.back", onBack)
                         } else if (onBack != null) {
@@ -282,6 +360,80 @@ fun PPPage(
         }
         body()
         item { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+/**
+ * True while drawing on the navy header (the default), false under [PPSystemBar], where iOS has no navy: the header
+ * parts that pick their colours by it ([HeaderChip], the site pages' `Eyebrow`) draw for the page colour instead.
+ */
+val LocalOnNavy = staticCompositionLocalOf { true }
+
+/**
+ * The system's navigation bar, for a page whose iOS twin has no navy ([PPPage] `systemBar`): on the page colour
+ * (`systemGroupedBackground`), the back chevron in the app's tint ([PPColor.Tint], iOS `.tint`, ContentView.swift:386),
+ * the title inline (iOS `.inline`: 17 semibold at every text size, `.label`, one line then "…", centred). The [subtitle] and [header]
+ * follow under the bar on the page, in the page's own colours ([LocalOnNavy] false), as iOS shows them in its content.
+ */
+@Composable
+private fun PPSystemBar(
+    title: String,
+    tag: String,
+    onBack: (() -> Unit)?,
+    subtitle: String?,
+    actions: @Composable RowScope.() -> Unit,
+    header: @Composable ColumnScope.() -> Unit,
+    barTitle: String?,
+    page: Color,
+) {
+    Column(Modifier.fillMaxWidth().background(page).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 8.dp).testTag("$tag.systemBar")) {
+        // UIKit's inline bar title is a fixed 17 pt: it does not grow with Dynamic Type (iOS shows the large-content
+        // viewer instead), so this one never grows with the phone's text size.
+        val titleSize = with(LocalDensity.current) { 17.dp.toSp() }
+        val minHeight = with(LocalDensity.current) { 44.dp.roundToPx() }
+        // The back chevron at the start, the actions at the end, the title centred in what is left between them (as
+        // much room either side as the wider of the two, as UIKit centres it), so nothing overlaps the title.
+        Layout(
+            content = {
+                Box {
+                    if (onBack != null) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = PPColor.Tint, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CompositionLocalProvider(LocalOnNavy provides false) { actions() }
+                }
+                Text(
+                    barTitle ?: title, fontSize = titleSize, fontWeight = FontWeight.SemiBold, color = PPSystem.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, modifier = Modifier.testTag(if (barTitle != null) "$tag.barTitle" else "$tag.title"),
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val back = measurables[0].measure(loose)
+            val end = measurables[1].measure(loose)
+            val side = maxOf(back.width, end.width)
+            val width = constraints.maxWidth
+            val label = measurables[2].measure(Constraints(maxWidth = (width - 2 * side).coerceAtLeast(0)))
+            val height = maxOf(minHeight, back.height, end.height, label.height)
+            layout(width, height) {
+                back.placeRelative(0, (height - back.height) / 2)
+                end.placeRelative(width - end.width, (height - end.height) / 2)
+                label.placeRelative((width - label.width) / 2, (height - label.height) / 2)
+            }
+        }
+        // iOS keeps a fixed word in its bar on some pages ("Task", "Personal site audit", "Expense"): the page's own
+        // title is then the first line of the content, whole, with no line limit.
+        if (barTitle != null) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 8.dp).testTag("$tag.title"))
+        }
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
+        CompositionLocalProvider(LocalOnNavy provides false) { header() }
     }
 }
 
@@ -315,16 +467,18 @@ private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
  */
 @Composable
 private fun PPContentSheetTop(tag: String) {
-    val navy = PPColor.Navy
     val page = PPInk.Page
     Box(
+        // The navy around the corners is the header's backdrop, drawn [CONTENT_SHEET_CORNER_OVERHANG] below the header.
         Modifier.fillMaxWidth().height(6.dp).testTag("$tag.contentSheet").drawBehind {
             val radius = 28.dp.toPx()
-            drawRect(navy, size = Size(size.width, radius))
             drawRoundRect(page, size = Size(size.width, radius * 2), cornerRadius = CornerRadius(radius))
         },
     )
 }
+
+/** How far the sheet's rounded corners (radius 28) reach below its 6 tall top: the header's navy shows there. */
+private val CONTENT_SHEET_CORNER_OVERHANG = 22.dp
 
 /**
  * iOS `PPSignOutButtonStyle` (Settings, the More sheet): full width, at least 52 tall, the card colour with the card
@@ -392,12 +546,15 @@ fun GroupTitle(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
 }
 
-/** A white rounded card on the page (iOS grouped card, radius 16). */
+/**
+ * A rounded card on the page: iOS `PPGroupedCard` (`PPDesign/PPMenuComponents.swift:22`), the card colour with
+ * `PPMetrics.cardRadius` (22) and no outline, in both modes. A caller passes [radius] where its iOS twin's card differs.
+ */
 @Composable
-fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 22.dp, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(radius)
     Column(
-        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         content = content,
@@ -424,13 +581,44 @@ fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null
     }
 }
 
-/** A tinted rounded icon square (iOS `PPIconTile`). */
+/**
+ * A tinted rounded icon square: a pale tint with a coloured glyph. Only where the iOS twin draws a tint too (iOS
+ * `ManageUserAccountActionButton`, the leave report's row); iOS `PPIconTile` is the [PPFamily] overload below.
+ */
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f))
     }
 }
+
+/**
+ * iOS `PPIconTile` (`PPDesign/PPIconTile.swift:22–31`): a rounded square (radius 29 % of the side) filled with the
+ * [family]'s top-to-bottom gradient, a white glyph and a 0.5 hairline of white at 22 %. [size] defaults to the tinted
+ * tile's 34 so a screen's layout is unchanged; menu rows pass iOS `PPMetrics.menuIcon` (31). The white glyph is an icon
+ * (3:1 target), never words.
+ */
+@Composable
+fun IconTile(icon: ImageVector, family: PPFamily, size: Dp = 34.dp) {
+    GradientIconTile(icon, family.gradient, size, family.name)
+}
+
+/** The tile behind [IconTile]'s family overload, for any top-to-bottom [brush] ([familyName] marks it for tests). */
+@Composable
+fun GradientIconTile(icon: ImageVector, brush: Brush, size: Dp = 31.dp, familyName: String? = null) {
+    val shape = RoundedCornerShape(size * 0.29f)
+    Box(
+        Modifier.size(size).clip(shape).background(brush).border(0.5.dp, Color.White.copy(alpha = 0.22f), shape)
+            .then(if (familyName != null) Modifier.semantics { ppTileFamily = familyName } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** Marks a [GradientIconTile] with its [PPFamily]'s name. For tests. */
+val PPTileFamilyKey = SemanticsPropertyKey<String>("PPTileFamily")
+var SemanticsPropertyReceiver.ppTileFamily by PPTileFamilyKey
 
 /**
  * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPDesign/PPMenuComponents.swift:
@@ -445,24 +633,34 @@ fun MenuRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     detail: String? = null,
+    /**
+     * iOS `PPMenuRowLabel`'s family: the gradient tile. Null draws the tinted tile ([tint] on [tile]) where iOS has no
+     * family tile. No default, so every row says which it copies.
+     */
+    family: PPFamily?,
     tint: Color = PPColor.Brand,
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
 ) {
+    // iOS `HStack(spacing: 13)` (PPMenuComponents.swift:72), 14 either side and no padding above or below (:103), at least
+    // 54 high, 64 with a subtitle (`frame(minHeight:)`, :104). The stack's 13 sits on both sides of its
+    // `Spacer(minLength: 8)` (:87) too, so the words keep 13 + 8 + 13 from the detail or the chevron. The chevron is iOS's
+    // (`chevron.right`, footnote semibold, :98–102).
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = if (subtitle == null) 54.dp else 64.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
+            .padding(horizontal = 14.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        IconTile(icon, tint, tile)
-        Spacer(Modifier.width(12.dp))
+        if (family != null) IconTile(icon, family, size = 31.dp) else IconTile(icon, tint, tile)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
+        Spacer(Modifier.width(8.dp))
         // iOS `PPMenuRow` detail: one line (`lineLimit(1)`, PPMenuComponents.swift:89–93).
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).testTag("$tag.detail")) }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
+        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.detail")) }
+        IosRowChevron()
     }
 }
 
@@ -571,19 +769,25 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
 }
 
 /**
- * A filter chip on the navy header (selected = a white capsule with dark text, in both modes). [maxLines] 1 where the
+ * A filter chip on the navy header (selected = a white capsule with dark text, in both modes); off the navy
+ * ([LocalOnNavy] false) a page chip. [maxLines] 1 where the
  * iOS twin is one line with "…" (the warnings sort chips); no limit otherwise.
  */
 @Composable
 fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPColor.Brand, maxLines: Int = Int.MAX_VALUE, onClick: () -> Unit) {
+    // Off the navy ([PPSystemBar]): iOS's page chip, the card colour with a separator edge, the chosen one brand blue
+    // with white words (the warnings filter chips' look).
+    val onNavy = LocalOnNavy.current
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         maxLines = maxLines,
         overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
-        color = if (selected) PPInkLight.Ink else Color.White,
-        modifier = Modifier.clip(CircleShape).background(if (selected) Color.White else PPColor.OnNavyFill)
+        color = if (onNavy) { if (selected) PPInkLight.Ink else Color.White } else { if (selected) Color.White else PPInk.Ink },
+        modifier = Modifier.clip(CircleShape)
+            .background(if (onNavy) { if (selected) Color.White else PPColor.OnNavyFill } else { if (selected) PPInk.BrandFill else PPInk.Card })
+            .then(if (!onNavy && !selected) Modifier.border(0.5.dp, PPSystem.Separator, CircleShape) else Modifier)
             .clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 15.dp, vertical = 9.dp).testTag(tag),
     )
 }

@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -81,6 +82,7 @@ import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.theme.PPFamily
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -234,7 +236,7 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
 @Composable
 private fun RosterEmpty(title: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Groups, Color.White, PeopleColors.People.last(), size = 52.dp)
+        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
         Spacer(Modifier.height(14.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
     }
@@ -249,7 +251,15 @@ internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 4
 
 /** A small tinted capsule (iOS `ManagerStatusPill`). */
 @Composable
-internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, background: Color = colour.copy(alpha = 0.14f), maxLines: Int = 1) {
+internal fun Pill(
+    text: String,
+    colour: Color,
+    modifier: Modifier = Modifier,
+    background: Color = colour.copy(alpha = 0.14f),
+    maxLines: Int = 1,
+    vertical: Dp = 3.dp,
+    shape: Shape = RoundedCornerShape(8.dp),
+) {
     // iOS `ManagerStatusPill` (ManagersView.swift:306–319) is one line (`lineLimit(1)`, :314) and truncates. The badges,
     // profile chips and expiry pill that reuse it have no line limit on iOS and pass [maxLines] = Int.MAX_VALUE.
     Text(
@@ -259,7 +269,7 @@ internal fun Pill(text: String, colour: Color, modifier: Modifier = Modifier, ba
         color = PPInk.textFor(colour),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = modifier.clip(shape).background(background).padding(horizontal = 8.dp, vertical = vertical),
     )
 }
 
@@ -385,7 +395,7 @@ internal fun ManageUsersContent(
                         val role = roleTitle(value.tab).lowercase()
                         PPCard(tag = "$tag.empty") {
                             Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Groups, Color.White, PeopleColors.People.last(), size = 52.dp)
+                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
                                 Spacer(Modifier.height(14.dp))
                                 Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
@@ -467,7 +477,7 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
 @Composable
 private fun AccessDenied(tag: String) {
     Column(Modifier.fillMaxWidth().padding(20.dp).padding(top = 60.dp).testTag("$tag.accessDenied"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Lock, Color.White, PeopleColors.System.last(), size = 52.dp)
+        IconTile(Icons.Rounded.Lock, PPFamily.System, size = 52.dp)
         Spacer(Modifier.height(18.dp))
         Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
         Spacer(Modifier.height(8.dp))
@@ -586,7 +596,7 @@ fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: Pers
 @Composable
 internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCertificate: (String) -> Unit = {}) {
     val tag = "userProfile"
-    PPPage(title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { value ->
             when (value) {
                 PersonUi.NotFound -> item {
@@ -626,10 +636,11 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                 if (segment !in this) add(segment)
             }
             // iOS draws the chips in one `HStack` (UserProfileSummaryView.swift:150–159) at a fixed 11 pt that does not grow
-            // with the phone's text size (`.system(size: 11)`, :153), with no line limit.
+            // with the phone's text size (`.system(size: 11)`, :153), with no line limit, each 8 either side and 4 above
+            // and below (:154–155) on a `Capsule` (:156).
             IosFixedTextSize {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("$tag.chips")) {
-                    chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE) }
+                    chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE, vertical = 4.dp, shape = CircleShape) }
                 }
             }
         }

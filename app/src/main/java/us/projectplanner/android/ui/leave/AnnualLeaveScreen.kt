@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import us.projectplanner.android.ui.components.IosRowChevron
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
@@ -51,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DecimalFormat
@@ -79,7 +82,10 @@ import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
+import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
@@ -293,7 +299,7 @@ private fun DayTooltipSheet(tooltip: DayTooltip, onClose: () -> Unit) {
 @Composable
 private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
+        Modifier.fillMaxWidth().ppNavyHeader().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
     ) {
         Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.title"))
         val ready = ui as? LeaveUi.Ready ?: return@Column
@@ -386,15 +392,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                     .padding(14.dp).testTag("leave.person.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // iOS `teamPersonRow` (HolidayView.swift:1096–1099): the initials in a fixed 38 pt circle, no line limit and
-                // no scale factor, so at the largest text they end in "…" as on the iPhone.
-                Box(Modifier.size(38.dp).clip(CircleShape).background(PPColor.Navy), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
+                // iOS `teamPersonRow` (HolidayView.swift:1095–1100): `HStack(spacing: 11)`; the initials in
+                // `.subheadline` bold (15 pt), white, in a fixed 38 pt circle of `PPFamily.people.gradient`, no line limit
+                // and no scale factor, so at the largest text they end in "…" as on the iPhone. iOS's rounded design
+                // (SF Rounded) has no Android font with letters here (Nunito is bundled for digits only).
+                Box(Modifier.size(38.dp).clip(CircleShape).background(PPFamily.People.gradient), contentAlignment = Alignment.Center) {
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
                 }
-                Spacer(Modifier.width(12.dp))
-                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): no line limit.
-                Text(person.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
+                Spacer(Modifier.width(11.dp))
+                // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): `.body.weight(.semibold)` (17 pt), no line
+                // limit. iOS's trade line under it (:1105–1107) needs a rulebook answer: owner question in this PR.
+                Text(person.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
+                // iOS `HStack(spacing: 11)` puts the stack's 11 on each side of its `Spacer(minLength: 0)`, so at least 22
+                // between the name and the chevron (HolidayView.swift:1095, :1109). The chevron is iOS's `chevron.right`
+                // in `.footnote.weight(.semibold)`, `AnnualLeavePalette.ink3` (:1129–1131): [IosRowChevron], drawn in
+                // [PPInk.Ink3], the same colour as [LeavePalette.Ink3] in both modes.
+                Spacer(Modifier.width(22.dp))
+                Box(Modifier.testTag("leave.person.${person.id}.chevron")) { IosRowChevron() }
             }
         }
     }
@@ -525,7 +539,7 @@ private fun BalanceTile(value: String, label: String, tag: String, modifier: Mod
 @Composable
 private fun TeamHero(ui: LeaveUi.Ready) {
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(PPColor.Navy).padding(18.dp).testTag("leave.teamHero"),
+        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).ppNavyBackdrop().padding(18.dp).testTag("leave.teamHero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -535,7 +549,7 @@ private fun TeamHero(ui: LeaveUi.Ready) {
         )
         Column {
             Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
-            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -553,7 +567,7 @@ private fun HeroStat(value: String, label: String, modifier: Modifier) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
-            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption,
+            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnGlowSecondary,
             modifier = Modifier.testTag("leave.teamHero.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
         )
     }
@@ -578,7 +592,10 @@ private fun TeamCalendar(ui: LeaveUi.Ready, selectedDay: String?, onDay: (String
     val cells: List<TeamDayCell?> = List(ui.teamLeadingBlanks) { null } + ui.teamDays
     Row(Modifier.fillMaxWidth()) {
         // iOS team weekday names (HolidayView.swift:907–910): no line limit, no scale.
-        weekdays.forEach { Text(it, Modifier.weight(1f).testTag("leave.teamWeekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black, color = LeavePalette.Ink2) }
+        // `.caption2.weight(.heavy)` (11 pt, heavy = ExtraBold). iOS draws them in `AnnualLeavePalette.ink3`; small text in
+        // Ink3 is under 4.5:1 in light mode (known issue #23, `check-no-faint-small-text.sh`), so they stay Ink2 here
+        // (owner question in the "match the iPhone" PR after #191).
+        weekdays.forEach { Text(it, Modifier.weight(1f).testTag("leave.teamWeekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp), fontWeight = FontWeight.ExtraBold, color = LeavePalette.Ink2) }
     }
     cells.chunked(7).forEach { week ->
         // iOS `AnnualLeaveDayFace` (AnnualLeaveDashboardUI.swift:282): at least 44 tall (`frame(minHeight: 44)`), growing
@@ -694,6 +711,9 @@ internal fun Legend() {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
+        // iOS `halfItem("Half day")` (AnnualLeaveDashboardUI.swift:233–246): the half day's green fading to its tint, top
+        // left to bottom right; the green is the cells' own [LeavePalette.ApprovedHalfFill], so the key matches the days.
+        LegendItem(Brush.linearGradient(listOf(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint)), stringResource(R.string.leave_legend_half_day), tag = "leave.legend.halfDay")
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))
         LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))
@@ -701,8 +721,11 @@ internal fun Legend() {
 }
 
 @Composable
-private fun LegendItem(fill: Color, label: String, border: Color? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun LegendItem(fill: Color, label: String, border: Color? = null) = LegendItem(SolidColor(fill), label, border)
+
+@Composable
+private fun LegendItem(fill: Brush, label: String, border: Color? = null, tag: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = if (tag != null) Modifier.testTag(tag) else Modifier) {
         Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(fill).then(if (border != null) Modifier.border(1.5.dp, border, RoundedCornerShape(4.dp)) else Modifier))
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2)
@@ -738,28 +761,41 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
     else when (cell.kind) {
         "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.ApprovedFill, LeavePalette.ApprovedFill)), Color.White, null)
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
-        "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.ApprovedHalfFill, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
-        "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to LeavePalette.Card), LeavePalette.Amber, LeavePalette.Amber)
+        // iOS `AnnualLeaveDayFace` `.approvedHalf` (AnnualLeaveDashboardUI.swift:308–318): a hard diagonal split at 0.5,
+        // top left to bottom right ([leaveHalfDayBrush]).
+        "approvedHalf" -> Triple(leaveHalfDayBrush(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint), LeavePalette.Ink, null)
+        // iOS draws a pending half day as any pending day (`faceVisual`: `.pendingFull, .pendingHalf` → `.pending`,
+        // HolidayView.swift:1708): the amber tint, all over, with the amber edge.
+        "pendingHalf" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
         // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
         else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
     }
-    val holidayLabel = cell.bankHoliday?.let { stringResource(R.string.leave_bank_holiday_day, it) }
-    val selectedLabel = if (cell.isSelected) stringResource(R.string.leave_book_selected) else null
-    // A picked day reads as iOS `dayAccessibilityLabel`: "14 December 2026, selected, Full day".
-    val selectedSpoken = cell.spokenDate?.takeIf { cell.isSelected }?.let { spoken ->
-        val slot = when (cell.selectedSlot) {
-            HolidayTimeSlot.AM -> stringResource(R.string.leave_book_slot_am)
-            HolidayTimeSlot.PM -> stringResource(R.string.leave_book_slot_pm)
-            else -> stringResource(R.string.leave_book_slot_full_day)
+    // TalkBack reads every day as iOS `dayAccessibilityLabel` (HolidayView.swift:1713-1733), in its order: a picked day,
+    // then the day's block reason (a bank holiday by its name before a weekend, as [AnnualLeaveViewModel.tap]), then the
+    // `leaveDayKind` answer. The date is the rulebook's words (`englishDayKeyText`); without them, the day key.
+    val spoken = cell.spokenDate ?: cell.dayKey
+    val slot = when (cell.selectedSlot) {
+        HolidayTimeSlot.AM -> stringResource(R.string.leave_book_slot_am)
+        HolidayTimeSlot.PM -> stringResource(R.string.leave_book_slot_pm)
+        else -> stringResource(R.string.leave_book_slot_full_day)
+    }
+    val dayLabel = when {
+        cell.isSelected -> stringResource(R.string.leave_book_selected_day, spoken, slot)
+        cell.bankHoliday != null -> stringResource(R.string.leave_day_bank_holiday, spoken, cell.bankHoliday)
+        cell.isWeekend -> stringResource(R.string.leave_day_weekend, spoken)
+        else -> when (cell.kind) {
+            "approvedFull" -> stringResource(R.string.leave_day_approved_full, spoken)
+            "approvedHalf" -> stringResource(R.string.leave_day_approved_half, spoken)
+            "pendingFull", "pendingHalf" -> stringResource(R.string.leave_day_pending, spoken)
+            else -> spoken
         }
-        stringResource(R.string.leave_book_selected_day, spoken, slot)
     }
     Box(
         Modifier.fillMaxSize().clip(shape).background(fill)
             .then(if (onDay != null) Modifier.clickable(role = Role.Button) { onDay(cell) } else Modifier)
             .then(if (border != null) Modifier.border(1.5.dp, border, shape) else if (cell.isToday) Modifier.border(2.dp, LeavePalette.Ring, shape) else Modifier)
-            .semantics { contentDescription = selectedSpoken ?: listOfNotNull(cell.dayKey, cell.kind, holidayLabel, selectedLabel).joinToString(" ") }
+            .semantics { contentDescription = dayLabel }
             .testTag("$tag.day.${cell.dayKey}"),
         contentAlignment = Alignment.Center,
     ) {
@@ -769,6 +805,13 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
         }
     }
 }
+
+/**
+ * iOS's half-day face: `LinearGradient(stops: [top at 0.5, bottom at 0.5], startPoint: .topLeading, endPoint:
+ * .bottomTrailing)`, a hard split along the diagonal from the top left corner to the bottom right corner of the cell.
+ */
+internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
+    Brush.linearGradient(0.5f to top, 0.5f to bottom, start = Offset.Zero, end = Offset.Infinite)
 
 private val dayCount = DecimalFormat("0.#")
 

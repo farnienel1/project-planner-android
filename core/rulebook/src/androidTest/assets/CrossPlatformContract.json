@@ -32036,6 +32036,7 @@
         ],
         "skipSame": [],
         "droppedDays": [],
+        "everyClashingDayDropped": false,
         "replace": [],
         "bookedBy": "Sam Lee",
         "bookingGroupId": null
@@ -32128,6 +32129,7 @@
             "dayKey": "2026-12-14"
           }
         ],
+        "everyClashingDayDropped": false,
         "replace": [],
         "bookedBy": "sam@x.test",
         "bookingGroupId": null
@@ -32211,6 +32213,7 @@
         ],
         "skipSame": [],
         "droppedDays": [],
+        "everyClashingDayDropped": false,
         "replace": [
           {
             "requestId": "r1",
@@ -32294,6 +32297,7 @@
           "r1"
         ],
         "droppedDays": [],
+        "everyClashingDayDropped": false,
         "replace": [],
         "bookedBy": "Unknown User",
         "bookingGroupId": null
@@ -32369,6 +32373,7 @@
         ],
         "skipSame": [],
         "droppedDays": [],
+        "everyClashingDayDropped": false,
         "replace": [],
         "bookedBy": "Unknown User",
         "bookingGroupId": null
@@ -32427,6 +32432,7 @@
         ],
         "skipSame": [],
         "droppedDays": [],
+        "everyClashingDayDropped": false,
         "replace": [],
         "bookedBy": "Unknown User",
         "bookingGroupId": "NEW-G"
@@ -32511,6 +32517,7 @@
         ],
         "skipSame": [],
         "droppedDays": [],
+        "everyClashingDayDropped": false,
         "replace": [],
         "bookedBy": "Unknown User",
         "bookingGroupId": null
@@ -33577,6 +33584,1223 @@
       "expected": {
         "title": "Station Rd",
         "subtitle": "07:30 · C123 · Jo Smith"
+      }
+    },
+    {
+      "function": "bookingSavePlan",
+      "name": "same times, double overtime: asks, never skipped; notes carried",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1",
+            "otMultiplierOverride": 2,
+            "notes": "Nights"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-1",
+            "collection": "bookings",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "decisions": {
+          "r1": "confirm"
+        }
+      },
+      "expected": {
+        "canBook": true,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-1"
+            ],
+            "leave": [],
+            "replaceOffered": false,
+            "replaceRefs": [],
+            "decision": "confirm",
+            "resolved": true
+          }
+        ],
+        "unresolvedRequestIds": [],
+        "blocks": [],
+        "create": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1",
+            "otMultiplierOverride": 2,
+            "notes": "Nights"
+          }
+        ],
+        "skipSame": [],
+        "droppedDays": [],
+        "everyClashingDayDropped": false,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "bookingSavePlan",
+      "name": "every clashing day dropped",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-9",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          }
+        ],
+        "decisions": {
+          "r1": "drop"
+        }
+      },
+      "expected": {
+        "canBook": false,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-9"
+            ],
+            "leave": [],
+            "replaceOffered": true,
+            "replaceRefs": [
+              {
+                "collection": "bookings",
+                "bookingId": "B-9"
+              }
+            ],
+            "decision": "drop",
+            "resolved": true
+          }
+        ],
+        "unresolvedRequestIds": [],
+        "blocks": [],
+        "create": [],
+        "skipSame": [],
+        "droppedDays": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14"
+          }
+        ],
+        "everyClashingDayDropped": true,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "notificationCreateDocument",
+      "name": "booking notice, stored row cannot be read",
+      "input": null,
+      "args": [
+        {
+          "id": "N-1",
+          "organizationId": "ORG",
+          "type": "booking_created",
+          "title": "T",
+          "message": "M",
+          "userId": "U-1",
+          "actorUserId": "M-1",
+          "relatedId": "job-1",
+          "dayKey": "2026-12-14",
+          "catalogue": "projects"
+        },
+        "unreadable"
+      ],
+      "expected": {
+        "ok": true,
+        "documentId": "N-1",
+        "set": {
+          "organizationId": "ORG",
+          "type": "booking_created",
+          "title": "T",
+          "message": "M",
+          "userId": "U-1",
+          "relatedId": "job-1",
+          "requiresPermission": null,
+          "deepLinkUserId": null,
+          "isRead": false,
+          "actorUserId": "M-1",
+          "dayKey": "2026-12-14",
+          "catalogue": "projects"
+        },
+        "timestampFields": [],
+        "serverTimeFields": [
+          "createdAt"
+        ],
+        "withWriteMetadata": false
+      }
+    },
+    {
+      "function": "notificationCreateDocument",
+      "name": "already stored: refused",
+      "input": null,
+      "args": [
+        {
+          "id": "N-1",
+          "organizationId": "ORG",
+          "type": "booking_created",
+          "title": "T",
+          "message": "M",
+          "userId": "U-1",
+          "actorUserId": "M-1",
+          "relatedId": "job-1",
+          "dayKey": "2026-12-14",
+          "catalogue": "projects"
+        },
+        "exists"
+      ],
+      "expected": {
+        "ok": false,
+        "errors": [
+          "already_stored"
+        ]
+      }
+    },
+    {
+      "function": "notificationCreateDocument",
+      "name": "scheduled reminder keeps its due instant",
+      "input": null,
+      "args": [
+        {
+          "id": "N-1",
+          "organizationId": "ORG",
+          "type": "timesheet_submission_reminder",
+          "title": "T",
+          "message": "M",
+          "userId": "U-1",
+          "actorUserId": "M-1",
+          "relatedId": "job-1",
+          "dayKey": "2026-12-14",
+          "catalogue": "projects",
+          "dueAtMs": 1765700000000,
+          "deepLinkWeekStartMs": 1765670400000
+        },
+        "missing"
+      ],
+      "expected": {
+        "ok": true,
+        "documentId": "N-1",
+        "set": {
+          "organizationId": "ORG",
+          "type": "timesheet_submission_reminder",
+          "title": "T",
+          "message": "M",
+          "userId": "U-1",
+          "relatedId": "job-1",
+          "requiresPermission": null,
+          "deepLinkUserId": null,
+          "isRead": false,
+          "createdAt": 1765700000000,
+          "actorUserId": "M-1",
+          "deepLinkWeekStart": 1765670400000,
+          "dayKey": "2026-12-14",
+          "catalogue": "projects"
+        },
+        "timestampFields": [
+          "createdAt",
+          "deepLinkWeekStart"
+        ],
+        "serverTimeFields": [],
+        "withWriteMetadata": false
+      }
+    },
+    {
+      "function": "bookingCreatedNotices",
+      "name": "two booked ids, one account: one notice",
+      "input": {
+        "booked": [
+          {
+            "personId": "OP-PAT",
+            "dayKeys": [
+              "2026-12-15"
+            ]
+          },
+          {
+            "personId": "uid-pat",
+            "dayKeys": [
+              "2026-12-14",
+              "2026-12-15"
+            ]
+          },
+          {
+            "personId": "UID-MO",
+            "dayKeys": [
+              "2026-12-14"
+            ]
+          }
+        ],
+        "booker": {
+          "id": "UID-MO"
+        },
+        "roster": [
+          {
+            "id": "UID-PAT",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true
+          },
+          {
+            "id": "UID-MO",
+            "email": "mo@site.test",
+            "isActive": true,
+            "passwordSet": true
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-PAT",
+            "email": "Pat@site.test"
+          }
+        ],
+        "bookedBy": "Mo Lee",
+        "job": {
+          "id": "job-1",
+          "jobNumber": "C123",
+          "siteName": "Station Rd"
+        }
+      },
+      "expected": [
+        {
+          "id": "9A5D1E6E-976B-43F0-AE03-46F98DA4C209",
+          "title": "You've Been Booked",
+          "message": "Mo Lee booked you for C123 Station Rd on 14 Dec 2026, 15 Dec 2026.",
+          "dayKey": "2026-12-14",
+          "relatedId": "job-1",
+          "recipientUserId": "UID-PAT"
+        }
+      ]
+    },
+    {
+      "function": "leaveRequesterName",
+      "name": "the Operatives list name first",
+      "input": {
+        "user": {
+          "id": "UID-PAT",
+          "email": "pat@site.test",
+          "firstName": "Patricia",
+          "surname": "Oldham"
+        },
+        "operatives": [
+          {
+            "id": "OP-PAT",
+            "email": "pat@site.test",
+            "firstName": "Pat",
+            "lastName": "Oldham"
+          }
+        ]
+      },
+      "expected": "Pat Oldham"
+    },
+    {
+      "function": "leaveRequesterName",
+      "name": "no Operatives row: the account name",
+      "input": {
+        "user": {
+          "id": "UID-PAT",
+          "email": "pat@site.test",
+          "firstName": "Patricia",
+          "surname": "Oldham"
+        },
+        "operatives": []
+      },
+      "expected": "Patricia Oldham"
+    },
+    {
+      "function": "bookingClashRowText",
+      "name": "a job, an AM with no job loaded, an office",
+      "input": {
+        "day": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        },
+        "bookings": [
+          {
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "16:00",
+            "job": {
+              "jobNumber": "C123",
+              "siteName": "Station Rd"
+            }
+          },
+          {
+            "dayKey": "2026-12-14",
+            "timeSlot": "AM"
+          },
+          {
+            "dayKey": "2026-12-14",
+            "timeSlot": "FULL DAY",
+            "locationType": "office"
+          }
+        ]
+      },
+      "expected": {
+        "lines": [
+          "07:30–16:00 · C123 Station Rd",
+          "07:30–12:00 · Another job",
+          "Full day · Office"
+        ],
+        "detail": "Already booked · 07:30–16:00 · C123 Station Rd · 07:30–12:00 · Another job · Full day · Office"
+      }
+    },
+    {
+      "function": "bookingClashRowText",
+      "name": "nothing known about the other booking",
+      "input": {
+        "bookings": []
+      },
+      "expected": {
+        "lines": [],
+        "detail": "Already booked · overlaps another booking that day"
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "all confirmed",
+      "input": {
+        "results": [
+          {
+            "status": "saved"
+          },
+          {
+            "status": "saved"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "confirmed",
+        "title": "Booking Confirmed",
+        "message": "Operatives have been successfully booked.",
+        "clearsSelection": true,
+        "closesScreen": true
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "one queued",
+      "input": {
+        "results": [
+          {
+            "status": "saved"
+          },
+          {
+            "status": "queued"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "pendingSync",
+        "title": "Booking saved — Pending sync",
+        "message": "Saved on this phone. Pending sync — the server has not confirmed it yet.",
+        "clearsSelection": true,
+        "closesScreen": true
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "one refused",
+      "input": {
+        "results": [
+          {
+            "status": "saved"
+          },
+          {
+            "status": "refused",
+            "message": "Not allowed."
+          }
+        ]
+      },
+      "expected": {
+        "kind": "savedWithProblem",
+        "title": "Some bookings not saved",
+        "message": "Not allowed.",
+        "clearsSelection": true,
+        "closesScreen": true
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "all refused",
+      "input": {
+        "results": [
+          {
+            "status": "refused"
+          }
+        ]
+      },
+      "expected": {
+        "kind": "notSaved",
+        "title": "Booking not saved",
+        "message": "This booking could not be saved.",
+        "clearsSelection": false,
+        "closesScreen": false
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "nothing new",
+      "input": {
+        "results": []
+      },
+      "expected": {
+        "kind": "nothingToSave",
+        "title": "Nothing to save",
+        "message": "Nothing new to save. These people are already booked at these times.",
+        "clearsSelection": true,
+        "closesScreen": true
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "every clashing day dropped",
+      "input": {
+        "results": [],
+        "everyClashingDayDropped": true
+      },
+      "expected": {
+        "kind": "nothingToSave",
+        "title": "Nothing to save",
+        "message": "Nothing booked. Every clashing day was dropped.",
+        "clearsSelection": true,
+        "closesScreen": true
+      }
+    },
+    {
+      "function": "bookingSaveOutcome",
+      "name": "an edit saved",
+      "input": {
+        "results": [
+          {
+            "status": "saved"
+          }
+        ],
+        "edit": true
+      },
+      "expected": {
+        "kind": "confirmed",
+        "title": "Booking saved",
+        "message": "Booking saved.",
+        "clearsSelection": true,
+        "closesScreen": true
+      }
+    },
+    {
+      "function": "schedulablePeople",
+      "name": "role and switches disagree; pending and placeholder rows left out; a ghost",
+      "input": {
+        "jobId": "job-1",
+        "bookings": [
+          {
+            "operativeId": "op-eve",
+            "projectId": "JOB-1",
+            "status": "Confirmed"
+          }
+        ],
+        "users": [
+          {
+            "id": "U-ANN",
+            "email": "ann@x.test",
+            "firstName": "Ann",
+            "surname": "Ash",
+            "role": "operative",
+            "manager": true
+          },
+          {
+            "id": "U-BOB",
+            "email": "bob@x.test",
+            "firstName": "Bob",
+            "surname": "Bell",
+            "role": "manager",
+            "operativeMode": true
+          },
+          {
+            "id": "U-CAL",
+            "email": "cal@x.test",
+            "firstName": "Cal",
+            "surname": "Cole"
+          },
+          {
+            "id": "U-EVE",
+            "email": "eve@x.test",
+            "firstName": "Eve",
+            "surname": "East",
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "U-FLO",
+            "email": "flo@x.test",
+            "firstName": "Flo",
+            "surname": "Finn",
+            "role": "operative",
+            "passwordSet": false
+          },
+          {
+            "id": "U-GUS",
+            "email": "",
+            "firstName": "Gus",
+            "surname": "Ghost",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": false,
+            "ghost": true
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-EVE",
+            "email": "Eve@x.test",
+            "firstName": "Eve",
+            "lastName": "East",
+            "tradeTypePreset": "Plumber"
+          },
+          {
+            "id": "OP-FLO",
+            "email": "flo@x.test",
+            "firstName": "Flo",
+            "lastName": "Finn"
+          },
+          {
+            "id": "OP-PH",
+            "email": "placeholder@x.test",
+            "firstName": "Place",
+            "lastName": "Holder"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "U-ANN",
+          "userId": "U-ANN",
+          "kind": "operative",
+          "name": "Ann Ash",
+          "email": "ann@x.test",
+          "badge": "Operative",
+          "ghostBadge": null,
+          "trade": "—",
+          "bookingIds": [
+            "U-ANN"
+          ],
+          "hasBookingOnJob": false
+        },
+        {
+          "id": "U-BOB",
+          "userId": "U-BOB",
+          "kind": "operative",
+          "name": "Bob Bell",
+          "email": "bob@x.test",
+          "badge": "Operative",
+          "ghostBadge": null,
+          "trade": "—",
+          "bookingIds": [
+            "U-BOB"
+          ],
+          "hasBookingOnJob": false
+        },
+        {
+          "id": "OP-EVE",
+          "userId": "U-EVE",
+          "kind": "operative",
+          "name": "Eve East",
+          "email": "Eve@x.test",
+          "badge": "Manager",
+          "ghostBadge": null,
+          "trade": "Plumber",
+          "bookingIds": [
+            "OP-EVE",
+            "U-EVE"
+          ],
+          "hasBookingOnJob": true
+        },
+        {
+          "id": "U-GUS",
+          "userId": "U-GUS",
+          "kind": "operative",
+          "name": "Gus Ghost",
+          "email": "",
+          "badge": "Operative",
+          "ghostBadge": "No app login",
+          "trade": "—",
+          "bookingIds": [
+            "U-GUS"
+          ],
+          "hasBookingOnJob": false
+        }
+      ]
+    },
+    {
+      "function": "schedulablePeople",
+      "name": "one entry each: a ghost who signed up, a linked row with no email, a deactivated ghost",
+      "input": {
+        "jobId": "job-1",
+        "bookings": [
+          {
+            "operativeId": "G-1",
+            "projectId": "job-1",
+            "status": "Confirmed"
+          }
+        ],
+        "users": [
+          {
+            "id": "U-1",
+            "email": "pat@x.test",
+            "firstName": "Pat",
+            "surname": "Old",
+            "role": "operative",
+            "formerUserIds": [
+              "G-1"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "mo@x.test",
+            "firstName": "Mo",
+            "surname": "Lee",
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "G-3",
+            "email": "",
+            "firstName": "Gus",
+            "surname": "Gone",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": false,
+            "ghost": true,
+            "isActive": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "G-1",
+            "email": "",
+            "firstName": "Pat",
+            "lastName": "Old",
+            "linkedUserId": "G-1"
+          },
+          {
+            "id": "R-2",
+            "email": "",
+            "firstName": "Mo",
+            "lastName": "Lee",
+            "linkedUserId": "U-2"
+          },
+          {
+            "id": "G-3",
+            "email": "",
+            "firstName": "Gus",
+            "lastName": "Gone",
+            "linkedUserId": "G-3"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "U-2",
+          "userId": "U-2",
+          "kind": "manager",
+          "name": "Mo Lee",
+          "email": "mo@x.test",
+          "badge": "Manager",
+          "ghostBadge": null,
+          "trade": "—",
+          "bookingIds": [
+            "U-2",
+            "R-2"
+          ],
+          "hasBookingOnJob": false
+        },
+        {
+          "id": "U-1",
+          "userId": "U-1",
+          "kind": "operative",
+          "name": "Pat Old",
+          "email": "pat@x.test",
+          "badge": "Operative",
+          "ghostBadge": null,
+          "trade": "—",
+          "bookingIds": [
+            "U-1",
+            "G-1"
+          ],
+          "hasBookingOnJob": true
+        }
+      ]
+    },
+    {
+      "function": "canBookStandardDayWindow",
+      "name": "weekdays",
+      "input": null,
+      "args": [
+        {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        },
+        [
+          "2026-12-14",
+          "2026-12-15"
+        ]
+      ],
+      "expected": true
+    },
+    {
+      "function": "canBookStandardDayWindow",
+      "name": "a Saturday: custom hours only",
+      "input": null,
+      "args": [
+        {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        },
+        [
+          "2026-12-19"
+        ]
+      ],
+      "expected": false
+    },
+    {
+      "function": "customHoursBookingFields",
+      "name": "Saturday hours at double",
+      "input": {
+        "startTime": "7:30",
+        "endTime": "13:00",
+        "chosenMultiplier": 2,
+        "organizationMultiplier": 1.5
+      },
+      "expected": {
+        "ok": true,
+        "fields": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "13:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": 2
+        }
+      }
+    },
+    {
+      "function": "customHoursBookingFields",
+      "name": "finish before start",
+      "input": {
+        "startTime": "16:00",
+        "endTime": "07:30"
+      },
+      "expected": {
+        "ok": false,
+        "message": "Choose an end time after the start time."
+      }
+    },
+    {
+      "function": "bookingCreateDocument",
+      "name": "a Saturday booked as custom hours, no break",
+      "input": {
+        "id": "A1B2C3D4-0000-4000-8000-000000000003",
+        "operativeId": "U-1",
+        "projectId": "job-1",
+        "dateMs": 1797638400000,
+        "timeSlot": "CUSTOM_HOURS",
+        "workStartTime": "07:30",
+        "workEndTime": "13:00",
+        "isBreakRemoved": true,
+        "otMultiplierOverride": 2,
+        "notes": "Shutdown",
+        "status": "Confirmed",
+        "bookedBy": "Sam Lee",
+        "jobCollection": "projects",
+        "createdAtMs": 1765700000000
+      },
+      "expected": {
+        "ok": true,
+        "documentId": "A1B2C3D4-0000-4000-8000-000000000003",
+        "set": {
+          "id": "A1B2C3D4-0000-4000-8000-000000000003",
+          "operativeId": "U-1",
+          "projectId": "job-1",
+          "date": 1797638400000,
+          "timeSlot": "CUSTOM_HOURS",
+          "bookedBy": "Sam Lee",
+          "notes": "Shutdown",
+          "status": "Confirmed",
+          "isBreakRemoved": true,
+          "createdAt": 1765700000000,
+          "workStartTime": "07:30",
+          "workEndTime": "13:00",
+          "otMultiplierOverride": 2,
+          "jobCollection": "projects"
+        },
+        "timestampFields": [
+          "date",
+          "createdAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "scheduleBookingHoursTotals",
+      "name": "two people, one dropped a day",
+      "input": {
+        "dayKeys": [
+          "2026-12-14",
+          "2026-12-15"
+        ],
+        "choice": {
+          "timeSlot": "FULL DAY"
+        },
+        "people": [
+          {
+            "personId": "U-1"
+          },
+          {
+            "personId": "U-2",
+            "dayKeys": [
+              "2026-12-14"
+            ]
+          }
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "totalPaidHours": 24,
+        "totalText": "24 hours",
+        "shifts": 3,
+        "shiftsText": "3 shifts",
+        "paidHoursPerDay": 8,
+        "paidHoursPerDayText": "8",
+        "people": [
+          {
+            "personId": "U-1",
+            "paidHours": 16,
+            "hoursText": "16",
+            "shifts": 2
+          },
+          {
+            "personId": "U-2",
+            "paidHours": 8,
+            "hoursText": "8",
+            "shifts": 1
+          }
+        ]
+      }
+    },
+    {
+      "function": "scheduleBookingHoursTotals",
+      "name": "one person has their own hours",
+      "input": {
+        "dayKeys": [
+          "2026-12-14"
+        ],
+        "choice": {
+          "timeSlot": "FULL DAY"
+        },
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        },
+        "timeZone": "Europe/London",
+        "people": [
+          {
+            "personId": "U-1",
+            "choiceByDay": {
+              "2026-12-14": {
+                "timeSlot": "CUSTOM_HOURS",
+                "workStartTime": "07:30",
+                "workEndTime": "18:00"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "totalPaidHours": 11,
+        "totalText": "11 hours",
+        "shifts": 1,
+        "shiftsText": "1 shift",
+        "paidHoursPerDay": null,
+        "paidHoursPerDayText": "Mixed / custom",
+        "people": [
+          {
+            "personId": "U-1",
+            "paidHours": 11,
+            "hoursText": "11",
+            "shifts": 1
+          }
+        ]
+      }
+    },
+    {
+      "function": "staffTradeLabel",
+      "name": "Other with a typed trade",
+      "input": null,
+      "args": [
+        "Other",
+        " Glazier "
+      ],
+      "expected": "Glazier"
+    },
+    {
+      "function": "staffTradeLabel",
+      "name": "none",
+      "input": null,
+      "args": [
+        null,
+        null
+      ],
+      "expected": "—"
+    },
+    {
+      "function": "leavePicksSummary",
+      "name": "two and a half days, one left",
+      "input": {
+        "picks": [
+          {
+            "dayKey": "2026-12-14",
+            "timeSlot": "FULL DAY"
+          },
+          {
+            "dayKey": "2026-12-15",
+            "timeSlot": "FULL DAY"
+          },
+          {
+            "dayKey": "2026-12-16",
+            "timeSlot": "AM"
+          }
+        ],
+        "remaining": 1
+      },
+      "expected": {
+        "total": 2.5,
+        "totalText": "2.5",
+        "unit": "days",
+        "remainingAfter": -1.5,
+        "remainingAfterText": "-1.5",
+        "over": true
+      }
+    },
+    {
+      "function": "leavePicksSummary",
+      "name": "no allowance",
+      "input": {
+        "picks": [
+          {
+            "dayKey": "2026-12-14",
+            "timeSlot": "PM"
+          }
+        ],
+        "remaining": null
+      },
+      "expected": {
+        "total": 0.5,
+        "totalText": "0.5",
+        "unit": "days",
+        "remainingAfter": null,
+        "remainingAfterText": null,
+        "over": false
+      }
+    },
+    {
+      "function": "timesheetRowFigures",
+      "name": "list hours to the nearest half hour",
+      "input": null,
+      "args": [
+        {
+          "hours": 42.3,
+          "overtimeHours": 2.75,
+          "priceWork": 1250,
+          "expenses": 12.5
+        },
+        {
+          "currency": "GBP",
+          "periodLabel": "16–30 Nov 2026"
+        }
+      ],
+      "expected": {
+        "hoursText": "42.5",
+        "overtimeText": "3",
+        "priceWorkText": "£1,250.00",
+        "expensesText": "£12.50",
+        "lineText": "16–30 Nov 2026 · Hrs 42.5 · OT 3 · PW £1,250.00 · Exp £12.50"
       }
     }
   ],

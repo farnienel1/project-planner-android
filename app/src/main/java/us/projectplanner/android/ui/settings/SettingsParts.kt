@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.ui.components.GradientIconTile
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.theme.PPSystem
@@ -99,19 +101,13 @@ internal object SettingsColor {
 /** iOS `PPIconTile`: a rounded square (radius 29% of the side) with the family's gradient, a white symbol and a hairline. */
 @Composable
 fun FamilyTile(icon: ImageVector, family: PPFamily, size: Dp = 31.dp) {
-    GradientTile(icon, family.gradient, size)
+    IconTile(icon, family, size)
 }
 
 /** The tile behind [FamilyTile] and iOS `SettingsHubChrome.row`'s icon: any top-to-bottom [brush]. */
 @Composable
 fun GradientTile(icon: ImageVector, brush: Brush, size: Dp = 31.dp) {
-    val shape = RoundedCornerShape(size * 0.29f)
-    Box(
-        Modifier.size(size).clip(shape).background(brush).border(0.5.dp, Color.White.copy(alpha = 0.22f), shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
-    }
+    GradientIconTile(icon, brush, size)
 }
 
 /** iOS `PPMenuRowLabel`: 31-point family tile, title (body), subtitle (footnote), chevron; 64 points tall with a subtitle. */
