@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Quick Add (slice S6): iOS ScheduleQuickAddSheet.swift words. Words from data (the date, the slot times, the
+         weekend lines, the hours card) are the rulebook's. -->
+    <string name="quick_add_title">Quick Add</string>
+    <string name="quick_add_cancel">Cancel</string>
+    <string name="quick_add_slot">Slot</string>
+    <string name="quick_add_full_day">Full day</string>
+    <string name="quick_add_am">AM</string>
+    <string name="quick_add_pm">PM</string>
+    <string name="quick_add_custom">Custom</string>
+    <string name="quick_add_set_times">Set times</string>
+    <!-- iOS ScheduleClockRange.label: the slot's start and end, both from the rulebook. -->
+    <string name="quick_add_range">%1$s–%2$s</string>
+    <string name="quick_add_hours_breakdown">Hours breakdown</string>
+    <string name="quick_add_save">Save</string>
+    <!-- Android only (known issue #140, web proposal P201): iOS has a working Save. -->
+    <string name="quick_add_save_not_built">Quick Add can\'t save on Android yet. Book this day with Book people, or on the iPhone or the web.</string>
+    <!-- iOS SchedulingV2BookingCell accessibility label for an empty tile: person, day, "Not booked". -->
+    <string name="quick_add_tile_a11y">%1$s, %2$s, Not booked</string>
+</resources>
