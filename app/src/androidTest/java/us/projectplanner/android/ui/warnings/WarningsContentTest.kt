@@ -84,16 +84,17 @@ class WarningsContentTest {
 
     /**
      * #214 follow-up: iOS puts `WarningsFilterChipsRow` first in the content sheet's `LazyVStack(spacing: 14)`, with the
-     * stack's `.padding(.top, 20)`, then the sort row (WarningsDetailView.swift:482–494), not on the navy header. Each chip a fixed
-     * 34 pt capsule, 6 apart, in iOS's order (WarningsRevampViews.swift:82–94), inside the 16 pt gutter.
+     * sheet's 6 and the stack's `.padding(.top, 20)` above it, then the sort row (WarningsDetailView.swift:482–494), not
+     * on the navy header. Each chip a fixed 34 pt capsule, 6 apart, in iOS's order (WarningsRevampViews.swift:82–94), inside the 16 pt gutter.
      */
     @Test fun theFilterChipsSitOnThePageAboveTheSortRowAsTheIphone() {
         show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false))
         val hero = rule.onNodeWithTag("warnings.hero").getUnclippedBoundsInRoot()
         val filters = rule.onNodeWithTag("warnings.filters").assertIsDisplayed().getUnclippedBoundsInRoot()
         val sort = rule.onNodeWithTag("warnings.sort").getUnclippedBoundsInRoot()
-        // Under the navy header (its 20 dp bottom padding below the hero), then iOS's 20 at the top of the page's stack.
-        assertEquals(40f, (filters.top - hero.bottom).value, 0.5f)
+        // Under the navy header (its 20 dp bottom padding below the hero), then iOS's 6 + 20: `PPContentSheet`'s
+        // `.padding(.top, 6)` and the stack's `.padding(.top, 20)` (PPHomeComponents.swift:78–92).
+        assertEquals(46f, (filters.top - hero.bottom).value, 0.5f)
         assertEquals(14f, (sort.top - filters.bottom).value, 0.5f)
         assertEquals(16f, filters.left.value, 0.5f)
         val chips = listOf("all", "clashes", "materials", "qualifications").map { chip ->

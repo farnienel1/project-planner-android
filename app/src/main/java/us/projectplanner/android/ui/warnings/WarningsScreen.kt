@@ -302,19 +302,11 @@ private fun NoticeRowView(row: NoticeRow) {
 }
 
 /**
- * iOS `warningsSortControl` (WarningsDetailView.swift:524–535): `HStack(spacing: 6)` of "Sort" (`.subheadline`
- * semibold, secondary), the two `sortDirectionButton`s and `Spacer(minLength: 0)`, sharing the width as `HStack` does
- * ([IosHStack]). Each button (:537–558): `.subheadline` semibold, 14 either side, a fixed 32 high capsule (`frame(height:
- * 32)`), the chosen one navy with white words, the other the card colour with a 0.5 separator edge and primary words.
- * No line limit, but the fixed height keeps it to one line, then "…"; at large text the words spill over the 32, as
- * iOS's frame (nothing is clipped).
- */
-/**
  * iOS `WarningsFilterChipsRow` (WarningsRevampViews.swift:76–106): a horizontal scroll of `HStack(spacing: 6)` capsules,
  * "Name · count" in `.subheadline.weight(.semibold)` (15 pt) with `.monospacedDigit()`, 14 pt each side, a fixed 34 pt
  * high, white on the brand fill when chosen, primary ink on the card with a 0.5 pt separator line when not. First in the
- * content sheet's `LazyVStack` (`.padding(.top, 20)` under the sheet's own 6, WarningsDetailView.swift:482–494), inside the
- * 16 pt gutter. Only the kinds built so far, in iOS's order (unbooked and annual leave wait: known issue #108). The chosen
+ * content sheet's `LazyVStack`: its `.padding(.top, 20)` under `PPContentSheet`'s own `.padding(.top, 6)`, so 26
+ * (WarningsDetailView.swift:482–494, PPHomeComponents.swift:78–92), inside the 16 pt gutter. Only the kinds built so far, in iOS's order (unbooked and annual leave wait: known issue #108). The chosen
  * fill is [PPInk.BrandFill] (iOS's brand in light mode, deeper in dark) so the white words read at 4.5:1. The counts are
  * iOS `filterCounts`, by each row's kind as the rulebook built it.
  */
@@ -326,7 +318,7 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
     val materials = r.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp).horizontalScroll(rememberScrollState()).testTag("warnings.filters"),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 26.dp).horizontalScroll(rememberScrollState()).testTag("warnings.filters"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         listOf(
@@ -349,6 +341,14 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
     }
 }
 
+/**
+ * iOS `warningsSortControl` (WarningsDetailView.swift:524–535): `HStack(spacing: 6)` of "Sort" (`.subheadline`
+ * semibold, secondary), the two `sortDirectionButton`s and `Spacer(minLength: 0)`, sharing the width as `HStack` does
+ * ([IosHStack]). Each button (:537–558): `.subheadline` semibold, 14 either side, a fixed 32 high capsule (`frame(height:
+ * 32)`), the chosen one navy with white words, the other the card colour with a 0.5 separator edge and primary words.
+ * No line limit, but the fixed height keeps it to one line, then "…"; at large text the words spill over the 32, as
+ * iOS's frame (nothing is clipped).
+ */
 @Composable
 private fun SortRow(direction: String, onSort: (String) -> Unit) {
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
