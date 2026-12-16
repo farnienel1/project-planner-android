@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,6 +22,7 @@ import us.projectplanner.android.data.VariationTracker
 import us.projectplanner.android.data.VariationTrackerRow
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -151,16 +154,22 @@ class VariationTrackerContentTest {
 
     @Test fun theTrackerIsUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = content(message = TrackerMessage(pinnedText, TrackerMessage.Tone.Locked))) { condition ->
-            // Before any scroll: the cards stand out from the page in dark mode.
-            if (condition.dark) {
+            // Before any scroll, at normal size where the whole card is on screen: it stands out from the page in dark mode.
+            if (condition == PhoneCondition.Dark) {
                 rule.onNodeWithTag("variationTracker.infoCard").assertStandsOutInDark()
             }
+            // Lazy items below the screen are composed before they are placed: scroll the list to each one first.
+            fun reach(tag: String) = rule.onNodeWithTag("variationTracker.page").performScrollToNode(hasTestTag(tag))
             listOf("variationTracker.info", "variationTracker.numberNote", "variationTracker.locked", "variationTracker.message.text").forEach {
+                reach(it)
                 rule.onNodeWithTag(it).assertUsable().assertTextNotCut()
             }
+            reach("variationTracker.unlockOrder")
             rule.onNodeWithTag("variationTracker.unlockOrder").assertUsable()
+            reach("variationTracker.message.dismiss")
             rule.onNodeWithTag("variationTracker.message.dismiss").assertUsable()
             tracker.rows.forEach { row ->
+                reach("variationTracker.row.${row.id}")
                 rule.onNodeWithTag("variationTracker.row.${row.id}").assertUsable()
                 rule.onNodeWithTag("variationTracker.number.${row.id}", useUnmergedTree = true).assertTextNotCut()
             }
