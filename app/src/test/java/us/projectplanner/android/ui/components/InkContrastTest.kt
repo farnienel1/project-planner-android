@@ -367,7 +367,6 @@ class InkContrastTest {
         }
     }
 
-    /** Known values, so the maths itself is checked: black on white is 21:1, #777777 on white about 4.48:1. */
     /**
      * Light and dark mode set every Material colour slot to an iOS colour (Theme.kt `LightColors`, `DarkColors`): none
      * is left at Material's lavender or purple default, which dialogs, menus, sheets, pickers and switches draw with.
@@ -436,6 +435,7 @@ class InkContrastTest {
         "surfaceContainerLowest" to c.surfaceContainerLowest,
     )
 
+    /** Known values, so the maths itself is checked: black on white is 21:1, #777777 on white about 4.48:1. */
     @Test fun contrastMathsMatchesWcagExamples() {
         assertTrue(contrast(Color.Black, Color.White) in 20.99..21.01)
         assertTrue(contrast(Color(0xFF777777), Color.White) in 4.47..4.49)
