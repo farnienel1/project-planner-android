@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -79,6 +80,28 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.sort.oldest").assertHeightIsEqualTo(32.dp)
         rule.onNodeWithTag("warnings.sort.newest").performClick()
         assertEquals(listOf("newest"), sorts)
+    }
+
+    /**
+     * #214 follow-up: iOS puts `WarningsFilterChipsRow` first in the content sheet's `LazyVStack(spacing: 14)`, with the
+     * stack's `.padding(.top, 20)`, then the sort row (WarningsDetailView.swift:482–494), not on the navy header. Each chip a fixed
+     * 34 pt capsule, 6 apart, in iOS's order (WarningsRevampViews.swift:82–94), inside the 16 pt gutter.
+     */
+    @Test fun theFilterChipsSitOnThePageAboveTheSortRowAsTheIphone() {
+        show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false))
+        val hero = rule.onNodeWithTag("warnings.hero").getUnclippedBoundsInRoot()
+        val filters = rule.onNodeWithTag("warnings.filters").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val sort = rule.onNodeWithTag("warnings.sort").getUnclippedBoundsInRoot()
+        // Under the navy header (its 20 dp bottom padding below the hero), then iOS's 20 at the top of the page's stack.
+        assertEquals(40f, (filters.top - hero.bottom).value, 0.5f)
+        assertEquals(14f, (sort.top - filters.bottom).value, 0.5f)
+        assertEquals(16f, filters.left.value, 0.5f)
+        val chips = listOf("all", "clashes", "materials", "qualifications").map { chip ->
+            rule.onNodeWithTag("warnings.filter.$chip").assertHeightIsEqualTo(34.dp).getUnclippedBoundsInRoot()
+        }
+        assertEquals(filters.left.value, chips.first().left.value, 0.5f)
+        chips.zipWithNext().forEach { (a, b) -> assertEquals(6f, (b.left - a.right).value, 0.5f) }
+        rule.onNodeWithTag("warnings.filter.all").assertTextEquals("All · 3")
     }
 
     @Test fun nothingActiveSaysSoAndListsTheApproved() {

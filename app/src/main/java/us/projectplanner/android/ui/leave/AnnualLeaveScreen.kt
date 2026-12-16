@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import us.projectplanner.android.ui.components.IosRowChevron
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
@@ -399,7 +399,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): `.body.weight(.semibold)` (17 pt), no line
                 // limit. iOS's trade line under it (:1105–1107) needs a rulebook answer: owner question in this PR.
                 Text(person.name, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f).testTag("leave.person.${person.id}.name"))
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = LeavePalette.Ink3)
+                // iOS `HStack(spacing: 11)` puts the stack's 11 on each side of its `Spacer(minLength: 0)`, so at least 22
+                // between the name and the chevron (HolidayView.swift:1095, :1109). The chevron is iOS's `chevron.right`
+                // in `.footnote.weight(.semibold)`, `AnnualLeavePalette.ink3` (:1129–1131): [IosRowChevron], drawn in
+                // [PPInk.Ink3], the same colour as [LeavePalette.Ink3] in both modes.
+                Spacer(Modifier.width(22.dp))
+                Box(Modifier.testTag("leave.person.${person.id}.chevron")) { IosRowChevron() }
             }
         }
     }
