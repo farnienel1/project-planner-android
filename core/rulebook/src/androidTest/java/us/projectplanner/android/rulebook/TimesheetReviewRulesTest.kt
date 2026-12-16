@@ -112,7 +112,7 @@ class TimesheetReviewRulesTest {
         val reviewOnly = JsonObject(stored + ("extraEntryReviews" to reviews))
         val storedRow = stored.getValue("expenseEntries").jsonArray[0].jsonObject
         val both = JsonObject(reviewOnly + ("expenseEntries" to kotlinx.serialization.json.JsonArray(listOf(JsonObject(storedRow + ("managerDecision" to JsonPrimitive("approved")))))))
-        fun decision(sheet: JsonObject): String =
+        suspend fun decision(sheet: JsonObject): String =
             answered(engine.parseTimesheetEntries(docId, sheet, "Europe/London", "org1")).getValue("expenseEntries").jsonArray[0].jsonObject.text("managerDecision").orEmpty()
         assertEquals("declined", decision(reviewOnly))
         assertEquals("approved", decision(both))
