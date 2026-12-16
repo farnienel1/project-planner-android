@@ -203,14 +203,15 @@ class WarningsContentTest {
 
     @Test fun aQualificationRowShowsTheRulebooksWordsAndItsFilter() {
         show(WarningsUi.Ready(listOf(qualification, clash), emptyList(), "oldest", null, false))
-        rule.onNodeWithText("Qualifications · 1").assertIsDisplayed()
-        rule.onNodeWithText("Clashes · 1").assertIsDisplayed()
+        // Six chips (iOS's) no longer fit the width: the row scrolls sideways, as iOS's `ScrollView(.horizontal)`.
+        rule.onNodeWithText("Qualifications · 1").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Clashes · 1").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.qual-op1-cscs"))
         rule.onNodeWithText("Qualification expired").assertIsDisplayed()
         rule.onNodeWithText("Sam Hill's CSCS expired 3 days ago").assertIsDisplayed()
-        rule.onNodeWithTag("warnings.filter.qualifications").performClick()
+        rule.onNodeWithTag("warnings.filter.qualifications").performScrollTo().performClick()
         assertEquals(0, rule.onAllNodes(hasTestTag("warnings.clash.b1|b2")).fetchSemanticsNodes().size)
-        rule.onNodeWithTag("warnings.filter.clashes").performClick()
+        rule.onNodeWithTag("warnings.filter.clashes").performScrollTo().performClick()
         assertEquals(0, rule.onAllNodes(hasTestTag("warnings.notice.qual-op1-cscs")).fetchSemanticsNodes().size)
     }
 
@@ -272,7 +273,8 @@ class WarningsContentTest {
 
     @Test fun theMaterialsChipIsAtLeast48dpToTouch() {
         show(WarningsUi.Ready(listOf(material), emptyList(), "oldest", null, false))
-        val node = rule.onNodeWithTag("warnings.filter.materials").fetchSemanticsNode()
+        // Fifth of iOS's six chips: scrolled into the row first.
+        val node = rule.onNodeWithTag("warnings.filter.materials").performScrollTo().fetchSemanticsNode()
         val min = with(rule.density) { 48.dp.toPx() }
         assertTrue("touch height ${node.touchBoundsInRoot.height}", node.touchBoundsInRoot.height >= min - 0.5f)
         assertTrue("touch width ${node.touchBoundsInRoot.width}", node.touchBoundsInRoot.width >= min - 0.5f)
