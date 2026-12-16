@@ -374,7 +374,9 @@ class DailyOverviewViewModel @Inject constructor(
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
             val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
             // No label or no hours texts (`formatOverviewHours` inside `dailyOverviewDay`): "Couldn't load the rules".
-            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel) }
+            // iOS `canBookLabour` (`canOpenJobScheduling`): the cards' "Book labour". No answer: no button.
+            val canBookLabour = withEdits && engine.canScheduleOperatives(session.userDocument) == true
+            val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel, canBookLabour) }
             if (view == null) OverviewUi.RulesUnavailable else OverviewUi.Ready(view)
         }
     }

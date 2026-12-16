@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingScreen
+import us.projectplanner.android.ui.booklabour.BookLabourScreen
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
@@ -238,6 +239,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
                 onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
             )
+        }
+        Routes.BOOK_LABOUR -> {
+            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
+            BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
         }
         Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
         Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back, onPayrun = { nav.open(Routes.PAYRUN_SNAPSHOT) })

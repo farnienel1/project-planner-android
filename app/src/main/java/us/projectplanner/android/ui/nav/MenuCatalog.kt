@@ -70,6 +70,8 @@ object Routes {
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
+    /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
+    const val BOOK_LABOUR = "bookLabour"
     /** A job's Tasks page: args `id` and `kind`. */
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */

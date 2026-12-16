@@ -733,7 +733,7 @@ private fun blockedText(blocked: ConfirmBlocked): String = stringResource(
 
 /** The wizard's Hours sheet over the screen, drawn by Edit booking's layout (iOS `OperativeCustomHoursSheet`). */
 @Composable
-private fun WizardHoursSheetHost(sheet: WizardHoursSheet) {
+internal fun WizardHoursSheetHost(sheet: WizardHoursSheet) {
     val ui by sheet.ui.collectAsStateWithLifecycle()
     BackHandler(onBack = sheet::cancel)
     BookingHoursEditorContent(

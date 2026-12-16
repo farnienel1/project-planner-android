@@ -1,0 +1,632 @@
+package us.projectplanner.android.ui.booklabour
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.BookLabourCandidate
+import us.projectplanner.android.data.BookLabourData
+import us.projectplanner.android.data.BookLabourLeaveCover
+import us.projectplanner.android.data.BookLabourLocation
+import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.data.BookLabourSnapshot
+import us.projectplanner.android.data.BookLabourSource
+import us.projectplanner.android.data.BookLabourState
+import us.projectplanner.android.data.BookingSaveExisting
+import us.projectplanner.android.data.BookingSaveInput
+import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.BookingSaveReport
+import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.BookingSavePlan
+import us.projectplanner.android.rulebook.MultiPersonBookingBlock
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.bookingConflictsHeading
+import us.projectplanner.android.rulebook.bookingReplaceChosenText
+import us.projectplanner.android.rulebook.bookingReplaceHelp
+import us.projectplanner.android.rulebook.bookingReplaceLabel
+import us.projectplanner.android.rulebook.constantStrings
+import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
+import us.projectplanner.android.rulebook.namedSlotKind
+import us.projectplanner.android.rulebook.offlineAvailability
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackDecision
+import us.projectplanner.android.ui.schedulewizard.WizardBlock
+import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
+import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
+import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
+import us.projectplanner.android.ui.schedulewizard.WizardSlot
+import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
+import us.projectplanner.android.ui.schedulewizard.planRows
+
+/** Where Book labour is (iOS `BookLabourFlowView.Phase`); the custom-hours phases are the Hours sheet over [Slot]. */
+sealed interface BookLabourStep {
+    /** Step 1: who to book. */
+    data object People : BookLabourStep
+
+    /** Step 2: "Book to" Other / Projects / Small works. */
+    data object Destination : BookLabourStep
+
+    /** The organisation's places that are not jobs (`enabledScheduleLocations`). */
+    data object Other : BookLabourStep
+
+    /** The bookable projects or small works. */
+    data class Jobs(val smallWorks: Boolean) : BookLabourStep
+
+    /** "Select slot" for [place]; Back returns to [back]. */
+    data class Slot(val place: BookLabourPlace, val back: BookLabourStep) : BookLabourStep
+}
+
+/** What step 1 shows (iOS `pickPersonView`). */
+enum class BookLabourList {
+    /** The viewer's warning scope does not list unbooked labour (web `bookLabourListPhase` `noAccess`). */
+    NO_ACCESS,
+
+    /** "Everyone is booked". */
+    EMPTY,
+    LIST,
+}
+
+/** Why Other is off on "Book to" (iOS's two notes). */
+enum class OtherNote { NO_LOCATIONS, NOT_ALLOWED }
+
+/** One person on step 1, or in the party card. */
+data class BookLabourPersonUi(
+    val userId: String,
+    val name: String,
+    val role: String,
+    val trade: String?,
+    /** Booked onto jobs through `bookings` (the blue operative avatar); else purple. */
+    val labour: Boolean,
+    val leaveCover: BookLabourLeaveCover?,
+    val ticked: Boolean,
+)
+
+/** One bookable job on the Projects / Small works list. */
+data class BookLabourJobUi(val id: String, val jobNumber: String, val siteName: String, val locality: String?)
+
+/** "Check these days" for the party's rows (the plan's words), while it is open. */
+data class BookLabourCheckUi(
+    val rows: List<WizardConflictRow>,
+    val decisions: Map<String, String>,
+    val canBook: Boolean,
+    val heading: String,
+    val replaceLabel: String,
+    val replaceHelp: String,
+    val replaceChosenText: String,
+    val replaceEnabled: Boolean,
+)
+
+/** A one-off alert over Book labour (iOS "Could not book" and the save's outcome). */
+sealed interface BookLabourAlert {
+    /** "No operative profile is linked to this user." ([one]) or "…to one of the selected users.". */
+    data class NoOperative(val one: Boolean) : BookLabourAlert
+
+    /** "Names: message": someone in the party is already booked that day (`multiPersonBookingBlocks`). */
+    data class Blocked(val names: List<String>, val message: String) : BookLabourAlert
+
+    /** "Couldn't check who is already booked — try again." */
+    data object BlocksUnavailable : BookLabourAlert
+
+    /** The day's bookings are still downloading: nothing is planned on what is not there yet. */
+    data object StillLoading : BookLabourAlert
+
+    /** The save's outcome alert (iOS `errorBanner`; the shared outcome words). */
+    data class Outcome(val report: BookingSaveReport) : BookLabourAlert
+
+    /** `bookingDeleteSignedTimesheetWarning` after a Replace. */
+    data class ReplaceWarning(val message: String) : BookLabourAlert
+
+    /** No rulebook answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : BookLabourAlert
+}
+
+sealed interface BookLabourUi {
+    data object Loading : BookLabourUi
+    data object RulesUnavailable : BookLabourUi
+
+    /** "You can't open scheduling" (iOS `JobSchedulingAccessCopy`). */
+    data object NotAllowed : BookLabourUi
+
+    data class Ready(
+        /** "Wednesday 16 Dec" (`englishDayKeyText`). */
+        val dayLine: String,
+        val step: BookLabourStep,
+        val list: BookLabourList,
+        val people: List<BookLabourPersonUi>,
+        /** The people the rulebook names as unbooked but does not identify (P214): shown, not bookable. */
+        val unlisted: List<String>,
+        val coverCount: Int,
+        val multiSelect: Boolean,
+        val selectedCount: Int,
+        val allSelected: Boolean,
+        /** Who of the ticked people is already booked; null: no answer ("Couldn't check…"). */
+        val continueBlocks: List<WizardBlock>?,
+        val removeLabel: String,
+        val continueEnabled: Boolean,
+        val party: List<BookLabourPersonUi>,
+        val otherEnabled: Boolean,
+        val otherNote: OtherNote?,
+        val locations: List<BookLabourLocation>,
+        val jobs: List<BookLabourJobUi>,
+        /** How many jobs the list has before the search ("No live projects" at 0). */
+        val jobsTotal: Int,
+        val search: String,
+        /** The named slots offered on the day (`allowedTimeSlotsOnDay`, Custom apart: it is always its own button). */
+        val slots: List<WizardSlotUi>,
+        val placeTitle: String?,
+        val weekendNotes: List<String>,
+        val saving: Boolean,
+        val offline: Boolean,
+    )
+}
+
+/**
+ * Book labour (slice S7; iOS `BookLabourFlowView`, web `BookLabourFlowScreen`): the day's unbooked people, where to book
+ * them, the slot or custom hours, the save plan's rows and the save. Every answer is the rulebook's, through
+ * [BookLabourSource] and [BookingSaving] (`bookingSavePlan`, `multiPersonBookingBlocks`, `bookingCreateDocument` /
+ * `managerSiteBookingCreateDocument`, `bookingPersonIdForWrite`, `offlineAvailability`). With no answer the screen says
+ * "Couldn't load the rules — try again"; nothing is saved on a guess. Dates are organisation day keys.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BookLabourModel(
+    private val engine: RulebookEngine,
+    private val source: BookLabourSource,
+    private val saver: BookingSaving,
+    private val session: Session,
+    private val online: StateFlow<Boolean>,
+    private val scope: CoroutineScope,
+    /** The screen closes ([booked]: a booking was saved). */
+    private val onClose: (booked: Boolean) -> Unit = {},
+) {
+    private data class Draft(
+        val step: BookLabourStep = BookLabourStep.People,
+        val multiSelect: Boolean = false,
+        val selected: List<String> = emptyList(),
+        val party: List<String> = emptyList(),
+        val search: String = "",
+        val saving: Boolean = false,
+    )
+
+    /** A save waiting on its rows' decisions ("Check these days"). */
+    private data class Pending(
+        val place: BookLabourPlace,
+        val hours: ScheduleHoursChoice,
+        val decisions: Map<String, String> = emptyMap(),
+        val plan: BookingSavePlan? = null,
+        val existing: List<BookingSaveExisting> = emptyList(),
+    )
+
+    private val draft = MutableStateFlow(Draft())
+    private val pending = MutableStateFlow<Pending?>(null)
+    private val _ui = MutableStateFlow<BookLabourUi>(BookLabourUi.Loading)
+    private val _check = MutableStateFlow<BookLabourCheckUi?>(null)
+    private val _alert = MutableStateFlow<BookLabourAlert?>(null)
+    private val _sheet = MutableStateFlow<WizardHoursSheet?>(null)
+    private val alerts = ArrayDeque<BookLabourAlert>()
+
+    val ui: StateFlow<BookLabourUi> = _ui.asStateFlow()
+    val check: StateFlow<BookLabourCheckUi?> = _check.asStateFlow()
+    val alert: StateFlow<BookLabourAlert?> = _alert.asStateFlow()
+
+    /** The Hours sheet while it is open (iOS `pickCustomManager`). */
+    val sheet: StateFlow<WizardHoursSheet?> = _sheet.asStateFlow()
+
+    @Volatile private var snapshot: BookLabourSnapshot? = null
+    private var started: Job? = null
+    private var booked = false
+
+    fun start() {
+        if (started != null) return
+        started = combine(source.state(), draft, online) { state, d, on -> Triple(state, d, on) }
+            .mapLatest { (state, d, _) -> present(state, d) }
+            .onEach { _ui.value = it }
+            .launchIn(scope)
+        combine(pending, online) { p, on -> p to on }
+            .mapLatest { (p, on) -> p?.let { presentCheck(it, on) } }
+            .onEach { _check.value = it }
+            .launchIn(scope)
+    }
+
+    private fun personUi(c: BookLabourCandidate, ticked: Boolean) =
+        BookLabourPersonUi(c.userId, c.name, c.role, c.trade, c.labour, c.leaveCover, ticked)
+
+    private suspend fun present(state: BookLabourState, d: Draft): BookLabourUi {
+        val snap = when (state) {
+            BookLabourState.Loading -> return BookLabourUi.Loading
+            BookLabourState.RulesUnavailable -> return BookLabourUi.RulesUnavailable
+            BookLabourState.NotAllowed -> return BookLabourUi.NotAllowed
+            is BookLabourState.Ready -> state.snapshot
+        }
+        snapshot = snap
+        val unavailable = BookLabourUi.RulesUnavailable
+        val candidates = snap.candidates
+        val ids = candidates.map { it.userId }
+        val selected = d.selected.filter { it in ids }
+        val people = candidates.map { personUi(it, it.userId in selected) }
+        val party = partyOf(snap, d)
+        val list = when {
+            candidates.isEmpty() && !snap.scopeListsUnbooked -> BookLabourList.NO_ACCESS
+            candidates.isEmpty() && snap.unlisted.isEmpty() -> BookLabourList.EMPTY
+            else -> BookLabourList.LIST
+        }
+        val removeLabel = engine.multiPersonAlreadyBookedRemoveLabel() ?: return unavailable
+        // RULEBOOK §5 (iOS `personContinueBar`): with more than one ticked, who is already booked that day.
+        val ticked = candidates.filter { it.userId in selected }
+        val continueBlocks = if (!d.multiSelect || ticked.size < 2) emptyList() else source.blocks(snap, ticked)?.let { blocksUi(it) }
+        val step = d.step
+        var otherAllowed = false
+        if (step != BookLabourStep.People && party.isNotEmpty()) {
+            otherAllowed = source.otherAllowed(snap, party.map { it.userId }) ?: return unavailable
+        }
+        val otherEnabled = otherAllowed && snap.locations.isNotEmpty()
+        val otherNote = when {
+            otherAllowed && snap.locations.isEmpty() -> OtherNote.NO_LOCATIONS
+            !otherAllowed -> OtherNote.NOT_ALLOWED
+            else -> null
+        }
+        var jobs = emptyList<BookLabourJobUi>()
+        var jobsTotal = 0
+        if (step is BookLabourStep.Jobs) {
+            val all = if (step.smallWorks) snap.smallWorks else snap.projects
+            jobsTotal = all.size
+            val shown = if (d.search.isBlank()) all else source.search(all, d.search.trim()) ?: return unavailable
+            jobs = shown.map { job ->
+                BookLabourJobUi(
+                    id = job.text("id") ?: return unavailable,
+                    jobNumber = job.text("jobNumber").orEmpty(),
+                    siteName = job.text("siteName").orEmpty(),
+                    locality = source.locality(job)?.ifBlank { null },
+                )
+            }
+        }
+        var slots = emptyList<WizardSlotUi>()
+        var notes = emptyList<String>()
+        if (step is BookLabourStep.Slot) {
+            val offered = source.slots(snap) ?: return unavailable
+            // iOS `managerSlotOffered`: FULL DAY / AM / PM as the day offers them; Custom is always its own button.
+            slots = offered.filter { it != WizardSlot.CUSTOM }.map { WizardSlotUi(it, enabled = true) }
+            notes = source.weekendNotes(snap) ?: return unavailable
+        }
+        return BookLabourUi.Ready(
+            dayLine = snap.dayLine,
+            step = step,
+            list = list,
+            people = people,
+            unlisted = snap.unlisted,
+            coverCount = candidates.count { it.leaveCover != null },
+            multiSelect = d.multiSelect,
+            selectedCount = selected.size,
+            allSelected = ids.isNotEmpty() && ids.all { it in selected },
+            continueBlocks = continueBlocks,
+            removeLabel = removeLabel,
+            continueEnabled = selected.isNotEmpty() && continueBlocks?.isEmpty() == true,
+            party = party.map { personUi(it, false) },
+            otherEnabled = otherEnabled,
+            otherNote = otherNote,
+            locations = if (otherAllowed) snap.locations else emptyList(),
+            jobs = jobs,
+            jobsTotal = jobsTotal,
+            search = d.search,
+            slots = slots,
+            placeTitle = (step as? BookLabourStep.Slot)?.place?.title,
+            weekendNotes = notes,
+            saving = d.saving,
+            offline = snap.failedSources > 0,
+        )
+    }
+
+    private fun blocksUi(blocks: List<MultiPersonBookingBlock>): List<WizardBlock> =
+        blocks.map { WizardBlock(it.personKey, it.name, emptyList(), it.message) }
+
+    private fun partyOf(snap: BookLabourSnapshot, d: Draft): List<BookLabourCandidate> =
+        d.party.mapNotNull { id -> snap.candidates.firstOrNull { it.userId == id } }
+
+    // MARK: - Step 1
+
+    /** A row tapped: with multi-select on it is ticked or unticked; else that person is booked (iOS `beginBooking`). */
+    fun tapPerson(userId: String) {
+        val d = draft.value
+        if (d.multiSelect) {
+            draft.update { it.copy(selected = if (userId in it.selected) it.selected - userId else it.selected + userId) }
+        } else {
+            begin(listOf(userId))
+        }
+    }
+
+    /** "Multi-select" / "Multi-select on": turning it off clears the ticks. */
+    fun toggleMultiSelect() = draft.update { it.copy(multiSelect = !it.multiSelect, selected = if (it.multiSelect) emptyList() else it.selected) }
+
+    /** "Select all" ticks exactly the listed people; with everyone ticked it reads "Clear" and clears. */
+    fun selectAll() {
+        val ready = _ui.value as? BookLabourUi.Ready ?: return
+        draft.update { it.copy(selected = if (ready.allSelected) emptyList() else ready.people.map(BookLabourPersonUi::userId)) }
+    }
+
+    /** A block's remove: that person is unticked. */
+    fun untick(userId: String) = draft.update { it.copy(selected = it.selected - userId) }
+
+    /** "Continue · N" (enabled only when nobody ticked is already booked and the check answered). */
+    fun continueWithSelected() {
+        val ready = _ui.value as? BookLabourUi.Ready ?: return
+        if (!ready.continueEnabled) return
+        begin(ready.people.filter { it.ticked }.map { it.userId })
+    }
+
+    private fun begin(userIds: List<String>) {
+        if (userIds.isEmpty()) return
+        draft.update { it.copy(party = userIds, step = BookLabourStep.Destination, search = "") }
+    }
+
+    // MARK: - Where
+
+    fun openOther() {
+        val ready = _ui.value as? BookLabourUi.Ready ?: return
+        if (!ready.otherEnabled) return
+        draft.update { it.copy(step = BookLabourStep.Other) }
+    }
+
+    fun openJobs(smallWorks: Boolean) {
+        if ((draft.value.step as? BookLabourStep.Jobs)?.smallWorks == smallWorks) return
+        draft.update { it.copy(step = BookLabourStep.Jobs(smallWorks), search = "") }
+    }
+
+    fun search(text: String) = draft.update { it.copy(search = text) }
+
+    /** A place on Other picked. */
+    fun pickLocation(id: String) {
+        val snap = snapshot ?: return
+        val location = snap.locations.firstOrNull { it.id == id } ?: return
+        toSlot(BookLabourPlace(location.locationType, location.title, customLocationName = location.customLocationName), BookLabourStep.Other)
+    }
+
+    /**
+     * A job picked: refused when someone booked onto jobs through `bookings` has no catalogue row to book under (iOS
+     * "No operative profile is linked to …").
+     */
+    fun pickJob(id: String) {
+        val snap = snapshot ?: return
+        val step = draft.value.step as? BookLabourStep.Jobs ?: return
+        val job = (if (step.smallWorks) snap.smallWorks else snap.projects).firstOrNull { it.text("id") == id } ?: return
+        val party = partyOf(snap, draft.value)
+        if (party.any { it.labour && it.labourPersonId == null }) return post(BookLabourAlert.NoOperative(one = party.size == 1))
+        val title = listOf(job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
+        val place = BookLabourPlace(
+            locationType = if (step.smallWorks) SMALL_WORK_LOCATION else PROJECT_LOCATION,
+            title = title,
+            job = job,
+            jobCollection = if (step.smallWorks) SMALL_WORKS else PROJECTS,
+        )
+        toSlot(place, step)
+    }
+
+    /**
+     * To "Select slot" for [place]. A party all listed for "Half-day unbooked" with one shared gap goes straight to custom
+     * hours on that gap (iOS `partyLeaveCoverGap`, the rulebook's `leaveCoverBookingWindow`); cancelling them shows the slots.
+     */
+    private fun toSlot(place: BookLabourPlace, back: BookLabourStep) {
+        val snap = snapshot ?: return
+        draft.update { it.copy(step = BookLabourStep.Slot(place, back), search = "") }
+        val covers = partyOf(snap, draft.value).map { it.leaveCover }
+        val first = covers.firstOrNull()
+        val start = first?.start
+        val end = first?.end
+        if (start != null && end != null && covers.all { it?.start == start && it.end == end }) openHours(start to end)
+    }
+
+    /** Back (iOS `goBack`); at step 1 the screen closes. */
+    fun back() {
+        if (_sheet.value != null) return _sheet.value!!.cancel()
+        when (val step = draft.value.step) {
+            BookLabourStep.People -> onClose(booked)
+            BookLabourStep.Destination -> draft.update { it.copy(step = BookLabourStep.People, party = emptyList()) }
+            BookLabourStep.Other, is BookLabourStep.Jobs -> draft.update { it.copy(step = BookLabourStep.Destination, search = "") }
+            is BookLabourStep.Slot -> draft.update { it.copy(step = step.back) }
+        }
+    }
+
+    // MARK: - Hours
+
+    /** A named slot ("FULL DAY", "AM", "PM") tapped: the party is booked for it. */
+    fun pickSlot(slot: String) {
+        val step = draft.value.step as? BookLabourStep.Slot ?: return
+        val ready = _ui.value as? BookLabourUi.Ready ?: return
+        if (ready.slots.none { it.value == slot && it.enabled }) return
+        book(step.place, ScheduleHoursChoice(slot))
+    }
+
+    /** "Custom": the Hours sheet (iOS `pickCustomManager`), opening on the day's custom hours prefill. */
+    fun openCustom() = openHours(null)
+
+    private fun openHours(gap: Pair<String, String>?) {
+        if (_sheet.value != null || draft.value.saving) return
+        val snap = snapshot ?: return
+        val step = draft.value.step as? BookLabourStep.Slot ?: return
+        scope.launch {
+            val fail = { post(BookLabourAlert.RulesUnavailable) }
+            val word = customWord() ?: return@launch fail()
+            val notes = source.weekendNotes(snap) ?: return@launch fail()
+            val opening = source.prefill(snap) ?: return@launch fail()
+            val policy = snap.settings["payrollPolicy"] as? JsonObject ?: return@launch fail()
+            val party = partyOf(snap, draft.value)
+            val input = WizardHoursSheetInput(
+                dayKeys = listOf(snap.dayKey),
+                policies = mapOf(snap.dayKey to policy),
+                policyState = snap.settings["payrollPolicyState"] ?: JsonNull,
+                organization = snap.organization,
+                weekendNotes = notes,
+                customWord = word,
+                opening = opening,
+                initial = gap?.let { ScheduleHoursChoice(word, it.first, it.second) },
+                personName = party.singleOrNull()?.name,
+            )
+            _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
+                _sheet.value = null
+                if (chosen != null) book(step.place, chosen)
+            }
+        }
+    }
+
+    private var customWordCache: String? = null
+
+    /** The `BOOKING_TIME_SLOTS` word custom hours are stored as (`namedSlotKind` "CUSTOM"). Null: no answer. */
+    private suspend fun customWord(): String? {
+        customWordCache?.let { return it }
+        val words = engine.constantStrings(BOOKING_TIME_SLOTS) ?: return null
+        for (word in words) if (engine.namedSlotKind(word) == CUSTOM_KIND) return word.also { customWordCache = it }
+        return null
+    }
+
+    // MARK: - Save
+
+    /**
+     * The party booked at [place] for [hours] (iOS `savePartyBookings`): the multi-person check again (a booking may have
+     * arrived since Continue), then the save plan; rows to decide open "Check these days", else it saves.
+     */
+    private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice) {
+        val snap = snapshot ?: return
+        if (draft.value.saving) return
+        val party = partyOf(snap, draft.value)
+        if (party.isEmpty()) return
+        draft.update { it.copy(saving = true) }
+        scope.launch {
+            val stop = { alert: BookLabourAlert -> draft.update { it.copy(saving = false) }; post(alert) }
+            if (party.size > 1) {
+                val blocks = source.blocks(snap, party) ?: return@launch stop(BookLabourAlert.BlocksUnavailable)
+                if (blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
+            }
+            when (source.covered(snap)) {
+                null -> return@launch stop(BookLabourAlert.RulesUnavailable)
+                false -> return@launch stop(BookLabourAlert.StillLoading)
+                true -> Unit
+            }
+            val input = source.input(snap, session, party, place, hours, emptyMap(), saver) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+            val plan = saver.plan(input, session.timeZone) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+            if (plan.blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
+            val asked = Pending(place, hours, plan = plan, existing = input.existing)
+            if (plan.unresolvedRequestIds.isNotEmpty()) {
+                draft.update { it.copy(saving = false) }
+                pending.value = asked
+                return@launch
+            }
+            save(input, asked)
+        }
+    }
+
+    private suspend fun presentCheck(p: Pending, on: Boolean): BookLabourCheckUi? {
+        val snap = snapshot ?: return null
+        val plan = p.plan ?: return null
+        val names = snap.candidates.associate { it.userId to it.name }
+        val rows = planRows(engine, plan, names, p.existing, snap.jobs) ?: run {
+            post(BookLabourAlert.RulesUnavailable)
+            return null
+        }
+        return BookLabourCheckUi(
+            rows = rows,
+            decisions = p.decisions,
+            canBook = plan.canBook && plan.unresolvedRequestIds.isEmpty() && plan.blocks.isEmpty(),
+            heading = engine.bookingConflictsHeading() ?: return null,
+            replaceLabel = engine.bookingReplaceLabel() ?: return null,
+            replaceHelp = engine.bookingReplaceHelp() ?: return null,
+            replaceChosenText = engine.bookingReplaceChosenText() ?: return null,
+            replaceEnabled = on || engine.offlineAvailability(REPLACE_ACTION) == OfflineAvailability.ALLOWED_OFFLINE,
+        )
+    }
+
+    /** ✓, ✕ or Replace on a row of "Check these days": the plan is asked again with the decision. */
+    fun decide(requestId: String, decision: String) {
+        val p = pending.value ?: return
+        val snap = snapshot ?: return
+        val decisions = p.decisions + (requestId to decision)
+        scope.launch {
+            val party = partyOf(snap, draft.value)
+            val input = source.input(snap, session, party, p.place, p.hours, decisions, saver)
+            val plan = input?.let { saver.plan(it, session.timeZone) }
+            if (plan == null) {
+                pending.value = null
+                return@launch post(BookLabourAlert.RulesUnavailable)
+            }
+            pending.value = p.copy(decisions = decisions, plan = plan, existing = input.existing)
+        }
+    }
+
+    /** "Book" on "Check these days". */
+    fun bookChecked() {
+        val p = pending.value ?: return
+        val snap = snapshot ?: return
+        if (_check.value?.canBook != true || draft.value.saving) return
+        draft.update { it.copy(saving = true) }
+        pending.value = null
+        scope.launch {
+            val input = source.input(snap, session, partyOf(snap, draft.value), p.place, p.hours, p.decisions, saver)
+            if (input == null) {
+                draft.update { it.copy(saving = false) }
+                return@launch post(BookLabourAlert.RulesUnavailable)
+            }
+            save(input, p)
+        }
+    }
+
+    /** Cancel on "Check these days": nothing is saved; the slots stay. */
+    fun cancelCheck() {
+        pending.value = null
+    }
+
+    private suspend fun save(input: BookingSaveInput, p: Pending) {
+        val report = saver.save(session, input)
+        Feedback.play(FeedbackDecision.bookingSave(report.outcome))
+        draft.update { it.copy(saving = false) }
+        val outcome = report.outcome
+        if (outcome is BookingSaveOutcome.NotReady) {
+            // The plan changed under the booker: its rows show again (nothing written).
+            pending.value = p.copy(decisions = input.decisions, plan = outcome.plan, existing = input.existing)
+            return
+        }
+        if (outcome.clearsSelection) booked = true
+        // iOS: a party saved without a problem closes the screen.
+        if (outcome == BookingSaveOutcome.Confirmed && report.replaceWarning == null) return onClose(true)
+        post(BookLabourAlert.Outcome(report))
+        report.replaceWarning?.let { post(BookLabourAlert.ReplaceWarning(it)) }
+    }
+
+    /** The current alert was dismissed ([closes]: an outcome's OK closes the screen). */
+    fun alertDone(closes: Boolean = false) {
+        val done = _alert.value
+        _alert.value = alerts.removeFirstOrNull()
+        if (_alert.value != null) return
+        if (done is BookLabourAlert.Outcome && closes) onClose(booked)
+        if (done is BookLabourAlert.ReplaceWarning && booked) onClose(true)
+    }
+
+    private fun post(alert: BookLabourAlert) {
+        if (_alert.value == null) _alert.value = alert else alerts.addLast(alert)
+    }
+
+    companion object {
+        private const val REPLACE_ACTION = "booking.replace"
+        private const val BOOKING_TIME_SLOTS = "BOOKING_TIME_SLOTS"
+        private const val CUSTOM_KIND = "CUSTOM"
+        private const val PROJECTS = "projects"
+        private const val SMALL_WORKS = "smallWorks"
+
+        /** `ManagerLocationType` values for a job. */
+        private const val PROJECT_LOCATION = "project"
+        private const val SMALL_WORK_LOCATION = "small_work"
+
+        /** The request id of [userId] on [dayKey] ([BookLabourData.requestId]). */
+        fun requestId(userId: String, dayKey: String) = BookLabourData.requestId(userId, dayKey)
+    }
+}

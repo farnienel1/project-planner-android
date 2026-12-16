@@ -64,6 +64,11 @@ data class OverviewView(
      * works →" (iOS `liveProjectRevampCard` shows it only `if let project`, the loaded job). An "Unknown job" card has none.
      */
     val jobCollections: Map<String, String> = emptyMap(),
+    /**
+     * The Unbooked labour and Half-day unbooked cards show "Book labour": `canScheduleOperatives` (iOS `canBookLabour`).
+     * Worked out by the view model; false on Home's card.
+     */
+    val canBookLabour: Boolean = false,
 ) {
     companion object {
         /**
@@ -77,6 +82,7 @@ data class OverviewView(
             editableRowIds: Set<String> = emptySet(),
             pendingRowIds: Set<String> = emptySet(),
             pendingLabel: String? = null,
+            canBookLabour: Boolean = false,
         ): OverviewView? {
             val cardJobs = state.day.objects("jobCards").mapNotNull { it.text("jobId") }.toSet()
             val d = state.day
@@ -114,6 +120,7 @@ data class OverviewView(
                     val collection = job.text("collection")?.takeIf { it == "projects" || it == "smallWorks" } ?: return@mapNotNull null
                     id to collection
                 }.toMap(),
+                canBookLabour = canBookLabour,
             )
         }
     }

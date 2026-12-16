@@ -473,30 +473,7 @@ class ScheduleBookingModel(
         people: List<SchedulablePerson>,
         existing: List<BookingSaveExisting>,
         labels: Map<String, String>,
-    ): List<WizardConflictRow>? {
-        val byKey = people.associateBy { it.key }
-        return plan.rows.sortedBy { it.dayKey }.map { row ->
-            val personKey = row.requestId.substringBefore('|')
-            val person = byKey[personKey]
-            val lines = row.clashBookingIds.mapNotNull { id -> existing.firstOrNull { it.id == id } }.map { b ->
-                // STOPGAP pending web proposal `bookingClashLabel`; owner decision required. The clash line's times are
-                // put together as iOS puts them, until the rulebook gives the label (PR #208).
-                val times = if (!b.workStartTime.isNullOrBlank() && !b.workEndTime.isNullOrBlank()) "${b.workStartTime}–${b.workEndTime}" else b.timeSlot.orEmpty()
-                val job = b.locationId?.let { loc -> snap.jobs.firstOrNull { it.text("id") == loc } }
-                times to job?.let { j -> listOf(j.text("jobNumber").orEmpty(), j.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ").ifBlank { null } }
-            }
-            WizardConflictRow(
-                requestId = row.requestId,
-                personKey = personKey,
-                personName = person?.name.orEmpty(),
-                dayLabel = labels[row.dayKey] ?: engine.timesheetChangeDayLabel(row.dayKey) ?: return null,
-                clashLines = lines,
-                leave = if (row.clashBookingIds.isEmpty()) row.leave.firstOrNull() else null,
-                replaceOffered = row.replaceOffered,
-                resolved = row.resolved,
-            )
-        }
-    }
+    ): List<WizardConflictRow>? = planRows(engine, plan, people.associate { it.key to it.name }, existing, snap.jobs, labels)
 
     /** The month before ([delta] -1) or after (+1). */
     fun showMonth(delta: Int) {
@@ -844,4 +821,39 @@ class ScheduleBookingModel(
         /** Every decision the rows take ([BookingConflictDecision]). */
         val DECISIONS = listOf(BookingConflictDecision.CONFIRM, BookingConflictDecision.DROP, BookingConflictDecision.REPLACE)
     }
+}
+
+
+/**
+ * A save plan's rows worded for the inline rows and "Check these days" (shared by Schedule booking and Book labour):
+ * [names] by person key (the request id's part before `|`), `timesheetChangeDayLabel` of each day ([labels] first), the
+ * overlapping bookings' times and jobs from [existing] and [jobs], and the first leave when nothing overlaps. Null: no
+ * answer.
+ */
+internal suspend fun planRows(
+    engine: RulebookEngine,
+    plan: BookingSavePlan,
+    names: Map<String, String>,
+    existing: List<BookingSaveExisting>,
+    jobs: List<JsonObject>,
+    labels: Map<String, String> = emptyMap(),
+): List<WizardConflictRow>? = plan.rows.sortedBy { it.dayKey }.map { row ->
+    val personKey = row.requestId.substringBefore('|')
+    val lines = row.clashBookingIds.mapNotNull { id -> existing.firstOrNull { it.id == id } }.map { b ->
+        // STOPGAP pending web proposal `bookingClashLabel`; owner decision required. The clash line's times are
+        // put together as iOS puts them, until the rulebook gives the label (PR #208).
+        val times = if (!b.workStartTime.isNullOrBlank() && !b.workEndTime.isNullOrBlank()) "${b.workStartTime}–${b.workEndTime}" else b.timeSlot.orEmpty()
+        val job = b.locationId?.let { loc -> jobs.firstOrNull { it.text("id") == loc } }
+        times to job?.let { j -> listOf(j.text("jobNumber").orEmpty(), j.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ").ifBlank { null } }
+    }
+    WizardConflictRow(
+        requestId = row.requestId,
+        personKey = personKey,
+        personName = names[personKey].orEmpty(),
+        dayLabel = labels[row.dayKey] ?: engine.timesheetChangeDayLabel(row.dayKey) ?: return null,
+        clashLines = lines,
+        leave = if (row.clashBookingIds.isEmpty()) row.leave.firstOrNull() else null,
+        replaceOffered = row.replaceOffered,
+        resolved = row.resolved,
+    )
 }

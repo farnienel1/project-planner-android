@@ -1,0 +1,557 @@
+package us.projectplanner.android.ui.booklabour
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.BookLabourCandidate
+import us.projectplanner.android.data.BookLabourLeaveCover
+import us.projectplanner.android.data.BookLabourLocation
+import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.data.BookLabourSnapshot
+import us.projectplanner.android.data.BookLabourSource
+import us.projectplanner.android.data.BookLabourState
+import us.projectplanner.android.data.BookingSaveExisting
+import us.projectplanner.android.data.BookingSaveInput
+import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.BookingSaveReport
+import us.projectplanner.android.data.BookingSaveRequest
+import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.BookingConflictDecision
+import us.projectplanner.android.rulebook.BookingSavePlan
+import us.projectplanner.android.rulebook.BookingSavePlanRow
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.MultiPersonBookingBlock
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * Book labour without Android (S7; iOS `BookLabourFlowView`): the list's states, single and multi-select, Other's gate,
+ * the job checks, the slot, "Check these days" and what each save does. The rulebook is a canned engine (the words the
+ * model asks for by name) and the source and saver are scripted: BookLabourData and BookingSaver are covered against
+ * the real rulebook on a phone.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BookLabourModelTest {
+    /** Answers by function or constant name; anything else answers nothing, as a broken engine would. */
+    private class Canned : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        private val values: Map<String, JsonElement> = mapOf(
+            "MULTI_PERSON_ALREADY_BOOKED_REMOVE_LABEL" to JsonPrimitive("Remove"),
+            "BOOKING_CONFLICTS_HEADING" to JsonPrimitive("Check these days"),
+            "BOOKING_REPLACE_LABEL" to JsonPrimitive("Replace"),
+            "BOOKING_REPLACE_HELP" to JsonPrimitive("Replace help"),
+            "BOOKING_REPLACE_CHOSEN_TEXT" to JsonPrimitive("Will replace"),
+            "BOOKING_TIME_SLOTS" to JsonArray(listOf("FULL DAY", "AM", "PM", "CUSTOM HOURS").map(::JsonPrimitive)),
+            "offlineAvailability" to JsonPrimitive("onlineOnly"),
+            "timesheetChangeDayLabel" to JsonPrimitive("Wed 16 Dec"),
+        )
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+            "namedSlotKind" -> RuleAnswer.Value(JsonPrimitive(if ((args.firstOrNull() as? JsonPrimitive)?.content == "CUSTOM HOURS") "CUSTOM" else "NAMED"))
+            else -> values[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
+        }
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { c -> values[c.function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(c.function) }
+    }
+
+    private val session = Session("u1", "sam@x.test", "o1", "Acme", "Europe/London", "admin", obj("id" to "u1"), obj())
+
+    private val ann = BookLabourCandidate("U-ANN", "Ann Ay", "Operative", "Joiner", labour = true, labourPersonId = "OP-1", personIds = listOf("U-ANN", "OP-1"))
+    private val max = BookLabourCandidate("U-MAX", "Max Mo", "Manager", null, labour = false, labourPersonId = null, personIds = listOf("U-MAX"))
+    private val job = obj("id" to "job-1", "jobNumber" to "C1", "siteName" to "One")
+    private val office = BookLabourLocation("office", "Office", "office", null)
+
+    private fun snapshot(candidates: List<BookLabourCandidate> = listOf(ann, max), unlisted: List<String> = emptyList(), scopeLists: Boolean = true) = BookLabourSnapshot(
+        dayKey = DAY,
+        dayLine = "Wednesday 16 Dec",
+        now = 0L,
+        organization = obj(),
+        settings = obj("payrollPolicy" to obj(), "payrollPolicyState" to obj()),
+        candidates = candidates,
+        unlisted = unlisted,
+        scopeListsUnbooked = scopeLists,
+        locations = listOf(office),
+        projects = listOf(job),
+        smallWorks = emptyList(),
+        viewer = obj(),
+        users = emptyList(),
+        operatives = emptyList(),
+        managers = emptyList(),
+        jobs = listOf(job),
+        labour = Live.Rows(emptyList(), fromCache = false, failedSources = 0),
+        schedule = Live.Rows(emptyList(), fromCache = false, failedSources = 0),
+        leave = emptyList(),
+        storedUsers = emptyList(),
+        storedOperatives = emptyList(),
+    )
+
+    private class Source(snapshot: BookLabourSnapshot) : BookLabourSource {
+        val state = MutableStateFlow<BookLabourState>(BookLabourState.Ready(snapshot))
+        var other: Boolean? = true
+        var blocks: (List<BookLabourCandidate>) -> List<MultiPersonBookingBlock>? = { emptyList() }
+        var coverage: Boolean? = true
+        val inputs = mutableListOf<Triple<BookLabourPlace, ScheduleHoursChoice, Map<String, String>>>()
+        override fun state(): Flow<BookLabourState> = state
+        override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>) = other
+        override suspend fun slots(snapshot: BookLabourSnapshot) = listOf("FULL DAY", "AM", "PM", "CUSTOM")
+        override suspend fun weekendNotes(snapshot: BookLabourSnapshot) = emptyList<String>()
+        override suspend fun prefill(snapshot: BookLabourSnapshot) = "07:30" to "16:00"
+        override suspend fun covered(snapshot: BookLabourSnapshot) = coverage
+        override suspend fun blocks(snapshot: BookLabourSnapshot, people: List<BookLabourCandidate>) = if (people.size < 2) emptyList() else blocks(people)
+        override suspend fun search(jobs: List<JsonObject>, query: String) = jobs.filter { (it["siteName"] as JsonPrimitive).content.contains(query, ignoreCase = true) }
+        override suspend fun locality(job: JsonObject) = "Leeds"
+        override suspend fun input(
+            snapshot: BookLabourSnapshot,
+            session: Session,
+            people: List<BookLabourCandidate>,
+            place: BookLabourPlace,
+            hours: ScheduleHoursChoice,
+            decisions: Map<String, String>,
+            saver: BookingSaving,
+        ): BookingSaveInput {
+            inputs += Triple(place, hours, decisions)
+            return BookingSaveInput(
+                requests = people.map { p ->
+                    BookingSaveRequest(
+                        BookLabourModel.requestId(p.userId, DAY), if (p.labour && place.job != null) "bookings" else "managerSiteBookings",
+                        p.labourPersonId ?: p.userId, p.personIds, p.name, DAY, hours.timeSlot,
+                        workStartTime = hours.start, workEndTime = hours.end, isBreakRemoved = hours.breakRemoved,
+                        locationType = place.locationType, locationId = place.job?.let { (it["id"] as JsonPrimitive).content },
+                    )
+                },
+                existing = listOf(BookingSaveExisting("B-9", "bookings", "OP-1", DAY, "AM", null, null, locationId = "job-1", mayDelete = true)),
+                decisions = decisions,
+                booker = session.user,
+            )
+        }
+    }
+
+    private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
+        val saved = mutableListOf<BookingSaveInput>()
+        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
+        override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
+        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+            saved += input
+            return report(input)
+        }
+    }
+
+    private fun plan(rows: List<BookingSavePlanRow> = emptyList(), blocks: List<MultiPersonBookingBlock> = emptyList()) = BookingSavePlan(
+        canBook = rows.all { it.resolved } && blocks.isEmpty(),
+        rows = rows,
+        unresolvedRequestIds = rows.filter { !it.resolved }.map { it.requestId },
+        blocks = blocks,
+        create = emptyList(),
+        skipSame = emptyList(),
+        droppedDays = emptyList(),
+        replace = emptyList(),
+        bookedBy = "Sam",
+        bookingGroupId = null,
+    )
+
+    /** Ann's clash with B-9, decided as [input] says. */
+    private fun clash(input: BookingSaveInput): BookingSavePlanRow {
+        val id = BookLabourModel.requestId(ann.userId, DAY)
+        val decision = input.decisions[id]
+        return BookingSavePlanRow(id, "OP-1", DAY, listOf("B-9"), emptyList(), replaceOffered = false, replaceRefs = emptyList(), decision = decision, resolved = decision != null)
+    }
+
+    private fun noClash() = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+
+    private class Harness(val model: BookLabourModel, val closed: MutableList<Boolean>)
+
+    private fun CoroutineScope.harness(source: Source, saver: Saver): Harness {
+        val closed = mutableListOf<Boolean>()
+        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this) { closed += it }
+        model.start()
+        return Harness(model, closed)
+    }
+
+    private suspend fun BookLabourModel.ready(): BookLabourUi.Ready = ui.first { it is BookLabourUi.Ready } as BookLabourUi.Ready
+
+    // MARK: - Step 1
+
+    @Test
+    fun listsTheDaysPeopleWithTheirChips() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(snapshot(unlisted = listOf("Zed (missing 8h)"))), noClash())
+        val ui = h.model.ready()
+        assertEquals(BookLabourList.LIST, ui.list)
+        assertEquals(BookLabourStep.People, ui.step)
+        assertEquals(listOf("Ann Ay", "Max Mo"), ui.people.map { it.name })
+        assertEquals(listOf("Zed (missing 8h)"), ui.unlisted)
+        assertEquals("Wednesday 16 Dec", ui.dayLine)
+        assertFalse(ui.multiSelect)
+    }
+
+    @Test
+    fun noScopeSaysSoAndNobodySaysEveryoneIsBooked() = runTest(UnconfinedTestDispatcher()) {
+        val none = Source(snapshot(candidates = emptyList(), scopeLists = false))
+        assertEquals(BookLabourList.NO_ACCESS, backgroundScope.harness(none, noClash()).model.ready().list)
+        val empty = Source(snapshot(candidates = emptyList()))
+        assertEquals(BookLabourList.EMPTY, backgroundScope.harness(empty, noClash()).model.ready().list)
+    }
+
+    @Test
+    fun theGateAndNoAnswerAreTheirOwnStates() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        source.state.value = BookLabourState.NotAllowed
+        val h = backgroundScope.harness(source, noClash())
+        advanceUntilIdle()
+        assertEquals(BookLabourUi.NotAllowed, h.model.ui.value)
+        source.state.value = BookLabourState.RulesUnavailable
+        advanceUntilIdle()
+        assertEquals(BookLabourUi.RulesUnavailable, h.model.ui.value)
+    }
+
+    @Test
+    fun aTapBooksThatPersonAndBackReturns() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(snapshot()), noClash())
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals(BookLabourStep.Destination, ui.step)
+        assertEquals(listOf("Ann Ay"), ui.party.map { it.name })
+        assertTrue(ui.otherEnabled)
+        h.model.back()
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(BookLabourStep.People, ui.step)
+        h.model.back()
+        assertEquals(listOf(false), h.closed)
+    }
+
+    @Test
+    fun multiSelectTicksSelectsAllAndClears() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(snapshot()), noClash())
+        h.model.ready()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals(BookLabourStep.People, ui.step)
+        assertEquals(1, ui.selectedCount)
+        assertTrue(ui.continueEnabled)
+        h.model.selectAll()
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertTrue(ui.allSelected)
+        h.model.selectAll()
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(0, ui.selectedCount)
+        assertFalse(ui.continueEnabled)
+        // Turning multi-select off clears the ticks.
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        assertEquals(0, h.model.ready().selectedCount)
+    }
+
+    @Test
+    fun continueWaitsWhileSomeoneTickedIsAlreadyBookedOrTheCheckHasNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        source.blocks = { listOf(MultiPersonBookingBlock(max.userId, max.name, listOf(DAY), "Already booked that day")) }
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        h.model.selectAll()
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals(listOf("Max Mo"), ui.continueBlocks?.map { it.name })
+        assertFalse(ui.continueEnabled)
+        h.model.continueWithSelected()
+        advanceUntilIdle()
+        assertEquals(BookLabourStep.People, h.model.ready().step)
+        h.model.untick(max.userId)
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertTrue(ui.continueEnabled)
+        source.blocks = { null }
+        h.model.tapPerson(max.userId)
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertNull(ui.continueBlocks)
+        assertFalse(ui.continueEnabled)
+    }
+
+    // MARK: - Where
+
+    @Test
+    fun otherIsOffWhenTheRulebookSaysNo() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        source.other = false
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertFalse(ui.otherEnabled)
+        assertEquals(OtherNote.NOT_ALLOWED, ui.otherNote)
+        h.model.openOther()
+        advanceUntilIdle()
+        assertEquals(BookLabourStep.Destination, h.model.ready().step)
+    }
+
+    @Test
+    fun theJobListSearchesThroughTheRulebook() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(snapshot()), noClash())
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals(listOf("C1"), ui.jobs.map { it.jobNumber })
+        assertEquals("Leeds", ui.jobs.single().locality)
+        h.model.search("zzz")
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(emptyList<BookLabourJobUi>(), ui.jobs)
+        assertEquals(1, ui.jobsTotal)
+    }
+
+    @Test
+    fun aLabourPersonWithNoCatalogueRowCannotBeBookedOntoAJob() = runTest(UnconfinedTestDispatcher()) {
+        val noRow = ann.copy(labourPersonId = null)
+        val h = backgroundScope.harness(Source(snapshot(candidates = listOf(noRow, max))), noClash())
+        h.model.ready()
+        h.model.tapPerson(noRow.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.NoOperative(one = true), h.model.alert.value)
+        assertTrue(h.model.ready().step is BookLabourStep.Jobs)
+    }
+
+    // MARK: - Save
+
+    @Test
+    fun aSlotBooksThePartyAndClosesTheScreen() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals(listOf("FULL DAY", "AM", "PM"), ui.slots.map { it.value })
+        assertEquals("C1 One", ui.placeTitle)
+        h.model.pickSlot("AM")
+        advanceUntilIdle()
+        assertEquals(1, saver.saved.size)
+        val (place, hours, _) = source.inputs.last()
+        assertEquals("project", place.locationType)
+        assertEquals("projects", place.jobCollection)
+        assertEquals(ScheduleHoursChoice("AM"), hours)
+        assertEquals("bookings", saver.saved.single().requests.single().collection)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun anOtherPlaceBooksAManagerScheduleBooking() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.tapPerson(max.userId)
+        advanceUntilIdle()
+        h.model.openOther()
+        advanceUntilIdle()
+        assertEquals(listOf(office), h.model.ready().locations)
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        assertEquals("managerSiteBookings", request.collection)
+        assertEquals("office", request.locationType)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun aClashOpensCheckTheseDaysAndBooksOnceDecided() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        var check = h.model.check.value
+        assertNotNull(check)
+        check!!
+        assertEquals(listOf("Ann Ay"), check.rows.map { it.personName })
+        assertEquals(listOf("AM" to "C1 One"), check.rows.single().clashLines)
+        assertFalse(check.canBook)
+        // Replace is online only in this canned rulebook, and the phone is online.
+        assertTrue(check.replaceEnabled)
+        assertTrue(saver.saved.isEmpty())
+        val id = BookLabourModel.requestId(ann.userId, DAY)
+        h.model.decide(id, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        check = h.model.check.value!!
+        assertTrue(check.canBook)
+        h.model.bookChecked()
+        advanceUntilIdle()
+        assertNull(h.model.check.value)
+        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.single().decisions)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun cancellingCheckTheseDaysSavesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        h.model.cancelCheck()
+        advanceUntilIdle()
+        assertNull(h.model.check.value)
+        assertTrue(saver.saved.isEmpty())
+        assertTrue(h.model.ready().step is BookLabourStep.Slot)
+        assertEquals(emptyList<Boolean>(), h.closed)
+    }
+
+    @Test
+    fun thePartyIsCheckedAgainAtSave() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        h.model.selectAll()
+        advanceUntilIdle()
+        h.model.continueWithSelected()
+        advanceUntilIdle()
+        h.model.openOther()
+        advanceUntilIdle()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        // A booking arrives after Continue.
+        source.blocks = { listOf(MultiPersonBookingBlock(max.userId, max.name, listOf(DAY), "Already booked that day")) }
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.Blocked(listOf("Max Mo"), "Already booked that day"), h.model.alert.value)
+        assertTrue(saver.saved.isEmpty())
+        assertFalse(h.model.ready().saving)
+    }
+
+    @Test
+    fun nothingIsPlannedWhileTheDaysBookingsAreStillLoading() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        source.coverage = false
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.tapPerson(max.userId)
+        advanceUntilIdle()
+        h.model.openOther()
+        advanceUntilIdle()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("AM")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.StillLoading, h.model.alert.value)
+        assertTrue(source.inputs.isEmpty())
+        assertTrue(saver.saved.isEmpty())
+    }
+
+    @Test
+    fun aProblemShowsTheOutcomeAndItsOkCloses() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.PendingSync(null)) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        h.model.ready()
+        h.model.tapPerson(max.userId)
+        advanceUntilIdle()
+        h.model.openOther()
+        advanceUntilIdle()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("AM")
+        advanceUntilIdle()
+        val alert = h.model.alert.value as BookLabourAlert.Outcome
+        assertEquals(BookingSaveOutcome.PendingSync(null), alert.report.outcome)
+        assertEquals(emptyList<Boolean>(), h.closed)
+        h.model.alertDone(closes = alert.report.outcome.closesScreen)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun aSharedHalfDayGapOpensCustomHoursOnIt() = runTest(UnconfinedTestDispatcher()) {
+        val covered = ann.copy(leaveCover = BookLabourLeaveCover("AM annual leave", "13:00", "16:00"))
+        val h = backgroundScope.harness(Source(snapshot(candidates = listOf(covered))), noClash())
+        h.model.ready()
+        h.model.tapPerson(covered.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        val sheet = h.model.sheet.value
+        assertNotNull(sheet)
+        assertEquals(ScheduleHoursChoice("CUSTOM HOURS", "13:00", "16:00"), sheet!!.input.initial)
+        // Cancel shows the slots.
+        sheet.cancel()
+        advanceUntilIdle()
+        assertNull(h.model.sheet.value)
+        assertTrue(h.model.ready().step is BookLabourStep.Slot)
+    }
+
+    private companion object {
+        const val DAY = "2026-12-16"
+
+        fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) ->
+            k to when (v) {
+                null -> kotlinx.serialization.json.JsonNull
+                is JsonElement -> v
+                is String -> JsonPrimitive(v)
+                is Number -> JsonPrimitive(v)
+                is Boolean -> JsonPrimitive(v)
+                else -> error("unsupported $v")
+            }
+        })
+    }
+}
