@@ -22,7 +22,6 @@ import us.projectplanner.android.data.BankHoliday
 import us.projectplanner.android.data.BankHolidayYears
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.HolidayStatus
-import us.projectplanner.android.data.ScheduleHoursPrefill
 import us.projectplanner.android.data.ScheduleSubcontractorSnapshot
 import us.projectplanner.android.data.ScheduleSubcontractorSource
 import us.projectplanner.android.data.ScheduleSubcontractorState
@@ -31,7 +30,6 @@ import us.projectplanner.android.data.SubcontractorBookingDay
 import us.projectplanner.android.data.SubcontractorBookingRequest
 import us.projectplanner.android.data.SubcontractorBookingSaving
 import us.projectplanner.android.data.SubcontractorSaveReport
-import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -89,9 +87,7 @@ class ScheduleSubcontractorModelTest {
 
     private inner class Source(firms: List<JsonObject>? = null) : ScheduleSubcontractorSource {
         val state = MutableStateFlow<ScheduleSubcontractorState>(ScheduleSubcontractorState.Ready(firms?.let { snapshot(it) } ?: snapshot()))
-        var prefill: Answered<ScheduleHoursPrefill>? = Answered(ScheduleHoursPrefill("CUSTOM_HOURS", "07:30", "16:30"))
         override fun state(): Flow<ScheduleSubcontractorState> = state
-        override suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String) = prefill
     }
 
     private class Saver(var outcome: BookingSaveOutcome = BookingSaveOutcome.Confirmed) : SubcontractorBookingSaving {
@@ -266,23 +262,29 @@ class ScheduleSubcontractorModelTest {
         assertEquals("F1", request.firmId)
         assertEquals("projects", request.jobCollection)
         assertEquals(viewer, request.viewer)
-        // A Custom day carries that day's rulebook prefill (customHoursPrefillForDays), a Full day none.
-        assertEquals(
-            listOf(SubcontractorBookingDay(MONDAY, "FULL DAY"), SubcontractorBookingDay(TUESDAY, "CUSTOM", "07:30", "16:30")),
-            request.days,
-        )
+        // As iOS: each day with its slot and no times, Custom included (web P220).
+        assertEquals(listOf(SubcontractorBookingDay(MONDAY, "FULL DAY"), SubcontractorBookingDay(TUESDAY, "CUSTOM")), request.days)
+        assertNull(h.model.alert.value)
         assertEquals(listOf(listOf(MONDAY, TUESDAY)), h.closed)
     }
 
     @Test
-    fun aRefusedSaveStillCloses() = runTest(UnconfinedTestDispatcher()) {
-        val h = backgroundScope.harness(saver = Saver(BookingSaveOutcome.NotSaved(null)))
+    fun aRefusedSaveKeepsTheScreenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
+        // RULEBOOK §37 P187: a save that kept nothing neither closes the screen nor clears the picks (iOS closes).
+        val refused = BookingSaveOutcome.NotSaved("Missing or insufficient permissions.")
+        val h = backgroundScope.harness(saver = Saver(refused))
         h.model.ready()
         h.model.selectFirm("F1")
         advanceUntilIdle()
         h.model.confirm()
         advanceUntilIdle()
-        assertEquals(listOf(emptyList<String>()), h.closed)
+        assertEquals(SubAlert.Outcome(refused), h.model.alert.value)
+        h.model.alertDone()
+        assertTrue(h.closed.isEmpty())
+        val ui = h.model.ready()
+        assertEquals("Acme Roofing", ui.firmName)
+        assertEquals(listOf(MONDAY), ui.selectedDays)
+        assertNull(ui.blocked)
     }
 
     @Test
@@ -293,27 +295,28 @@ class ScheduleSubcontractorModelTest {
         advanceUntilIdle()
         h.model.confirm()
         advanceUntilIdle()
+        assertEquals(SubAlert.Outcome(BookingSaveOutcome.RulesUnavailable), h.model.alert.value)
+        h.model.alertDone()
         assertTrue(h.closed.isEmpty())
-        assertEquals(SubAlert.NotSaved(null), h.model.alert.value)
         val ui = h.model.ready()
         assertEquals(listOf(MONDAY), ui.selectedDays)
         assertNull(ui.blocked)
     }
 
     @Test
-    fun aCustomDayWithNoPrefillAnswerSavesNothing() = runTest(UnconfinedTestDispatcher()) {
-        val source = Source().apply { prefill = null }
-        val saver = Saver()
-        val h = backgroundScope.harness(source = source, saver = saver)
+    fun aPendingSaveSaysSoThenCloses() = runTest(UnconfinedTestDispatcher()) {
+        val pending = BookingSaveOutcome.PendingSync("Saved on this phone. Pending sync — the server has not confirmed it yet.")
+        val h = backgroundScope.harness(saver = Saver(pending))
         h.model.ready()
         h.model.selectFirm("F1")
         advanceUntilIdle()
-        h.model.selectSlot(MONDAY, "CUSTOM")
         h.model.confirm()
         advanceUntilIdle()
-        assertTrue(saver.requests.isEmpty())
-        assertEquals(SubAlert.NotSaved(null), h.model.alert.value)
+        // The message is shown before the screen closes (as Schedule booking's outcome alert).
+        assertEquals(SubAlert.Outcome(pending), h.model.alert.value)
         assertTrue(h.closed.isEmpty())
+        h.model.alertDone()
+        assertEquals(listOf(listOf(MONDAY)), h.closed)
     }
 
     @Test

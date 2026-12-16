@@ -24,11 +24,12 @@ import us.projectplanner.android.rulebook.writeTimedOutMessage
 import java.util.UUID
 
 /**
- * One day of a new firm booking, as the booker picked it: the organisation day key, the slot word the picker offered
- * (`allowedTimeSlotsOnDay`: `FULL DAY` or `CUSTOM`) and, for custom hours, the times `customHoursPrefillForDays` gave
- * for that day (null when it gave none). Values only; the stored shape is `subcontractorBookingCreateDocument`'s.
+ * One day of a new firm booking, as the booker picked it: the organisation day key and the slot word the picker offered
+ * (`allowedTimeSlotsOnDay`: `FULL DAY` or `CUSTOM`). No times: as iOS `ScheduleSubcontractorView`, a Custom day is
+ * stored without start and end (the screen has no time editor; web P220). Values only; the stored shape is
+ * `subcontractorBookingCreateDocument`'s.
  */
-data class SubcontractorBookingDay(val dayKey: String, val timeSlot: String, val start: String? = null, val end: String? = null)
+data class SubcontractorBookingDay(val dayKey: String, val timeSlot: String)
 
 /**
  * A new firm booking on one job (iOS `ScheduleSubcontractorView.save`): the firm's id as its reader gave it, the job's
@@ -58,9 +59,9 @@ fun interface SubcontractorBookingSaving {
  * Saves a new firm booking, one document per day (slice S8; iOS `ScheduleSubcontractorView.save` →
  * `SubcontractorStore.saveBooking` → `FirebaseBackend.saveSubcontractorBooking`). Every decision is the rulebook's:
  *
- * - **Online only**: `offlineAvailability('booking.create_subcontractor')` through [OfflineGate] (unlisted in 1.124.0,
- *   so online only; named online only in 1.125.0). Offline nothing is written: [BookingSaveOutcome.OnlineOnly] with
- *   `OFFLINE_ONLINE_ONLY_MESSAGE` (web proposal P188 asks for an offline rule).
+ * - **Online only**: `offlineAvailability('booking.create_subcontractor')` through [OfflineGate] (`onlineOnly` in
+ *   1.125.0). Offline nothing is written: [BookingSaveOutcome.OnlineOnly] with `OFFLINE_ONLINE_ONLY_MESSAGE` (web
+ *   proposal P188 asks for an offline rule).
  * - **Who may**: `canWriteBooking(viewer, { collection: 'subcontractorBookings', projectId }, job, managers)` (iOS
  *   `JobAccessContext.bookingWriteRefusal`); refused, nothing is written.
  * - **The document**: `subcontractorBookingCreateDocument` per day, its day as `organizationDayStartMs` in the
@@ -118,8 +119,6 @@ class SubcontractorBookingSaver(
                 put("projectId", JsonPrimitive(jobId))
                 put("dateMs", JsonPrimitive(dateMs))
                 put("timeSlot", JsonPrimitive(day.timeSlot))
-                day.start?.let { put("workStartTime", JsonPrimitive(it)) }
-                day.end?.let { put("workEndTime", JsonPrimitive(it)) }
                 put("isBreakRemoved", JsonPrimitive(false))
                 put("bookedBy", JsonPrimitive(bookedBy))
                 put("bookedContactIds", JsonArray(emptyList()))
@@ -165,7 +164,7 @@ class SubcontractorBookingSaver(
     }
 
     companion object {
-        /** The rulebook's offline action for a new firm booking (`OFFLINE_ACTIONS`, named in 1.125.0). */
+        /** The rulebook's offline action for a new firm booking (`OFFLINE_ACTIONS`: `onlineOnly` in 1.125.0). */
         const val CREATE_ACTION = "booking.create_subcontractor"
     }
 }

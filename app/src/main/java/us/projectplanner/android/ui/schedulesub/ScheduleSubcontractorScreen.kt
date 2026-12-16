@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
@@ -150,13 +151,19 @@ fun ScheduleSubcontractorScreen(
     SubAlertHost(alert, m::alertDone)
 }
 
-/** The alerts over the screen (iOS "Date selection"; a save that did not run). */
+/** The alerts over the screen (iOS "Date selection"; no rulebook answer; a save's outcome). */
 @Composable
 internal fun SubAlertHost(alert: SubAlert?, onDone: () -> Unit) {
     if (alert == null || LocalAppLockCovering.current) return
+    // A save's outcome: the shared booking alert (as Schedule booking); its OK closes the screen when the outcome does.
+    if (alert is SubAlert.Outcome) {
+        BookingSaveOutcomeAlert(alert.outcome) { onDone() }
+        return
+    }
     val (title, message) = when (alert) {
         is SubAlert.DateSelection -> stringResource(R.string.schedule_booking_date_alert) to alert.message
         is SubAlert.NotSaved -> if (alert.message == null) stringResource(R.string.engine_failed) to null else stringResource(R.string.schedule_sub_title) to alert.message
+        is SubAlert.Outcome -> return
     }
     AlertDialog(
         onDismissRequest = onDone,

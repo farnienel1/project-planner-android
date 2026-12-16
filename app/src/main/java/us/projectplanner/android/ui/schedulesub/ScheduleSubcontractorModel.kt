@@ -24,6 +24,7 @@ import us.projectplanner.android.data.SubcontractorBookingDay
 import us.projectplanner.android.data.SubcontractorBookingRequest
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.SubcontractorBookingSaving
+import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -66,8 +67,14 @@ sealed interface SubAlert {
     /** "Date selection": the rulebook's refusal ([message]). */
     data class DateSelection(val message: String) : SubAlert
 
-    /** Not saved and the screen stays: online only ([message]), or no rulebook answer (null: "Couldn't load the rules"). */
+    /** No rulebook answer before anything was saved: "Couldn't load the rules — try again" (null), or [message]. */
     data class NotSaved(val message: String?) : SubAlert
+
+    /**
+     * A save's outcome, in the shared booking save alert's words (`BookingSaveOutcomeAlert`, as Schedule booking). OK
+     * closes the screen when [BookingSaveOutcome.closesScreen] (RULEBOOK §37 P187: not for a save that kept nothing).
+     */
+    data class Outcome(val outcome: BookingSaveOutcome) : SubAlert
 }
 
 sealed interface ScheduleSubcontractorUi {
@@ -110,13 +117,14 @@ sealed interface ScheduleSubcontractorUi {
  * Schedule subcontractor (slice S8; iOS `ScheduleSubcontractorView.swift`) without Android: the firm, the days and each
  * day's slot, and the save. Every answer is the rulebook's: the days on offer and their slots (`allowedTimeSlotsOnDay`),
  * the weekday and weekend mix (`bookingDaysMixWeekdayAndWeekend`, `WEEKEND_WEEKDAY_MIX_MESSAGE`), the quick chips
- * (`SCHEDULE_QUICK_SELECT_OPTIONS`, `scheduleQuickSelectDays`), the day labels (`timesheetChangeDayLabel`), a Custom
- * day's times (`customHoursPrefillForDays`), the online-only gate (`offlineAvailability`) and the save
- * ([SubcontractorBookingSaver]). With no answer the screen says "Couldn't load the rules — try again".
+ * (`SCHEDULE_QUICK_SELECT_OPTIONS`, `scheduleQuickSelectDays`), the day labels (`timesheetChangeDayLabel`), the
+ * online-only gate (`offlineAvailability`), the save ([SubcontractorBookingSaver]) and what its outcome does
+ * ([BookingSaveOutcome.closesScreen] / [BookingSaveOutcome.clearsSelection], RULEBOOK §37 P187). With no answer the screen says "Couldn't load the rules — try again".
  *
  * Where iOS decides in Swift and the rulebook says otherwise, the rulebook wins: the quick chips skip bank holidays,
  * Saturday and Sunday may be booked together (iOS's "Book Saturday and Sunday separately" refusal is not a rule,
- * RULEBOOK §36 P54), a Custom day stores that day's prefill times, and `bookedBy` is the booker's name.
+ * RULEBOOK §36 P54), `bookedBy` is the booker's name, and a save that kept nothing keeps the screen and says why (iOS
+ * dismisses after every save). As iOS, a Custom day is stored without times (web P220).
  *
  * Dates are organisation day keys (`YYYY-MM-DD`, [Session.timeZone]); never the phone's zone.
  */
@@ -350,44 +358,40 @@ class ScheduleSubcontractorModel(
         if (d.saving) return
         draft.update { it.copy(saving = true) }
         scope.launch {
-            val days = ArrayList<SubcontractorBookingDay>()
-            for ((dayKey, slot) in d.days.toSortedMap()) {
-                if (slot == WizardSlot.CUSTOM) {
-                    val prefill = source.prefill(snap, dayKey) ?: run {
-                        draft.update { it.copy(saving = false) }
-                        post(SubAlert.NotSaved(null))
-                        return@launch
-                    }
-                    days += SubcontractorBookingDay(dayKey, slot, prefill.value?.start, prefill.value?.end)
-                } else {
-                    days += SubcontractorBookingDay(dayKey, slot)
-                }
-            }
+            // As iOS: each day with its slot, no times (a Custom day's hours are not asked for here; web P220).
+            val days = d.days.toSortedMap().map { (dayKey, slot) -> SubcontractorBookingDay(dayKey, slot) }
             val request = SubcontractorBookingRequest(firmId, snap.job, snap.jobCollection, days, snap.viewer, snap.managers)
             val report = saver.save(session, request)
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-            when (val outcome = report.outcome) {
-                // Nothing was written and the choices stay, so the booker can try again.
-                BookingSaveOutcome.RulesUnavailable -> {
-                    draft.update { it.copy(saving = false) }
-                    post(SubAlert.NotSaved(null))
-                }
-                is BookingSaveOutcome.OnlineOnly -> {
-                    draft.update { it.copy(saving = false) }
-                    post(SubAlert.NotSaved(outcome.message))
-                }
-                // iOS dismisses after every other save, saved or not (`ScheduleSubcontractorView.save`); the sound says which.
-                else -> {
-                    draft.update { Draft() }
-                    onClose(report.keptDays)
-                }
-            }
+            finished(report)
         }
     }
 
-    /** The alert was dismissed. */
+    /** Days kept by the last save, for [onClose] once its alert is closed. */
+    private var bookedDays: List<String> = emptyList()
+
+    /**
+     * What a save's outcome does (RULEBOOK §37 P187, Android's [BookingSaveOutcome.clearsSelection] /
+     * [BookingSaveOutcome.closesScreen]): Confirmed closes at once (iOS's sound only); any other outcome shows its alert
+     * first. A save that kept nothing (not saved, online only, no rulebook answer) keeps the screen and the picks.
+     */
+    private fun finished(report: SubcontractorSaveReport) {
+        val outcome = report.outcome
+        if (!outcome.clearsSelection) {
+            draft.update { it.copy(saving = false) }
+            post(SubAlert.Outcome(outcome))
+            return
+        }
+        bookedDays = report.keptDays
+        draft.update { Draft() }
+        if (outcome == BookingSaveOutcome.Confirmed) onClose(bookedDays) else post(SubAlert.Outcome(outcome))
+    }
+
+    /** The alert was dismissed; a save outcome's OK closes the screen when [BookingSaveOutcome.closesScreen]. */
     fun alertDone() {
+        val done = _alert.value
         _alert.value = null
+        if (done is SubAlert.Outcome && done.outcome.closesScreen) onClose(bookedDays)
     }
 
     private fun post(alert: SubAlert) {

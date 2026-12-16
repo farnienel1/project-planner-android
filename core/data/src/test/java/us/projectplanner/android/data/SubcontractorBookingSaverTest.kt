@@ -27,7 +27,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
  * [SubcontractorBookingSaver] (slice S8, iOS `ScheduleSubcontractorView.save`) asks the rulebook everything. Every rule
- * call answers as the packed 1.124.0 rulebook does (node run against canonical-business.js, 16 Dec), and a call whose
+ * call answers as the packed 1.125.0 rulebook does (node run against canonical-business.js, 16 Dec), and a call whose
  * input differs from the one the pack was asked gets no answer, so the test also checks what the saver passes.
  */
 class SubcontractorBookingSaverTest {
@@ -76,7 +76,7 @@ class SubcontractorBookingSaverTest {
     )
 
     private val fullDay = SubcontractorBookingDay("2026-12-16", "FULL DAY")
-    private val custom = SubcontractorBookingDay("2026-12-17", "CUSTOM", "08:00", "16:30")
+    private val custom = SubcontractorBookingDay("2026-12-17", "CUSTOM")
 
     @Test fun twoDaysAreSavedAsTheBuilderBuildsThemWithTheBookersName() = runTest {
         // Given out of order: the saver writes them by day.
@@ -102,8 +102,9 @@ class SubcontractorBookingSaverTest {
         assertFalse("workStartTime" in first)
         val second = sink.sets[1].second
         assertEquals("CUSTOM_HOURS", second["timeSlot"])
-        assertEquals("08:00", second["workStartTime"])
-        assertEquals("16:30", second["workEndTime"])
+        // As iOS: a Custom day is stored without times (web P220).
+        assertFalse("workStartTime" in second)
+        assertFalse("workEndTime" in second)
         assertEquals("TIMESTAMP(1797465600000)", second["date"])
     }
 
@@ -196,7 +197,7 @@ class SubcontractorBookingSaverTest {
 /** The pack's answer for the full-day document (the first `subcontractorBookingCreateDocument` of [SUB_RULE_CALLS]). */
 private val SUB_FULL_DAY_DOCUMENT: JsonElement by lazy { Json.parseToJsonElement(SUB_RULE_CALLS.first { it.first == "subcontractorBookingCreateDocument" }.third) }
 
-/** The 1.124.0 pack's answers (node, 16 Dec) for the calls the saver test makes: function, arguments, answer. */
+/** The 1.125.0 pack's answers (node, 16 Dec) for the calls the saver test makes: function, arguments, answer. */
 private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
     Triple(
         "canWriteBooking",
@@ -218,7 +219,7 @@ private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
     ),
     Triple(
         "subcontractorBookingCreateDocument",
-        """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM","workStartTime":"08:00","workEndTime":"16:30","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
-        """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"workStartTime":"08:00","workEndTime":"16:30","jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
+        """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
+        """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
     ),
 )

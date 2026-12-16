@@ -8,11 +8,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.text
 
@@ -52,14 +49,11 @@ sealed interface ScheduleSubcontractorState {
 
 /** What Schedule subcontractor reads (a fake in the screen's tests). */
 interface ScheduleSubcontractorSource {
-    fun state(): Flow<ScheduleSubcontractorState>
-
     /**
-     * `customHoursPrefillForDays(policyState, [dayKey], zone)` under that day's working hours: the times a Custom day
-     * stores (RULEBOOK §4.3 "a picker that keeps one pair per day uses the same function for that day"). [Answered.value]
-     * null when the rulebook gives none (an all-hours weekend day); null: no answer.
+     * The screen's reads. A Custom day stores no times (iOS `ScheduleSubcontractorView` writes none; RULEBOOK §4.3's
+     * `customHoursPrefillForDays` is only what a time editor opens with, and this screen has none; web P220).
      */
-    suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String): Answered<ScheduleHoursPrefill>?
+    fun state(): Flow<ScheduleSubcontractorState>
 }
 
 /**
@@ -122,12 +116,5 @@ class ScheduleSubcontractorData(
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
         ))
-    }
-
-    override suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String): Answered<ScheduleHoursPrefill>? {
-        val settings = sources.settings(snapshot.organization, listOf(dayKey), snapshot.now) ?: return null
-        val state = settings[dayKey]?.get("payrollPolicyState") ?: JsonNull
-        val prefill = engine.customHoursPrefillForDays(state, listOf(dayKey), zone) ?: return null
-        return Answered(prefill.value?.let { ScheduleHoursPrefill(it.text("kind"), it.text("start"), it.text("end")) })
     }
 }
