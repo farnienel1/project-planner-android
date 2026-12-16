@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 
 /**
  * Review Timesheet's wrappers (TimesheetReviewRules.kt, parity A67) against the real packed rulebook. Every expected
- * value is node's answer from the same `canonical-business.js` (rulebook 1.124.0).
+ * value is node's answer from the same `canonical-business.js` (rulebook 1.125.0).
  */
 @RunWith(AndroidJUnit4::class)
 class TimesheetReviewRulesTest {

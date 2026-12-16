@@ -23,7 +23,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
  * A reviewer's ✓ / ✕ on a timesheet entry (A67, [TimesheetEntryReviewer]) with canned rulebook answers copied from node
- * (the packed `canonical-business.js`, 1.124.0); the real answers are tested on the emulator (`TimesheetReviewRulesTest`).
+ * (the packed `canonical-business.js`, 1.125.0); the real answers are tested on the emulator (`TimesheetReviewRulesTest`).
  */
 class TimesheetEntryReviewerTest {
     private val docId = "timesheet_op1_1764460800"
