@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
@@ -92,6 +93,8 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.changeUserType").performClick()
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.activeAction"))
         rule.onNodeWithTag("editUser.activeAction").performClick()
+        // Save is in the bar, which scrolls with the page: back to the top first.
+        rule.onNodeWithTag("editUser.page").performScrollToIndex(0)
         rule.onNodeWithTag("editUser.save").assertUsable().performClick()
         assertEquals(listOf("toggle siteAudit true", "type", "deactivate", "save"), actions.calls)
     }
@@ -153,7 +156,10 @@ class EditUserContentTest {
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
-            if (condition.dark) rule.textOf("editUser.detail.email").assertStandsOutInDark()
+            if (condition.dark) {
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
+                rule.textOf("editUser.detail.email").assertStandsOutInDark()
+            }
         }
     }
 }
