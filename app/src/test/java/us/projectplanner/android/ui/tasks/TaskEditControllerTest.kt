@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.tasks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -19,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
+import us.projectplanner.android.data.TaskDetailState
 import us.projectplanner.android.data.TaskDraft
 import us.projectplanner.android.data.TaskEditing
 import us.projectplanner.android.data.TaskSave
@@ -39,12 +42,14 @@ class TaskEditControllerTest {
     private val refs = canned["refs"]!!.jsonObject
 
     private class Canned(private val calls: List<JsonObject>) : RulebookEngine {
+        val asked = mutableListOf<String>()
         val missed = mutableListOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
         private fun answer(function: String, args: JsonArray): RuleAnswer {
+            asked += function
             val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
             if (hit == null) {
                 missed += "$function $args"
@@ -84,6 +89,9 @@ class TaskEditControllerTest {
 
     private fun engine() = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject })
 
+    /** The controller's clock: `refs.nowIso`, the moment `dayKeyInOrganizationZone` was asked about. */
+    private val clock = 1_797_500_000_123L
+
     private fun rows(name: String) = refs[name]!!.jsonArray.map { it.jsonObject }
 
     private val task: JsonObject = Json.parseToJsonElement(
@@ -114,7 +122,7 @@ class TaskEditControllerTest {
 
     @Test fun newTaskOpensOnTheJobWithTheRulebooksPeopleAndWords() = runTest {
         val engine = engine()
-        val c = TaskEditController(engine, FakeEditing(), this, session)
+        val c = TaskEditController(engine, FakeEditing(), this, session, nowMs = { clock })
         c.openNew(board(), "J1")
         advanceUntilIdle()
         val ui = c.form.value!!
@@ -122,6 +130,10 @@ class TaskEditControllerTest {
         assertNull(ui.editingId)
         assertEquals("J1", ui.draft.locationId)
         assertEquals("Normal", ui.draft.priority)
+        // RULEBOOK 1.91.0 decision C and iOS `AddProjectTaskView`: a new task starts due today, the organisation's day.
+        assertEquals(refs["today"]!!.jsonPrimitive.content, ui.draft.dueDayKey)
+        assertEquals("2026-12-17", ui.draft.dueDayKey)
+        assertEquals(refs["todayText"]!!.jsonPrimitive.content, ui.dueText)
         assertEquals("P-104 · High Street", ui.jobLine)
         assertEquals("New task", ui.copy["titleNew"])
         // `taskAssigneeCandidates`: the inactive operative is not offered.
@@ -133,7 +145,7 @@ class TaskEditControllerTest {
 
     @Test fun savingWithErrorsKeepsThePageAndShowsThem() = runTest {
         val editing = FakeEditing()
-        val c = TaskEditController(engine(), editing, this, session)
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
         c.openNew(board(), "J1")
         advanceUntilIdle()
         editing.answers += TaskSave.Invalid(mapOf("title" to "Add a task name."))
@@ -155,7 +167,7 @@ class TaskEditControllerTest {
     }
 
     @Test fun cancelAsksFirstOnlyWhenSomethingChanged() = runTest {
-        val c = TaskEditController(engine(), FakeEditing(), this, session)
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
         c.openNew(board(), "J1")
         advanceUntilIdle()
         c.cancelForm()
@@ -173,7 +185,7 @@ class TaskEditControllerTest {
     }
 
     @Test fun editOpensFilledWithTheStatusOptions() = runTest {
-        val c = TaskEditController(engine(), FakeEditing(), this, session)
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
         c.openEdit(board(), task)
         advanceUntilIdle()
         val ui = c.form.value!!
@@ -187,7 +199,7 @@ class TaskEditControllerTest {
 
     @Test fun theCompleteStepFollowsTheRulebook() = runTest {
         val editing = FakeEditing()
-        val c = TaskEditController(engine(), editing, this, session)
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
         c.openComplete(task, isAssignee = true)
         advanceUntilIdle()
         assertFalse(c.complete.value!!.step.completeEnabled)
@@ -225,7 +237,7 @@ class TaskEditControllerTest {
 
     @Test fun deleteAsksInTheRulebooksWordsAndClosesThePage() = runTest {
         val editing = FakeEditing()
-        val c = TaskEditController(engine(), editing, this, session)
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
         c.askDelete("T1", "Fix gate")
         advanceUntilIdle()
         assertEquals("Delete Fix gate?", c.deleteConfirm.value!!.title)
@@ -244,7 +256,7 @@ class TaskEditControllerTest {
 
     @Test fun startAndReopenWriteAtOnce() = runTest {
         val editing = FakeEditing()
-        val c = TaskEditController(engine(), editing, this, session)
+        val c = TaskEditController(engine(), editing, this, session, nowMs = { clock })
         editing.answers += TaskSave.Saved
         c.act("T1", "start", isAssignee = false)
         advanceUntilIdle()
@@ -254,5 +266,48 @@ class TaskEditControllerTest {
         c.act("T1", "reopen", isAssignee = false)
         advanceUntilIdle()
         assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+    }
+
+    @Test fun withNoAnswerForTodayTheNewTaskPageDoesNotOpen() = runTest {
+        // A clock the rulebook was never asked about: `dayKeyInOrganizationZone` has no answer.
+        val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { 0L })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertNull(c.form.value)
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+    }
+
+    @Test fun aWordMissingFromTheRulebooksFormCopyIsNoAnswer() = runTest {
+        val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }.map { call ->
+            if (call["function"]!!.jsonPrimitive.content != "TASK_COPY") call else {
+                val copy = call["answer"]!!.jsonObject
+                val form = JsonObject(copy["form"]!!.jsonObject - "create")
+                JsonObject(call + ("answer" to JsonObject(copy + ("form" to form))))
+            }
+        }
+        val c = TaskEditController(Canned(calls), FakeEditing(), this, session, nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        assertNull("never a page with a blank button", c.form.value)
+        assertTrue(c.alert.value is TaskAlert.RulesUnavailable)
+    }
+
+    @Test fun tryAgainOnTheButtonsAsksTheRulesAgain() = runTest {
+        val engine = engine()
+        val retries = MutableStateFlow(0)
+        val ready = TaskDetailState.Ready(board(), task, createdDay = null, completedDay = null, ticked = emptyList(), reassignNote = "")
+        val seen = mutableListOf<TaskActionsState>()
+        val job = launch {
+            TaskDetailViewModel.actionsOf(flowOf(ready), MutableStateFlow(engine), MutableStateFlow(true), retries) { null }.collect { seen += it }
+        }
+        advanceUntilIdle()
+        val once = engine.asked.count { it == "taskActions" }
+        assertEquals(1, once)
+        assertTrue(seen.last() is TaskActionsState.Ready)
+        retries.value += 1
+        advanceUntilIdle()
+        assertEquals("Try again asks taskActions a second time", 2, engine.asked.count { it == "taskActions" })
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        job.cancel()
     }
 }

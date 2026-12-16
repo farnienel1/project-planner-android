@@ -79,12 +79,12 @@ class TaskEditorTest {
     private val adminDocument = Json.parseToJsonElement("""{"permissions":{"adminAccess":true},"firstName":"Site","surname":"Lead"}""").jsonObject
     private val managerDocument = Json.parseToJsonElement("""{"permissions":{"managerAccess":true},"permissionLevel":"manager"}""").jsonObject
 
-    private fun session(userDocument: JsonObject = adminDocument) = Session(
+    private fun session(userDocument: JsonObject = adminDocument, timeZone: String = "Europe/London") = Session(
         uid = "u1",
         email = null,
         organizationId = "org1",
         organizationName = "Test organisation",
-        timeZone = "Europe/London",
+        timeZone = timeZone,
         permissionLevel = "admin",
         user = JsonObject(emptyMap()),
         userDocument = userDocument,
@@ -95,7 +95,7 @@ class TaskEditorTest {
     private val now = Timestamp(1_797_100_000L, 123_000_000)
 
     /** The stored task as Firestore hands it over: its instants as Timestamps. */
-    private fun storedData(): Map<String, Any?> = (plain(stored) as Map<String, Any?>).mapValues { (_, v) ->
+    private fun storedData(doc: JsonObject = stored): Map<String, Any?> = (plain(doc) as Map<String, Any?>).mapValues { (_, v) ->
         if (v is Map<*, *> && v.keys == setOf("seconds", "nanoseconds")) Timestamp((v["seconds"] as Long), (v["nanoseconds"] as Long).toInt()) else v
     }
 
@@ -261,10 +261,94 @@ class TaskEditorTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    private val completedDoc: JsonObject get() = refs["completedDoc"]!!.jsonObject
+
+    private fun readerOf(doc: JsonObject) = FakeReader(DocumentRead.Found(storedData(doc), fromCache = false))
+
+    @Test fun reopenClearsTheCompletion() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink, readerOf(completedDoc)).act(session(), "T1", "reopen", isAssignee = false)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val fields = sink.written.single().second
+        assertEquals(expectedUpdate("reopened"), fields)
+        assertEquals("DELETE", fields["completedAt"])
+        assertEquals("DELETE", fields["completedBy"])
+    }
+
+    @Test fun aStaleStartOnATaskCompletedMeanwhileWritesNothing() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        // The page showed Start; the server copy is Completed, where `taskActions` offers only Reopen.
+        assertFalse(refs["offeredWhenCompleted"]!!.jsonObject["available"]!!.jsonArray.any { it.jsonPrimitive.content == "start" })
+        val result = editor(engine, sink, readerOf(completedDoc)).act(session(), "T1", "start", isAssignee = false)
+        assertEquals(engine.missed.toString(), TaskSave.NothingToSave, result)
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    @Test fun saveProgressKeepsTheStatus() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).saveProgress(session(), "T1", listOf("i1", "i2"), " Half way ", isAssignee = false)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val fields = sink.written.single().second
+        assertEquals(expectedUpdate("progress"), fields)
+        assertFalse("the status is never written by Save progress", "status" in fields)
+        assertFalse("completedAt" in fields || "completedBy" in fields)
+    }
+
+    @Test fun anEditOfACompletedTaskKeepsItsCompletion() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val draft = storedDraft.copy(title = "Fix gate (done)", status = "Completed")
+        val result = editor(engine, sink, readerOf(completedDoc)).update(session(), "T1", draft)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val fields = sink.written.single().second
+        assertEquals(expectedUpdate("editedCompleted"), fields)
+        assertFalse("completedAt" in fields || "completedBy" in fields || "status" in fields)
+    }
+
+    @Test fun anEditThatMovesTheDueDayWritesTheNewDayStart() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val draft = storedDraft.copy(title = "Fix gate", status = "To Do", dueDayKey = "2026-12-20")
+        val result = editor(engine, sink).update(session(), "T1", draft)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val fields = sink.written.single().second
+        val dueMs = refs["newDueMs"]!!.jsonPrimitive.longOrNull!!
+        assertEquals(expectedUpdate("rescheduled") + ("dueDate" to Timestamp(dueMs / 1000, 0)), fields)
+        assertEquals("20 Dec 2026 00:00 in London (GMT)", Timestamp(1_797_724_800L, 0), fields["dueDate"])
+    }
+
+    @Test fun aDueDayInNewYorkInSummerIsTheOrganisationsMidnight() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).create(session(timeZone = "America/New_York"), newTask.copy(dueDayKey = "2027-07-15"))
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val fields = sink.sets.single().second
+        val dueMs = refs["nyDueMs"]!!.jsonPrimitive.longOrNull!!
+        assertEquals("15 Jul 2027 00:00 in New York is 04:00 UTC (summer time)", 1_815_624_000_000L, dueMs)
+        assertEquals(Timestamp(1_815_624_000L, 0), fields["dueDate"])
+        val set = plain(refs["nyCreated"]!!.jsonObject["set"]!!) as Map<String, Any?>
+        assertEquals(set + mapOf("dueDate" to Timestamp(1_815_624_000L, 0), "createdAt" to now) + metadata, fields)
+    }
+
+    @Test fun withNoNameFromTheRulebookNothingIsInvented() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        assertEquals("", refs["namelessName"]!!.jsonPrimitive.content)
+        val result = editor(engine, sink).create(session(refs["nameless"]!!.jsonObject), newTask)
+        assertEquals(engine.missed.toString(), TaskSave.RulesUnavailable, result)
+        assertTrue(sink.sets.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
     /** The rulebook's `{ set, remove }` for [ref] as the writer sends it: tokens as Timestamps, removals as deletes. */
     private fun expectedUpdate(ref: String): Map<String, Any?> {
         val answer = refs[ref]!!.jsonObject
-        val set = (plain(answer["set"]!!) as Map<String, Any?>).mapValues { (_, v) -> if (v == TaskEditor.NOW_TOKEN) now else v }
+        val set = (plain(answer["set"]!!) as Map<String, Any?>).filterValues { it != TaskEditor.DUE_TOKEN }
+            .mapValues { (_, v) -> if (v == TaskEditor.NOW_TOKEN) now else v }
         val removed = answer["remove"]!!.jsonArray.associate { it.jsonPrimitive.content to "DELETE" }
         return set + removed + metadata
     }

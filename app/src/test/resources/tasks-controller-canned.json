@@ -67,6 +67,9 @@
     }
    ]
   },
+  "nowIso": "2026-12-17T09:33:20.123Z",
+  "today": "2026-12-17",
+  "todayText": "17 Dec",
   "operativeRole": {
    "isSuperAdmin": false,
    "isAdmin": false,
@@ -408,6 +411,21 @@
     "2026-12-12"
    ],
    "answer": "12 Dec"
+  },
+  {
+   "function": "dayKeyInOrganizationZone",
+   "args": [
+    "2026-12-17T09:33:20.123Z",
+    "Europe/London"
+   ],
+   "answer": "2026-12-17"
+  },
+  {
+   "function": "taskShortDateText",
+   "args": [
+    "2026-12-17"
+   ],
+   "answer": "17 Dec"
   },
   {
    "function": "taskCompleteStep",

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -348,6 +349,9 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) :
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
 
+    /** Each "Try again" on the buttons: a new value, so the buttons are asked of the rulebook again. */
+    private val retries = MutableStateFlow(0)
+
     private val state: StateFlow<TaskDetailState> = source
         .flatMapLatest { it?.first?.task(it.second) ?: flowOf(TaskDetailState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskDetailState.Loading)
@@ -364,17 +368,7 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) :
      * The page's buttons ([TaskEditController.actionsFor]), asked again as the task or the connection changes. Null
      * while loading; [TaskActionsState.RulesUnavailable] when the rulebook gave no answer.
      */
-    val actions: StateFlow<TaskActionsState> = combine(state, engine, editing.connection) { s, e, _ -> s to e }
-        .mapLatest { (s, e) ->
-            if (s !is TaskDetailState.Ready || e == null) TaskActionsState.Loading else {
-                val blocked = when (val b = editing.blocked()) {
-                    null -> null
-                    is TaskSave.OnlineOnly -> b.message
-                    else -> return@mapLatest TaskActionsState.RulesUnavailable
-                }
-                TaskEditController.actionsFor(e, s.board, s.task, blocked)?.let { TaskActionsState.Ready(it) } ?: TaskActionsState.RulesUnavailable
-            }
-        }
+    val actions: StateFlow<TaskActionsState> = actionsOf(state, engine, editing.connection, retries) { editing.blocked() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskActionsState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, taskId: String) {
@@ -386,9 +380,7 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) :
 
     /** Try again on the buttons' "Couldn't load the rules — try again". */
     fun retryActions() {
-        val e = engine.value ?: return
-        engine.value = null
-        engine.value = e
+        retries.value += 1
     }
 
     /** A rulebook action: Complete opens the complete step; Start and Reopen write at once. */
@@ -412,6 +404,28 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) :
     }
 
     companion object {
+        /**
+         * The page's buttons ([TaskEditController.actionsFor]) for each task, engine, connection and [retries] value: a
+         * "Try again" is a new [retries] value, so the rulebook is asked again even when nothing else changed.
+         */
+        internal fun actionsOf(
+            state: Flow<TaskDetailState>,
+            engine: Flow<RulebookEngine?>,
+            connection: Flow<Boolean>,
+            retries: Flow<Int>,
+            blocked: suspend () -> TaskSave?,
+        ): Flow<TaskActionsState> = combine(state, engine, connection, retries) { s, e, _, _ -> s to e }
+            .mapLatest { (s, e) ->
+                if (s !is TaskDetailState.Ready || e == null) TaskActionsState.Loading else {
+                    val stop = when (val b = blocked()) {
+                        null -> null
+                        is TaskSave.OnlineOnly -> b.message
+                        else -> return@mapLatest TaskActionsState.RulesUnavailable
+                    }
+                    TaskEditController.actionsFor(e, s.board, s.task, stop)?.let { TaskActionsState.Ready(it) } ?: TaskActionsState.RulesUnavailable
+                }
+            }
+
         private fun count(task: JsonObject, name: String) = (task[name] as? JsonArray)?.size ?: 0
 
         internal fun present(state: TaskDetailState): TaskDetailUi = when (state) {

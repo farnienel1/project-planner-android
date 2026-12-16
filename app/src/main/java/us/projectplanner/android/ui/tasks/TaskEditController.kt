@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDraft
@@ -16,6 +17,7 @@ import us.projectplanner.android.data.TaskEditing
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskCompleteStep
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskActionLabels
 import us.projectplanner.android.rulebook.taskActions
@@ -123,6 +125,8 @@ class TaskEditController(
     private val scope: CoroutineScope,
     private val session: Session,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
+    /** The phone's clock (UTC ms); only ever turned into a day by the rulebook, in the organisation's zone. */
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val _form = MutableStateFlow<TaskFormUi?>(null)
     val form: StateFlow<TaskFormUi?> = _form
@@ -150,11 +154,17 @@ class TaskEditController(
 
     // MARK: - New / Edit
 
-    /** "New task" on a job's Tasks page: the job locked, the rulebook's default priority, To Do. */
+    /**
+     * "New task" on a job's Tasks page: the job locked, the rulebook's default priority, To Do, and due today — RULEBOOK
+     * 1.91.0 decision C ("A new task's due date still starts as today"), iOS `AddProjectTaskView` `dueDate = Date()`.
+     * Today is `dayKeyInOrganizationZone(now, organisation zone)`, never the phone's zone.
+     */
     fun openNew(board: TaskBoardState.Ready, jobId: String) {
         scope.launch {
-            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable { openNew(board, jobId) }
-            val draft = TaskDraft(locationId = jobId, priority = priority)
+            val retry = { openNew(board, jobId) }
+            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry)
+            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry)
+            val draft = TaskDraft(locationId = jobId, priority = priority, dueDayKey = today)
             open(board, null, draft, jobId)
         }
     }
@@ -169,6 +179,8 @@ class TaskEditController(
     private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String) {
         val retry = { if (id == null) openNew(board, jobId) else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit }
         val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(retry)
+        // Every word the page shows must be in `TASK_COPY.form`: one missing is no answer, never a blank label.
+        if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(retry)
         val people = people(board, draft) ?: return rulesUnavailable(retry)
         val priorities = engine.taskPriorityFilterChoices() ?: return rulesUnavailable(retry)
         val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry)
@@ -299,6 +311,7 @@ class TaskEditController(
         scope.launch {
             val retry = { openComplete(task, isAssignee) }
             val copy = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry)
+            if (COMPLETE_KEYS.any { it !in copy }) return@launch rulesUnavailable(retry)
             val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
             val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
             _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"])
@@ -421,6 +434,18 @@ class TaskEditController(
     }
 
     companion object {
+        /** The `TASK_COPY.form` words both forms show (`TaskFormContent`). */
+        internal val FORM_KEYS = listOf(
+            "cancel", "titleLabel", "titlePlaceholder", "descriptionLabel", "descriptionPlaceholder", "locationLabel", "assigneesLabel",
+            "dueDateLabel", "priorityLabel", "checklistLabel", "unsavedTitle", "unsavedBody", "discard", "keepEditing",
+        )
+        /** New task only. */
+        internal val NEW_KEYS = listOf("titleNew", "create", "checklistHelper")
+        /** Edit task only. */
+        internal val EDIT_KEYS = listOf("titleEdit", "save", "checklistEditHelper", "statusLabel", "statusCompletedHint")
+        /** The `TASK_COPY.complete` words the complete step shows (`TaskCompleteContent`). */
+        internal val COMPLETE_KEYS = listOf("title", "notesLabel", "notesPlaceholder", "saveProgress", "confirm")
+
         /** The form's fields for a read task (`parseTaskDocument` row), as iOS `EditProjectTaskView` fills them. */
         fun draftOf(task: JsonObject): TaskDraft = TaskDraft(
             title = task.text("title").orEmpty(),

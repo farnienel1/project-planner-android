@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.parseTasks
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskActionStatus
+import us.projectplanner.android.rulebook.taskActions
 import us.projectplanner.android.rulebook.taskChecklistAfterEdit
 import us.projectplanner.android.rulebook.taskCompleteStep
 import us.projectplanner.android.rulebook.taskCopy
@@ -221,7 +222,14 @@ class TaskEditor(
         gate(session, ACCESS_ACT, isAssignee)?.let { return it }
         val status = engine.taskActionStatus(action) ?: return TaskSave.RulesUnavailable
         if (status == STATUS_COMPLETED) return TaskSave.NotAllowed // Complete goes through the complete step (§34).
-        return statusChange(session, taskId, status, extra = { _ -> emptyMap() })
+        return statusChange(session, taskId, status) { row ->
+            // The button was shown for the task as the page last read it; the server copy may have moved on (someone
+            // completed it meanwhile). Only an action `taskActions` still offers for the stored status is written, so a
+            // stale Start never wipes a completion.
+            val offered = engine.taskActions(row.text("status").orEmpty()) ?: return@statusChange null
+            if (action !in offered.available) throw Stale()
+            emptyMap()
+        }
     }
 
     override suspend fun complete(session: Session, taskId: String, ticks: List<String>, notes: String, isAssignee: Boolean): TaskSave {
@@ -253,6 +261,9 @@ class TaskEditor(
 
     private class NotReady(val hint: String?) : Exception()
 
+    /** The action is no longer offered for the stored status: nothing is written. */
+    private class Stale : Exception()
+
     private fun proof(ticks: List<String>, notes: String): Map<String, JsonElement> = mapOf(
         "completedItemIds" to JsonArray(ticks.map(::JsonPrimitive)),
         "completionNotes" to JsonPrimitive(notes.trim()),
@@ -268,12 +279,14 @@ class TaskEditor(
         val name = personName(session) ?: return TaskSave.RulesUnavailable
         return try {
             change(session, taskId) { stored, row ->
-                val fields = engine.taskStatusChangeFields(completionOf(stored, row), status, name, JsonPrimitive(NOW_TOKEN)) ?: return@change null
                 val more = extra(row) ?: return@change null
+                val fields = engine.taskStatusChangeFields(completionOf(stored, row), status, name, JsonPrimitive(NOW_TOKEN)) ?: return@change null
                 (fields + more) to tokens(null)
             }
         } catch (e: NotReady) {
             TaskSave.NotReady(e.hint)
+        } catch (e: Stale) {
+            TaskSave.NothingToSave
         }
     }
 
@@ -335,7 +348,12 @@ class TaskEditor(
         "completedBy" to (row["completedBy"] ?: JsonNull),
     ))
 
-    /** The assignee lists with their first id, as iOS (`assignedOperativeIds.first`) and web (`operativeIds[0]`). */
+    /**
+     * The assignee lists with their first id, as iOS (`assignedOperativeIds.first`) and web (`operativeIds[0]`). The
+     * rulebook writes the pairs together (`TASK_OPERATIVE_WRITE_GROUP`, `TASK_MANAGER_WRITE_GROUP`) but `taskFields`
+     * takes the single id as given and does not derive it (checked with node on 1.125.0), so the first id is copied from
+     * the iPhone; proposal P245 asks `taskFields` to derive it (known issue #154).
+     */
     private fun assigneeFields(draft: TaskDraft): Map<String, JsonElement> = mapOf(
         "assignedManagerIds" to JsonArray(draft.managerIds.map(::JsonPrimitive)),
         "assignedOperativeIds" to JsonArray(draft.operativeIds.map(::JsonPrimitive)),
@@ -378,13 +396,12 @@ class TaskEditor(
     }
 
     /**
-     * Who acted (`createdBy`, `completedBy`). iOS: `userStore.currentUser?.fullName ?? email ?? "Unknown User"`. Android
-     * asks `rosterPersonName(users/{uid})`, then the email (known issue #154).
+     * Who acted (`createdBy`, `completedBy`): `rosterPersonName(users/{uid})`. iOS falls back to the email, then "Unknown
+     * User" (Swift, no export); Android invents no name: with no name from the rulebook the write is refused as
+     * "Couldn't load the rules — try again" (proposal P245 asks for a writer-name export; known issue #154).
      */
-    private suspend fun personName(session: Session): String? {
-        val name = engine.rosterPersonName(session.userDocument)?.trim() ?: return null
-        return name.ifEmpty { null } ?: session.email?.trim()?.ifEmpty { null } ?: UNKNOWN_USER
-    }
+    private suspend fun personName(session: Session): String? =
+        engine.rosterPersonName(session.userDocument)?.trim()?.ifEmpty { null }
 
     private suspend fun outcome(result: WriteResult, deleting: Boolean): TaskSave = when (result) {
         WriteResult.Saved -> TaskSave.Saved
@@ -431,8 +448,6 @@ class TaskEditor(
         private const val PERMISSION_DENIED = "permission-denied"
         /** iOS `ProjectTaskStore.writeErrorText` for a failed delete (Swift, no `TASK_COPY` text). */
         const val DELETE_FAILED = "Couldn't delete the task. Check your connection and try again."
-        /** iOS `AddProjectTaskView`: "Unknown User" when the person has no name and no email. */
-        const val UNKNOWN_USER = "Unknown User"
         private val COPIED = listOf(
             "id", "projectId", "title", "details", "createdBy", "status", "priority",
             "assignedOperativeId", "assignedManagerId", "assignedOperativeIds", "assignedManagerIds",
