@@ -37,6 +37,10 @@ internal const val LEAVE_APPROVED_CREATE_ANSWER =
 internal const val MANAGER_SITE_CREATE_ANSWER =
     """{"ok":true,"documentId":"M-1","set":{"id":"M-1","organizationId":"org","userId":"u1","date":1765670400000,"createdAt":1765600000000,"timeSlot":"FULL_DAY","locationType":"project","isBreakRemoved":false,"locationId":"job-1","otMultiplierOverride":2,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}"""
 
+/** `notificationCreateDocument`, "booking notice, stored row cannot be read" (rulebook 1.125.0, Android P190). */
+internal const val NOTIFICATION_CREATE_ANSWER =
+    """{"ok":true,"documentId":"N-1","set":{"organizationId":"ORG","type":"booking_created","title":"T","message":"M","userId":"U-1","relatedId":"job-1","requiresPermission":null,"deepLinkUserId":null,"isRead":false,"actorUserId":"M-1","dayKey":"2026-12-14","catalogue":"projects"},"timestampFields":[],"serverTimeFields":["createdAt"],"withWriteMetadata":false}"""
+
 /** The builder each answer above came from. */
 private val BUILDERS = mapOf(
     BOOKING_CREATE_ANSWER to CreateDocumentBuilder.BOOKING,
@@ -44,6 +48,7 @@ private val BUILDERS = mapOf(
     LEAVE_PENDING_CREATE_ANSWER to CreateDocumentBuilder.HOLIDAY_REQUEST,
     LEAVE_APPROVED_CREATE_ANSWER to CreateDocumentBuilder.HOLIDAY_REQUEST,
     MANAGER_SITE_CREATE_ANSWER to CreateDocumentBuilder.MANAGER_SITE_BOOKING,
+    NOTIFICATION_CREATE_ANSWER to CreateDocumentBuilder.NOTIFICATION,
 )
 
 /** One of the answers above as the rulebook module reads it (`CreateDocumentAnswer.Ok`), with the builder that made it. */

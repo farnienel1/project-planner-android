@@ -19,18 +19,18 @@ import us.projectplanner.android.data.offline.OutboxFollowUps
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.NoticeText
-import us.projectplanner.android.rulebook.NoticeType
+import us.projectplanner.android.rulebook.NotificationStored
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingBookedByText
-import us.projectplanner.android.rulebook.bookingCreatedNotice
-import us.projectplanner.android.rulebook.bookingCreatedRecipients
-import us.projectplanner.android.rulebook.builderWritesMetadata
+import us.projectplanner.android.rulebook.bookingCreatedNoticeType
+import us.projectplanner.android.rulebook.bookingCreatedNotices
 import us.projectplanner.android.rulebook.holidayRequestNotice
 import us.projectplanner.android.rulebook.holidayRequestRecipients
 import us.projectplanner.android.rulebook.holidayRequestSubmittedType
-import us.projectplanner.android.rulebook.notificationCreateFields
+import us.projectplanner.android.rulebook.notificationCreateDocument
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
 
@@ -72,7 +72,7 @@ data class BookingNoticeSave(
  *   the organisation's roster when the notice is sent (iOS `holidayRequestTargets`), never from a stored copy.
  * @property assignedManagerUserId the requester's stored line manager id, sent only when the roster has no row for
  *   them (iOS `DeferredLeaveNotice.assignedManagerUserId`, the same fallback).
- * @property requesterName the name the notice shows; the caller's, until web P189 names the rule.
+ * @property requesterName the name the notice shows (`leaveRequesterName`, 1.125.0 P189 a, worked out by the caller).
  * @property startDayKey the first day, [endDayKey] the last (`YYYY-MM-DD`, organisation days).
  */
 @Serializable
@@ -178,7 +178,7 @@ fun interface NoticeRosterSource {
 data class NoticeReport(
     /** Rows written (or held by Firestore to send). */
     val written: Int = 0,
-    /** Rows whose id was already stored: left alone, their read state kept (`notificationCreateFields` answered null). */
+    /** Rows whose id was already stored: left alone, their read state kept (`notificationCreateDocument` refused `already_stored`). */
     val alreadyStored: Int = 0,
     /** Rows the writer did not write (refused, failed, or not an inbox row). */
     val notWritten: Int = 0,
@@ -202,21 +202,20 @@ data class NoticeReport(
  * `NotificationService.notifyBookedUsers`, `notifyHolidayRequestSubmitted` and `Core/DeferredLeaveNotices.swift`, with
  * `FirebaseBackend.saveNotification`. Every decision is the rulebook's:
  *
- * - **Who**: `bookingCreatedRecipients(bookedIds, booker, roster, catalogue)` per booked id, and
- *   `holidayRequestRecipients(requester, roster)` (nobody when the leave saves approved).
- * - **Words, row id, `dayKey`, `relatedId`**: `bookingCreatedNotice` (one row per person per save, every day listed,
- *   "Sam Lee booked you for C123 Station Rd on 14 Dec 2026, 15 Dec 2026.", the organisation's day keys) with
- *   `bookedBy` = `bookingBookedByText(booker)` (the name, else the email, P53); `holidayRequestNotice`.
- * - **The row**: `notificationCreateFields(input, stored)`, its `createdAt` the server time where the rulebook puts it.
- *   A row whose id is already stored is passed in as `stored` and the rulebook leaves it alone (its read state kept).
- *   As iOS, a failed read counts as "not stored" (proposal P190 asks what to do offline). Write metadata only when
- *   `builderWritesMetadata('notificationCreateFields')` says so (it says no: the security rules refuse the keys).
+ * - **Who, words, row id, `dayKey`, `relatedId`**: `bookingCreatedNotices` (1.125.0, P191: one row per person per
+ *   save whichever ids were booked, never the booker, every day listed, "Sam Lee booked you for C123 Station Rd on
+ *   14 Dec 2026, 15 Dec 2026.") with `bookedBy` = `bookingBookedByText(booker)` (P53) and the type
+ *   `BOOKING_CREATED_NOTICE_TYPE` (P192); `holidayRequestRecipients(requester, roster)` (nobody when the leave saves
+ *   approved) and `holidayRequestNotice`.
+ * - **The row**: `notificationCreateDocument(input, stored)` (1.125.0, P190), `createdAt` the server time, no write
+ *   metadata. `stored` is what the read found: `exists` is refused (its read state kept), `missing` and `unreadable`
+ *   are written (owner decision 16 Dec).
  * - **When**: a leave request still Pending sync holds its notices ([DeferredLeaveNoticeQueue]) until the server confirms
  *   it — a queued entry through [settled] ([OutboxFollowUps]), a write Firestore held past its wait through [settled]
  *   with the record id — and a refused or discarded request tells nobody (iOS `notifyHolidayRequestSubmittedWhenSynced`).
- *   Booking notices go when the save is made, as iOS (proposal P184 asks web when offline saves should send them).
+ *   Booking notices go as soon as Save is pressed, offline too (RULEBOOK §13, owner decision 16 Dec).
  *
- * Each row is one whole-document create ([FirestoreWriter.create], a plain set at the rulebook's id).
+ * Each row is one whole-document create ([FirestoreWriter.createDocument], a plain set at the rulebook's id).
  */
 class BookingLeaveNotices(
     private val engine: RulebookEngine,
@@ -231,38 +230,31 @@ class BookingLeaveNotices(
      * the account that asked is still signed in ([settled]); queued entries are checked by the replayer itself.
      */
     private val signedInUid: () -> String?,
-    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices {
 
     // MARK: - Bookings
 
     /**
-     * "You've Been Booked" for everyone [save] booked (iOS `notifyBookedUsers`, NotificationService.swift :569–603): one
-     * row per booked id, its account named by `bookingCreatedRecipients` (never the booker: booking yourself tells
-     * nobody), every day booked under that id in the row (`bookingCreatedNotice`, P55). Two booked ids that are one
-     * account give two rows, as on iOS: the rulebook has no rule that joins them yet (a web proposal).
+     * "You've Been Booked" for everyone [save] booked: `bookingCreatedNotices` (1.125.0, P191) gives every row of the
+     * save — one per person whichever ids their bookings are filed under, never the booker (booking yourself tells
+     * nobody), each listing all their days — with `bookedBy` = `bookingBookedByText(booker)` (P53) and the stored type
+     * `BOOKING_CREATED_NOTICE_TYPE` (P192). Sent as soon as Save is pressed, offline too (owner decision 16 Dec).
      */
     override suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport {
         if (save.people.isEmpty()) return NoticeReport()
         val bookedBy = engine.bookingBookedByText(save.booker) ?: return NoticeReport(rulesUnavailable = true)
+        val type = engine.bookingCreatedNoticeType() ?: return NoticeReport(rulesUnavailable = true)
+        val rows = engine.bookingCreatedNotices(
+            booked = save.people.map { it.bookedPersonId to it.dayKeys },
+            booker = save.booker,
+            roster = save.roster,
+            operatives = save.catalogue,
+            bookedBy = bookedBy,
+            job = save.job,
+        ) ?: return NoticeReport(rulesUnavailable = true)
         var report = NoticeReport()
-        for (person in save.people) {
-            val recipients = engine.bookingCreatedRecipients(listOf(person.bookedPersonId), save.booker, save.roster, save.catalogue)
-            if (recipients == null) {
-                report += NoticeReport(rulesUnavailable = true)
-                continue
-            }
-            val recipient = recipients.firstOrNull() ?: continue
-            val answer = engine.bookingCreatedNotice(recipient, person.bookedPersonId, bookedBy, save.job, person.dayKeys)
-            val notice = answer?.value
-            report += when {
-                answer == null -> NoticeReport(rulesUnavailable = true)
-                notice == null -> NoticeReport(notWritten = 1)
-                else -> write(
-                    save.organizationId, save.actorUid, NoticeType.BOOKING_CREATED, notice, recipient,
-                    save.jobCatalogue, SyncWriteTrigger.USER_ACTION,
-                )
-            }
+        for (row in rows) {
+            report += write(save.organizationId, save.actorUid, type, row.notice, row.recipientUserId, save.jobCatalogue, SyncWriteTrigger.USER_ACTION)
         }
         return report
     }
@@ -372,7 +364,9 @@ class BookingLeaveNotices(
 
     /**
      * One inbox row at the rulebook's id (iOS `FirebaseBackend.saveNotification`): the stored copy is read first and
-     * given to `notificationCreateFields`, which answers null for a row already stored.
+     * `notificationCreateDocument` (1.125.0, P190) is told what was found — `exists` is refused (`already_stored`: a row
+     * is never rewritten, its read state kept), `missing` and `unreadable` (the read failed; owner decision 16 Dec) are
+     * written whole ([FirestoreWriter.createDocument]), `createdAt` the server time, no write metadata.
      */
     private suspend fun write(
         organizationId: String,
@@ -386,12 +380,13 @@ class BookingLeaveNotices(
         val org = organizationId.trim()
         if (org.isEmpty() || '/' in org || '/' in notice.id || notice.id.isBlank()) return NoticeReport(notWritten = 1)
         val path = "organizations/$org/$NOTIFICATIONS/${notice.id}"
-        // The rule reads only whether a row is stored; a failed read counts as none, as iOS (`try?` … `exists`).
         val stored = when (reader.serverThenCache(path)) {
-            is DocumentRead.Found -> JsonObject(emptyMap())
-            DocumentRead.Missing, is DocumentRead.Failed -> null
+            is DocumentRead.Found -> NotificationStored.EXISTS
+            DocumentRead.Missing -> NotificationStored.MISSING
+            is DocumentRead.Failed -> NotificationStored.UNREADABLE
         }
         val input = LinkedHashMap<String, JsonElement>()
+        input["id"] = JsonPrimitive(notice.id)
         input["organizationId"] = JsonPrimitive(org)
         input["type"] = JsonPrimitive(type)
         input["title"] = JsonPrimitive(notice.title)
@@ -401,15 +396,13 @@ class BookingLeaveNotices(
         input["relatedId"] = notice.relatedId?.let(::JsonPrimitive) ?: JsonNull
         notice.dayKey?.let { input["dayKey"] = JsonPrimitive(it) }
         catalogue?.let { input["catalogue"] = JsonPrimitive(it) }
-        input["createdAt"] = JsonPrimitive(DailyOverviewInput.iso(nowMs()))
-        input["serverTimestamp"] = JsonPrimitive(SERVER_TIME_TOKEN)
-        val answer = engine.notificationCreateFields(JsonObject(input), stored) ?: return NoticeReport(rulesUnavailable = true)
-        val fields = answer.value
-            ?: return if (stored != null) NoticeReport(alreadyStored = 1) else NoticeReport(notWritten = 1)
-        val withMetadata = engine.builderWritesMetadata(BUILDER) ?: return NoticeReport(rulesUnavailable = true)
-        val serverTime = fields.filterValues { (it as? JsonPrimitive)?.content == SERVER_TIME_TOKEN }.keys.toList()
-        val set = JsonObject(fields.filterKeys { it !in serverTime })
-        return when (writer.create(path, set, actorUid, trigger, withMetadata = withMetadata, serverTimeFields = serverTime)) {
+        val document = when (val answer = engine.notificationCreateDocument(JsonObject(input), stored)) {
+            null -> return NoticeReport(rulesUnavailable = true)
+            is CreateDocumentAnswer.Refused ->
+                return if (ALREADY_STORED in answer.errors) NoticeReport(alreadyStored = 1) else NoticeReport(notWritten = 1)
+            is CreateDocumentAnswer.Ok -> answer.document
+        }
+        return when (writer.createDocument(path, document, actorUid, trigger)) {
             WriteResult.Saved, WriteResult.PendingSync -> NoticeReport(written = 1)
             WriteResult.RulesUnavailable -> NoticeReport(rulesUnavailable = true)
             else -> NoticeReport(notWritten = 1)
@@ -418,9 +411,7 @@ class BookingLeaveNotices(
 
     companion object {
         private const val NOTIFICATIONS = "notifications"
-        /** The builder whose answer is written, for `builderWritesMetadata`. */
-        private const val BUILDER = "notificationCreateFields"
-        /** Stands for the server time in `notificationCreateFields`' answer (its `serverTimestamp` input). */
-        private const val SERVER_TIME_TOKEN = "__bookingLeaveNoticeServerTime__"
+        /** `notificationCreateDocument`'s refusal for a row already stored. */
+        private const val ALREADY_STORED = "already_stored"
     }
 }
