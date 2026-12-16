@@ -89,6 +89,20 @@ class BookingCreateHoursContentTest {
         rule.onAllNodesWithTag("bookingEditor.breakdown").assertCountEquals(1)
     }
 
+    @Test fun withNoBreakMinutesFromTheRulesKeepTheBreakHasNoDetailLine() {
+        val warning = BreakWarning(
+            message = "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
+            deductedMinutes = null,
+            keepHours = "8.75",
+            payHours = "9.25",
+        )
+        rule.setContent { BreakWarningContent(everyone, warning, actions) }
+        rule.onNodeWithTag("bookingEditor.keepBreak").assertUsable()
+        rule.onNodeWithText("mins deducted, as set", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("8.75h").assertUsable()
+        rule.onNodeWithText("9.25h").assertUsable()
+    }
+
     @Test fun theHoursSheetUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookingHoursEditorContent(everyone, actions) }) { condition ->
             // The header first (the page opens at the top), dark checks included, then down to the cards.

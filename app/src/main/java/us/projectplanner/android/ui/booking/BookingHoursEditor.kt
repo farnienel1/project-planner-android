@@ -880,7 +880,7 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
         ui.timeline?.let { TimelineBar(it, onNavy = false) }
         WarningChoice(
             title = stringResource(R.string.booking_edit_keep_break),
-            subtitle = stringResource(R.string.booking_edit_keep_break_detail, warning.deductedMinutes),
+            subtitle = warning.deductedMinutes?.let { stringResource(R.string.booking_edit_keep_break_detail, it) },
             hours = warning.keepHours,
             prominent = true,
             tag = "bookingEditor.keepBreak",
@@ -901,7 +901,7 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
 }
 
 @Composable
-private fun WarningChoice(title: String, subtitle: String, hours: String, prominent: Boolean, tag: String, onClick: () -> Unit) {
+private fun WarningChoice(title: String, subtitle: String?, hours: String, prominent: Boolean, tag: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(15.dp)
     Row(
         Modifier
@@ -916,7 +916,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         val ink = if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, color = ink)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (prominent) ink else ink.copy(alpha = 0.8f))
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (prominent) ink else ink.copy(alpha = 0.8f)) }
         }
         Text(stringResource(R.string.booking_edit_choice_hours, hours), fontWeight = FontWeight.Bold, color = ink)
     }

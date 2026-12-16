@@ -38,9 +38,9 @@ import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
+import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.clock
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.minutesOf
-import us.projectplanner.android.ui.booking.BookingEditorController.Companion.quarterHour
 import us.projectplanner.android.ui.booking.BookingEditorUi
 import us.projectplanner.android.ui.booking.BreakCard
 import us.projectplanner.android.ui.booking.BreakWarning
@@ -60,7 +60,6 @@ import us.projectplanner.android.ui.booking.Timeline
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * What the wizard's Hours sheet opens with (iOS `ScheduleOperativeView.operativeCustomHoursSheet`).
@@ -179,11 +178,19 @@ class WizardHoursSheet(
             val initial = input.initial
             val start = initial?.start?.trim()?.ifEmpty { null }
             val end = initial?.end?.trim()?.ifEmpty { null }
-            // iOS `openingHoursAndMinutes`: the hours' own times, else `customHoursPrefillForDays`' (quarter-hour wheels).
+            // iOS `openingHoursAndMinutes`: the hours' own times, else `customHoursPrefillForDays`' as given. iOS also
+            // clamps a time off the quarter-hour wheels to its own 08:00 / 16:30 (`clampToQuarterHour`); Android makes
+            // up no time: one the wheels cannot hold is "Couldn't load the rules — try again" (web proposal P212).
             val times = if (start != null && end != null) start to end else input.opening
+            val startMinutes = onWheels(times.first)
+            val endMinutes = onWheels(times.second)
+            if (startMinutes == null || endMinutes == null) {
+                load.value = Load.Failed
+                return@launch
+            }
             inputs.value = Inputs(
-                start = quarterHour(times.first, START_FALLBACK),
-                end = quarterHour(times.second, END_FALLBACK),
+                start = startMinutes,
+                end = endMinutes,
                 // iOS `initialBreakIncluded`: on for new hours, else the hours' own switch.
                 breakOn = !(initial?.breakRemoved ?: false),
                 rate = initial?.rate,
@@ -525,21 +532,21 @@ class WizardHoursSheet(
 
     private suspend fun breakWarning(f: Fixed, i: Inputs, message: String): BreakWarning? {
         val (keep, pay) = engine.payrollHoursResultEach(listOf(probe(i), probe(i, breakRemoved = true)), f.day, f.policy, timeZone) ?: return null
-        val deducted = ((keep.dbl("unpaidBreakHours") ?: 0.0) * 60).roundToInt()
         val totals = listOf(keep.dbl("totalPaidHours") ?: return null, pay.dbl("totalPaidHours") ?: return null)
         val (keepHours, payHours) = engine.formatOverviewHoursEach(totals) ?: return null
         return BreakWarning(
             message = message,
-            deductedMinutes = if (deducted > 0) deducted else f.dayBreak?.int("minutes") ?: 0,
+            // The day's unpaid break as the rulebook gives it (`payrollBreakOnDay` minutes); none: the line is left out.
+            deductedMinutes = f.dayBreak?.int("minutes"),
             keepHours = keepHours,
             payHours = payHours,
         )
     }
 
-    companion object {
-        /** iOS `clampToQuarterHour`'s fallbacks (08:00, 16:30). */
-        private const val START_FALLBACK = 8 * 60
-        private const val END_FALLBACK = 16 * 60 + 30
+    /** [text] ("HH:mm") as minutes when the time wheels hold it (hours 0–23, quarter hours); else null. */
+    private fun onWheels(text: String?): Int? {
+        val minutes = minutesOf(text) ?: return null
+        return minutes.takeIf { it / 60 in 0..23 && it % 60 in BookingEditorController.QUARTERS }
     }
 }
 

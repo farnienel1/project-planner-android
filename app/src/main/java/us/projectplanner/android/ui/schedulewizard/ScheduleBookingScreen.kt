@@ -508,13 +508,6 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
 }
 
 @Composable
-private fun hoursLineText(line: PersonHoursLine): String = when (line) {
-    is PersonHoursLine.Slot -> slotName(line.slot)
-    is PersonHoursLine.Times -> stringResource(R.string.schedule_booking_times, line.start, line.end)
-    PersonHoursLine.Varies -> stringResource(R.string.schedule_booking_varies)
-}
-
-@Composable
 private fun slotName(value: String): String = when (value) {
     WizardSlot.FULL_DAY -> stringResource(R.string.schedule_booking_full_day)
     WizardSlot.CUSTOM -> stringResource(R.string.schedule_booking_custom)
@@ -593,7 +586,9 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
                                 Icon(Icons.Rounded.Warning, stringResource(R.string.schedule_booking_has_clash), tint = colour, modifier = Modifier.size(16.dp).testTag("scheduleOperative.row.${person.key}.triangle"))
                             }
                         }
-                        Text(stringResource(R.string.schedule_booking_person_line, person.role, hoursLineText(person.hoursLine)), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.line"))
+                        // iOS adds the person's hours (`operativeHoursSubtitle`); no rule gives that line yet (web P210), so only
+                        // the role is shown.
+                        Text(person.role, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.line"))
                     } }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             person.hours?.let { Text(stringResource(R.string.schedule_booking_hours_figure, it), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, softWrap = false) }

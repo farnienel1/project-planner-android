@@ -88,31 +88,11 @@ data class WizardPersonUi(
     val role: String,
     /** The days left after the ✕'d ones, as "N" (iOS shows the count beside the hours). */
     val effectiveDays: Int,
-    /** Their hours line (iOS `operativeHoursSubtitle`). */
-    val hoursLine: PersonHoursLine,
     /** `formatOverviewHours` of their paid hours over their effective days, or null with no answer. */
     val hours: String?,
     /** Their rows, in day order. */
     val rows: List<WizardConflictRow>,
 )
-
-/**
- * STOPGAP pending web proposal P210 (a person hours-line rule); known issue #140.
- *
- * A person's hours line on the main screen (iOS `operativeHoursSubtitle`): which of the three is shown is put together
- * as iOS does, from the hours the booker set (no figure is worked out). iOS's "· no break" and "· OT n×" extras are
- * not shown.
- */
-sealed interface PersonHoursLine {
-    /** A named slot for every day ([slot]: a [WizardSlot] word). */
-    data class Slot(val slot: String) : PersonHoursLine
-
-    /** The same custom hours every day ("07:00–16:00", the times as set). */
-    data class Times(val start: String, val end: String) : PersonHoursLine
-
-    /** Different hours on different days: "Varies by day · tap to edit". */
-    data object Varies : PersonHoursLine
-}
 
 /** Why Confirm is greyed out (iOS `confirmDisabledReason`), in iOS's order. The screen words each one. */
 enum class ConfirmBlocked {
@@ -400,9 +380,10 @@ class ScheduleBookingModel(
         val people = picked.map { person ->
             val dropped = plan?.droppedDays.orEmpty().filter { it.requestId.startsWith(person.key + "|") }.map { it.dayKey }.toSet()
             val days = d.days.filter { it !in dropped }
-            // STOPGAP pending web proposal `scheduleBookingHoursTotals`; owner decision required. The per-day paid hours
-            // are the rulebook's (`totalPaidHours` from ScheduleSources.price); adding them up per person and
-            // for the glance total is done here as iOS adds them, until the rulebook sums them (PR #208).
+            // STOPGAP pending web proposal `scheduleBookingHoursTotals` (P194); owner decision required. The per-day paid
+            // hours are the rulebook's (`totalPaidHours` from ScheduleSources.price, a person's own hours priced the
+            // same way); adding them up per person and for the glance total is done here as iOS adds them, until the
+            // rulebook sums them (PR #208). A person's own hours on a day replace the shared hours in this same sum.
             var theirs = 0.0
             for (day in days) {
                 val own = overrides[ScheduleBookingData.requestId(person.key, day)]
@@ -410,18 +391,11 @@ class ScheduleBookingModel(
             }
             total += theirs
             shifts += days.size
-            val choices = d.days.map { day -> overrides[ScheduleBookingData.requestId(person.key, day)] ?: shared }.distinct()
-            val line = when {
-                choices.size > 1 -> PersonHoursLine.Varies
-                else -> choices.singleOrNull()?.let(::timesOf)?.let { (start, end) -> PersonHoursLine.Times(start, end) }
-                    ?: PersonHoursLine.Slot(d.slot)
-            }
             WizardPersonUi(
                 key = person.key,
                 name = person.name,
                 role = person.role,
                 effectiveDays = days.size,
-                hoursLine = line,
                 hours = engine.formatOverviewHours(theirs) ?: return unavailable,
                 rows = rows.filter { it.personKey == person.key },
             )

@@ -111,6 +111,8 @@ open class ScheduleBookingModelTest {
         /** Whether the bookings reach the days: true, ready; false, still downloading; null, no answer. */
         var coverage: Boolean? = true
         val coverageAsked = mutableListOf<List<String>>()
+        /** The weekday prefill's start, scripted (07:30 unless a test gives one the wheels cannot hold). */
+        var weekdayStart = "07:30"
         override fun state(): Flow<ScheduleBookingState> = state
         val priced = mutableListOf<ScheduleHoursChoice>()
         override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours> {
@@ -128,7 +130,7 @@ open class ScheduleBookingModelTest {
             when {
                 dayKeys.isEmpty() -> null
                 dayKeys.all { it == SATURDAY } -> ScheduleHoursPrefill("weekend", "07:30", "13:00")
-                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", "07:30", "16:00")
+                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", weekdayStart, "16:00")
                 else -> ScheduleHoursPrefill("none", "07:30", "16:00")
             },
         )
@@ -316,7 +318,6 @@ open class ScheduleBookingModelTest {
         choose(h, emptyList(), listOf(ann))
         ui = h.model.ready()
         assertNull(ui.blocked)
-        assertEquals(PersonHoursLine.Times("07:30", "13:00"), ui.people.single().hoursLine)
         h.model.confirm()
         advanceUntilIdle()
         val request = saver.saved.single().requests.single()
@@ -757,6 +758,21 @@ open class ScheduleBookingModelTest {
     }
 
     @Test
+    fun aPrefillTimeTheWheelsCannotHoldIsNoAnswerNotAMadeUpTime() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { weekdayStart = "07:20" }
+        val h = backgroundScope.harness(source, noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val ui = h.model.sheet.value!!.ui.value
+        // iOS clamps it to its own 08:00 (`clampToQuarterHour`); Android shows "Couldn't load the rules" (web P212).
+        assertTrue(ui.rulesUnavailable)
+        assertEquals("", ui.startText)
+        assertEquals("", ui.endText)
+        assertNull(ui.glance)
+    }
+
+    @Test
     fun hoursCoveringTheUnpaidBreakAskFirstInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
         val h = backgroundScope.harness(Source(), noClash())
         choose(h, listOf(MONDAY), listOf(ann))
@@ -768,6 +784,8 @@ open class ScheduleBookingModelTest {
         advanceUntilIdle()
         val warning = sheet.ui.value.breakWarning!!
         assertEquals("You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.", warning.message)
+        // The minutes "Keep the break" takes off are the rulebook's (`payrollBreakOnDay`), not worked out here.
+        assertEquals(30, warning.deductedMinutes)
         assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
         sheet.keepBreak()
         advanceUntilIdle()
@@ -819,8 +837,6 @@ open class ScheduleBookingModelTest {
         assertTrue(after.mixed)
         assertNull(after.perDay)
         assertEquals(WizardSlot.FULL_DAY, after.slot)
-        assertEquals(PersonHoursLine.Times("06:00", "16:00"), after.people.single { it.key == ann.key }.hoursLine)
-        assertEquals(PersonHoursLine.Slot(WizardSlot.FULL_DAY), after.people.single { it.key == max.key }.hoursLine)
         assertEquals(listOf("18", "16"), after.people.map { it.hours })
         h.model.confirm()
         advanceUntilIdle()

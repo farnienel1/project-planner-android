@@ -50,7 +50,6 @@
     <string name="schedule_booking_set_hours">Tap Custom to set the hours.</string>
     <!-- Word joiners (U+2060) keep the two times on one line: never split at the dash. -->
     <string name="schedule_booking_times">%1$s\u2060–\u2060%2$s</string>
-    <string name="schedule_booking_varies">Varies by day · tap to edit</string>
     <string name="schedule_booking_person_hours_hint">Edit %1$s\'s hours</string>
 
     <!-- Operatives -->
@@ -60,7 +59,6 @@
     <string name="schedule_booking_dates_first_short">Select dates first.</string>
     <string name="schedule_booking_remove">Remove %s</string>
     <string name="schedule_booking_plan_unavailable">Couldn\'t check who is already booked — try again.</string>
-    <string name="schedule_booking_person_line">%1$s · %2$s</string>
     <string name="schedule_booking_hours_figure">%sh</string>
     <string name="schedule_booking_has_clash">Has a clash</string>
     <string name="schedule_booking_clashes_need">Clashes need acknowledgement</string>

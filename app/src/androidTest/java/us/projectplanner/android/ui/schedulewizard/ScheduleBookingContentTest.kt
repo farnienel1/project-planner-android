@@ -145,10 +145,9 @@ class ScheduleBookingContentTest {
         offline = false,
     )
 
-    private val annRow = WizardPersonUi("ann@x.test", "Ann Ay", "Operative", 2, PersonHoursLine.Slot(WizardSlot.FULL_DAY), "16", listOf(clashRow))
-    private val maxRow = WizardPersonUi("max@x.test", "Max Mo", "Manager", 2, PersonHoursLine.Slot(WizardSlot.FULL_DAY), "16", emptyList())
-    private val annOwn = annRow.copy(hoursLine = PersonHoursLine.Times("06:00", "14:00"), hours = "18", rows = emptyList())
-    private val maxVaries = maxRow.copy(hoursLine = PersonHoursLine.Varies)
+    private val annRow = WizardPersonUi("ann@x.test", "Ann Ay", "Operative", 2, "16", listOf(clashRow))
+    private val maxRow = WizardPersonUi("max@x.test", "Max Mo", "Manager", 2, "16", emptyList())
+    private val annOwn = annRow.copy(hours = "18", rows = emptyList())
 
     @Test fun anEmptyWizardAsksForDatesFirst() {
         val tapped = mutableListOf<String>()
@@ -222,14 +221,16 @@ class ScheduleBookingContentTest {
         val opened = mutableListOf<String>()
         rule.setContent {
             ScheduleBookingContent(
-                ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annOwn, maxVaries), blocked = null, mixed = true),
+                ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annOwn, maxRow), blocked = null, mixed = true),
                 ScheduleBookingActions(onPersonHours = { opened += it }),
             )
         }
         on("scheduleOperative.row.ann@x.test").let { rule.onNodeWithTag("scheduleOperative.row.ann@x.test.line", useUnmergedTree = true) }
-            .assertTextEquals("Operative · 06:00\u2060–\u206014:00")
+            // The role only: iOS's hours line (`operativeHoursSubtitle`) waits on a rule (web P210).
+            .assertTextEquals("Operative")
         on("scheduleOperative.row.max@x.test").let { rule.onNodeWithTag("scheduleOperative.row.max@x.test.line", useUnmergedTree = true) }
-            .assertTextEquals("Manager · Varies by day · tap to edit")
+            .assertTextEquals("Manager")
+        rule.onNodeWithText("Varies by day", substring = true).assertDoesNotExist()
         on("scheduleOperative.row.ann@x.test.hours").assertUsable().performClick()
         rule.onNodeWithTag("scheduleOperative.someCustom").assertUsable()
             .assertTextEquals("Some people have custom hours — tap a name above to review.")
@@ -239,7 +240,7 @@ class ScheduleBookingContentTest {
     @Test fun mixedHoursUnderEachCondition() {
         rule.showUnderEachCondition(content = {
             ScheduleBookingContent(
-                ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annOwn, maxVaries), blocked = null, slot = WizardSlot.CUSTOM, customTimes = "06:00" to "15:30", mixed = true),
+                ready(days = listOf("2026-12-14", "2026-12-15"), people = listOf(annOwn, maxRow), blocked = null, slot = WizardSlot.CUSTOM, customTimes = "06:00" to "15:30", mixed = true),
                 ScheduleBookingActions(),
             )
         }) { condition ->

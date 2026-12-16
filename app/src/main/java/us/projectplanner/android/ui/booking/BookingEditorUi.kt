@@ -120,7 +120,8 @@ data class BreakdownRow(val kind: String, val label: String, val details: List<S
 /** The unpaid-break warning sheet (`customHoursBreakWarning`). */
 data class BreakWarning(
     val message: String,
-    val deductedMinutes: Int,
+    /** The minutes "Keep the break" takes off; null leaves that line out (no rulebook answer for them). */
+    val deductedMinutes: Int?,
     val keepHours: String,
     val payHours: String,
 )
