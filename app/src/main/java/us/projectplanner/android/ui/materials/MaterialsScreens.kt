@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -223,7 +224,13 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.materials_week_previous), "materials.week.previous") { onWeek(-1) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 // iOS: `.headline` rounded bold (MaterialsProjectListUI.swift:23–25).
-                Text(m.weekTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1, modifier = Modifier.testTag("materials.week.title"))
+                // One line, shrinking to 80 % (`lineLimit(1)`, `minimumScaleFactor(0.8)`, :26–27), then "…".
+                Text(
+                    m.weekTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(MaterialTheme.typography.titleMedium.fontSize, minScale = 0.8f),
+                    modifier = Modifier.testTag("materials.week.title"),
+                )
                 Text(stringResource(R.string.materials_week_items, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
             }
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.materials_week_next), "materials.week.next") { onWeek(1) }
