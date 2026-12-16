@@ -35,6 +35,8 @@ import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetReview
+import us.projectplanner.android.data.SheetReviewer
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
@@ -125,6 +127,71 @@ class PayContentTest {
         rule.onNodeWithTag("pay.sheet.expenses.e1.amount").assertIsDisplayed()
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
         rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
+    }
+
+    /** Review Timesheet (A67): a reviewer of a sheet the person signed, as the rulebook answered it. */
+    private fun reviewSheet(canDecide: Boolean = true, managerSigned: Boolean = false, held: Boolean = false) = SheetDetail(
+        documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+        exists = true, bucket = if (managerSigned) "signed" else "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+        managerSigned = managerSigned, managerSignedBy = if (managerSigned) "Mia Manager" else "", managerSignedDayKey = if (managerSigned) "2026-12-08" else null,
+        payVisible = true,
+        priceWork = listOf(
+            SheetEntry("p1", "Extra wall", "", "2026-12-04", "£100.00", "pending", kind = "priceWork", jobNumber = "J-2", agreedManagerName = "Mia", decidedAmount = "£100.00"),
+        ),
+        expenses = listOf(
+            SheetEntry("e1", "Parking", "NCP", "2026-12-05", "£12.50", "declined", kind = "expense", jobNumber = "J-1", evidenceCount = "1 piece of evidence", decidedAmount = "£0.00"),
+        ),
+        labourTotal = null, extrasTotal = null, total = null, managerNote = null,
+        review = SheetReview(SheetReviewer(reviewer = true, subjectSelfSigned = false), canDecide, heldForBookingCheck = held),
+    )
+
+    @Test fun aSheetWithASignedBookingsRecordHoldsTheDecisionsBackAndSaysWhy() {
+        rule.setContent { SheetContent(PageState.Ready(reviewSheet(canDecide = false, held = true)), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.heldForBookingCheck"))
+        rule.onNodeWithTag("pay.review.heldForBookingCheck").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithTag("pay.review.expenses.e1.approve").fetchSemanticsNodes().size)
+        // Not deciding: the decision label shows, pending as "Awaiting review" (iOS `TimesheetManagerDecision.label`).
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+        rule.onNodeWithText("Awaiting review").assertIsDisplayed()
+    }
+
+    @Test fun aReviewerApprovesAndDeclinesEntriesButCannotEditOrSignOffYet() {
+        val decided = mutableListOf<Pair<String, String>>()
+        rule.setContent { SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions { entry, decision -> decided += entry.id to decision }) }
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.help").assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        rule.onNodeWithText("Expenses — review required".uppercase()).assertIsDisplayed()
+        rule.onNodeWithText("5 Dec 2026 · J-1 · 1 piece of evidence").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.expenses.e1.approve").performClick()
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+        rule.onNodeWithText("Agreed with: Mia · 4 Dec 2026 · J-2").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.priceWork.p1.decline").performClick()
+        assertEquals(listOf("e1" to "approved", "p1" to "declined"), decided)
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
+        rule.onNodeWithTag("pay.review.pending").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.signOff").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSignatureBox"))
+        rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
+    }
+
+    @Test fun aSignedOffSheetOffersNoDecisions() {
+        rule.setContent { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        assertEquals(0, rule.onAllNodesWithTag("pay.review.expenses.e1.approve").fetchSemanticsNodes().size)
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
+        rule.onNodeWithText("Signed off. Once exported it never changes; a later correction is made as a revision.").assertIsDisplayed()
+        rule.onNodeWithText("Manager approved: Mia Manager · 8 Dec 2026").assertIsDisplayed()
+    }
+
+    @Test fun aSaveRefusalIsShownInTheRulebooksWords() {
+        rule.setContent {
+            SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions(SheetReviewUi(message = "Connect to the internet to change this")))
+        }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.message"))
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
     }
 
     @Test fun payeClaimsShowTheRowsAndTotal() {
@@ -285,6 +352,26 @@ class PayContentTest {
             rule.assertTextsNotCut("pay.sheet.expenses.e1")
             rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
             rule.onNodeWithTag("pay.sheet.signedBy").assertUsable().assertTextNotCut()
+        }
+    }
+
+    /** Review Timesheet: the title, an entry with its ✓ ✕ ⚙ and the sign-off button, each drawn whole and reachable. */
+    @Test fun reviewTimesheetStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions()) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+            rule.onNodeWithTag("pay.review.expenses.e1").assertUsable()
+            rule.assertTextsNotCut("pay.review.expenses.e1")
+            rule.onNodeWithTag("pay.review.expenses.e1.approve").assertUsable()
+            rule.onNodeWithTag("pay.review.expenses.e1.decline").assertUsable()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+            rule.onNodeWithTag("pay.review.priceWork.p1").assertUsable()
+            rule.assertTextsNotCut("pay.review.priceWork.p1")
+            if (condition.dark) rule.onNodeWithTag("pay.review.priceWork.p1.amount").assertStandsOutInDark()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
+            rule.onNodeWithTag("pay.review.signOff").assertUsable()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOffNotReady"))
+            rule.onNodeWithTag("pay.review.signOffNotReady").assertUsable().assertTextNotCut()
         }
     }
 
