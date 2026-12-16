@@ -272,7 +272,8 @@ class WorksListData(
         val cards = engine.worksCards(carded, now, zone, roster, answers)
             ?.let { list -> carded.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(list).toMap() }
             ?: return WorksListState.RulesUnavailable
-        val canCreate = engine.canCreateJob(who, kind) ?: return WorksListState.RulesUnavailable
+        // No answer hides the "+" only; the list itself does not need it.
+        val canCreate = engine.canCreateJob(who, kind) == true
         val role = who["role"] as? JsonObject
         val operativeMode = (role?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
         return WorksListState.Ready(

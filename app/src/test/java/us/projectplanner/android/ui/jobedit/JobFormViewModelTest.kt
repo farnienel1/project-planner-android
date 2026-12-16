@@ -79,4 +79,9 @@ class JobFormViewModelTest {
     @Test fun untickingEveryoneLeavesNoManagers() {
         assertTrue(JobFormViewModel.applyingPicks(listOf(moOnForm), listOf(mo), emptySet()).isEmpty())
     }
+
+    /** The job document and the form's checks aren't in the rulebook yet (web P222): every way in stays off. */
+    @Test fun theWaysInAreOffUntilTheRulebookBuildsTheJob() {
+        assertFalse(JobEditFlags.ENABLED)
+    }
 }

@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.WorksCard
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.worksListSearch
+import us.projectplanner.android.ui.jobedit.JobEditFlags
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -400,7 +401,7 @@ class WorksListViewModel @Inject constructor(
                 showClient = !state.operativeMode,
                 offline = state.failedSources > 0,
                 pickerNote = said,
-                canCreate = state.canCreate,
+                canCreate = state.canCreate && JobEditFlags.ENABLED,
             )
         }
     }

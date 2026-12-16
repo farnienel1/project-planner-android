@@ -158,7 +158,8 @@ class JobDetailData(
         val managerNames = engine.jobManagerDisplayNames(job, jobManagerRoster(managers.items, users.items, session.organizationId)) ?: return no
         val progress = engine.worksCardProgress(job, now, session.timeZone) ?: return no
         val deadline = engine.worksCardDeadline(job, now, session.timeZone) ?: return no
-        val canEdit = engine.canEditJob(who, job, collection, managers.items.map(::idEmail)) ?: return no
+        // No answer hides Edit only; the page itself does not need it.
+        val canEdit = engine.canEditJob(who, job, collection, managers.items.map(::idEmail)) == true
 
         return JobDetailState.Ready(
             job = job,

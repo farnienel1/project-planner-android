@@ -108,6 +108,9 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
     private val state = MutableStateFlow<JobFormState>(JobFormState.Loading)
     private val input = MutableStateFlow<JobFormInput?>(null)
     private var baseline: JobFormInput? = null
+
+    /** The context as the form opened: its job is what a save diffs against ([JobFormContext.refreshedFrom]). */
+    private var opened: JobFormContext? = null
     private var backup: JobFormInput? = null
     private val busy = MutableStateFlow(false)
     private val error = MutableStateFlow<JobFormError?>(null)
@@ -152,11 +155,15 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
             data.state.collect { next ->
                 if (next is JobFormState.Ready && input.value == null) {
                     val start = initialInput(shared.engine, next.context) ?: run { state.value = JobFormState.RulesUnavailable; return@collect }
+                    opened = next.context
                     baseline = start
                     input.value = start
                 }
+                // A newer copy of the job (changed on another device) refreshes only the permissions and lookups: the
+                // form and its save stay on the job as opened.
+                val shown = opened?.let { first -> (next as? JobFormState.Ready)?.let { JobFormState.Ready(first.refreshedFrom(it.context)) } } ?: next
                 // After a save the job may leave this person's list: the screen is closing, so a late "not found" is not shown.
-                if (!(_closed.value && next !is JobFormState.Ready)) state.value = next
+                if (!(_closed.value && shown !is JobFormState.Ready)) state.value = shown
             }
         }
     }
