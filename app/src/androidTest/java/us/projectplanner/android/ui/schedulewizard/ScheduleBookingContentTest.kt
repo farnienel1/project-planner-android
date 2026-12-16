@@ -204,7 +204,7 @@ class ScheduleBookingContentTest {
         rule.onNodeWithTag("scheduleOperative.startTile").assertExists()
         rule.onNodeWithText("06:00").assertExists()
         rule.onNodeWithText("15:30").assertExists()
-        rule.onNodeWithText("06:00–15:30").assertExists()
+        rule.onNodeWithText("06:00\u2060–\u206015:30").assertExists()
     }
 
     @Test fun customNotSetYetSaysSo() {
@@ -227,7 +227,7 @@ class ScheduleBookingContentTest {
             )
         }
         on("scheduleOperative.row.ann@x.test").let { rule.onNodeWithTag("scheduleOperative.row.ann@x.test.line", useUnmergedTree = true) }
-            .assertTextEquals("Operative · 06:00–14:00")
+            .assertTextEquals("Operative · 06:00\u2060–\u206014:00")
         on("scheduleOperative.row.max@x.test").let { rule.onNodeWithTag("scheduleOperative.row.max@x.test.line", useUnmergedTree = true) }
             .assertTextEquals("Manager · Varies by day · tap to edit")
         on("scheduleOperative.row.ann@x.test.hours").assertUsable().performClick()

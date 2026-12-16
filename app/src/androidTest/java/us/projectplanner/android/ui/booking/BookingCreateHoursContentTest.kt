@@ -91,17 +91,16 @@ class BookingCreateHoursContentTest {
 
     @Test fun theHoursSheetUnderEachCondition() {
         rule.showUnderEachCondition(content = { BookingHoursEditorContent(everyone, actions) }) { condition ->
+            // The header first (the page opens at the top), dark checks included, then down to the cards.
             rule.onNodeWithTag("bookingEditor.cancel").assertUsable()
             rule.onNodeWithTag("bookingEditor.subtitle").assertUsable()
+            rule.assertTextsNotCut("bookingEditor.subtitle")
+            if (condition.dark) rule.textOf("bookingEditor.subtitle").assertStandsOutInDark()
             rule.onNodeWithTag("bookingEditor.total").assertUsable()
+            rule.assertTextsNotCut("bookingEditor.glance")
+            if (condition.dark) rule.textOf("bookingEditor.total").assertStandsOutInDark()
             rule.onNodeWithTag("bookingEditor.breakSwitch").assertUsable()
             rule.onNodeWithTag("bookingEditor.rateCard").assertUsable()
-            rule.assertTextsNotCut("bookingEditor.glance")
-            rule.assertTextsNotCut("bookingEditor.subtitle")
-            if (condition.dark) {
-                rule.textOf("bookingEditor.subtitle").assertStandsOutInDark()
-                rule.textOf("bookingEditor.total").assertStandsOutInDark()
-            }
         }
     }
 }
