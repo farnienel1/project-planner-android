@@ -233,9 +233,9 @@ class ScheduleBookingData(
     private val jobId: String,
     /** `projects` or `smallWorks`. */
     private val jobCollection: String,
-    /** The stored `users` documents (`PlannedListener.listenUsers`). */
-    private val storedUsers: Flow<List<StoredDocument>> =
-        sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged(),
+    /** The stored `users` documents (`PlannedListener.listenUsers`), with whether the listener failed. */
+    private val storedUsers: Flow<PlannedRows> =
+        sources.listener.listenUsers(sources.session.organizationId).distinctUntilChanged(),
 ) : ScheduleBookingSource {
     private val org = sources.org
     private val zone get() = sources.zone
@@ -261,7 +261,8 @@ class ScheduleBookingData(
         val now = values[8] as Long
         val years = values[9] as BankHolidayYears
         val viewer = (values[10] as? ViewerState.Ready)?.viewer?.viewer
-        val stored = values[11] as List<StoredDocument>
+        val storedRows = values[11] as PlannedRows
+        val stored = storedRows.documents
         val downloadUnanswered = values[12] as Boolean
         val unavailable = ScheduleBookingState.RulesUnavailable
         if (lists.any { it is Live.RulesUnavailable } || years.rulesUnavailable) return unavailable
@@ -275,9 +276,9 @@ class ScheduleBookingData(
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable
         holidayYears.update { it + setOf(year, year + 1) }
-        val key = listOf<Any>(stored, operatives.stored, labour.items, jobId)
+        val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, jobId)
         val people = peopleCache?.takeIf { it.first == key }?.second
-            ?: (people(stored, operatives.stored, labour.items, jobId) ?: return unavailable).also { peopleCache = key to it }
+            ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, jobId) ?: return unavailable).also { peopleCache = key to it }
         return ScheduleBookingState.Ready(ScheduleBookingSnapshot(
             job = job,
             jobCollection = jobCollection,
@@ -296,23 +297,11 @@ class ScheduleBookingData(
             viewer = viewer,
             bankHolidays = years,
             people = people,
-            fromCache = rows.any { it.fromCache },
-            failedSources = rows.sumOf { it.failedSources },
+            fromCache = rows.any { it.fromCache } || storedRows.fromCache,
+            failedSources = rows.sumOf { it.failedSources } + storedRows.failedSources,
             holidayStatus = years.status(setOf(year, year + 1)),
             downloadUnanswered = downloadUnanswered,
         ))
-    }
-
-    /**
-     * `schedulablePeople` (RULEBOOK §37, 1.125.0, P193) over the organisation's `operatives` and `users` documents as
-     * stored (each with its id) and the loaded labour bookings (`hasBookingOnJob`). Null: no answer.
-     */
-    private suspend fun people(users: List<StoredDocument>, operatives: List<StoredDocument>, labour: List<JsonObject>, jobId: String): List<SchedulablePerson>? {
-        fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        val bookings = labour.map { b ->
-            JsonObject(mapOf("operativeId" to (b["operativeId"] ?: JsonNull), "projectId" to (b["projectId"] ?: JsonNull), "status" to (b["status"] ?: JsonNull)))
-        }
-        return engine.schedulablePeople(withIds(operatives), withIds(users), jobId, bookings)?.map(SchedulablePerson::of)
     }
 
     /**
@@ -433,6 +422,28 @@ class ScheduleBookingData(
     companion object {
         /** The request id of [personKey] on [dayKey]: the plan returns it unchanged. */
         fun requestId(personKey: String, dayKey: String) = "$personKey|$dayKey"
+
+        /**
+         * `schedulablePeople` (RULEBOOK §37, 1.125.0, P193) over the organisation's `operatives` and `users` documents
+         * as stored (each with its id) and the loaded labour bookings (`operativeId`, `projectId`, `status`, for
+         * `hasBookingOnJob`). When the `users` listener failed with nothing read, the rule is not run on an empty roster:
+         * nobody is listed, and the failure shows as the screen's offline state (as the organisation's `users` list).
+         * Null: no answer.
+         */
+        internal suspend fun schedulablePeopleOf(
+            engine: RulebookEngine,
+            users: PlannedRows,
+            operatives: List<StoredDocument>,
+            labour: List<JsonObject>,
+            jobId: String,
+        ): List<SchedulablePerson>? {
+            if (users.documents.isEmpty() && users.failedSources > 0) return emptyList()
+            fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+            val bookings = labour.map { b ->
+                JsonObject(mapOf("operativeId" to (b["operativeId"] ?: JsonNull), "projectId" to (b["projectId"] ?: JsonNull), "status" to (b["status"] ?: JsonNull)))
+            }
+            return engine.schedulablePeople(withIds(operatives), withIds(users.documents), jobId, bookings)?.map(SchedulablePerson::of)
+        }
     }
 }
 

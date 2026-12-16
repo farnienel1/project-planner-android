@@ -108,7 +108,10 @@ data class WizardPersonUi(
 enum class ConfirmBlocked {
     NO_DATES,
 
-    /** Custom is the slot but no hours have been set for it yet: the Hours sheet sets them. */
+    /**
+     * Custom is the slot but no hours have been set for it yet (the Hours sheet sets them), or the slot is Full day on
+     * days `canBookStandardDayWindow` does not allow it (P195).
+     */
     NO_HOURS,
     NO_PEOPLE,
     BOOKING,
@@ -351,6 +354,9 @@ class ScheduleBookingModel(
         val fullDay = engine.canBookStandardDayWindow(policyState, d.days, session.timeZone) ?: return unavailable
         // Custom is always on (iOS `isEnabled: true`): it opens the Hours sheet.
         val slots = offered.map { WizardSlotUi(it, if (it == WizardSlot.FULL_DAY) fullDay else true) }
+        // Full day chosen on days the rulebook does not allow it (weekdays, then a Saturday added): the hours count as
+        // not chosen, so Confirm stays off until another slot or Custom hours are picked (P195).
+        val slotOff = d.slot == WizardSlot.FULL_DAY && !fullDay
         val notes = source.weekendNotes(snap, d.days) ?: return unavailable
         val replaceAvailability = engine.offlineAvailability(REPLACE_ACTION) ?: return unavailable
         val heading = engine.bookingConflictsHeading() ?: return unavailable
@@ -413,7 +419,7 @@ class ScheduleBookingModel(
         val unacknowledged = plan != null && plan.unresolvedRequestIds.isNotEmpty()
         val blocked = when {
             d.days.isEmpty() -> ConfirmBlocked.NO_DATES
-            shared == null -> ConfirmBlocked.NO_HOURS
+            shared == null || slotOff -> ConfirmBlocked.NO_HOURS
             picked.isEmpty() -> ConfirmBlocked.NO_PEOPLE
             d.saving -> ConfirmBlocked.BOOKING
             waiting -> ConfirmBlocked.LOADING
@@ -759,16 +765,20 @@ class ScheduleBookingModel(
         val chosen = if (!planning || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, shared!!, overridesOf(d, ticked)), d.decisions, saver)
             ?.let { saver.plan(it, session.timeZone) }
         val loading = covered == false
-        val unavailable = covered == null || (planning && (probe == null || (ticked.isNotEmpty() && chosen == null)))
         val policyState = source.settings(snap, listOf(d.days.firstOrNull() ?: snap.todayKey))?.values?.firstOrNull()?.let(::workingHours)
-        val rows = probe?.let { (plan, existing) -> policyState?.let { rowsOf(plan, snap, everyone, existing, labels, it) } }.orEmpty()
+        // The clash rows need the working hours and `bookingClashRowText`; without an answer nobody is shown as free
+        // (the "Available" filter would list double-booked people): the picker says the rules could not be loaded.
+        val rowsAnswer = probe?.let { (plan, existing) -> policyState?.let { rowsOf(plan, snap, everyone, existing, labels, it) } }
+        val unavailable = covered == null || (planning && (probe == null || rowsAnswer == null || (ticked.isNotEmpty() && chosen == null)))
+        val rows = rowsAnswer.orEmpty()
         val needle = p.search.trim().lowercase()
         val shown = everyone.filter { person ->
             val theirs = rows.filter { it.personKey == person.key }
             val matches = needle.isEmpty() || listOfNotNull(person.name, person.email, person.trade).any { it.lowercase().contains(needle) }
             matches && when (p.filter) {
                 PeopleFilter.ALL -> true
-                PeopleFilter.AVAILABLE -> theirs.isEmpty()
+                // Free only when the rulebook said so: with no clash answer nobody is listed as available.
+                PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && theirs.isEmpty()
                 PeopleFilter.ON_JOB -> person.onJob
                 PeopleFilter.ANNUAL_LEAVE -> theirs.any { it.leave != null }
             }
