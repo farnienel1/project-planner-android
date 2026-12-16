@@ -66,10 +66,16 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** Create project / Create small works (A40): arg `kind` (`projects` or `smallWorks`). */
+    const val JOB_CREATE = "jobCreate"
+    /** Edit a project or small work (A40): args `id` and `kind`. */
+    const val JOB_EDIT = "jobEdit"
     /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
+    /** Schedule subcontractor from a job's Scheduling page (S8, iOS `ScheduleSubcontractorView`): args `id` and `kind`. */
+    const val SCHEDULE_SUBCONTRACTOR = "scheduleSubcontractor"
     /** A job's Tasks page: args `id` and `kind`. */
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */

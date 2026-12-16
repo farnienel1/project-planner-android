@@ -66,6 +66,7 @@ import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
@@ -91,6 +92,7 @@ import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.BookingReplaceFollowUps
 import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
@@ -267,6 +269,25 @@ object DataModule {
     )
 
     /**
+     * A new firm booking (S8; iOS `ScheduleSubcontractorView.save` → `SubcontractorStore.saveBooking`): online only
+     * ([OfflineGate], `booking.create_subcontractor`), with a late refusal's alert as [provideBookingSaver].
+     */
+    @Provides @Singleton
+    fun provideSubcontractorBookingSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        gate: OfflineGate,
+        lateRefusals: LateRefusals,
+    ): SubcontractorBookingSaver = SubcontractorBookingSaver(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        gate = gate,
+        lateRefusal = lateRefusals::refused,
+    )
+
+    /**
      * The open session as the offline replay reads it (known issues #47, #50; iOS `JobAccessContext` and `UserStore`):
      * set by `SessionDataViewModel` while a session is open.
      */
@@ -330,6 +351,14 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * Create project, Create small works and Edit job (parity A40): the rulebook's `jobWriteFields` plus
+     * `writeMetadataFields(uid, 'android')` through the one writer, online only until `OFFLINE_ACTIONS` lists them (P225).
+     */
+    @Provides @Singleton
+    fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
+        JobEditor(engine, writer, gate, connectivity.isOnline)
 
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton
