@@ -1,0 +1,370 @@
+package us.projectplanner.android.ui.schedulesub
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.BankHoliday
+import us.projectplanner.android.data.BankHolidayYears
+import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.ScheduleHoursPrefill
+import us.projectplanner.android.data.ScheduleSubcontractorSnapshot
+import us.projectplanner.android.data.ScheduleSubcontractorSource
+import us.projectplanner.android.data.ScheduleSubcontractorState
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SubcontractorBookingDay
+import us.projectplanner.android.data.SubcontractorBookingRequest
+import us.projectplanner.android.data.SubcontractorBookingSaving
+import us.projectplanner.android.data.SubcontractorSaveReport
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.dates.OrganizationCalendar
+import us.projectplanner.android.ui.schedulewizard.QuickChips
+import us.projectplanner.android.ui.schedulewizard.SCHEDULE_WIZARD_ANSWERS
+
+/**
+ * Schedule subcontractor without Android (slice S8; iOS `ScheduleSubcontractorView`): the firm, the days and their
+ * slots, Confirm's gate and what each save outcome does. The rulebook's answers are the packed script's own
+ * ([SCHEDULE_WIZARD_ANSWERS] and [SUB_ANSWERS], generated with node from rulebook 1.124.0); the save is a scripted
+ * [SubcontractorBookingSaving] (SubcontractorBookingSaverTest covers it against the rulebook).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScheduleSubcontractorModelTest {
+    private class Canned(answers: Map<String, String>) : RulebookEngine {
+        private val parsed = answers.mapValues { Json.parseToJsonElement(it.value) }
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        private fun answer(key: String): RuleAnswer = parsed[key]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(key)
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
+    }
+
+    private fun engine(): RulebookEngine = Canned(SCHEDULE_WIZARD_ANSWERS + SUB_ANSWERS)
+
+    private val session = Session("u1", "sam@x.test", "o1", "Acme", ZONE, "admin", obj("id" to "u1", "firstName" to "Sam"), obj())
+
+    private fun firm(id: String, name: String, trade: String, contacts: Int) = JsonObject(mapOf(
+        "id" to JsonPrimitive(id),
+        "name" to JsonPrimitive(name),
+        "subcontractorType" to JsonPrimitive(trade),
+        "contacts" to JsonArray(List(contacts) { obj("name" to "P$it") }),
+    ))
+
+    private val viewer = obj("uid" to "u1")
+
+    private fun snapshot(firms: List<JsonObject> = listOf(firm("F2", "Volt Ltd", "Electrician", 2), firm("F1", "Acme Roofing", "Roofer", 1))) =
+        ScheduleSubcontractorSnapshot(
+            job = JsonObject(mapOf(
+                "id" to JsonPrimitive("job-1"), "jobNumber" to JsonPrimitive("C1"), "siteName" to JsonPrimitive("One"),
+                "siteAddress" to JsonPrimitive("1 High St"), "client" to obj("name" to "Bloggs"),
+            )),
+            jobCollection = "projects",
+            todayKey = TODAY,
+            now = 0L,
+            organization = obj(),
+            firms = firms,
+            viewer = viewer,
+            managers = emptyList(),
+            bankHolidays = BankHolidayYears(loaded = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day"), BankHoliday("2026-12-28", "Boxing Day")), 2027 to emptyList())),
+            holidayStatus = HolidayStatus.Loaded,
+        )
+
+    private inner class Source(firms: List<JsonObject>? = null) : ScheduleSubcontractorSource {
+        val state = MutableStateFlow<ScheduleSubcontractorState>(ScheduleSubcontractorState.Ready(firms?.let { snapshot(it) } ?: snapshot()))
+        var prefill: Answered<ScheduleHoursPrefill>? = Answered(ScheduleHoursPrefill("CUSTOM_HOURS", "07:30", "16:30"))
+        override fun state(): Flow<ScheduleSubcontractorState> = state
+        override suspend fun prefill(snapshot: ScheduleSubcontractorSnapshot, dayKey: String) = prefill
+    }
+
+    private class Saver(var outcome: BookingSaveOutcome = BookingSaveOutcome.Confirmed) : SubcontractorBookingSaving {
+        val requests = mutableListOf<SubcontractorBookingRequest>()
+        override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
+            requests += request
+            val kept = if (outcome is BookingSaveOutcome.NotSaved) emptyList() else request.days.map { it.dayKey }
+            return SubcontractorSaveReport(outcome, kept)
+        }
+    }
+
+    private class Harness(val model: ScheduleSubcontractorModel, val closed: MutableList<List<String>>)
+
+    private fun CoroutineScope.harness(source: Source = Source(), saver: Saver = Saver(), online: Boolean = true): Harness {
+        val closed = mutableListOf<List<String>>()
+        val model = ScheduleSubcontractorModel(
+            engine = engine(),
+            source = source,
+            saver = saver,
+            session = session,
+            calendar = OrganizationCalendar(engine(), ZONE) { "2026-12-14T10:00:00Z" },
+            online = MutableStateFlow(online),
+            scope = this,
+            onClose = { closed += it },
+        )
+        model.start()
+        return Harness(model, closed)
+    }
+
+    private suspend fun ScheduleSubcontractorModel.ready(): ScheduleSubcontractorUi.Ready =
+        ui.first { it is ScheduleSubcontractorUi.Ready } as ScheduleSubcontractorUi.Ready
+
+    // MARK: - Opening
+
+    @Test
+    fun opensOnTheJobWithTheFirmsByNameAndNothingChosen() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        val ui = h.model.ready()
+        assertEquals("C1", ui.jobNumber)
+        assertEquals("One", ui.siteName)
+        assertEquals("Bloggs", ui.clientName)
+        assertEquals("1 High St", ui.address)
+        assertEquals("December 2026", ui.month?.title)
+        assertEquals(listOf("Acme Roofing", "Volt Ltd"), ui.firms.map { it.name })
+        assertEquals(listOf("AR", "VL"), ui.firms.map { it.initials })
+        assertEquals(listOf(1, 2), ui.firms.map { it.people })
+        assertEquals(listOf("Electrician", "Roofer"), ui.trades)
+        assertEquals(listOf("Today", "Next 3 working days", "Next 5 working days"), ui.quickOptions.map { it.label })
+        assertEquals(QuickChips.READY, ui.quickChips)
+        assertEquals(SubBlocked.NoFirm, ui.blocked)
+        assertTrue(ui.selectedDays.isEmpty())
+    }
+
+    @Test
+    fun noFirmsSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(firms = emptyList()))
+        val ui = h.model.ready()
+        assertTrue(ui.noFirms)
+        assertTrue(ui.firms.isEmpty())
+    }
+
+    @Test
+    fun searchAndTradeNarrowTheList() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.search("volt")
+        assertEquals(listOf("F2"), h.model.ready().firms.map { it.id })
+        h.model.search("")
+        h.model.trade("Roofer")
+        assertEquals(listOf("F1"), h.model.ready().firms.map { it.id })
+        h.model.trade(null)
+        assertEquals(2, h.model.ready().firms.size)
+    }
+
+    // MARK: - Firm and days
+
+    @Test
+    fun aFirmPickedStartsOnTodayWithTheFirstSlotAndTappedAgainClears() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals("Acme Roofing", ui.firmName)
+        assertTrue(ui.firms.single { it.id == "F1" }.selected)
+        assertEquals(listOf(MONDAY), ui.selectedDays)
+        assertEquals(listOf(SubDayUi(MONDAY, "Mon 14 Dec", listOf("FULL DAY", "CUSTOM"), "FULL DAY")), ui.days)
+        assertEquals(SubSlotSummary.FULL_DAY, ui.slotSummary)
+        assertNull(ui.blocked)
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertNull(ui.firmName)
+        assertTrue(ui.selectedDays.isEmpty())
+        assertEquals(SubBlocked.NoFirm, ui.blocked)
+    }
+
+    @Test
+    fun aSecondWeekdayIsAddedAndTheSlotsCanDiffer() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        h.model.selectSlot(TUESDAY, "CUSTOM")
+        val ui = h.model.ready()
+        assertEquals(listOf(MONDAY, TUESDAY), ui.selectedDays)
+        assertEquals("CUSTOM", ui.days.single { it.dayKey == TUESDAY }.slot)
+        assertEquals(SubSlotSummary.MIXED, ui.slotSummary)
+    }
+
+    @Test
+    fun aWeekendDayWithWeekdaysIsRefusedInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+        val alert = h.model.alert.value as SubAlert.DateSelection
+        assertEquals("Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately.", alert.message)
+        h.model.alertDone()
+        assertNull(h.model.alert.value)
+    }
+
+    @Test
+    fun aWeekendDayAloneOffersCustomOnly() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.removeDay(MONDAY)
+        assertEquals(SubBlocked.NoDates, h.model.ready().blocked)
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals(listOf(SubDayUi(SATURDAY, "Sat 19 Dec", listOf("CUSTOM"), "CUSTOM")), ui.days)
+        assertEquals(SubSlotSummary.CUSTOM, ui.slotSummary)
+        // A slot the rulebook does not offer that day is not taken.
+        h.model.selectSlot(SATURDAY, "FULL DAY")
+        assertEquals("CUSTOM", h.model.ready().days.single().slot)
+    }
+
+    @Test
+    fun theTodayChipPicksTheRulebooksDays() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        val ui = h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        h.model.quickSelect(ui.quickOptions.first())
+        advanceUntilIdle()
+        val after = h.model.ready()
+        assertEquals(listOf(MONDAY), after.selectedDays)
+        assertEquals(1, after.quickActive)
+    }
+
+    // MARK: - Save
+
+    @Test
+    fun confirmSavesTheFirmAndDaysAndCloses() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val h = backgroundScope.harness(saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        h.model.selectSlot(TUESDAY, "CUSTOM")
+        h.model.confirm()
+        advanceUntilIdle()
+        val request = saver.requests.single()
+        assertEquals("F1", request.firmId)
+        assertEquals("projects", request.jobCollection)
+        assertEquals(viewer, request.viewer)
+        // A Custom day carries that day's rulebook prefill (customHoursPrefillForDays), a Full day none.
+        assertEquals(
+            listOf(SubcontractorBookingDay(MONDAY, "FULL DAY"), SubcontractorBookingDay(TUESDAY, "CUSTOM", "07:30", "16:30")),
+            request.days,
+        )
+        assertEquals(listOf(listOf(MONDAY, TUESDAY)), h.closed)
+    }
+
+    @Test
+    fun aRefusedSaveStillCloses() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(saver = Saver(BookingSaveOutcome.NotSaved(null)))
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(emptyList<String>()), h.closed)
+    }
+
+    @Test
+    fun noRulebookAnswerKeepsTheScreenAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(saver = Saver(BookingSaveOutcome.RulesUnavailable))
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(h.closed.isEmpty())
+        assertEquals(SubAlert.NotSaved(null), h.model.alert.value)
+        val ui = h.model.ready()
+        assertEquals(listOf(MONDAY), ui.selectedDays)
+        assertNull(ui.blocked)
+    }
+
+    @Test
+    fun aCustomDayWithNoPrefillAnswerSavesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { prefill = null }
+        val saver = Saver()
+        val h = backgroundScope.harness(source = source, saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.selectSlot(MONDAY, "CUSTOM")
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.requests.isEmpty())
+        assertEquals(SubAlert.NotSaved(null), h.model.alert.value)
+        assertTrue(h.closed.isEmpty())
+    }
+
+    @Test
+    fun offlineConfirmIsGreyedWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val h = backgroundScope.harness(saver = saver, online = false)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        assertEquals(SubBlocked.OnlineOnly("Connect to the internet to change this"), h.model.ready().blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.requests.isEmpty())
+    }
+
+    @Test
+    fun theScreenSaysWhenTheRulesAreMissing() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { state.value = ScheduleSubcontractorState.RulesUnavailable }
+        val h = backgroundScope.harness(source = source)
+        assertEquals(ScheduleSubcontractorUi.RulesUnavailable, h.model.ui.first { it != ScheduleSubcontractorUi.Loading })
+    }
+
+    @Test
+    fun initialsAreTheFirstLettersOfTwoWords() {
+        assertEquals("AR", ScheduleSubcontractorModel.initials("Acme Roofing Ltd"))
+        assertEquals("V", ScheduleSubcontractorModel.initials("Volt"))
+        assertEquals("SC", ScheduleSubcontractorModel.initials("  "))
+    }
+
+    private companion object {
+        const val ZONE = "Europe/London"
+        const val TODAY = "2026-12-14"
+        const val MONDAY = "2026-12-14"
+        const val TUESDAY = "2026-12-15"
+        const val SATURDAY = "2026-12-19"
+
+        fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) ->
+            k to when (v) {
+                is JsonElement -> v
+                is String -> JsonPrimitive(v)
+                else -> JsonPrimitive(v?.toString())
+            }
+        })
+
+        /**
+         * The packed 1.124.0 rulebook's answers (node, 16 Dec) for the calls Schedule subcontractor adds to the
+         * wizard's: its offline action, unlisted and so online only, and the words then shown.
+         */
+        val SUB_ANSWERS: Map<String, String> = mapOf(
+            """offlineAvailability ["booking.create_subcontractor"]""" to """"onlineOnly"""",
+            """#OFFLINE_ONLINE_ONLY_MESSAGE []""" to """"Connect to the internet to change this"""",
+        )
+    }
+}

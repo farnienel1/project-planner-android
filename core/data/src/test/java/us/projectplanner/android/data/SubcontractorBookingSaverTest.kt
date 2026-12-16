@@ -1,0 +1,224 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.cannedBookingRules
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+
+/**
+ * [SubcontractorBookingSaver] (slice S8, iOS `ScheduleSubcontractorView.save`) asks the rulebook everything. Every rule
+ * call answers as the packed 1.124.0 rulebook does (node run against canonical-business.js, 16 Dec), and a call whose
+ * input differs from the one the pack was asked gets no answer, so the test also checks what the saver passes.
+ */
+class SubcontractorBookingSaverTest {
+    private val online = MutableStateFlow(true)
+    private val sink = FakeSink()
+    private val session = Session(
+        uid = "u1", email = "sam@x.test", organizationId = "o1", organizationName = "Acme", timeZone = "Europe/London",
+        permissionLevel = "admin",
+        user = Json.parseToJsonElement("""{"firstName":"Sam","surname":"Lee","email":"sam@x.test"}""").jsonObject,
+        userDocument = JsonObject(emptyMap()),
+    )
+    private val job = Json.parseToJsonElement("""{"id":"J1","projectNumber":"P-100","siteName":"High St"}""").jsonObject
+    private val admin = Json.parseToJsonElement(
+        """{"role":{"isAdmin":true,"isSuperAdmin":false,"isManager":false,"isOperativeMode":false},"ids":["u1"],"uid":"u1","email":"sam@x.test"}""",
+    ).jsonObject
+    private val operative = Json.parseToJsonElement(
+        """{"role":{"isAdmin":false,"isSuperAdmin":false,"isManager":false,"isOperativeMode":true},"ids":["u1"],"uid":"u1","email":"sam@x.test"}""",
+    ).jsonObject
+    private var lateRefusals = 0
+
+    private fun engine(vararg overrides: Pair<String, (JsonArray) -> JsonElement>): CannedEngine {
+        val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first == "bookingWriteWaitSeconds" }
+        val byCall = calls.groupBy({ it.first }, { canonical(Json.parseToJsonElement(it.second)) to Json.parseToJsonElement(it.third) })
+        val answers = HashMap<String, (JsonArray) -> JsonElement>(cannedBookingRules + cannedWriteRules)
+        for ((function, entries) in byCall) {
+            answers[function] = { args ->
+                val key = canonical(args)
+                entries.firstOrNull { it.first == key }?.second ?: error("$function was asked something the pack was not: $key")
+            }
+        }
+        SAVER_CONSTANTS.forEach { (name, value) -> answers[name] = { _ -> Json.parseToJsonElement(value) } }
+        overrides.forEach { (k, v) -> answers[k] = v }
+        return CannedEngine(answers)
+    }
+
+    private fun TestScope.saver(engine: CannedEngine): SubcontractorBookingSaver {
+        val ids = ArrayDeque(listOf("ID-1", "ID-2", "ID-3"))
+        return SubcontractorBookingSaver(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), online,
+            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, lateRefusal = { lateRefusals++ },
+        )
+    }
+
+    private fun request(vararg days: SubcontractorBookingDay, viewer: JsonObject? = admin) = SubcontractorBookingRequest(
+        firmId = "F1", job = job, jobCollection = "projects", days = days.toList(), viewer = viewer, managers = emptyList(),
+    )
+
+    private val fullDay = SubcontractorBookingDay("2026-12-16", "FULL DAY")
+    private val custom = SubcontractorBookingDay("2026-12-17", "CUSTOM", "08:00", "16:30")
+
+    @Test fun twoDaysAreSavedAsTheBuilderBuildsThemWithTheBookersName() = runTest {
+        // Given out of order: the saver writes them by day.
+        val report = saver(engine()).save(session, request(custom, fullDay))
+        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        assertEquals(listOf("2026-12-16", "2026-12-17"), report.keptDays)
+        assertEquals(
+            listOf("organizations/o1/subcontractorBookings/ID-1", "organizations/o1/subcontractorBookings/ID-2"),
+            sink.sets.map { it.first },
+        )
+        val (_, first, merge) = sink.sets[0]
+        assertFalse(merge)
+        assertEquals("F1", first["subcontractorId"])
+        assertEquals("J1", first["projectId"])
+        assertEquals("FULL DAY", first["timeSlot"])
+        assertEquals("Sam Lee", first["bookedBy"])
+        assertEquals("Confirmed", first["status"])
+        assertEquals("TIMESTAMP(1797379200000)", first["date"])
+        assertEquals("TIMESTAMP(1765700000000)", first["createdAt"])
+        assertEquals("SERVER_TIME", first["updatedAt"])
+        assertEquals("u1", first["updatedBy"])
+        assertEquals(emptyList<Any?>(), first["bookedOperativeNames"])
+        assertFalse("workStartTime" in first)
+        val second = sink.sets[1].second
+        assertEquals("CUSTOM_HOURS", second["timeSlot"])
+        assertEquals("08:00", second["workStartTime"])
+        assertEquals("16:30", second["workEndTime"])
+        assertEquals("TIMESTAMP(1797465600000)", second["date"])
+    }
+
+    @Test fun offlineNothingIsWrittenAndTheRulebooksWordsAreGiven() = runTest {
+        online.value = false
+        val report = saver(engine()).save(session, request(fullDay))
+        val message = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("OFFLINE_ONLINE_ONLY_MESSAGE")).jsonPrimitive.content
+        assertEquals(BookingSaveOutcome.OnlineOnly(message), report.outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun theOfflineRuleIsAskedForANewFirmBooking() = runTest {
+        val engine = engine()
+        saver(engine).save(session, request(fullDay))
+        assertTrue("offlineAvailability" in engine.calls)
+        assertEquals("booking.create_subcontractor", SubcontractorBookingSaver.CREATE_ACTION)
+    }
+
+    @Test fun someoneTheRulebookRefusesWritesNothing() = runTest {
+        val report = saver(engine()).save(session, request(fullDay, viewer = operative))
+        assertEquals(BookingSaveOutcome.NotSaved(null), report.outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun noViewerYetWritesNothing() = runTest {
+        val report = saver(engine()).save(session, request(fullDay, viewer = null))
+        assertEquals(BookingSaveOutcome.NotSaved(null), report.outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun noDaysIsNothingToSave() = runTest {
+        val report = saver(engine()).save(session, request())
+        assertEquals(BookingSaveOutcome.NothingToSave(everyDayDropped = false), report.outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aMissingAnswerBeforeAnyWriteWritesNothing() = runTest {
+        val engine = engine("subcontractorBookingCreateDocument" to { a ->
+            if (a[0].jsonObject["id"]?.jsonPrimitive?.content == "ID-2") JsonNull else SUB_FULL_DAY_DOCUMENT
+        })
+        val report = saver(engine).save(session, request(fullDay, custom))
+        assertEquals(BookingSaveOutcome.RulesUnavailable, report.outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aBuilderRefusalWritesNothing() = runTest {
+        val engine = engine("subcontractorBookingCreateDocument" to { _ ->
+            Json.parseToJsonElement("""{"ok":false,"errors":["subcontractorId"]}""")
+        })
+        val report = saver(engine).save(session, request(fullDay))
+        assertEquals(BookingSaveOutcome.NotSaved(null), report.outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aServerRefusalOfOneDayKeepsTheOther() = runTest {
+        sink.onUpdate = { path ->
+            sink.answerAtOnce = if (path.endsWith("ID-2")) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
+        }
+        val report = saver(engine()).save(session, request(fullDay, custom))
+        assertTrue(report.outcome is BookingSaveOutcome.SavedWithProblem)
+        assertEquals(listOf("2026-12-16"), report.keptDays)
+    }
+
+    @Test fun aWriteTheServerDoesNotConfirmInTimeIsPendingSync() = runTest {
+        sink.answerAtOnce = null
+        val engine = engine()
+        val report = saver(engine).save(session, request(fullDay, custom))
+        val message = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("WRITE_TIMED_OUT_MESSAGE")).jsonPrimitive.content
+        assertEquals(BookingSaveOutcome.PendingSync(message), report.outcome)
+        assertEquals(listOf("2026-12-16", "2026-12-17"), report.keptDays)
+        assertEquals(2, sink.sets.size)
+        assertEquals(2, engine.calls.count { it == "bookingWriteWaitSeconds" })
+        // A refusal after the wait is told to the app-wide alert.
+        sink.finish!!(Refusal("permission-denied"))
+        assertEquals(1, lateRefusals)
+    }
+
+    private fun canonical(e: JsonElement): String = when (e) {
+        is JsonObject -> e.entries.sortedBy { it.key }.joinToString(",", "{", "}") { (k, v) -> "\"$k\":${canonical(v)}" }
+        is JsonArray -> e.joinToString(",", "[", "]") { canonical(it) }
+        is JsonNull -> "null"
+        is JsonPrimitive -> when {
+            e.isString -> "\"${e.content}\""
+            e.booleanOrNull != null -> e.content
+            else -> e.doubleOrNull!!.let { if (it == Math.floor(it) && !it.isInfinite()) it.toLong().toString() else it.toString() }
+        }
+    }
+}
+
+/** The pack's answer for the full-day document (the first `subcontractorBookingCreateDocument` of [SUB_RULE_CALLS]). */
+private val SUB_FULL_DAY_DOCUMENT: JsonElement by lazy { Json.parseToJsonElement(SUB_RULE_CALLS.first { it.first == "subcontractorBookingCreateDocument" }.third) }
+
+/** The 1.124.0 pack's answers (node, 16 Dec) for the calls the saver test makes: function, arguments, answer. */
+private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
+    Triple(
+        "canWriteBooking",
+        """[{"role":{"isAdmin":true,"isSuperAdmin":false,"isManager":false,"isOperativeMode":false},"ids":["u1"],"uid":"u1","email":"sam@x.test"},{"collection":"subcontractorBookings","projectId":"J1"},{"id":"J1","projectNumber":"P-100","siteName":"High St"},[]]""",
+        """true""",
+    ),
+    Triple(
+        "canWriteBooking",
+        """[{"role":{"isAdmin":false,"isSuperAdmin":false,"isManager":false,"isOperativeMode":true},"ids":["u1"],"uid":"u1","email":"sam@x.test"},{"collection":"subcontractorBookings","projectId":"J1"},{"id":"J1","projectNumber":"P-100","siteName":"High St"},[]]""",
+        """false""",
+    ),
+    Triple("bookingBookedByText", """[{"firstName":"Sam","surname":"Lee","email":"sam@x.test"}]""", """"Sam Lee""""),
+    Triple("organizationDayStartMs", """["2026-12-16","Europe/London"]""", """1797379200000"""),
+    Triple("organizationDayStartMs", """["2026-12-17","Europe/London"]""", """1797465600000"""),
+    Triple(
+        "subcontractorBookingCreateDocument",
+        """[{"id":"ID-1","subcontractorId":"F1","projectId":"J1","dateMs":1797379200000,"timeSlot":"FULL DAY","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
+        """{"ok":true,"documentId":"ID-1","set":{"id":"ID-1","subcontractorId":"F1","projectId":"J1","date":1797379200000,"timeSlot":"FULL DAY","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
+    ),
+    Triple(
+        "subcontractorBookingCreateDocument",
+        """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM","workStartTime":"08:00","workEndTime":"16:30","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
+        """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"workStartTime":"08:00","workEndTime":"16:30","jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
+    ),
+)

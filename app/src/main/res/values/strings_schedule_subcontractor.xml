@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Schedule subcontractor (slice S8): iOS ScheduleSubcontractorView.swift, word for word. -->
+<resources>
+    <string name="schedule_sub_title">Schedule subcontractor</string>
+    <string name="schedule_sub_not_found">This job isn\'t available.</string>
+
+    <!-- Choose subcontractor -->
+    <string name="schedule_sub_choose">Choose subcontractor</string>
+    <string name="schedule_sub_search">Search sub contractors...</string>
+    <string name="schedule_sub_all_trades">All trades</string>
+    <string name="schedule_sub_none">No sub contractors available. Add one first.</string>
+    <string name="schedule_sub_no_match">No sub contractors match this search/filter.</string>
+    <plurals name="schedule_sub_ops">
+        <item quantity="one">%d op</item>
+        <item quantity="other">%d ops</item>
+    </plurals>
+    <string name="schedule_sub_selected_firm">%1$s, selected</string>
+
+    <!-- Who's attending -->
+    <string name="schedule_sub_attending">Who\'s attending</string>
+    <string name="schedule_sub_general">%1$s (General)</string>
+    <string name="schedule_sub_general_hint">Use if named operatives are not confirmed yet.</string>
+
+    <!-- Dates -->
+    <string name="schedule_sub_dates">Dates</string>
+    <string name="schedule_sub_selected_count">%d selected</string>
+    <string name="schedule_sub_selected_dates">Selected dates</string>
+    <string name="schedule_sub_full_day">FULL DAY</string>
+    <string name="schedule_sub_custom">Custom</string>
+    <string name="schedule_sub_remove_day">Remove %1$s</string>
+
+    <!-- Footer -->
+    <string name="schedule_sub_confirm">Confirm booking</string>
+    <string name="schedule_sub_booking">Booking...</string>
+    <string name="schedule_sub_choose_firm">Choose a subcontractor to confirm</string>
+    <string name="schedule_sub_choose_dates">Choose dates to confirm</string>
+    <string name="schedule_sub_no_firm">No sub contractor selected</string>
+    <string name="schedule_sub_summary">%1$s · %2$s</string>
+    <string name="schedule_sub_slot_full_day">Full day</string>
+    <string name="schedule_sub_slot_custom">Custom hours</string>
+    <string name="schedule_sub_slot_mixed">Mixed slots</string>
+    <plurals name="schedule_sub_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+</resources>

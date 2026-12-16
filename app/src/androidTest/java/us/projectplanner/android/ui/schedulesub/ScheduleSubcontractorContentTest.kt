@@ -1,0 +1,222 @@
+package us.projectplanner.android.ui.schedulesub
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.PickerDay
+import us.projectplanner.android.ui.dates.PickerMonth
+import us.projectplanner.android.ui.dates.PickerWeekday
+import us.projectplanner.android.ui.schedulewizard.QuickChips
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/**
+ * Schedule subcontractor's screen (slice S8; iOS ScheduleSubcontractorView), hosted with hand-made content standing in
+ * for the rulebook's answers (1.124.0 pack: the quick-select labels, day labels, slots, online-only words). Checked
+ * under every phone condition: large text, dark mode, a small phone.
+ */
+@RunWith(AndroidJUnit4::class)
+class ScheduleSubcontractorContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun on(tag: String): SemanticsNodeInteraction {
+        rule.onNodeWithTag("scheduleSubcontractor.page").performScrollToNode(hasTestTag(tag))
+        return rule.onNodeWithTag(tag)
+    }
+
+    private val weekdays = listOf("MON" to "Monday", "TUE" to "Tuesday", "WED" to "Wednesday", "THU" to "Thursday", "FRI" to "Friday", "SAT" to "Saturday", "SUN" to "Sunday")
+        .map { (short, name) -> PickerWeekday(short, name) }
+
+    /** December 2026: the 1st is a Tuesday. */
+    private val december = PickerMonth(
+        year = 2026,
+        firstKey = "2026-12-01",
+        lastKey = "2026-12-31",
+        title = "December 2026",
+        weekdays = weekdays,
+        weeks = (0 until 5).map { w ->
+            (0 until 7).map { d ->
+                val n = w * 7 + d
+                if (n < 1 || n > 31) null else PickerDay("2026-12-%02d".format(n), n.toString(), "Day $n December 2026")
+            }
+        },
+        previousMonthKey = "2026-11-30",
+        nextMonthKey = "2027-01-01",
+    )
+
+    private val quick = listOf(
+        ScheduleQuickSelectOption("today", 1, "Today"),
+        ScheduleQuickSelectOption("next3", 3, "Next 3 working days"),
+        ScheduleQuickSelectOption("next5", 5, "Next 5 working days"),
+    )
+
+    private val acme = SubFirmUi("F1", "Acme Roofing", "Roofer", "AR", 1, selected = false)
+    private val volt = SubFirmUi("F2", "Volt Electrical Services Limited", "Electrician", "VE", 3, selected = false)
+
+    private fun ready(
+        firms: List<SubFirmUi> = listOf(acme, volt),
+        firmName: String? = null,
+        days: List<SubDayUi> = emptyList(),
+        blocked: SubBlocked? = SubBlocked.NoFirm,
+        noFirms: Boolean = false,
+        chips: QuickChips = QuickChips.READY,
+        summary: SubSlotSummary = SubSlotSummary.NONE,
+    ) = ScheduleSubcontractorUi.Ready(
+        jobNumber = "C1",
+        siteName = "One Riverside Walk",
+        clientName = "Bloggs Developments",
+        address = "1 Riverside Walk, Leeds",
+        smallWorks = false,
+        search = "",
+        trades = listOf("Electrician", "Roofer"),
+        trade = null,
+        noFirms = noFirms,
+        firms = firms,
+        firmName = firmName,
+        todayKey = "2026-12-14",
+        month = december,
+        selectedDays = days.map { it.dayKey },
+        quickOptions = quick,
+        quickActive = null,
+        quickChips = chips,
+        days = days,
+        slotSummary = summary,
+        blocked = blocked,
+        saving = blocked == SubBlocked.Saving,
+        offline = false,
+    )
+
+    private val monday = SubDayUi("2026-12-14", "Mon 14 Dec", listOf("FULL DAY", "CUSTOM"), "FULL DAY")
+    private val saturday = SubDayUi("2026-12-19", "Sat 19 Dec", listOf("CUSTOM"), "CUSTOM")
+
+    @Test fun nothingChosenAsksForAFirm() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { ScheduleSubcontractorContent(ready(), ScheduleSubcontractorActions(onFirm = { tapped += it }, onTrade = { tapped += "trade:$it" })) }
+        rule.onNodeWithTag("scheduleSubcontractor.jobNumber").assertTextEquals("C1")
+        on("scheduleSubcontractor.searchSubContractors").assertExists()
+        on("scheduleSubcontractor.row.F1").assertUsable().performClick()
+        on("scheduleSubcontractor.trade.all").assertUsable()
+        rule.onNodeWithTag("scheduleSubcontractor.general").assertDoesNotExist()
+        rule.onNodeWithTag("scheduleSubcontractor.booking").assertIsNotEnabled().assertTextEquals("Choose a subcontractor to confirm")
+        // No day yet: the chip names no slot.
+        rule.onNodeWithTag("scheduleSubcontractor.summary").assertTextEquals("No sub contractor selected")
+        assertEquals(listOf("F1"), tapped)
+    }
+
+    @Test fun noFirmsSaysAddOneFirst() {
+        rule.setContent { ScheduleSubcontractorContent(ready(firms = emptyList(), noFirms = true), ScheduleSubcontractorActions()) }
+        on("scheduleSubcontractor.none").assertExists()
+        rule.onNodeWithText("No sub contractors available. Add one first.").assertExists()
+    }
+
+    @Test fun aFirmChosenShowsGeneralAttendanceAndTheDays() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            ScheduleSubcontractorContent(
+                ready(firms = listOf(acme.copy(selected = true), volt), firmName = "Acme Roofing", days = listOf(monday), blocked = null, summary = SubSlotSummary.FULL_DAY),
+                ScheduleSubcontractorActions(
+                    onSlot = { day, slot -> tapped += "$day:$slot" },
+                    onRemoveDay = { tapped += "remove:$it" },
+                    onDay = { tapped += "day:$it" },
+                    onConfirm = { tapped += "confirm" },
+                ),
+            )
+        }
+        // Firm-wide only: the switch is on and fixed (named people wait on the rulebook, web P75 / P218).
+        on("scheduleSubcontractor.general").assertIsOn().assertIsNotEnabled()
+        rule.onNodeWithText("Acme Roofing (General)").assertExists()
+        on("scheduleSubcontractor.date.2026-12-14.slot.FULL_DAY").assertUsable().assertIsSelected()
+        on("scheduleSubcontractor.date.2026-12-14.slot.CUSTOM").assertUsable().performClick()
+        on("scheduleSubcontractor.date.2026-12-14.clear").assertUsable().performClick()
+        on("scheduleSubcontractor.day.2026-12-15").assertUsable().performClick()
+        rule.onNodeWithTag("scheduleSubcontractor.dayCount").assertTextEquals("1 day")
+        rule.onNodeWithTag("scheduleSubcontractor.booking").assertIsEnabled().assertTextEquals("Confirm booking").performClick()
+        assertEquals(listOf("2026-12-14:CUSTOM", "remove:2026-12-14", "day:2026-12-15", "confirm"), tapped)
+    }
+
+    @Test fun aWeekendDayOffersCustomOnly() {
+        rule.setContent {
+            ScheduleSubcontractorContent(
+                ready(firmName = "Acme Roofing", days = listOf(saturday), blocked = null, summary = SubSlotSummary.CUSTOM),
+                ScheduleSubcontractorActions(),
+            )
+        }
+        on("scheduleSubcontractor.date.2026-12-19.slot.CUSTOM").assertIsSelected()
+        rule.onNodeWithTag("scheduleSubcontractor.date.2026-12-19.slot.FULL_DAY").assertDoesNotExist()
+        rule.onNodeWithTag("scheduleSubcontractor.summary").assertTextEquals("Acme Roofing · Custom hours")
+    }
+
+    @Test fun offlineConfirmIsGreyedWithTheRulebooksWords() {
+        rule.setContent {
+            ScheduleSubcontractorContent(
+                ready(firmName = "Acme Roofing", days = listOf(monday), blocked = SubBlocked.OnlineOnly("Connect to the internet to change this")),
+                ScheduleSubcontractorActions(),
+            )
+        }
+        rule.onNodeWithTag("scheduleSubcontractor.booking").assertIsNotEnabled().assertTextEquals("Connect to the internet to change this")
+    }
+
+    @Test fun noDatesSaysSo() {
+        rule.setContent { ScheduleSubcontractorContent(ready(firmName = "Acme Roofing", blocked = SubBlocked.NoDates), ScheduleSubcontractorActions()) }
+        rule.onNodeWithTag("scheduleSubcontractor.booking").assertIsNotEnabled().assertTextEquals("Choose dates to confirm")
+    }
+
+    @Test fun theQuickChipsWaitForTheBankHolidays() {
+        val tapped = mutableListOf<Int>()
+        rule.setContent { ScheduleSubcontractorContent(ready(chips = QuickChips.LOADING), ScheduleSubcontractorActions(onQuick = { tapped += it })) }
+        on("scheduleSubcontractor.quickWaiting").assertUsable()
+        on("scheduleSubcontractor.quick.next3").performClick()
+        assertEquals(emptyList<Int>(), tapped)
+    }
+
+    @Test fun theQuickChipsPickDaysOnceReady() {
+        val tapped = mutableListOf<Int>()
+        rule.setContent { ScheduleSubcontractorContent(ready(), ScheduleSubcontractorActions(onQuick = { tapped += it })) }
+        on("scheduleSubcontractor.quick.next5").assertUsable().performClick()
+        assertEquals(listOf(5), tapped)
+    }
+
+    @Test fun theRulesMissingSaySo() {
+        rule.setContent { ScheduleSubcontractorContent(ScheduleSubcontractorUi.RulesUnavailable, ScheduleSubcontractorActions()) }
+        rule.onNodeWithText("Couldn't load the rules — try again", substring = true).assertExists()
+        rule.onNodeWithTag("scheduleSubcontractor.booking").assertDoesNotExist()
+    }
+
+    @Test fun underEachCondition() {
+        rule.showUnderEachCondition(content = {
+            ScheduleSubcontractorContent(
+                ready(firms = listOf(acme, volt.copy(selected = true)), firmName = volt.name, days = listOf(monday, saturday.copy(dayKey = "2026-12-15", label = "Tue 15 Dec")), blocked = null, summary = SubSlotSummary.MIXED),
+                ScheduleSubcontractorActions(),
+            )
+        }) { condition ->
+            on("scheduleSubcontractor.row.F2").assertUsable()
+            on("scheduleSubcontractor.general").assertExists()
+            on("scheduleSubcontractor.day.2026-12-14").assertUsable()
+            on("scheduleSubcontractor.date.2026-12-14.slot.CUSTOM").assertUsable()
+            on("scheduleSubcontractor.date.2026-12-15.clear").assertUsable()
+            rule.onNodeWithTag("scheduleSubcontractor.booking").assertUsable()
+            rule.assertTextsNotCut("scheduleSubcontractor.page")
+            rule.assertTextsNotCut("scheduleSubcontractor.footer")
+            if (condition.dark) rule.textOf("scheduleSubcontractor.summary").assertStandsOutInDark()
+        }
+    }
+}
