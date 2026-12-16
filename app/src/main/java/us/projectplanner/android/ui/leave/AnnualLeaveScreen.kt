@@ -82,6 +82,8 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
+import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
@@ -295,7 +297,7 @@ private fun DayTooltipSheet(tooltip: DayTooltip, onClose: () -> Unit) {
 @Composable
 private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
+        Modifier.fillMaxWidth().ppNavyHeader().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
     ) {
         Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.title"))
         val ready = ui as? LeaveUi.Ready ?: return@Column
@@ -535,7 +537,7 @@ private fun BalanceTile(value: String, label: String, tag: String, modifier: Mod
 @Composable
 private fun TeamHero(ui: LeaveUi.Ready) {
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(PPColor.Navy).padding(18.dp).testTag("leave.teamHero"),
+        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).ppNavyBackdrop().padding(18.dp).testTag("leave.teamHero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -545,7 +547,7 @@ private fun TeamHero(ui: LeaveUi.Ready) {
         )
         Column {
             Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
-            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -563,7 +565,7 @@ private fun HeroStat(value: String, label: String, modifier: Modifier) {
         Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
-            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption,
+            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnGlowSecondary,
             modifier = Modifier.testTag("leave.teamHero.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
         )
     }

@@ -79,6 +79,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.components.ppNavyHeader
 
 /** What the editor's controls do (tests pass only the ones they press). */
 data class BookingEditorActions(
@@ -228,7 +229,7 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(PPColor.Navy)
+            .ppNavyHeader()
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 24.dp),

@@ -39,6 +39,8 @@ import us.projectplanner.android.ui.pressBack
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class MainTabsTest {
@@ -248,6 +250,30 @@ class MainTabsTest {
         rule.onNodeWithTag("tab.more").assertIsSelected()
     }
 
+    /** Each More row draws iOS `PPIconTile` in its `PPMidnightAppearance.menuFamily(rowId:)` gradient (PPMidnightAppearance.swift:88–101). */
+    @Test fun moreRowsDrawTheirIosFamilyTile() {
+        show()
+        mapOf(
+            "menu.clients" to PPFamily.Sites,
+            "menu.projects" to PPFamily.Sites,
+            "menu.smallWorks" to PPFamily.Trade,
+            "menu.operatives" to PPFamily.People,
+            "menu.annualLeave" to PPFamily.Plan,
+            "menu.siteMap" to PPFamily.Sites,
+            "menu.timesheets" to PPFamily.Plan,
+            "menu.qualifications" to PPFamily.Trade,
+            "menu.wholesalers" to PPFamily.Trade,
+            "menu.subcontractors" to PPFamily.People,
+            "menu.manageUsers" to PPFamily.People,
+            "menu.settings" to PPFamily.System,
+            "menu.help" to PPFamily.Sites,
+            "menu.resetPassword" to PPFamily.System,
+        ).entries.forEachIndexed { i, (tag, family) ->
+            if (i == 0) openMoreAndScrollTo(tag) else rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag(tag))
+            rule.assertFamilyTile(tag, family)
+        }
+    }
+
     @Test fun chosenTabSurvivesRotation() {
         val restore = StateRestorationTester(rule)
         restore.setContent { Shell() }
@@ -352,9 +378,11 @@ class MainTabsTest {
             openMoreAndScrollTo("menu.annualLeave")
             rule.onNodeWithTag("menu.annualLeave").assertUsable()
             if (condition.dark) rule.textOf("menu.annualLeave").assertStandsOutInDark()
+            rule.assertFamilyTile("menu.annualLeave", PPFamily.Plan)
             rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.signOut"))
             rule.onNodeWithTag("menu.signOut").assertUsable()
             rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
+            rule.assertFamilyTile("menu.settings", PPFamily.System)
             rule.onNodeWithTag("menu.settings").assertUsable().performClick()
             rule.onNodeWithText("showing Settings").assertIsDisplayed()
         }

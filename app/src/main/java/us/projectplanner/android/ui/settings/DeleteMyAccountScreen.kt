@@ -248,7 +248,7 @@ internal fun DeleteMyAccountContent(
     actions: DeleteAccountActions = DeleteAccountActions(),
 ) {
     val editable = !form.deleting
-    PPPage(title = stringResource(R.string.delete_account_title), tag = "deleteMyAccount", onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.delete_account_title), tag = "deleteMyAccount", onBack = onBack) {
         item {
             SettingsCard(Modifier.padding(top = 8.dp), tag = "deleteMyAccount.consequences") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

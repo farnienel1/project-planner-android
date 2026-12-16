@@ -89,6 +89,7 @@ import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
+import us.projectplanner.android.ui.components.ppNavyHeader
 
 /** The two job lists (iOS `WorksDashboardListStyle`): title, subtitle and accent. */
 enum class WorksKind(
@@ -291,7 +292,7 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
     Column(
         Modifier
             .fillMaxWidth()
-            .background(PPColor.Navy)
+            .ppNavyHeader()
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 24.dp),

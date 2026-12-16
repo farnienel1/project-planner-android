@@ -248,7 +248,7 @@ internal fun PersonalSiteAuditCreateContent(
     onSave: () -> Unit,
 ) {
     val words = ui?.words
-    PPPage(title = words?.title ?: "", tag = "personalAuditCreate", onBack = onClose) {
+    PPPage(plainBar = true, title = words?.title ?: "", tag = "personalAuditCreate", onBack = onClose) {
         if (ui == null) return@PPPage
         if (words == null) {
             item { AuditNotice(ui.notice) }

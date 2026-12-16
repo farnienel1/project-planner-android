@@ -229,7 +229,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
     StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.Warning, Color.White, PPFamily.Alert.bottom)
+                IconTile(Icons.Rounded.Warning, PPFamily.Alert)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
@@ -285,7 +285,7 @@ private fun NoticeRowView(row: NoticeRow) {
     }
     StripeCard(PPInk.Amber, tag = "warnings.notice.${row.key}") {
         Row(Modifier.semantics(mergeDescendants = true) {}.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, Color.White, PPFamily.Alert.bottom)
+            IconTile(icon, PPFamily.Alert)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)

@@ -185,6 +185,7 @@ internal fun PayeClaimsContent(
     val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
     val ready = (words as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = title,
         tag = "pay.claims",
         onBack = onBack,
@@ -333,7 +334,7 @@ private fun ClaimDetailDialog(
 ) {
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
+        PPPage(plainBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
             item {
                 PPCard(modifier = Modifier.padding(16.dp), tag = "pay.claims.detail.card") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -527,7 +528,7 @@ internal fun ClaimFormDialog(
     // Back and Cancel always close the form; during a save that cancels the upload (the editor deletes what it uploaded).
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
-            PPPage(title = title, tag = "pay.claims.form", onBack = onClose) {
+            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
                     item { RulesUnavailableRow("pay.claims.form", onClose) }
                     return@PPPage
@@ -707,7 +708,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
     val state by remember { vm.personalAudits() }.collectAsStateWithLifecycle(SiteState.Loading)
     var creating by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
+        PPPage(plainBar = true, title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
                 SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }

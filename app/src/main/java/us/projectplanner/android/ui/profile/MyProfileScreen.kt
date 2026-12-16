@@ -384,6 +384,7 @@ private fun ProfilePage(
     figures: MyProfileFiguresState,
 ) {
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.account_my_profile),
         tag = "settingsProfileDetail",
         onBack = onBack,

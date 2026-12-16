@@ -123,6 +123,12 @@ object PPColor {
 
     /** Text and fills on the navy header (iOS `PPColor.onNavy*`). */
     val OnNavySecondary = Color.White.copy(alpha = 0.62f)
+    /**
+     * Muted words on a card drawn with `ppNavyBackdrop()` at bleed 0 (Settings' Organisation card, the leave team hero,
+     * the fixed-date Daily Overview), where the glow shows: [OnNavySecondary] there falls to 3.5:1 at the glow's centre,
+     * so these cards use 85 % white (5.0:1 there; known issue #23). iOS keeps `onNavySecondary` (known issue #140).
+     */
+    val OnGlowSecondary = Color.White.copy(alpha = 0.85f)
     val OnNavyCaption = Color.White.copy(alpha = 0.66f)
     val OnNavyFill = Color.White.copy(alpha = 0.10f)
     val OnNavyStroke = Color.White.copy(alpha = 0.18f)
