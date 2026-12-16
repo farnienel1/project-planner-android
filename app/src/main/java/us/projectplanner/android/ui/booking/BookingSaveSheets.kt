@@ -189,6 +189,19 @@ fun CheckDaysContent(
     }
 }
 
+/**
+ * The rows of "Check these days" inline, without the sheet (iOS `ScheduleOperativeMainConflictBlock` and
+ * `SelectOperativesView`'s expanded row: the heading, the legend and the rows, on the screen itself).
+ */
+@Composable
+fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        ConflictLegend()
+        ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, onDecide) }
+    }
+}
+
 @Composable
 private fun ConflictLegend() {
     val dark = PPAppearance.isDark

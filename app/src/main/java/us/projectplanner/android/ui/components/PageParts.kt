@@ -273,7 +273,8 @@ fun PPPage(
             // One column: an item's root children would otherwise be laid over each other.
             Column(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                    // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                         if (onBack != null && glassBack) {
                             OnNavyCircleButton(36.dp, "$tag.back", onBack)
                         } else if (onBack != null) {

@@ -67,6 +67,8 @@ object Routes {
     const val JOB = "job"
     /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB_SCHEDULING = "jobScheduling"
+    /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
+    const val SCHEDULE_BOOKING = "scheduleBooking"
     /** A job's Tasks page: args `id` and `kind`. */
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */

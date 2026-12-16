@@ -1,0 +1,553 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.bookingBreakDeductionText
+import us.projectplanner.android.rulebook.bookingIdsForAccount
+import us.projectplanner.android.rulebook.bookingLoadStart
+import us.projectplanner.android.rulebook.bookingOccupiesDay
+import us.projectplanner.android.rulebook.canDeleteBooking
+import us.projectplanner.android.rulebook.customHoursPrefillForDays
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.isBookablePeople
+import us.projectplanner.android.rulebook.labourBookingKinds
+import us.projectplanner.android.rulebook.listedCurrentLabourPeople
+import us.projectplanner.android.rulebook.normalizeDocumentId
+import us.projectplanner.android.rulebook.personDedupeKeys
+import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.personSignUpPendingEach
+import us.projectplanner.android.rulebook.taskViewerRoles
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.userLevelLabel
+import us.projectplanner.android.rulebook.weekendBookingNotes
+
+/**
+ * One person the Schedule booking wizard offers (iOS `ScheduleBookablePerson`).
+ *
+ * @property key `personDedupeKey`: one row per email, else per id (RULEBOOK §11).
+ * @property personId the id the request is filed under before `bookingPersonIdForWrite` (the catalogue row's id, or the
+ *   account's id for a person with no catalogue row).
+ * @property personIds every id their bookings may be stored under (`bookingIdsForAccount` plus [personId]).
+ * @property role `userLevelLabel` of their account ("Admin", "Manager", "Operative"); "Operative" with no account (iOS).
+ * @property trade the catalogue row's trade as stored (display only), or null.
+ * @property onJob they have a booking on this job that holds its day (the "On this job" filter).
+ */
+data class SchedulablePerson(
+    val key: String,
+    val personId: String,
+    val personIds: List<String>,
+    val name: String,
+    val email: String?,
+    val role: String,
+    val trade: String?,
+    val onJob: Boolean,
+)
+
+/** Everything the wizard reads, as last loaded. */
+data class ScheduleBookingSnapshot(
+    /** `parseJobDocument`'s row. */
+    val job: JsonObject,
+    /** `projects` or `smallWorks`. */
+    val jobCollection: String,
+    val todayKey: String,
+    val now: Long,
+    val organization: JsonObject,
+    val users: List<JsonObject>,
+    val operatives: List<JsonObject>,
+    val managers: List<JsonObject>,
+    val jobs: List<JsonObject>,
+    val labour: Live.Rows,
+    val schedule: Live.Rows,
+    val leave: List<JsonObject>,
+    /** The stored `users` and `operatives` documents (`bookingPersonIdForWrite`'s context). */
+    val storedUsers: List<StoredDocument>,
+    val storedOperatives: List<StoredDocument>,
+    /** The read plans' viewer (`canDeleteBooking`); null while it loads (nothing may then be replaced). */
+    val viewer: JsonObject?,
+    /** The region's bank holidays for this year and next (the quick-select chips skip them). */
+    val bankHolidays: BankHolidayYears,
+    val people: List<SchedulablePerson>,
+    val fromCache: Boolean,
+    val failedSources: Int,
+    /** Where this year's and next year's bank holidays stand: the quick-select chips wait for both. */
+    val holidayStatus: HolidayStatus = HolidayStatus.Loaded,
+    /** [OrganizationData.downloadStartUnanswered]: no answer for moving the booking download back to the days asked. */
+    val downloadUnanswered: Boolean = false,
+)
+
+sealed interface ScheduleBookingState {
+    data object Loading : ScheduleBookingState
+    data object RulesUnavailable : ScheduleBookingState
+    data object NotFound : ScheduleBookingState
+    data class Ready(val snapshot: ScheduleBookingSnapshot) : ScheduleBookingState
+}
+
+/** What the booker picked: the organisation days, the people and the hours (one slot for everyone, iOS shared choice). */
+data class ScheduleBookingSelection(
+    val dayKeys: List<String>,
+    val people: List<SchedulablePerson>,
+    /** `BOOKING_TIME_SLOTS` value: `AM`, `PM`, `FULL DAY` (custom hours: not built yet, see the S5 PR). */
+    val timeSlot: String,
+)
+
+/**
+ * One day's figures for the chosen slot (`ScheduleSources.price`): paid hours, the label, the times, and the unpaid
+ * break line (`bookingBreakDeductionText`; null when none applies).
+ */
+data class ScheduleDayHours(
+    val dayKey: String,
+    val paidHours: Double,
+    val label: String,
+    val start: String?,
+    val end: String?,
+    val breakText: String? = null,
+)
+
+/** What the Schedule booking wizard reads (a fake in its tests). [ScheduleBookingData] is the app's. */
+interface ScheduleBookingSource {
+    fun state(): Flow<ScheduleBookingState>
+
+    /** The slot priced on each day. Null: no answer. */
+    suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, timeSlot: String): List<ScheduleDayHours>?
+
+    /** `weekendBookingNotes` for the days. Null: no answer. */
+    suspend fun weekendNotes(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): List<String>?
+
+    /**
+     * Whether both booking downloads hold every one of [dayKeys] and the day before each (an overnight booking from
+     * the day before reaches into the first): true, ready; false, still loading (the download is moving back); null,
+     * no answer (the rulebook could not say where the download starts, or whether it covers the days).
+     */
+    suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean?
+
+    /**
+     * The kind of the chosen days (`customHoursPrefillForDays(…).kind`: "weekday", "weekend" or "none" for a mix) under
+     * the first day's working hours, as iOS `applyCustomHoursPrefillOnKindChange` reads it. [Answered.value] null with
+     * no days; null: no answer.
+     */
+    suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>?
+
+    /** The save plan's input. Null: no answer, or the bookings do not yet cover the days ([covered]). */
+    suspend fun input(
+        snapshot: ScheduleBookingSnapshot,
+        session: Session,
+        selection: ScheduleBookingSelection,
+        decisions: Map<String, String>,
+        saver: BookingSaving,
+    ): BookingSaveInput?
+}
+
+/**
+ * The Schedule booking wizard's data (slice S5; iOS `ScheduleOperativeView` and `SelectOperativesView` with their stores):
+ * the job, the organisation's people, their bookings and leave, and the request the save plan is asked about.
+ *
+ * Every rule is the rulebook's: who is offered (`listedCurrentLabourPeople`, `isBookablePerson`, `personSignUpPending`,
+ * `personDedupeKey`, `permissionLevelOf`, `userLevelLabel`, `bookingIdsForAccount`), the days a stored booking falls on
+ * (`ScheduleSources.onDays`, `dayKeyInOrganizationZone`), who may replace it (`canDeleteBooking`), the hours
+ * (`payrollHoursResult` through `ScheduleSources.price`). The order of the list is iOS's
+ * (`ScheduleBookablePersonBuilder.build`: active catalogue rows by name, then managers); a packed `schedulablePeople`
+ * rule is web proposal (S5 PR), web `buildSchedulablePeople` being app code too.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScheduleBookingData(
+    private val engine: RulebookEngine,
+    private val sources: ScheduleSources,
+    bankHolidays: BankHolidays,
+    private val jobId: String,
+    /** `projects` or `smallWorks`. */
+    private val jobCollection: String,
+    /** The stored `users` documents (`PlannedListener.listenUsers`). */
+    private val storedUsers: Flow<List<StoredDocument>> =
+        sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged(),
+) : ScheduleBookingSource {
+    private val org = sources.org
+    private val zone get() = sources.zone
+    private val holidayYears = MutableStateFlow<Set<Int>>(emptySet())
+    private val holidays: Flow<BankHolidayYears> =
+        bankHolidays.watch(sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+
+    override fun state(): Flow<ScheduleBookingState> {
+        val inputs: List<Flow<Any?>> = listOf(
+            sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings, org.managerBookings,
+            org.leave, org.jobs, sources.midnight, holidays, org.viewer, storedUsers, org.downloadStartUnanswered,
+        )
+        return combine(inputs) { it.toList() }
+            .mapLatest { values -> build(jobId, jobCollection, values) }
+            .distinctUntilChanged()
+    }
+
+    private var peopleCache: Pair<List<Any>, List<SchedulablePerson>>? = null
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun build(jobId: String, jobCollection: String, values: List<Any?>): ScheduleBookingState {
+        val lists = values.subList(0, 8).map { it as Live? }
+        val now = values[8] as Long
+        val years = values[9] as BankHolidayYears
+        val viewer = (values[10] as? ViewerState.Ready)?.viewer?.viewer
+        val stored = values[11] as List<StoredDocument>
+        val downloadUnanswered = values[12] as Boolean
+        val unavailable = ScheduleBookingState.RulesUnavailable
+        if (lists.any { it is Live.RulesUnavailable } || years.rulesUnavailable) return unavailable
+        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return ScheduleBookingState.Loading
+        val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]
+        val labour = rows[4]; val schedule = rows[5]; val leave = rows[6]; val jobs = rows[7]
+        val orgData = orgDoc.items.firstOrNull()
+            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else ScheduleBookingState.Loading
+        val job = jobs.items.firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleBookingState.NotFound
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        // This year's and next year's bank holidays: the chips can run past the new year.
+        val year = today.take(4).toIntOrNull() ?: return unavailable
+        holidayYears.update { it + setOf(year, year + 1) }
+        val key = listOf<Any>(users.items, operatives.items, labour.items, jobId)
+        val people = peopleCache?.takeIf { it.first == key }?.second
+            ?: (engine.schedulablePeople(users.items, operatives.items, labour.items, jobId) ?: return unavailable).also { peopleCache = key to it }
+        return ScheduleBookingState.Ready(ScheduleBookingSnapshot(
+            job = job,
+            jobCollection = jobCollection,
+            todayKey = today,
+            now = now,
+            organization = orgData,
+            users = users.items,
+            operatives = operatives.items,
+            managers = managers.items,
+            jobs = jobs.items,
+            labour = labour,
+            schedule = schedule,
+            leave = leave.items,
+            storedUsers = stored,
+            storedOperatives = operatives.stored,
+            viewer = viewer,
+            bankHolidays = years,
+            people = people,
+            fromCache = rows.any { it.fromCache },
+            failedSources = rows.sumOf { it.failedSources },
+            holidayStatus = years.status(setOf(year, year + 1)),
+            downloadUnanswered = downloadUnanswered,
+        ))
+    }
+
+    /**
+     * The organisation's working-hours state for each of [dayKeys] (`dailyOverviewSettings`): `payrollPolicy` and
+     * `payrollPolicyState` by day. Null: no answer.
+     */
+    suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject>? =
+        sources.settings(snapshot.organization, dayKeys, snapshot.now)
+
+    /** The chosen slot priced on each day under that day's working hours (`ScheduleSources.price`). Null: no answer. */
+    override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, timeSlot: String): List<ScheduleDayHours>? {
+        if (dayKeys.isEmpty()) return emptyList()
+        val settings = settings(snapshot, dayKeys) ?: return null
+        val booking = JsonObject(mapOf("timeSlot" to JsonPrimitive(timeSlot), "isBreakRemoved" to JsonPrimitive(false)))
+        return dayKeys.map { day ->
+            val policy = settings.getValue(day)["payrollPolicy"] ?: JsonNull
+            val priced = sources.price(booking, day, policy) ?: return null
+            val paid = (priced.result["totalPaidHours"] as? JsonPrimitive)?.doubleOrNull ?: return null
+            val breakText = (engine.bookingBreakDeductionText(policy, day, booking, zone) ?: return null).value
+            ScheduleDayHours(day, paid, priced.hoursLabel, priced.start, priced.end, breakText?.ifBlank { null })
+        }
+    }
+
+    /** `weekendBookingNotes(policyState, dayKeys, zone)` under the first day's working-hours state. */
+    override suspend fun weekendNotes(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): List<String>? {
+        if (dayKeys.isEmpty()) return emptyList()
+        val settings = settings(snapshot, dayKeys) ?: return null
+        return engine.weekendBookingNotes(settings.getValue(dayKeys.min())["payrollPolicyState"] ?: JsonNull, dayKeys, zone)
+    }
+
+    /**
+     * The save plan's input for [selection] (iOS `proceedWithBooking`'s requests, all in the labour `bookings` collection
+     * on this job): one request per person and day ([requestId]), the stored labour and manager schedule bookings of
+     * those people from the day before the first to the day after the last (overnight bookings), each with
+     * `canDeleteBooking`, the leave, the booker, `bookingPersonIdForWrite`'s context and the notices' context.
+     * Null: no rulebook answer.
+     */
+    override suspend fun selectionKind(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<String>? {
+        if (dayKeys.isEmpty()) return Answered(null)
+        val settings = settings(snapshot, dayKeys) ?: return null
+        val state = settings.getValue(dayKeys.min())["payrollPolicyState"] ?: JsonNull
+        val prefill = engine.customHoursPrefillForDays(state, dayKeys, zone) ?: return null
+        return Answered(prefill.value?.text("kind"))
+    }
+
+    override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? =
+        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), dayKeys, snapshot.downloadUnanswered, zone)
+
+    override suspend fun input(
+        snapshot: ScheduleBookingSnapshot,
+        session: Session,
+        selection: ScheduleBookingSelection,
+        decisions: Map<String, String>,
+        saver: BookingSaving,
+    ): BookingSaveInput? {
+        val days = selection.dayKeys.sorted()
+        if (days.isEmpty() || selection.people.isEmpty()) return null
+        // Never a plan on bookings that do not reach the days yet (the screen waits for [covered] first).
+        if (covered(snapshot, days) != true) return null
+        val settings = settings(snapshot, days) ?: return null
+        val place = listOf(snapshot.job.text("jobNumber").orEmpty(), snapshot.job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
+        val hours = hours(snapshot, days, selection.timeSlot) ?: return null
+        val timesByDay = hours.associateBy { it.dayKey }
+        val jobId = snapshot.job.text("id") ?: return null
+        val requests = selection.people.flatMap { person ->
+            days.map { day ->
+                BookingSaveRequest(
+                    requestId = requestId(person.key, day),
+                    collection = BookingCollection.LABOUR,
+                    personId = person.personId,
+                    personIds = person.personIds,
+                    personName = person.name,
+                    dayKey = day,
+                    timeSlot = selection.timeSlot,
+                    locationId = jobId,
+                    jobCollection = snapshot.jobCollection,
+                    summary = SyncSummaryBooking(day, place, timesByDay[day]?.start, timesByDay[day]?.end, selection.timeSlot),
+                )
+            }
+        }
+        val from = engine.addCalendarDayKeys(days.first(), -1) ?: return null
+        val to = engine.addCalendarDayKeys(days.last(), 1) ?: return null
+        val ids = selection.people.flatMap { it.personIds }.distinct()
+        val candidates = ArrayList<ExistingCandidate>()
+        for ((collection, live, personField) in listOf(
+            Triple(BookingCollection.LABOUR, snapshot.labour, "operativeId"),
+            Triple(BookingCollection.MANAGER_SCHEDULE, snapshot.schedule, "userId"),
+        )) {
+            val storedById = live.stored.associate { it.id to it.data }
+            for (row in sources.onDays(live.items, from, to) ?: return null) {
+                if (!(sources.idIn(row.text(personField), ids) ?: return null)) continue
+                val id = row.text("id") ?: continue
+                val stored = storedById[id] ?: continue
+                val mayDelete = snapshot.viewer?.let { viewer ->
+                    val bookingJob = sources.jobIdOf(row, collection)?.value
+                    val job = bookingJob?.let { b -> snapshot.jobs.firstOrNull { sources.sameId(it.text("id"), b) == true } }
+                    engine.canDeleteBooking(viewer, JsonObject(row + ("collection" to JsonPrimitive(collection))), job, snapshot.managers) ?: return null
+                } ?: false
+                candidates += ExistingCandidate(collection, id, stored, mayDelete)
+            }
+        }
+        val existing = readExistingBookings(saver, candidates, zone) ?: return null
+        val roster = snapshot.users.map { u ->
+            JsonObject(mapOf(
+                "id" to (u["id"] ?: JsonNull), "email" to (u["email"] ?: JsonNull),
+                "formerUserIds" to (u["formerUserIds"] ?: JsonArray(emptyList())),
+                "sameEmailUserIds" to (u["sameEmailUserIds"] ?: JsonArray(emptyList())),
+            ))
+        } + snapshot.operatives.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
+        fun documents(list: List<StoredDocument>) = JsonArray(list.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+        return BookingSaveInput(
+            requests = requests,
+            existing = existing,
+            decisions = decisions,
+            booker = session.user,
+            holidays = snapshot.leave,
+            roster = roster,
+            day = settings.getValue(days.first())["payrollPolicyState"] as? JsonObject,
+            notices = BookingSaveNoticeContext(snapshot.users, snapshot.operatives, snapshot.job, snapshot.jobCollection),
+            personContext = JsonObject(mapOf(
+                "organizationId" to JsonPrimitive(session.organizationId),
+                "operatives" to documents(snapshot.storedOperatives),
+                "users" to documents(snapshot.storedUsers),
+                "matchUsersByEmail" to JsonPrimitive(true),
+            )),
+            people = BookingSavePeople(snapshot.users, snapshot.operatives),
+        )
+    }
+
+    companion object {
+        /** iOS's role for a catalogue row with no account (`ScheduleBookablePersonBuilder`). Display only. */
+        const val OPERATIVE = "Operative"
+
+        /** The request id of [personKey] on [dayKey]: the plan returns it unchanged. */
+        fun requestId(personKey: String, dayKey: String) = "$personKey|$dayKey"
+    }
+}
+
+/**
+ * STOPGAP pending web proposal `schedulablePeople`; owner decision required.
+ *
+ * Who Schedule booking offers. Web builds this list in app code (`buildSchedulablePeople`) and the rulebook packs no
+ * rule for it, so Android copies iOS `ScheduleBookablePersonBuilder.operativesForScheduling` and `.build`
+ * (ScheduleBookingConflictSupport.swift) step by step, and every decision in it is a packed rule call:
+ * `listedCurrentLabourPeople`, `personSignUpPending`, `isBookablePerson`, `labourBookingKind`, `personDedupeKey`
+ * (also the email key: the rule's own reading of an email), `bookingIdsForAccount`, `personIdSet` (the same-email
+ * ids), `userLevelLabel`, `bookingOccupiesDay` and `normalizeDocumentId`. What is Kotlin is iOS's plumbing: the
+ * order, the "seen" sets, and the inputs built as iOS builds them. It goes when web packs `schedulablePeople`.
+ *
+ * 1. Catalogue rows the list shows, less those on a pending-only email (a pending invite no signed-up account shares).
+ * 2. Bookable accounts whose `labourBookingKind` is "operative", on an email no row has, added under their account
+ *    id when `bookingIdsForAccount` counts it (else skipped), each id once.
+ * 3. Those rows that are active, by name (case ignored), each with the signed-up account on its email, else the
+ *    account whose id is the row's id; role from that account (`userLevelLabel`), else "Operative".
+ * 4. Then bookable signed-up accounts whose kind is "manager", unless their key is already listed: under the row on
+ *    their email, else under their account id when `bookingIdsForAccount` counts it, else skipped.
+ *
+ * One row per `personDedupeKey`. "On this job": a booking here that holds its day under any of the person's ids.
+ */
+internal suspend fun RulebookEngine.schedulablePeople(users: List<JsonObject>, operatives: List<JsonObject>, labour: List<JsonObject>, jobId: String): List<SchedulablePerson>? {
+    val engine = this
+    val operativesJson = JsonArray(operatives.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) })
+    val usersJson = JsonArray(users)
+    suspend fun emailKeys(rows: List<JsonObject>): List<String>? {
+        val keys = engine.personDedupeKeys(rows.map { JsonObject(mapOf("email" to (it["email"] ?: JsonNull))) }) ?: return null
+        return keys
+    }
+    suspend fun account(user: JsonObject): JsonObject? = JsonObject(mapOf(
+        "id" to (user["id"] ?: JsonNull),
+        "email" to (user["email"] ?: JsonNull),
+        "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
+        "aliasIds" to JsonArray((engine.personIdSet(user, usersJson) ?: return null).map(::JsonPrimitive)),
+    ))
+    // iOS `AccountLabourBooking.bookingOperativeId`: the account id, only when `bookingIdsForAccount` counts it.
+    // Outer null: no answer; inner null: not bookable under the account.
+    suspend fun bookingId(user: JsonObject): Answered<String>? {
+        val id = user.text("id")?.trim().orEmpty()
+        if (id.isEmpty()) return Answered(null)
+        val counted = engine.bookingIdsForAccount(account(user) ?: return null, operativesJson) ?: return null
+        for (c in counted) if (engine.sameDocument(c, id)) return Answered(id)
+        return Answered(null)
+    }
+    // 1. `operativesForScheduling`.
+    val allPending = engine.personSignUpPendingEach(users) ?: return null
+    val allEmails = emailKeys(users) ?: return null
+    val acceptedEmails = users.indices.filter { !allPending[it] && allEmails[it].isNotEmpty() }.map { allEmails[it] }.toSet()
+    val pendingOnly = users.indices.filter { allPending[it] && allEmails[it].isNotEmpty() }.map { allEmails[it] }.toSet() - acceptedEmails
+    val listedOps = engine.listedCurrentLabourPeople(operatives) ?: return null
+    val listedOpEmails = emailKeys(listedOps) ?: return null
+    val listedUsers = engine.listedCurrentLabourPeople(users) ?: return null
+    val listedUserEmails = emailKeys(listedUsers) ?: return null
+    val bookable = engine.isBookablePeople(listedUsers) ?: return null
+    val pending = engine.personSignUpPendingEach(listedUsers) ?: return null
+    // iOS `labourKind` builds the input from the account's toggles in Swift; the rulebook's only builder of that role is
+    // `taskViewerRole` (from `permissionLevelOf`, proposal P15), so Android asks it, with `isActive` from
+    // `isBookablePerson` (only bookable accounts are asked their kind). iOS and the rulebook differ for an operative-level
+    // account with the manager toggle: iOS books it as a manager, the rulebook level as an operative (PR #208).
+    val roles = engine.taskViewerRoles(listedUsers) ?: return null
+    val kinds = engine.labourBookingKinds(roles.mapIndexed { j, role -> JsonObject(role + ("isActive" to JsonPrimitive(bookable[j]))) }) ?: return null
+
+    /** A row of the scheduling list: a catalogue row, or an account under its id (iOS `operativeRecord`). */
+    class Row(val id: String, val name: String, val email: String?, val emailKey: String, val active: Boolean, val trade: String?)
+    fun catalogue(op: JsonObject, emailKey: String) = op.text("id")?.let { id ->
+        Row(id, op.text("name").orEmpty(), op.text("email"), emailKey, (op["isActive"] as? JsonPrimitive)?.booleanOrNull != false,
+            op.text("tradeTypeCustom")?.ifBlank { null } ?: op.text("tradeTypePreset")?.ifBlank { null })
+    }
+    fun record(user: JsonObject, id: String, emailKey: String) = Row(
+        // iOS `operativeRecord`: `Operative(firstName: user.firstName, lastName: user.surname)`, shown as its
+        // `fullName` ("first last"); the stored displayName is not used.
+        id, "${user.text("firstName").orEmpty()} ${user.text("surname").orEmpty()}",
+        user.text("email"), emailKey, (user["isActive"] as? JsonPrimitive)?.booleanOrNull != false,
+        user.text("tradeTypeCustom")?.ifBlank { null } ?: user.text("tradeTypePreset")?.ifBlank { null },
+    )
+
+    val rows = ArrayList<Row>()
+    listedOps.forEachIndexed { i, op -> if (listedOpEmails[i] !in pendingOnly) catalogue(op, listedOpEmails[i])?.let(rows::add) }
+    val seenEmails = rows.map { it.emailKey }.filter { it.isNotEmpty() }.toMutableSet()
+    val seenIds = rows.map { engine.normalizeDocumentId(it.id) ?: return null }.toMutableSet()
+    for (j in listedUsers.indices) {
+        if (!bookable[j] || kinds[j] != "operative") continue
+        val email = listedUserEmails[j]
+        if (email.isNotEmpty() && email in seenEmails) continue
+        val id = (bookingId(listedUsers[j]) ?: return null).value ?: continue
+        if (!seenIds.add(engine.normalizeDocumentId(id) ?: return null)) continue
+        rows += record(listedUsers[j], id, email)
+        if (email.isNotEmpty()) seenEmails += email
+    }
+
+    // 2. `build`.
+    val accepted = listedUsers.indices.filter { !pending[it] }
+    val jobKey = engine.normalizeDocumentId(jobId) ?: return null
+    val onJobIds = HashSet<String>()
+    for (b in labour) {
+        val project = b.text("projectId") ?: continue
+        if (engine.normalizeDocumentId(project) != jobKey) continue
+        if (engine.bookingOccupiesDay(b["status"]) != true) continue
+        b.text("operativeId")?.let { id -> engine.normalizeDocumentId(id)?.let(onJobIds::add) }
+    }
+    val out = ArrayList<SchedulablePerson>()
+    val seenKeys = HashSet<String>()
+    suspend fun append(row: Row, user: JsonObject?, role: String): Boolean {
+        val key = engine.personDedupeKeys(listOf(JsonObject(mapOf("id" to JsonPrimitive(row.id), "email" to (row.email?.let(::JsonPrimitive) ?: JsonNull)))))?.single() ?: return false
+        if (key.isEmpty() || !seenKeys.add(key)) return true
+        val ids = LinkedHashSet<String>()
+        if (user != null) ids += engine.bookingIdsForAccount(account(user) ?: return false, operativesJson) ?: return false
+        ids += row.id
+        val normalized = ids.map { engine.normalizeDocumentId(it) ?: return false }
+        out += SchedulablePerson(key, row.id, ids.toList(), row.name.ifEmpty { row.email.orEmpty() }, row.email, role, row.trade, normalized.any { it in onJobIds })
+        return true
+    }
+    for (row in rows.filter { it.active }.sortedBy { it.name.lowercase() }) {
+        val j = accepted.firstOrNull { row.emailKey.isNotEmpty() && listedUserEmails[it] == row.emailKey }
+            ?: accepted.firstOrNull { engine.sameDocument(listedUsers[it].text("id"), row.id) }
+        val user = j?.let { listedUsers[it] }
+        val role = if (user == null) ScheduleBookingData.OPERATIVE else engine.userLevelLabel(user) ?: return null
+        if (!append(row, user, role)) return null
+    }
+    for (j in accepted) {
+        if (!bookable[j] || kinds[j] != "manager") continue
+        val user = listedUsers[j]
+        val key = engine.personDedupeKeys(listOf(user))?.single() ?: return null
+        if (key in seenKeys) continue
+        val email = listedUserEmails[j]
+        val row = rows.firstOrNull { email.isNotEmpty() && it.emailKey == email }
+            ?: (bookingId(user) ?: return null).value?.let { record(user, it, email) }
+            ?: continue
+        if (!append(row, user, engine.userLevelLabel(user) ?: return null)) return null
+    }
+    return out
+}
+
+/** A stored booking of the chosen people near the chosen days, before the plan's reader reads it. */
+internal data class ExistingCandidate(val collection: String, val id: String, val stored: JsonObject, val mayDelete: Boolean)
+
+/**
+ * [candidates] as the save plan reads them ([BookingSaving.existing]). A booking the reader rejects is left out, as
+ * every list leaves it out; no answer for any of them is no list (null), so the screen says "Couldn't load the rules —
+ * try again" and nothing is planned without a booking that may clash.
+ */
+internal suspend fun readExistingBookings(saver: BookingSaving, candidates: List<ExistingCandidate>, timeZone: String): List<BookingSaveExisting>? =
+    candidates.mapNotNull { c -> (saver.existing(c.collection, c.id, c.stored, c.mayDelete, timeZone) ?: return null).value }
+
+/**
+ * Whether booking downloads starting at [windows] hold every one of [dayKeys] and the day before the first (an
+ * overnight booking from the day before reaches into it): `bookingLoadStart` with each start as what is loaded asks for
+ * no reload, as [MyProfileFiguresBuilder.covers] reads it. A download not started yet (a null window) is still loading.
+ * False while the download moves back; null with no answer, or when the rulebook gave no answer for moving it
+ * ([downloadUnanswered], known issue #97 a), so the screen says "Couldn't load the rules — try again".
+ */
+internal suspend fun bookingsCover(engine: RulebookEngine, windows: List<DownloadStart.From?>, dayKeys: List<String>, downloadUnanswered: Boolean, timeZone: String): Boolean? {
+    val first = dayKeys.minOrNull() ?: return true
+    val dayBefore = engine.addCalendarDayKeys(first, -1) ?: return null
+    val needed = (listOf(dayBefore) + dayKeys).distinct().sorted()
+    for (window in windows) {
+        window ?: return if (downloadUnanswered) null else false
+        val fromMs = window.fromMs ?: continue
+        val loadedFrom = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(fromMs), timeZone) ?: return null
+        val start = engine.bookingLoadStart(loadedFrom, needed) ?: return null
+        if (start.reload) return if (downloadUnanswered) null else false
+    }
+    return true
+}
+
+/** Both ids name the same document (`normalizeDocumentId`); false when either is blank or there is no answer. */
+private suspend fun RulebookEngine.sameDocument(a: String?, b: String?): Boolean {
+    if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+    val left = normalizeDocumentId(a) ?: return false
+    return left.isNotEmpty() && left == normalizeDocumentId(b)
+}
