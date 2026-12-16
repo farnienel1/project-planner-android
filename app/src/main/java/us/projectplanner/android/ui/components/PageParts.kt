@@ -421,12 +421,15 @@ fun GroupTitle(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
 }
 
-/** A white rounded card on the page (iOS grouped card, radius 16). */
+/**
+ * A rounded card on the page: iOS `PPGroupedCard` (`PPDesign/PPMenuComponents.swift:22`), the card colour with
+ * `PPMetrics.cardRadius` (22) and no outline, in both modes. A caller passes [radius] where its iOS twin's card differs.
+ */
 @Composable
-fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
+fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 22.dp, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(radius)
     Column(
-        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
+        modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         content = content,

@@ -146,15 +146,54 @@ enum class PPFamily(val top: Color, val bottom: Color) {
     val gradient: Brush get() = Brush.verticalGradient(listOf(top, bottom))
 }
 
-private val LightColors = lightColorScheme(
+/**
+ * iOS's light system colours, the twin of [DarkColors]. Material's own light defaults are lavender (#FEF7FF surface,
+ * #F3EDF7 / #ECE6F0 / #E6E0E9 containers, #6750A4 accents), which showed on dialogs, menus, sheets, date pickers and
+ * switches. Every slot is set to an iOS colour instead: `systemGroupedBackground` (#F2F2F7),
+ * `secondarySystemGroupedBackground` (white; dialogs, menus and sheets, as iOS's light alerts and menus), `systemGray5`
+ * (#E5E5EA; the switch's off track, as iOS's off switch), `systemGray4` (#D1D1D6), `.separator` (#3C3C43 at 29 %) and
+ * `systemGray` (#8E8E93) for outlines (3.3:1 on white, the 3:1 an input's edge needs). Secondary words are the app's
+ * Ink2, not iOS's `.secondaryLabel`, which is under 4.5:1. Accents are iOS `PPColor.brand`. `InkContrastTest` checks no Material default is left and the words on each.
+ */
+internal val LightColors = lightColorScheme(
     primary = PPColor.BrandLight,
     onPrimary = Color.White,
+    primaryContainer = Color(0xFFE5E5EA),
+    onPrimaryContainer = Color.Black,
+    inversePrimary = PPColor.BrandDark,
     secondary = PPColor.Navy,
     onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD1D1D6),
+    onSecondaryContainer = Color.Black,
+    tertiary = PPColor.BrandLight,
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFE5E5EA),
+    onTertiaryContainer = Color.Black,
+    background = Color(0xFFF2F2F7),
+    onBackground = Color.Black,
+    surface = Color.White,
+    onSurface = Color.Black,
+    surfaceVariant = Color(0xFFE5E5EA),
+    // Not iOS `.secondaryLabel` (#3C3C43 at 60 %, 3.4:1 on white): Material draws small words in this slot (field
+    // labels, menu and date picker captions), so it is the app's own secondary text, PPInk.Ink2 (known issue #23).
+    onSurfaceVariant = Color(0xFF46556B),
+    surfaceTint = Color.White,
+    inverseSurface = Color(0xFF1C1C1E),
+    inverseOnSurface = Color.White,
     error = PPColor.DangerLight,
     onError = Color.White,
-    background = Color(0xFFF2F2F7),
-    surface = Color.White,
+    errorContainer = Color(0xFFFDE8E8),
+    onErrorContainer = Color(0xFFB3262B),
+    outline = Color(0xFF8E8E93),
+    outlineVariant = Color(0x4A3C3C43),
+    scrim = Color.Black,
+    surfaceBright = Color.White,
+    surfaceDim = Color(0xFFF2F2F7),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFE5E5EA),
 )
 
 /**
@@ -164,9 +203,15 @@ private val LightColors = lightColorScheme(
  * `secondarySystemGroupedBackground` (#1C1C1E), `tertiarySystemGroupedBackground` / `systemGray5` (#2C2C2E),
  * `systemGray4` (#3A3A3C) and `.separator` (#545458).
  */
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = PPColor.BrandDark,
     onPrimary = Color.Black,
+    inversePrimary = PPColor.BrandLight,
+    tertiary = PPColor.BrandDark,
+    onTertiary = Color.Black,
+    errorContainer = Color(0xFF3D1717),
+    onErrorContainer = PPColor.DangerDark,
+    scrim = Color.Black,
     secondary = PPColor.NavyRaised,
     onSecondary = Color.White,
     error = PPColor.DangerDark,

@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,6 +11,8 @@ import us.projectplanner.android.ui.booking.LeaveTones
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.DarkColors
+import us.projectplanner.android.ui.theme.LightColors
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
 import kotlin.math.max
@@ -382,6 +387,74 @@ class InkContrastTest {
         val chipRatio = contrast(PPColor.WarningAmber, over(amberTint, PPColor.Navy))
         assertTrue("amber chip on navy: ${"%.2f".format(chipRatio)}:1 < 4.5:1", chipRatio >= 4.5)
     }
+
+    /**
+     * Light and dark mode set every Material colour slot to an iOS colour (Theme.kt `LightColors`, `DarkColors`): none
+     * is left at Material's lavender or purple default, which dialogs, menus, sheets, pickers and switches draw with.
+     */
+    @Test fun noMaterialDefaultColourIsLeft() {
+        listOf("light" to (LightColors to lightColorScheme()), "dark" to (DarkColors to darkColorScheme())).forEach { (mode, schemes) ->
+            val (ours, material) = schemes
+            slots(ours).zip(slots(material)).forEach { (mine, theirs) ->
+                // Pure white and black are iOS's too (words on accents, the light card): only Material's own hues count.
+                if (theirs.second == Color.White || theirs.second == Color.Black) return@forEach
+                assertTrue("$mode ${mine.first} is still Material's ${theirs.second}", mine.second != theirs.second)
+            }
+        }
+    }
+
+    /** Words Material draws on its surfaces (dialogs, menus, sheets, pickers, fields, containers) reach 4.5:1 in both modes. */
+    @Test fun materialWordsReachFourAndAHalfToOne() {
+        listOf("light" to LightColors, "dark" to DarkColors).forEach { (mode, c) ->
+            val surfaces = listOf(
+                "background" to c.background, "surface" to c.surface, "surfaceVariant" to c.surfaceVariant,
+                "surfaceDim" to c.surfaceDim, "surfaceBright" to c.surfaceBright,
+                "surfaceContainerLowest" to c.surfaceContainerLowest, "surfaceContainerLow" to c.surfaceContainerLow,
+                "surfaceContainer" to c.surfaceContainer, "surfaceContainerHigh" to c.surfaceContainerHigh,
+                "surfaceContainerHighest" to c.surfaceContainerHighest,
+            )
+            surfaces.forEach { (name, bg) ->
+                listOf("onSurface" to c.onSurface, "onSurfaceVariant" to c.onSurfaceVariant).forEach { (word, fg) ->
+                    val ratio = contrast(fg, bg)
+                    assertTrue("$mode $word on $name is ${"%.2f".format(ratio)}:1", ratio >= 4.5)
+                }
+            }
+            listOf(
+                "onPrimary/primary" to (c.onPrimary to c.primary),
+                "onPrimaryContainer/primaryContainer" to (c.onPrimaryContainer to c.primaryContainer),
+                "onSecondary/secondary" to (c.onSecondary to c.secondary),
+                "onSecondaryContainer/secondaryContainer" to (c.onSecondaryContainer to c.secondaryContainer),
+                "onTertiary/tertiary" to (c.onTertiary to c.tertiary),
+                "onTertiaryContainer/tertiaryContainer" to (c.onTertiaryContainer to c.tertiaryContainer),
+                "onError/error" to (c.onError to c.error),
+                "onErrorContainer/errorContainer" to (c.onErrorContainer to c.errorContainer),
+                "onBackground/background" to (c.onBackground to c.background),
+                "inverseOnSurface/inverseSurface" to (c.inverseOnSurface to c.inverseSurface),
+            ).forEach { (pair, colours) ->
+                val ratio = contrast(colours.first, colours.second)
+                assertTrue("$mode $pair is ${"%.2f".format(ratio)}:1", ratio >= 4.5)
+            }
+            // An input's edge and a switch's off thumb (non-text, 3:1) on a card.
+            val edge = contrast(c.outline, c.surface)
+            if (mode == "light") assertTrue("light outline on surface is ${"%.2f".format(edge)}:1", edge >= 3.0)
+        }
+    }
+
+    private fun slots(c: ColorScheme): List<Pair<String, Color>> = listOf(
+        "primary" to c.primary, "onPrimary" to c.onPrimary, "primaryContainer" to c.primaryContainer,
+        "onPrimaryContainer" to c.onPrimaryContainer, "inversePrimary" to c.inversePrimary,
+        "secondary" to c.secondary, "onSecondary" to c.onSecondary, "secondaryContainer" to c.secondaryContainer,
+        "onSecondaryContainer" to c.onSecondaryContainer, "tertiary" to c.tertiary, "onTertiary" to c.onTertiary,
+        "tertiaryContainer" to c.tertiaryContainer, "onTertiaryContainer" to c.onTertiaryContainer,
+        "background" to c.background, "onBackground" to c.onBackground, "surface" to c.surface, "onSurface" to c.onSurface,
+        "surfaceVariant" to c.surfaceVariant, "onSurfaceVariant" to c.onSurfaceVariant, "surfaceTint" to c.surfaceTint,
+        "inverseSurface" to c.inverseSurface, "inverseOnSurface" to c.inverseOnSurface, "error" to c.error,
+        "onError" to c.onError, "errorContainer" to c.errorContainer, "onErrorContainer" to c.onErrorContainer,
+        "outline" to c.outline, "outlineVariant" to c.outlineVariant, "surfaceBright" to c.surfaceBright,
+        "surfaceDim" to c.surfaceDim, "surfaceContainer" to c.surfaceContainer, "surfaceContainerHigh" to c.surfaceContainerHigh,
+        "surfaceContainerHighest" to c.surfaceContainerHighest, "surfaceContainerLow" to c.surfaceContainerLow,
+        "surfaceContainerLowest" to c.surfaceContainerLowest,
+    )
 
     /** Known values, so the maths itself is checked: black on white is 21:1, #777777 on white about 4.48:1. */
     @Test fun contrastMathsMatchesWcagExamples() {
