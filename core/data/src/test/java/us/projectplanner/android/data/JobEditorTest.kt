@@ -356,4 +356,16 @@ class JobEditorTest {
         val (_, fields) = sink.written.single()
         assertEquals("Flat 2 ", fields["addressLine2"])
     }
+
+    /** A point stored on a job placed by its address (web keeps one) survives an Android edit, as on iOS and web. */
+    @Test fun aStoredPointWithoutAPinIsKeptOnAnEdit() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val placed = JsonObject(stored + mapOf("latitude" to JsonPrimitive(51.4975), "longitude" to JsonPrimitive(-0.1612)))
+        val form = opened.copy(latitude = 51.4975, longitude = -0.1612, siteName = "Lancelot Place East")
+        val outcome = editor(engine, sink).save(session, context(job = placed), form)
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
 }
