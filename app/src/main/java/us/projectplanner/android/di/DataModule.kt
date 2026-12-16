@@ -68,6 +68,7 @@ import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
@@ -370,7 +371,8 @@ object DataModule {
 
     /**
      * The Add user writes (parity A57): the invitation, placeholder and email claim in one batch, the pay profile and tax
-     * ids, then the set-up email through the `sendEmail` function iOS calls; a ghost from `ghostCreateWrites`. Online only.
+     * ids, then the set-up email through the `sendEmail` function iOS calls (off until web P229, `UserAdder.INVITES_ON`);
+     * a ghost from `ghostCreateWrites`. Online only.
      */
     @Provides @Singleton
     fun provideUserAdder(
@@ -388,6 +390,14 @@ object DataModule {
         ),
         newId = { java.util.UUID.randomUUID().toString() },
     )
+
+    /**
+     * Create project, Create small works and Edit job (parity A40): the rulebook's `jobWriteFields` plus
+     * `writeMetadataFields(uid, 'android')` through the one writer, online only until `OFFLINE_ACTIONS` lists them (P225).
+     */
+    @Provides @Singleton
+    fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
+        JobEditor(engine, writer, gate, connectivity.isOnline)
 
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton
