@@ -44,7 +44,8 @@ data class WholesalerContactInput(
 ) {
     /**
      * Named and with an email: the contacts iOS and web save (`WholesalerEditorSheet.save`, web `WholesalerEditor.submit`
-     * filter the others out). A form check both apps make on their screens; no rulebook export yet (web proposal P255).
+     * filter the others out). A form check both apps make on their screens with no rulebook export yet (web proposal
+     * P68(a) `wholesalerFields`), so the editor is switched off until P68 ships (`WholesalerEditFlags.ENABLED`).
      */
     val complete: Boolean get() = name.isNotBlank() && email.isNotBlank()
 }
@@ -59,7 +60,7 @@ data class WholesalerInput(
 ) {
     /**
      * Save may be pressed: a name and at least one complete contact (iOS `canSave`, web `canSave`; "Add at least one
-     * contact with name and email."). The same form check as [WholesalerContactInput.complete] (web proposal P255).
+     * contact with name and email."). The same form check as [WholesalerContactInput.complete] (web proposal P68(a)).
      */
     val canSave: Boolean get() = name.isNotBlank() && contacts.any { it.complete }
 }
@@ -68,6 +69,9 @@ data class WholesalerInput(
 sealed interface WholesalerSave {
     /** The server confirmed it. */
     data object Saved : WholesalerSave
+
+    /** No name, or no contact with a name and an email: nothing was written. The screen words it. */
+    data object Incomplete : WholesalerSave
 
     /** Nothing had changed, so nothing was written (RULEBOOK §1 "Never re-save what you didn't change"). */
     data object NothingToSave : WholesalerSave
@@ -112,10 +116,12 @@ interface WholesalerEditing {
  *
  * - **Who**: no rulebook check, as iOS (whoever reaches the Wholesalers page sees "+" and Edit); web `firestore.rules`
  *   allows the write to managers and admins (`isOrgManagerOrAdmin`) and Firestore's refusal is shown as it comes.
- * - **Offline**: `offlineAvailability('wholesaler.save')` / `('wholesaler.delete')`. The rulebook lists neither, so it
- *   answers `onlineOnly` (its answer for an unknown id), as for the catalogue (P71); iOS reads the server copy first
- *   (`writeOperationsDocument`), so it cannot save offline either. Web proposal P255 asks web to list them.
- * - **Which contacts**: the complete ones ([WholesalerContactInput.complete], as iOS and web; P255).
+ * - **Offline**: `offlineAvailability('wholesalers.save')` / `('wholesalers.delete')`. The rulebook lists neither, so it
+ *   answers `onlineOnly` (its answer for an unknown id); iOS reads the server copy first (`writeOperationsDocument`), so
+ *   it cannot save offline either. Web proposal P71 lists `wholesalers.save`; P255 adds `wholesalers.delete`.
+ * - **Which contacts**: the complete ones ([WholesalerContactInput.complete], as iOS and web; P68(a)).
+ * - **Switched off** until web proposal P68(a) ships `wholesalerFields` (the form check, which contacts, the primary,
+ *   the stored rows): no screen reaches this while `WholesalerEditFlags.ENABLED` is false (known issue #165).
  * - **Primary**: `parseWholesalerDocument` over what was typed decides it (the contact flagged, else the first), as
  *   iOS `ensurePrimary` does; each contact's `isPrimary` and `primaryContactId` are the reader's answer.
  * - **The fields**: as iOS `wholesalerPayload`: `id`, `name` trimmed, `trade` / `address` / `accountNumber` trimmed or
@@ -170,7 +176,7 @@ class WholesalerEditor(
 
     override suspend fun save(session: Session, id: String?, input: WholesalerInput): WholesalerSave {
         blocked(SAVE_ACTION)?.let { return it }
-        if (!input.canSave) return WholesalerSave.Failed(INCOMPLETE_MESSAGE)
+        if (!input.canSave) return WholesalerSave.Incomplete
         val creating = id == null
         val docId = id ?: newId()
         val path = path(session, docId)
@@ -287,16 +293,14 @@ class WholesalerEditor(
     }
 
     companion object {
-        /** Not in the rulebook's `OFFLINE_ACTIONS` yet (web proposal P255), so the rulebook answers `onlineOnly`. */
-        const val SAVE_ACTION = "wholesaler.save"
-        const val DELETE_ACTION = "wholesaler.delete"
+        /** Not in the rulebook's `OFFLINE_ACTIONS` yet (web proposals P71, P255), so the rulebook answers `onlineOnly`. */
+        const val SAVE_ACTION = "wholesalers.save"
+        const val DELETE_ACTION = "wholesalers.delete"
         private const val CONTACTS = "contacts"
         private const val CREATED_AT = "createdAt"
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
         /** The writer's own fallback words when Firestore gives none ([FirestoreWriter]). */
         private const val RETRY_MESSAGE = "Please try again."
-        /** iOS and web's words under the contacts while Save is greyed out. Never reached: Save waits for [WholesalerInput.canSave]. */
-        const val INCOMPLETE_MESSAGE = "Add at least one contact with name and email."
         /** The draft the reader is asked about for the primary contact only (a document id and a name it needs). */
         private const val DRAFT_ID = "draft"
         private const val DRAFT_NAME = "draft"

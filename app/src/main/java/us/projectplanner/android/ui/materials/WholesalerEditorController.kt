@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
@@ -30,7 +34,7 @@ data class WholesalerEditorUi(
     /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out, Cancel closes it. */
     val serverWait: ServerWaitState? = null,
 ) {
-    /** iOS `canSave` with nothing on its way. */
+    /** iOS `canSave` with nothing on its way (a form check web proposal P68(a) moves into the rulebook). */
     val saveEnabled: Boolean get() = input.canSave && !busy && blocked == null && !rulesUnavailable && serverWait == null
 }
 
@@ -42,8 +46,14 @@ sealed interface WholesalerAlert {
     /** "Could not delete wholesaler" with the reason. */
     data class DeleteFailed(val message: String) : WholesalerAlert
 
-    /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
-    data class RulesUnavailable(val retry: () -> Unit) : WholesalerAlert
+    /** "Could not save wholesaler": "Add at least one contact with name and email." */
+    data object Incomplete : WholesalerAlert
+
+    /**
+     * No rulebook answer: "Couldn't load the rules — try again". Try again repeats the action; [retry] null (the sheet
+     * that asked has closed, nothing to repeat) shows the words with OK only.
+     */
+    data class RulesUnavailable(val retry: (() -> Unit)?) : WholesalerAlert
 }
 
 /**
@@ -82,8 +92,14 @@ class WholesalerEditorController(
     /** "+": an empty Add Wholesaler sheet with one empty contact, primary (iOS `loadInitial`). */
     fun openNew() = open(null, WholesalerInput(contacts = listOf(WholesalerContactInput(editing.newContactId(), isPrimary = true))))
 
-    /** Detail › Edit: the sheet filled with the firm as read (iOS `loadInitial` for `.edit`). */
-    fun openEdit(w: WholesalerUi) = open(w.id, wholesalerInput(w))
+    /**
+     * Detail › Edit: the sheet filled with the firm as the rulebook read it (iOS `loadInitial` for `.edit`), from the
+     * reader's own row ([WholesalerUi.row]), never the page's display values, so an untouched field is not rewritten.
+     */
+    fun openEdit(w: WholesalerUi) {
+        val row = w.row ?: return
+        open(w.id, wholesalerInput(row))
+    }
 
     private fun open(id: String?, input: WholesalerInput) {
         sheet++
@@ -188,12 +204,15 @@ class WholesalerEditorController(
                     _alert.value = when (late) {
                         is WholesalerSave.Failed -> WholesalerAlert.SaveFailed(late.message)
                         is WholesalerSave.OnlineOnly -> WholesalerAlert.SaveFailed(late.message)
-                        else -> WholesalerAlert.RulesUnavailable(::dismissAlert)
+                        WholesalerSave.Incomplete -> WholesalerAlert.Incomplete
+                        // The sheet is closed, so there is nothing to repeat: the words with OK only.
+                        else -> WholesalerAlert.RulesUnavailable(retry = null)
                     }
                 }
             }
             WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync -> if (sheet == mine) close()
             WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(::save)
+            WholesalerSave.Incomplete -> _alert.value = WholesalerAlert.Incomplete
             is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.SaveFailed(result.message)
             is WholesalerSave.Failed -> _alert.value = WholesalerAlert.SaveFailed(result.message)
         }
@@ -202,7 +221,7 @@ class WholesalerEditorController(
     /** "Delete Wholesaler": asks first (iOS alert "Are you sure you want to delete …? This cannot be undone."). */
     fun askDelete() {
         val ui = _editor.value ?: return
-        if (ui.editingId == null || ui.busy || ui.blocked != null) return
+        if (ui.editingId == null || ui.busy || ui.blocked != null || ui.rulesUnavailable) return
         _confirmDelete.value = true
     }
 
@@ -227,6 +246,7 @@ class WholesalerEditorController(
                     _deleted.value = true
                 }
                 WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(::delete)
+                WholesalerSave.Incomplete -> Unit // a delete never answers this
                 is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.DeleteFailed(result.message)
                 is WholesalerSave.Failed -> _alert.value = WholesalerAlert.DeleteFailed(result.message)
             }
@@ -241,15 +261,32 @@ class WholesalerEditorController(
     fun retryAlert() {
         val alert = _alert.value as? WholesalerAlert.RulesUnavailable ?: return
         _alert.value = null
-        alert.retry()
+        alert.retry?.invoke()
     }
 }
 
-/** The editor's fields for a firm as read (`parseWholesalerDocument` row via [WholesalerUi]), as iOS fills the sheet. */
-fun wholesalerInput(w: WholesalerUi): WholesalerInput = WholesalerInput(
-    name = w.name,
-    trade = w.trade.orEmpty(),
-    address = w.address.orEmpty(),
-    accountNumber = w.accountNumber.orEmpty(),
-    contacts = w.contacts.map { WholesalerContactInput(it.id, it.name, it.email, it.phone.orEmpty(), it.primary, it.idStored, it.createdAtMs) },
+/**
+ * The editor's fields for a firm as the rulebook read it: [row] is `parseWholesalerDocument`'s own row (not the page's
+ * display values), passed through as it is, as iOS fills the sheet from its model. A contact's `idStored` is true only
+ * when the reader says so; no field is tidied here.
+ */
+fun wholesalerInput(row: JsonObject): WholesalerInput = WholesalerInput(
+    name = row.string("name"),
+    trade = row.string("trade"),
+    address = row.string("address"),
+    accountNumber = row.string("accountNumber"),
+    contacts = (row["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { c ->
+        WholesalerContactInput(
+            id = c.string("id"),
+            name = c.string("name"),
+            email = c.string("email"),
+            phone = c.string("phone"),
+            isPrimary = (c["isPrimary"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true",
+            idStored = (c["idStored"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true",
+            createdAtMs = (c["createdAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.let { it.longOrNull ?: it.content.toDoubleOrNull()?.toLong() },
+        )
+    },
 )
+
+/** The reader's text for [key] as it is, or "" when it gave none (null or missing). */
+private fun JsonObject.string(key: String): String = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()

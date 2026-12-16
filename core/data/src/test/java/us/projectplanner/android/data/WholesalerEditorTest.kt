@@ -220,4 +220,10 @@ class WholesalerEditorTest {
         assertFalse(newFirm.copy(name = " ").canSave)
         assertFalse(newFirm.copy(contacts = listOf(WholesalerContactInput("n9", "Bob", " "))).canSave)
     }
+
+    @Test fun anIncompleteFirmIsNotWritten() = runTest {
+        val sink = FakeSink()
+        assertEquals(WholesalerSave.Incomplete, editor(engine(), sink).save(session, null, newFirm.copy(name = " ")))
+        assertTrue(sink.written.isEmpty())
+    }
 }

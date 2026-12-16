@@ -152,8 +152,17 @@ class WholesalerEditContentTest {
         rule.onNodeWithTag("wholesaler.alert.message").assertTextEquals("Missing or insufficient permissions.")
         alert = WholesalerAlert.DeleteFailed("Missing or insufficient permissions.")
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not delete wholesaler")
+        alert = WholesalerAlert.Incomplete
+        rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not save wholesaler")
+        rule.onNodeWithTag("wholesaler.alert.message").assertTextEquals("Add at least one contact with name and email.")
         alert = WholesalerAlert.RulesUnavailable {}
         rule.onNodeWithTag("wholesaler.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("wholesaler.alert.retry").assertExists()
+        // Nothing to repeat (the sheet that asked has closed): OK only, no Try again.
+        alert = WholesalerAlert.RulesUnavailable(retry = null)
+        rule.onNodeWithTag("wholesaler.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("wholesaler.alert.retry").assertDoesNotExist()
+        rule.onNodeWithTag("wholesaler.alert.ok").assertExists()
     }
 
     /**

@@ -1,11 +1,14 @@
 package us.projectplanner.android.ui.materials
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,6 +19,7 @@ import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
 import us.projectplanner.android.data.WholesalerSave
+import us.projectplanner.android.data.write.ServerConfirmation
 
 /**
  * The wholesaler editor sheet and Delete (parity A51). The writes are a fake [WholesalerEditing] answering each outcome
@@ -51,13 +55,17 @@ class WholesalerEditorControllerTest {
         timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
-    private val bolt = WholesalerUi(
-        "w2", "Bolt Trade", "Fixings", "1 High Street", null,
-        listOf(
-            ContactUi("C1", "Al", "al@bolt.test", true, phone = "07700 900001", createdAtMs = 1_700_000_100_123),
-            ContactUi("C2", "Bea", "bea@bolt.test", false),
-        ),
-    )
+    /**
+     * Bolt Trade as `parseWholesalerDocument` (1.125.0) reads it: C1 stored with its id, C2 without one (the reader
+     * derived it, `idStored` false). The page's row is made from it by the page's own [wholesaler].
+     */
+    private val boltRow = Json.parseToJsonElement(
+        """{"id":"w2","name":"Bolt Trade","address":"1 High Street","trade":"Fixings","accountNumber":null,"primaryContactId":"C1",
+           "contacts":[{"id":"C1","idStored":true,"name":"Al","email":"al@bolt.test","phone":"07700 900001","isPrimary":true,"createdAtMs":1700000100123},
+                       {"id":"C2","idStored":false,"name":"Bea","email":"bea@bolt.test","phone":null,"isPrimary":false,"createdAtMs":null}],
+           "createdAtMs":null,"updatedAtMs":null}""",
+    ).jsonObject
+    private val bolt = wholesaler(boltRow)
 
     private fun TestScope.controller(editing: FakeEditing) = WholesalerEditorController(editing, backgroundScope, session)
 
@@ -119,9 +127,63 @@ class WholesalerEditorControllerTest {
         assertEquals("w2", c.ui().editingId)
         assertEquals("", input.accountNumber)
         assertEquals(
-            WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true, idStored = true, createdAtMs = 1_700_000_100_123),
-            input.contacts[0],
+            listOf(
+                WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true, idStored = true, createdAtMs = 1_700_000_100_123),
+                WholesalerContactInput("C2", "Bea", "bea@bolt.test", "", isPrimary = false, idStored = false, createdAtMs = null),
+            ),
+            input.contacts,
         )
+    }
+
+    /** The sheet starts from the reader's row, so the page's display values (its trimmed email) never reach a write. */
+    @Test fun editStartsFromTheReadersRowNotThePagesDisplayRow() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing())
+        val shown = bolt.copy(contacts = bolt.contacts.map { it.copy(email = "changed by the page") })
+        c.openEdit(shown)
+        assertEquals(listOf("al@bolt.test", "bea@bolt.test"), c.ui().input.contacts.map { it.email })
+        // Without the reader's row there is nothing to start from: no sheet.
+        val d = controller(FakeEditing())
+        d.openEdit(bolt.copy(row = null))
+        assertNull(d.editor.value)
+    }
+
+    /** The form check and the contacts saved are not in the rulebook yet (web P68(a)): every way in stays off. */
+    @Test fun theWaysInAreOffUntilTheRulebookBuildsTheWholesaler() {
+        assertFalse(WholesalerEditFlags.ENABLED)
+    }
+
+    @Test fun anIncompleteFirmSaysWhatIsMissing() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += WholesalerSave.Incomplete }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.save()
+        assertEquals(WholesalerAlert.Incomplete, c.alert.value)
+        assertEquals("w2", c.ui().editingId)
+    }
+
+    @Test fun withoutRulesDeleteIsNotOffered() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { blockedAnswer = WholesalerSave.RulesUnavailable }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        assertTrue(c.ui().rulesUnavailable)
+        c.askDelete()
+        assertFalse(c.confirmDelete.value)
+    }
+
+    /** A late "no rules" for a sheet closed meanwhile has nothing to repeat: the alert has no Try again. */
+    @Test fun aLateNoRulesAnswerOnAClosedSheetOffersNoRetry() = runTest(UnconfinedTestDispatcher()) {
+        val late = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { answers += WholesalerSave.WaitingForServer(ServerConfirmation { late.await() }) }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.save()
+        c.cancel()
+        assertNull(c.editor.value)
+        late.complete(WholesalerSave.RulesUnavailable)
+        assertEquals(WholesalerAlert.RulesUnavailable(retry = null), c.alert.value)
+        c.retryAlert()
+        assertNull(c.alert.value)
+        assertEquals(1, editing.saved.size)
     }
 
     @Test fun removingThePrimaryAsksTheRulebookAndTheLastContactStays() = runTest(UnconfinedTestDispatcher()) {

@@ -118,7 +118,8 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
-    if (!wholesalerEditorHost(c)) WholesalersContent(ui, onBack, onWholesaler, onAdd = c::openNew)
+    // Off until web proposal P68 ([WholesalerEditFlags]): no "+" and no "Add wholesaler".
+    if (!wholesalerEditorHost(c)) WholesalersContent(ui, onBack, onWholesaler, onAdd = if (WholesalerEditFlags.ENABLED) c::openNew else null)
 }
 
 /**
@@ -262,7 +263,8 @@ fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     LaunchedEffect(deleted) { if (deleted) onBack() }
     if (!wholesalerEditorHost(c)) {
         val w = (ui as? PageState.Ready)?.value
-        WholesalerContent(ui, onBack, onEdit = w?.let { row -> { c.openEdit(row) } })
+        // Off until web proposal P68 ([WholesalerEditFlags]): no Edit.
+        WholesalerContent(ui, onBack, onEdit = w?.takeIf { WholesalerEditFlags.ENABLED }?.let { row -> { c.openEdit(row) } })
     }
 }
 

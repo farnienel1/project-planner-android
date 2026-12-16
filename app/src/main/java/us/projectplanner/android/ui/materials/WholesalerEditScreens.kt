@@ -300,13 +300,18 @@ internal fun WholesalerAlertDialog(alert: WholesalerAlert, onDismiss: () -> Unit
         is WholesalerAlert.RulesUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
             text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("wholesaler.alert.rulesUnavailable")) },
-            confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("wholesaler.alert.retry")) { Text(stringResource(R.string.try_again)) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.catalogue_cancel)) } },
+            // With nothing to repeat (the sheet that asked has closed), the words with OK only.
+            confirmButton = {
+                if (alert.retry != null) TextButton(onClick = onRetry, modifier = Modifier.testTag("wholesaler.alert.retry")) { Text(stringResource(R.string.try_again)) }
+                else TextButton(onClick = onDismiss, modifier = Modifier.testTag("wholesaler.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) }
+            },
+            dismissButton = { if (alert.retry != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.catalogue_cancel)) } },
         )
-        is WholesalerAlert.SaveFailed, is WholesalerAlert.DeleteFailed -> {
+        is WholesalerAlert.SaveFailed, is WholesalerAlert.DeleteFailed, WholesalerAlert.Incomplete -> {
             val (title, message) = when (alert) {
                 is WholesalerAlert.SaveFailed -> R.string.wholesaler_could_not_save to alert.message
                 is WholesalerAlert.DeleteFailed -> R.string.wholesaler_could_not_delete to alert.message
+                WholesalerAlert.Incomplete -> R.string.wholesaler_could_not_save to stringResource(R.string.wholesaler_editor_need_contact)
                 else -> return
             }
             AlertDialog(

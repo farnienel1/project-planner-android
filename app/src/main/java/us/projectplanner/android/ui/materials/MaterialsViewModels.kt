@@ -461,19 +461,7 @@ class CatalogueCsvViewModel @Inject constructor(
 
 // MARK: - Wholesalers
 
-/**
- * One contact as read (`parseWholesalerDocument`). [phone], [idStored] and [createdAtMs] are the reader's, kept for the
- * editor (parity A51).
- */
-data class ContactUi(
-    val id: String,
-    val name: String,
-    val email: String,
-    val primary: Boolean,
-    val phone: String? = null,
-    val idStored: Boolean = true,
-    val createdAtMs: Long? = null,
-)
+data class ContactUi(val id: String, val name: String, val email: String, val primary: Boolean)
 
 data class WholesalerUi(
     val id: String,
@@ -482,21 +470,19 @@ data class WholesalerUi(
     val address: String?,
     val accountNumber: String?,
     val contacts: List<ContactUi>,
+    /** `parseWholesalerDocument`'s row as it came, so the editor starts from the reader's values, not these display ones. */
+    val row: JsonObject? = null,
 )
 
 internal fun wholesaler(row: JsonObject): WholesalerUi = WholesalerUi(
+    row = row,
     id = row.text("id").orEmpty(),
     name = row.text("name").orEmpty(),
     trade = row.text("trade")?.trim()?.takeIf(String::isNotEmpty),
     address = row.text("address")?.trim()?.takeIf(String::isNotEmpty),
     accountNumber = row.text("accountNumber")?.trim()?.takeIf(String::isNotEmpty),
     contacts = (row["contacts"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty().map { c ->
-        ContactUi(
-            c.text("id").orEmpty(), c.text("name").orEmpty(), c.text("email")?.trim().orEmpty(), (c["isPrimary"] as? JsonPrimitive)?.content == "true",
-            phone = c.text("phone"),
-            idStored = (c["idStored"] as? JsonPrimitive)?.content != "false",
-            createdAtMs = (c["createdAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toLong(),
-        )
+        ContactUi(c.text("id").orEmpty(), c.text("name").orEmpty(), c.text("email")?.trim().orEmpty(), (c["isPrimary"] as? JsonPrimitive)?.content == "true")
     },
 )
 

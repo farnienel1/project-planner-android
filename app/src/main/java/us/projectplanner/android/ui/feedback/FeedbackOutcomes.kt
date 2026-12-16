@@ -93,7 +93,7 @@ object FeedbackOutcomes {
         WholesalerSave.Saved -> saved
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
-        is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed -> refused
+        is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, WholesalerSave.Incomplete -> refused
     }
 
     /** iOS `DeleteMyAccountView`: `Feedback.saved(refusal: result.failureMessage)`. */
