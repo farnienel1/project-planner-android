@@ -134,12 +134,13 @@ class JobFormContentTest {
             rule.onNodeWithTag("jobForm.create").assertUsable()
             rule.onNodeWithText("Create project", useUnmergedTree = true).assertTextNotCut()
             rule.onNodeWithTag("jobForm.required.count").assertUsable().assertTextNotCut()
+            // Checked while it is on screen, before the page scrolls (a capture needs the node drawn).
+            if (condition.dark) rule.onNodeWithTag("jobForm.required.count").assertStandsOutInDark()
             listOf("jobForm.reference", "jobForm.siteName", "jobForm.postcode", "jobForm.timeline", "jobForm.classification", "jobForm.managers").forEach { tag ->
                 rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
             rule.onNodeWithTag("jobForm.manager.u-mo").assertUsable()
-            if (condition.dark) rule.onNodeWithTag("jobForm.required.count").assertStandsOutInDark()
         }
     }
 
