@@ -63,6 +63,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.theme.PPColor
 
@@ -415,9 +416,12 @@ private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<
 
 @Composable
 private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Role.RadioButton, onClick: () -> Unit) {
+    // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
+    // down until it fits whole (`WholeWordsAutoSize`), never split mid-word.
     Text(
         text,
         fontSize = 13.sp,
+        autoSize = WholeWordsAutoSize(13.sp, minScale = 0.8f, lines = 2),
         fontWeight = FontWeight.Medium,
         color = if (selected) PPInk.BlueText else PPInk.Ink,
         modifier = Modifier.clip(RoundedCornerShape(12.dp))
