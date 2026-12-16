@@ -66,7 +66,7 @@ internal fun ComplianceFormDialog(
         is ComplianceFormMode.Replace -> labels["replace"].orEmpty()
     }
     Dialog(onDismissRequest = { if (!form.saving) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(title = heading, tag = "orgCompliance.form", onBack = onClose.takeUnless { form.saving }) {
+        PPPage(plainBar = true, title = heading, tag = "orgCompliance.form", onBack = onClose.takeUnless { form.saving }) {
             if (form.mode.needsFile) {
                 item {
                     PPCard(tag = "orgCompliance.form.fileCard") {

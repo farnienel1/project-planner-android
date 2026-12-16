@@ -251,7 +251,7 @@ internal fun MaterialSendListContent(
 ) {
     var linesOpen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
-    PPPage(title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
         if (ui is PageState.RulesUnavailable) item {
             // As `stateItems`, with Try again: a missing answer (the default delivery) is asked again.
             Column(Modifier.padding(24.dp)) {
@@ -444,7 +444,7 @@ internal fun MaterialsWhatsAppContent(
     onOpen: () -> Unit,
 ) {
     val ready = (ui.row as? WhatsAppRowState.Ready)?.row
-    PPPage(title = stringResource(R.string.materials_whatsapp_title), tag = "materialsWhatsApp", onBack = onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = stringResource(R.string.materials_whatsapp_title), tag = "materialsWhatsApp", onBack = onBack, inlineTitle = true) {
         item { Spacer(Modifier.height(14.dp)) }
         item { TypeSwitch(ui.type, onType) }
         item { RecipientCard(ui, onRecipient, onPhone) }

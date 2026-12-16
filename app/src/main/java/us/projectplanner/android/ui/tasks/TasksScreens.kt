@@ -384,6 +384,7 @@ internal fun JobTasksContent(
     var showingFilters by rememberSaveable { mutableStateOf(false) }
     ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
         onBack = onBack,
@@ -477,6 +478,7 @@ internal fun TaskDetailContent(
 ) {
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
+        plainBar = true,
         title = ready?.card?.title ?: stringResource(R.string.task_title),
         tag = "task",
         onBack = onBack,

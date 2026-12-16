@@ -103,6 +103,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import java.io.File
 import javax.inject.Inject
+import us.projectplanner.android.ui.theme.PPFamily
 
 /**
  * A job's variations, live (RULEBOOK §22, [VariationsData]), and the Excel export ([VariationsExportController]). One per
@@ -485,7 +486,7 @@ internal fun VariationDetailContent(
                     if (shown.labour.isEmpty()) EmptyLine(stringResource(R.string.variation_no_labour))
                     shown.labour.forEachIndexed { index, line ->
                         if (index > 0) RowDivider()
-                        LineRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, line.trade, null, line.text, null)
+                        LineRow(Icons.Rounded.Person, PPFamily.People, line.trade, null, line.text, null)
                     }
                 }
             }
@@ -495,7 +496,7 @@ internal fun VariationDetailContent(
                     if (shown.materials.isEmpty()) EmptyLine(stringResource(R.string.variation_no_materials))
                     shown.materials.forEachIndexed { index, line ->
                         if (index > 0) RowDivider()
-                        LineRow(Icons.Rounded.Inventory2, PPInk.Amber, PPInk.AmberTint, line.name, null, line.quantity, null)
+                        LineRow(Icons.Rounded.Inventory2, PPFamily.Trade, line.name, null, line.quantity, null)
                     }
                 }
             }
@@ -506,7 +507,7 @@ internal fun VariationDetailContent(
                     PPCard(tag = "variation.costs") {
                         shown.costLines.forEachIndexed { index, line ->
                             if (index > 0) RowDivider()
-                            LineRow(if (line.subcontractor) Icons.Rounded.Groups else Icons.Rounded.EditNote, PPInk.Amber, PPInk.AmberTint, line.title, line.detail.ifEmpty { null }, line.total, line.each)
+                            LineRow(if (line.subcontractor) Icons.Rounded.Groups else Icons.Rounded.EditNote, PPFamily.Trade, line.title, line.detail.ifEmpty { null }, line.total, line.each)
                         }
                     }
                 }
@@ -611,9 +612,9 @@ private fun EmptyLine(text: String) {
 }
 
 @Composable
-private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, tile: Color, title: String, detail: String?, value: String, valueDetail: String?) {
+private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, family: PPFamily, title: String, detail: String?, value: String, valueDetail: String?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconTile(icon, tint, tile)
+        IconTile(icon, family, size = 31.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
@@ -636,7 +637,7 @@ private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.Brand, PPInk.BlueTint, size = 36.dp)
+            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPFamily.Plan, size = 36.dp)
             Spacer(Modifier.height(6.dp))
             Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, maxLines = 2)

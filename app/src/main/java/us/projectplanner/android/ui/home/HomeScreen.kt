@@ -64,6 +64,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
+import us.projectplanner.android.ui.components.ppNavyHeader
 
 /**
  * Home (iOS `HomeView`), read only. The navy header: the date line (`homeHeaderDayLabel`), the greeting, the bell and
@@ -125,7 +126,8 @@ fun HomeScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(PPColor.Navy)
+                    // iOS `ppNavyHeader()` (HomeView): the navy backdrop with its blueprint grid.
+                    .ppNavyHeader()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 44.dp),
