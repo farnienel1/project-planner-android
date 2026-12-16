@@ -101,7 +101,7 @@ fun LeaveGateContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("leaveGate.heading"))
-            Legend()
+            Legend(ui.bookedLabel)
             ui.rows.forEach { row -> LeaveRow(row, ui.decisions[row.id], onDecide) }
         }
     }
@@ -131,11 +131,11 @@ internal object LeaveTones {
 }
 
 @Composable
-private fun Legend() {
+private fun Legend(bookedLabel: String) {
     // The app's mode (Settings → Appearance), not the phone's.
     val dark = PPAppearance.isDark
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        LegendDot(if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight, ui.bookedLabel)
+        LegendDot(if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight, bookedLabel)
         LegendDot(if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight, stringResource(R.string.leave_gate_legend_leave))
     }
 }
