@@ -97,7 +97,9 @@ class AddUserContentTest {
         val actions = Recorder()
         rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), actions, onClose = {}) }
         rule.onNodeWithTag("addUser.stepTracker").assertUsable()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostToggle"))
         rule.onNodeWithTag("addUser.ghostToggle").performClick()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.manager"))
         rule.onNodeWithTag("addUser.accountType.manager").performClick()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
         rule.onNodeWithTag("addUser.next").performClick()
@@ -150,6 +152,7 @@ class AddUserContentTest {
             AddUserContent(PageState.Ready(ui(filled.copy(step = 4, created = AddUserResult.Created("The email service did not answer")))), NoAddUserActions, onClose = { closed = true })
         }
         rule.onNodeWithTag("addUser.success.emailNotSent").assertUsable()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.done"))
         rule.onNodeWithTag("addUser.done").performClick()
         assertEquals(true, closed)
     }
@@ -164,7 +167,10 @@ class AddUserContentTest {
                 rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
             }
-            if (condition.dark) rule.textOf("addUser.stepTitle").assertStandsOutInDark()
+            if (condition.dark) {
+                rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.stepTitle"))
+                rule.textOf("addUser.stepTitle").assertStandsOutInDark()
+            }
         }
     }
 
