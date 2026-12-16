@@ -88,6 +88,8 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
@@ -251,7 +253,7 @@ internal fun MaterialSendListContent(
 ) {
     var linesOpen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
-    PPPage(title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
         if (ui is PageState.RulesUnavailable) item {
             // As `stateItems`, with Try again: a missing answer (the default delivery) is asked again.
             Column(Modifier.padding(24.dp)) {
@@ -444,7 +446,7 @@ internal fun MaterialsWhatsAppContent(
     onOpen: () -> Unit,
 ) {
     val ready = (ui.row as? WhatsAppRowState.Ready)?.row
-    PPPage(title = stringResource(R.string.materials_whatsapp_title), tag = "materialsWhatsApp", onBack = onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = stringResource(R.string.materials_whatsapp_title), tag = "materialsWhatsApp", onBack = onBack, inlineTitle = true) {
         item { Spacer(Modifier.height(14.dp)) }
         item { TypeSwitch(ui.type, onType) }
         item { RecipientCard(ui, onRecipient, onPhone) }
@@ -518,23 +520,17 @@ internal fun MaterialsWhatsAppContent(
     }
 }
 
-/** iOS segmented "Order" / "Quote". */
+/** iOS segmented "Order" / "Quote": the shared iPhone segmented control ([PPSegmentedControl]). */
 @Composable
 private fun TypeSwitch(type: WhatsAppType, onType: (WhatsAppType) -> Unit) {
-    Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(MaterialsTheme.Well).padding(2.dp)
-            .testTag("materialsWhatsApp.type"),
-    ) {
-        listOf(WhatsAppType.Order to R.string.materials_whatsapp_order, WhatsAppType.Quote to R.string.materials_whatsapp_quote).forEach { (value, label) ->
-            val selected = value == type
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if (selected) PPInk.Card else Color.Transparent)
-                    .clickable(role = Role.Tab) { onType(value) }.padding(vertical = 7.dp).testTag("materialsWhatsApp.type.${value.script}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(stringResource(label), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink)
-            }
-        }
+    val choices = listOf(WhatsAppType.Order to R.string.materials_whatsapp_order, WhatsAppType.Quote to R.string.materials_whatsapp_quote)
+    PPSegmentedControl(
+        segments = choices.map { (value, _) -> PPSegment("materialsWhatsApp.type.${value.script}") },
+        selectedIndex = choices.indexOfFirst { it.first == type },
+        onSelect = { i -> onType(choices[i].first) },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("materialsWhatsApp.type"),
+    ) { i, selected ->
+        Text(stringResource(choices[i].second), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink)
     }
 }
 

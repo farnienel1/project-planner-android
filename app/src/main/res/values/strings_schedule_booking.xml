@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Schedule booking (slice S5): iOS ScheduleOperativeView.swift and SelectOperativesView.swift, word for word. -->
+<resources>
+    <!-- The job's Scheduling page (iOS ProjectDetailView scheduling cards) -->
+    <string name="schedule_book_people">Book people</string>
+    <string name="schedule_book_people_detail">Operatives &amp; managers</string>
+    <string name="schedule_book_sub">Book a sub</string>
+    <string name="schedule_book_sub_detail">Subcontractors</string>
+
+    <string name="schedule_booking_title">Schedule booking</string>
+    <string name="schedule_booking_not_found">This job isn\'t available.</string>
+
+    <!-- Header -->
+    <string name="schedule_booking_glance">Booking at a glance</string>
+    <plurals name="schedule_booking_shifts">
+        <item quantity="one">%d shift</item>
+        <item quantity="other">%d shifts</item>
+    </plurals>
+    <plurals name="schedule_booking_days_label">
+        <item quantity="one">Day</item>
+        <item quantity="other">Days</item>
+    </plurals>
+    <string name="schedule_booking_people_label">People</string>
+    <string name="schedule_booking_per_day_label">Paid hrs / day</string>
+    <string name="schedule_booking_mixed">Mixed / custom</string>
+    <string name="schedule_booking_dash">–</string>
+    <string name="schedule_booking_step_dates">Dates</string>
+    <string name="schedule_booking_step_hours">Hours</string>
+    <string name="schedule_booking_step_people">Operatives</string>
+    <string name="schedule_booking_small_works">Small works</string>
+
+    <!-- Dates -->
+    <string name="schedule_booking_dates">Dates</string>
+    <string name="schedule_booking_selected">%d selected</string>
+    <string name="schedule_booking_previous_month">Previous month</string>
+    <string name="schedule_booking_next_month">Next month</string>
+    <string name="schedule_booking_date_alert">Date selection</string>
+    <string name="schedule_booking_day_selected">%1$s, selected</string>
+
+    <!-- Hours -->
+    <string name="schedule_booking_hours">Hours</string>
+    <string name="schedule_booking_full_day">Full day</string>
+    <string name="schedule_booking_custom">Custom</string>
+    <string name="schedule_booking_start">Start</string>
+    <string name="schedule_booking_end">End</string>
+    <string name="schedule_booking_hours_line">%1$s · %2$s</string>
+    <string name="schedule_booking_quick_holidays_loading">Loading bank holidays…</string>
+    <string name="schedule_booking_quick_holidays_missing">Bank holidays could not be loaded, so the quick picks are off. Tap the days instead, or check your connection and try again.</string>
+    <string name="schedule_booking_tile_hint">Opens the hours for every selected person and date</string>
+    <string name="schedule_booking_set_hours">Tap Custom to set the hours.</string>
+    <!-- Word joiners (U+2060) keep the two times on one line: never split at the dash. -->
+    <string name="schedule_booking_times">%1$s\u2060–\u2060%2$s</string>
+    <string name="schedule_booking_person_hours_hint">Edit %1$s\'s hours</string>
+
+    <!-- Operatives -->
+    <string name="schedule_booking_operatives">Operatives</string>
+    <string name="schedule_booking_add_people">Add people</string>
+    <string name="schedule_booking_empty">Choose who is on this job. You can set hours per person after they’re selected.</string>
+    <string name="schedule_booking_dates_first_short">Select dates first.</string>
+    <string name="schedule_booking_remove">Remove %s</string>
+    <string name="schedule_booking_plan_unavailable">Couldn\'t check who is already booked — try again.</string>
+    <string name="schedule_booking_hours_figure">%sh</string>
+    <string name="schedule_booking_has_clash">Has a clash</string>
+    <string name="schedule_booking_clashes_need">Clashes need acknowledgement</string>
+    <string name="schedule_booking_booking_days">Booking days</string>
+    <string name="schedule_booking_show_clashes">Show clashes</string>
+    <string name="schedule_booking_hide_clashes">Hide clashes</string>
+    <string name="schedule_booking_acknowledge_notice">Acknowledge each clash above before you can confirm booking.</string>
+
+    <!-- Alerts -->
+    <string name="schedule_booking_dates_first_title">Select dates first</string>
+    <string name="schedule_booking_dates_first_message">Select a day or days below first, then you will be able to add users to the booking.</string>
+    <string name="schedule_booking_hours_clash_title">Hours caused clashes</string>
+    <string name="schedule_booking_hours_clash_message">New hours have been selected, which has caused clashes with other bookings. Make your final change and then acknowledge each clash above before being able to Confirm booking.</string>
+
+    <!-- Bottom bar -->
+    <plurals name="schedule_booking_confirm_shifts">
+        <item quantity="one">Confirm %d shift</item>
+        <item quantity="other">Confirm %d shifts</item>
+    </plurals>
+    <string name="schedule_booking_confirm">Confirm booking</string>
+    <string name="schedule_booking_blocked_dates">Choose dates to confirm</string>
+    <string name="schedule_booking_blocked_hours">Set the hours to confirm</string>
+    <string name="schedule_booking_blocked_loading">Loading bookings…</string>
+    <string name="schedule_booking_blocked_people">Add operatives to confirm</string>
+    <string name="schedule_booking_blocked_booking">Booking…</string>
+    <string name="schedule_booking_blocked_plan">Couldn\'t check who is already booked — try again</string>
+    <string name="schedule_booking_blocked_remove">Remove people already booked to confirm</string>
+    <string name="schedule_booking_blocked_acknowledge">Acknowledge each clash to confirm</string>
+    <plurals name="schedule_booking_days_chip">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="schedule_booking_range">%1$s – %2$s</string>
+    <string name="schedule_booking_dates_range">%1$d dates · %2$s</string>
+    <string name="schedule_booking_per_day_chip">%sh / day</string>
+    <plurals name="schedule_booking_people_chip">
+        <item quantity="one">%d person</item>
+        <item quantity="other">%d people</item>
+    </plurals>
+    <string name="schedule_booking_missing_dates">No dates yet</string>
+    <string name="schedule_booking_missing_people">No one added yet</string>
+    <string name="schedule_booking_missing_clashes">Clashes to acknowledge</string>
+    <string name="schedule_booking_some_custom">Some people have custom hours — tap a name above to review.</string>
+
+    <!-- Select people (iOS SelectOperativesView) -->
+    <string name="select_people_title">Select people</string>
+    <string name="select_people_save">Save</string>
+    <string name="select_people_search">Search by name, email, or trade</string>
+    <string name="select_people_all">All</string>
+    <string name="select_people_available">Available</string>
+    <string name="select_people_on_job">On this job</string>
+    <string name="select_people_leave">Annual Leave</string>
+    <string name="select_people_loading">Loading people…</string>
+    <string name="select_people_empty_title">No matching people</string>
+    <string name="select_people_empty_message">Try a different filter or add staff in Manage Users.</string>
+    <string name="select_people_dropped">Dropped from booking: %s</string>
+    <string name="select_people_selected">Selected</string>
+    <string name="select_people_not_selected">Not selected</string>
+</resources>

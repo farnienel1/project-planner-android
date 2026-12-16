@@ -24,6 +24,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +45,7 @@ class HomeOverviewContentTest {
     private val days = listOf(
         HomeUpNextDay("2026-12-09", "Wednesday 9th December", listOf(
             HomeUpNextRow("b1", "labour", "2026-12-09", "Acme House", "07:30 · C123 · Ana Diaz"),
-            HomeUpNextRow("b2", "labour", "2026-12-09", null, "09:00"),
+            HomeUpNextRow("b2", "labour", "2026-12-09", "Deleted job", "09:00"),
         )),
         HomeUpNextDay("2026-12-10", "Thursday 10th December", listOf(
             HomeUpNextRow("m1", "manager", "2026-12-10", "Office", "08:00 · 08:00–16:00"),
@@ -88,8 +89,8 @@ class HomeOverviewContentTest {
         rule.onNodeWithTag("home.upNext.day.2026-12-09").assertTextEquals("Wednesday 9th December")
         rule.onNodeWithTag("home.row.b1.title", useUnmergedTree = true).assertTextEquals("Acme House")
         rule.onNodeWithTag("home.row.b1.subtitle", useUnmergedTree = true).assertTextEquals("07:30 · C123 · Ana Diaz")
-        // No job loaded: iOS "Scheduled work".
-        rule.onNodeWithTag("home.row.b2.title", useUnmergedTree = true).assertTextEquals("Scheduled work")
+        // Every title is the rulebook's (`homeUpNextLabourRowText`), shown as given.
+        rule.onNodeWithTag("home.row.b2.title", useUnmergedTree = true).assertTextEquals("Deleted job")
         rule.onNodeWithTag("home.row.m1.title", useUnmergedTree = true).assertTextEquals("Office")
         rule.onNodeWithTag("home.row.b1").performClick()
         rule.onNodeWithTag("home.seeAll").performClick()
@@ -149,7 +150,8 @@ class HomeOverviewContentTest {
                         avatar = HomeAvatar("Ada Admin", null),
                         onRefresh = { refreshes++ }, onBell = { bells++ }, onAvatar = { avatars++ },
                     )
-                    HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 16.dp))
+                    HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 16.dp), figures = HomeFiguresContentTest.adminFigures, onCustomise = {})
+                    HomeStatusChips(HomeFiguresContentTest.adminFigures, onWarnings = {}, onTasks = {}, modifier = Modifier.padding(top = 18.dp))
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     HomeSheetSections(ready(), onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = { map++ })
@@ -160,7 +162,14 @@ class HomeOverviewContentTest {
             rule.onNodeWithTag("home.refresh").assertUsable().performClick()
             rule.onNodeWithTag("home.notifications").assertUsable().performClick()
             rule.onNodeWithTag("home.profile").assertUsable().performClick()
-            rule.onNodeWithTag("home.overview.label").assertUsable().assertTextNotCut()
+            // iOS `PPOverviewTitle` `.lineLimit(1)` (PPHomeComponents.swift :168): cut with "…" when the ⚙ and the pill
+            // leave no room, as the iPhone.
+            rule.onNodeWithTag("home.overview.label").assertUsable().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+            rule.onNodeWithTag("home.customize").assertUsable()
+            rule.onNodeWithTag("home.status").assertUsable()
+            rule.onNodeWithTag("home.status.text", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("home.warnings").assertUsable()
+            rule.onNodeWithTag("home.tasks").assertUsable()
             rule.onNodeWithTag("home.row.b1").assertUsable().performClick()
             rule.textOf("home.row.b1.title").assertUsable()
             if (condition.dark) rule.textOf("home.row.b1.title").assertStandsOutInDark()

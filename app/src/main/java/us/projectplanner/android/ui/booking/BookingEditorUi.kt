@@ -56,12 +56,28 @@ data class BookingEditorUi(
      * (owner decision 14 Dec, Q21: match the iPhone). iOS's `showsPayeNote` for a PAYE operative waits on P73.
      */
     val payeNote: Boolean = false,
+    /**
+     * Set on a sheet that makes a new booking (iOS `OperativeCustomHoursSheet` with `createsBooking`, opened from the
+     * Schedule booking wizard): its title and subtitle, the "At a glance" eyebrow, and no person row or delete.
+     */
+    val create: CreateHeading? = null,
+    /** " per day" after the glance total (iOS `paidPerDaySuffix`: the same hours on more than one day). */
+    val perDay: Boolean = false,
+    /** The further "How the hours add up" cards after [breakdown] (iOS `HoursBreakdownCardView`: one per group of days). */
+    val moreBreakdowns: List<Breakdown> = emptyList(),
 )
+
+/**
+ * A create sheet's heading (iOS `ScheduleOperativeView.operativeCustomHoursSheet`): [personName] null is "Hours",
+ * "Applies to all selected operatives and dates"; else "Edit booking", "<name> · tap hours below, then save".
+ */
+data class CreateHeading(val personName: String?)
 
 enum class TimeField { START, END }
 
 /** "This booking at a glance": `bookingHoursCountText`, the on-site hours, `bookingHoursTiles`. */
-data class Glance(val primary: String, val onSiteHours: String, val tiles: List<Tile>)
+/** [onSiteHours]: the "Xh on site" figure; null leaves the line out (the wizard's Hours sheet: no rule gives it, web P211). */
+data class Glance(val primary: String, val onSiteHours: String?, val tiles: List<Tile>)
 
 data class Tile(val value: String, val label: String, val detail: String?, val overtime: Boolean)
 
@@ -104,7 +120,8 @@ data class BreakdownRow(val kind: String, val label: String, val details: List<S
 /** The unpaid-break warning sheet (`customHoursBreakWarning`). */
 data class BreakWarning(
     val message: String,
-    val deductedMinutes: Int,
+    /** The minutes "Keep the break" takes off; null leaves that line out (no rulebook answer for them). */
+    val deductedMinutes: Int?,
     val keepHours: String,
     val payHours: String,
 )

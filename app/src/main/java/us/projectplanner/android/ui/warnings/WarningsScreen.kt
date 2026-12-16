@@ -44,12 +44,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.components.iosSpacer
+import us.projectplanner.android.ui.components.iosShrinksTo
+import us.projectplanner.android.ui.components.IosHStack
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
-import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
@@ -116,12 +132,11 @@ internal fun WarningsContent(
             title = stringResource(R.string.warnings_title),
             tag = "warnings",
             onBack = onClose,
+            // iOS `ppContentSheet()`: the page below the navy is a sheet with rounded top corners (owner ruling 16 Dec;
+            // #215 owner question 2; PPHomeComponents.swift:78–92).
+            contentSheet = true,
             header = {
                 if (ready != null) {
-                    val clashes = ready.active.count { it is ClashCard }
-                    // iOS counts unverified accounts under Qualifications (`filterCounts`).
-                    val qualifications = ready.active.count { it is NoticeRow && it.kind in QUALIFICATION_KINDS }
-                    val materials = ready.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
                     Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroTile(
                             ready.active.size.toString(),
@@ -129,20 +144,6 @@ internal fun WarningsContent(
                             if (ready.active.isEmpty()) PPInk.Green else PPInk.Red,
                             Modifier.weight(1f), tag = "warnings.hero",
                         )
-                    }
-                    // iOS's filters for the kinds built so far, in iOS's order (unbooked and annual leave wait: known issue #108).
-                    Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HeaderChip(stringResource(R.string.warnings_filter_all, ready.active.size), selected = filter == FILTER_ALL, tag = "warnings.filter.all") { filter = FILTER_ALL }
-                        HeaderChip(stringResource(R.string.warnings_filter_clashes, clashes), selected = filter == FILTER_CLASHES, tag = "warnings.filter.clashes") { filter = FILTER_CLASHES }
-                        HeaderChip(stringResource(R.string.warnings_filter_materials, materials), selected = filter == FILTER_MATERIALS, tag = "warnings.filter.materials") { filter = FILTER_MATERIALS }
-                        HeaderChip(stringResource(R.string.warnings_filter_qualifications, qualifications), selected = filter == FILTER_QUALIFICATIONS, tag = "warnings.filter.qualifications") { filter = FILTER_QUALIFICATIONS }
-                    }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.warnings_sort_label), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-                        // iOS `sortDirectionButton` (WarningsDetailView.swift:537–551): no line limit but a fixed height
-                        // (`frame(height: 32)`, :546), so one line, then "…".
-                        HeaderChip(stringResource(R.string.warnings_sort_oldest), selected = ready.direction == "oldest", tag = "warnings.sort.oldest", maxLines = 1) { onSort("oldest") }
-                        HeaderChip(stringResource(R.string.warnings_sort_newest), selected = ready.direction == "newest", tag = "warnings.sort.newest", maxLines = 1) { onSort("newest") }
                     }
                 }
             },
@@ -153,6 +154,11 @@ internal fun WarningsContent(
                 }
             }
             stateItems(state, "warnings") { r ->
+                // iOS puts the filter chips, then the sort row, on the page (`WarningsFilterChipsRow` and
+                // `warningsSortControl` in the content sheet's `LazyVStack(spacing: 14)`, WarningsDetailView.swift:481–484),
+                // not on the navy header.
+                item { FilterRow(r, filter) { filter = it } }
+                item { SortRow(r.direction, onSort) }
                 r.fallbackNotice?.let { text ->
                     item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                 }
@@ -161,10 +167,14 @@ internal fun WarningsContent(
                         FILTER_CLASHES -> row is ClashCard
                         FILTER_MATERIALS -> row is NoticeRow && row.kind == NoticeRow.MATERIALS
                         FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind in QUALIFICATION_KINDS
+                        // Android lists no unbooked or annual leave rows yet (known issue #108).
+                        FILTER_UNBOOKED, FILTER_ANNUAL_LEAVE -> false
                         else -> true
                     }
                 }
-                if (rows.isEmpty()) {
+                if (filter in NOT_LISTED_FILTERS) {
+                    item { EmptyCard(stringResource(R.string.warnings_filter_not_listed), "warnings.notListed") }
+                } else if (rows.isEmpty()) {
                     item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
                 }
                 for (row in rows) {
@@ -226,7 +236,7 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
     StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.Warning, Color.White, PPFamily.Alert.bottom)
+                IconTile(Icons.Rounded.Warning, PPFamily.Alert)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
@@ -282,7 +292,7 @@ private fun NoticeRowView(row: NoticeRow) {
     }
     StripeCard(PPInk.Amber, tag = "warnings.notice.${row.key}") {
         Row(Modifier.semantics(mergeDescendants = true) {}.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, Color.White, PPFamily.Alert.bottom)
+            IconTile(icon, PPFamily.Alert)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
@@ -295,6 +305,87 @@ private fun NoticeRowView(row: NoticeRow) {
                 }
             }
         }
+    }
+}
+
+/**
+ * iOS `WarningsFilterChipsRow` (WarningsRevampViews.swift:76–106): a horizontal scroll of `HStack(spacing: 6)` capsules,
+ * "Name · count" in `.subheadline.weight(.semibold)` (15 pt) with `.monospacedDigit()`, 14 pt each side, a fixed 34 pt
+ * high, white on the brand fill when chosen, primary ink on the card with a 0.5 pt separator line when not. First in the
+ * content sheet's `LazyVStack`: its `.padding(.top, 20)` under `PPContentSheet`'s own `.padding(.top, 6)`, so 26
+ * (WarningsDetailView.swift:482–494, PPHomeComponents.swift:78–92), inside the 16 pt gutter. All six of iOS's chips in
+ * its order (owner ruling 16 Dec, match the iPhone; #215 owner questions 1 and 4). The chosen fill is
+ * [WarningsChosenChipFill]: iOS's `PPColor.brand` in light mode; in dark mode iOS's #5A8BFF gives white words only
+ * about 3.2:1, so the readability rule wins and it is [PPInk.BrandFill] (#2A69FF, 4.6:1), the nearest iPhone blue that
+ * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Unbooked and Annual
+ * leave show "–" because Android does not list those rows yet (known issue #108), never a 0 it has not counted.
+ */
+/** The chosen filter chip's fill, under white words: iOS `PPColor.brand` in light mode, [PPInk.BrandFill] in dark mode. */
+internal val WarningsChosenChipFill: Color get() = PPInk.BrandFill
+
+@Composable
+private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) -> Unit) {
+    val clashes = r.active.count { it is ClashCard }
+    // iOS counts unverified accounts under Qualifications (`filterCounts`).
+    val qualifications = r.active.count { it is NoticeRow && it.kind in QUALIFICATION_KINDS }
+    val materials = r.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
+    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    Row(
+        // 20 under the content sheet's own 6 ([PPPage] `contentSheet`), as iOS.
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp).horizontalScroll(rememberScrollState()).testTag("warnings.filters"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val notListed = stringResource(R.string.warnings_filter_count_unknown)
+        listOf(
+            FILTER_ALL to stringResource(R.string.warnings_filter_all, r.active.size),
+            FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
+            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, notListed),
+            FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, notListed),
+            FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, materials),
+            FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, qualifications),
+        ).forEach { (key, words) ->
+            val on = filter == key
+            Text(
+                words, style = style, color = if (on) Color.White else PPInk.Ink, maxLines = 1, softWrap = false,
+                modifier = Modifier.height(34.dp).testTag("warnings.filter.$key")
+                    .background(if (on) WarningsChosenChipFill else PPInk.Card, CircleShape)
+                    .then(if (on) Modifier else Modifier.border(0.5.dp, PPSystem.Separator, CircleShape))
+                    .clickable(role = Role.Tab) { onFilter(key) }
+                    .semantics { selected = on }
+                    .padding(horizontal = 14.dp).wrapContentHeight(unbounded = true),
+            )
+        }
+    }
+}
+
+/**
+ * iOS `warningsSortControl` (WarningsDetailView.swift:524–535): `HStack(spacing: 6)` of "Sort" (`.subheadline`
+ * semibold, secondary), the two `sortDirectionButton`s and `Spacer(minLength: 0)`, sharing the width as `HStack` does
+ * ([IosHStack]). Each button (:537–558): `.subheadline` semibold, 14 either side, a fixed 32 high capsule (`frame(height:
+ * 32)`), the chosen one navy with white words, the other the card colour with a 0.5 separator edge and primary words.
+ * No line limit, but the fixed height keeps it to one line, then "…"; at large text the words spill over the 32, as
+ * iOS's frame (nothing is clipped).
+ */
+@Composable
+private fun SortRow(direction: String, onSort: (String) -> Unit) {
+    val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    val ellipsis = with(LocalDensity.current) { measurer.measure("…", style).size.width.toDp() }
+    IosHStack(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 9.dp).testTag("warnings.sort"), spacing = 6.dp) {
+        Text(stringResource(R.string.warnings_sort_label), style = style, color = PPInk.Ink2)
+        listOf("oldest" to R.string.warnings_sort_oldest, "newest" to R.string.warnings_sort_newest).forEach { (key, words) ->
+            val on = direction == key
+            Text(
+                stringResource(words), style = style, color = if (on) Color.White else PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.iosShrinksTo(14.dp + ellipsis + 14.dp).height(32.dp).testTag("warnings.sort.$key")
+                    .background(if (on) PPColor.Navy else PPInk.Card, CircleShape)
+                    .then(if (on) Modifier else Modifier.border(0.5.dp, PPSystem.Separator, CircleShape))
+                    .clickable(role = Role.Tab) { onSort(key) }
+                    .semantics { selected = on }
+                    .padding(horizontal = 14.dp).wrapContentHeight(unbounded = true),
+            )
+        }
+        Spacer(Modifier.iosSpacer())
     }
 }
 
@@ -329,6 +420,11 @@ private const val FILTER_ALL = "all"
 private const val FILTER_CLASHES = "clashes"
 private const val FILTER_QUALIFICATIONS = "qualifications"
 private const val FILTER_MATERIALS = "materials"
+private const val FILTER_UNBOOKED = "unbooked"
+private const val FILTER_ANNUAL_LEAVE = "annualLeave"
+
+/** The two chips whose rows Android does not list yet (known issue #108): no count, and no "No active warnings". */
+private val NOT_LISTED_FILTERS = setOf(FILTER_UNBOOKED, FILTER_ANNUAL_LEAVE)
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

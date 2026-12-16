@@ -104,6 +104,7 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
 internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack: () -> Unit) {
     val ready = (ui.page as? PayLoad.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.pay_overtime),
         tag = "overtime.lines",
         onBack = onBack,

@@ -86,6 +86,9 @@ internal object MaterialsTheme {
     val PrimaryTint: Color get() = ppDynamic(Color(0xFFE3F2FE), Color(0xFF1C2C3F))
     val Success: Color get() = PPInk.Green
     val Well: Color get() = PPInk.SlateTint
+
+    /** iOS `MaterialsOrderingTheme.muted` (`ProjectWorksRevampColors.muted`, ProjectSmallWorksRevampTokens.swift:25–28). */
+    val Muted: Color get() = ppDynamic(Color(0xFF6B7280), Color(0xFF9EA7B5))
 }
 
 // MARK: - A job's materials
@@ -155,10 +158,15 @@ internal fun JobMaterialsContent(
                     )
                     Spacer(Modifier.iosSpacer().widthIn(min = 4.dp))
                     if (m.canViewHistory) {
+                        // iOS "Quote/Order History" (AdminManagerMaterialsView.swift:124–131, MaterialsProjectListUI.swift:
+                        // 254–261): `.footnote.weight(.semibold)` (13 pt), `.buttonStyle(.bordered)` in a capsule tinted
+                        // `MaterialsOrderingTheme.muted`: the muted grey at 15 % behind the words. The words are Ink2 in
+                        // light mode, as muted #6B7280 is 3.7:1 on that capsule (under 4.5:1, known issue #23); in dark mode
+                        // muted itself (6.1:1).
                         Text(
                             stringResource(R.string.materials_history_button),
-                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-                            modifier = Modifier.clip(CircleShape).background(MaterialsTheme.Well).clickable(role = Role.Button, onClick = onHistory)
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = ppDynamic(PPInk.Ink2, MaterialsTheme.Muted),
+                            modifier = Modifier.clip(CircleShape).background(MaterialsTheme.Muted.copy(alpha = 0.15f)).clickable(role = Role.Button, onClick = onHistory)
                                 .padding(horizontal = 12.dp, vertical = 7.dp).testTag("materials.history"),
                         )
                     }
@@ -190,7 +198,7 @@ internal fun JobMaterialsContent(
                     } else {
                         PPCard(tag = "materials.empty") {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom, size = 52.dp)
+                                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
                                 Spacer(Modifier.height(14.dp))
                                 Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Spacer(Modifier.height(6.dp))
@@ -255,12 +263,14 @@ private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 private fun MaterialLineCard(line: MaterialLineUi) {
     PPCard(tag = "materials.line.${line.id}") {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
+            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
-                // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134, default spacing 8): name and brand line,
-                // `Spacer(minLength: 8)`, the quantity badge, sharing the width as `HStack` does ([IosHStack]).
-                IosHStack(spacing = 8.dp, verticalAlignment = Alignment.Top) {
+                // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134): name and brand line,
+                // `Spacer(minLength: 8)`, the quantity badge, sharing the width as `HStack` does ([IosHStack]). With
+                // SwiftUI's default spacing nothing is added beside a `Spacer` (its own 8 is the gap), so the stack's
+                // spacing here is 0, not 8: the gap is 8 at least, not 24.
+                IosHStack(spacing = 0.dp, verticalAlignment = Alignment.Top) {
                     Column {
                         Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
@@ -379,7 +389,7 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
     val family = if (send.isQuote) PPFamily.Plan else PPFamily.Sites
     PPCard(tag = "materialsHistory.send.${send.id}") {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(14.dp).testTag("materialsHistory.send.${send.id}.toggle"), verticalAlignment = Alignment.Top) {
-            IconTile(if (send.isQuote) Icons.Rounded.Description else Icons.Rounded.Inventory2, Color.White, family.bottom)
+            IconTile(if (send.isQuote) Icons.Rounded.Description else Icons.Rounded.Inventory2, family)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -519,7 +529,7 @@ internal fun MaterialCatalogueContent(
                 c.total == 0 -> item {
                     PPCard(tag = "catalogue.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom, size = 52.dp)
+                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
                             Spacer(Modifier.height(12.dp))
                             Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
@@ -535,7 +545,7 @@ internal fun MaterialCatalogueContent(
                                 .padding(horizontal = 20.dp, vertical = 10.dp).testTag("catalogue.group.${group.category}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconTile(Icons.Rounded.Category, Color.White, PPFamily.Trade.bottom)
+                            IconTile(Icons.Rounded.Category, PPFamily.Trade)
                             Spacer(Modifier.width(13.dp))
                             Text(group.category.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
                             Text(
@@ -575,7 +585,7 @@ private fun unitSummary(row: CatalogueRowUi): String =
 private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
     PPCard(tag = "catalogue.row.${row.id}", onClick = onClick) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
+            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -649,6 +659,7 @@ internal fun CatalogueItemContent(
     val shown = (ui as? PageState.Ready)?.value
     val allowed = manage as? CatalogueManage.Allowed
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.catalogue_item_title),
         tag = "catalogueItem",
         onBack = onBack,

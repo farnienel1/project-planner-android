@@ -143,7 +143,7 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
                 item {
                     PPCard(tag = "wholesalers.empty") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Apartment, Color.White, PPFamily.People.bottom, size = 52.dp)
+                            IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 52.dp)
                             Spacer(Modifier.height(14.dp))
                             Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                             Spacer(Modifier.height(6.dp))
@@ -303,7 +303,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                     PPCard(tag = "wholesaler.details") {
                         row.address?.let { address ->
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.address"), verticalAlignment = Alignment.Top) {
-                                IconTile(Icons.Rounded.Place, PPColor.Brand, WholesalersColors.BlueTint)
+                                IconTile(Icons.Rounded.Place, PPFamily.Sites)
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(stringResource(R.string.wholesaler_address), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -314,7 +314,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                         row.accountNumber?.let { account ->
                             if (row.address != null) RowDivider(62.dp)
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.account"), verticalAlignment = Alignment.Top) {
-                                IconTile(Icons.Rounded.Inventory, Color.White, PPFamily.System.bottom)
+                                IconTile(Icons.Rounded.Inventory, PPFamily.System)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(stringResource(R.string.wholesaler_account_number), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)

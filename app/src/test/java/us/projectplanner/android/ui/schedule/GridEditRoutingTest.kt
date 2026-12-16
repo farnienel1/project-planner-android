@@ -85,4 +85,11 @@ class GridEditRoutingTest {
         assertEquals("AC", MyScheduleEditing.initials("Acme"))
         assertEquals("?", MyScheduleEditing.initials(""))
     }
+
+    @Test fun bookPeopleIsOffWithoutTheRulebooksYes() {
+        // RULEBOOK §37 (1.125.0 P198): no answer keeps "Book people" off for everyone, admins included.
+        assertTrue(GridEditRouting.mayBookPeople(true))
+        assertFalse(GridEditRouting.mayBookPeople(false))
+        assertFalse(GridEditRouting.mayBookPeople(null))
+    }
 }
