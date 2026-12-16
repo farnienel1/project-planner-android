@@ -29,7 +29,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
  * The task pages' controller (parity A42). The words, people, priorities, limits and the complete step are the
- * rulebook's (`tasks-controller-canned.json`, produced with node from the packed `canonical-business.js` 1.124.0); the
+ * rulebook's (`tasks-controller-canned.json`, produced with node from the packed `canonical-business.js` 1.125.0); the
  * writes are a fake [TaskEditing] answering each outcome, so these tests check only what the pages show and when they
  * close. The writes themselves are `TaskEditorTest`'s.
  */

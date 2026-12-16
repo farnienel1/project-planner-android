@@ -1,5 +1,5 @@
 {
- "rulebook": "1.124.0",
+ "rulebook": "1.125.0",
  "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments).",
  "refs": {
   "managers": [

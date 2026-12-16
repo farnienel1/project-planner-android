@@ -25,7 +25,7 @@ import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * The task writes on screen (parity A42): New / Edit task, the complete step and the task page's buttons. Words are the
- * rulebook's 1.124.0 `TASK_COPY` (form, complete), `TASK_ACTION_LABELS` and `taskCompleteStep`'s hint.
+ * rulebook's 1.125.0 `TASK_COPY` (form, complete), `TASK_ACTION_LABELS` and `taskCompleteStep`'s hint.
  */
 @RunWith(AndroidJUnit4::class)
 class TaskEditContentTest {

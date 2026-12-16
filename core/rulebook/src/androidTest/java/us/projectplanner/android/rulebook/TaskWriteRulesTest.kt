@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
  * The task write wrappers (TaskWriteRules.kt, parity A42) answer from the real packed rulebook: RULEBOOK §23 / §34
  * (`taskFields`, `taskWriteFields`, `taskStatusChangeFields`, `taskActions`, `taskEditStatus`, `taskChecklistAfterEdit`,
  * `taskToggleChecklistItem`, `taskCompleteStep`, `taskFormErrors`, `taskAssigneeCandidates`, `TASK_COPY`). Each
- * expected value is what the packed `canonical-business.js` 1.124.0 answered under node.
+ * expected value is what the packed `canonical-business.js` 1.125.0 answered under node.
  */
 @RunWith(AndroidJUnit4::class)
 class TaskWriteRulesTest {
