@@ -132,7 +132,8 @@ internal fun TaskFilterSortBar(ui: TaskFilterUi, tag: String, onShowFilters: () 
 @Composable
 internal fun TaskFilterSheetHost(ui: TaskFilterUi, onFilters: (TaskFilterSet) -> Unit, onDone: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDone, sheetState = state, modifier = Modifier.testTag("taskFilter")) {
+    // iOS's form sheet sits on the grey grouped background, so the white choice cards stand apart from it.
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = state, containerColor = PPInk.Page, modifier = Modifier.testTag("taskFilter")) {
         TaskFilterSheetContent(ui, onFilters, onDone)
     }
 }

@@ -1,6 +1,12 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.settings.ThemeChoice
+import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -88,5 +94,30 @@ class TaskFiltersContentTest {
         rule.onNodeWithTag("taskFilter.smallWorks").assertDoesNotExist()
         rule.onNodeWithTag("taskFilter.creator").assertIsDisplayed()
         rule.onNodeWithTag("taskFilter.clearAll").assertDoesNotExist()
+    }
+
+    /**
+     * In light mode the Filters sheet is the grey grouped background (iOS's form sheet), so its white choice cards stand
+     * apart from it: a white card on a white sheet would show no edge.
+     */
+    @Test fun theFilterFieldsStandApartFromTheSheetInLightMode() {
+        PPAppearance.choice = ThemeChoice.Light
+        try {
+            rule.setContent { ProjectPlannerTheme { TaskFilterSheetHost(filter(TaskFilterSet(), 0), onFilters = {}, onDone = {}) } }
+            rule.waitForIdle()
+            val sheet = rule.onNodeWithTag("taskFilter").fetchSemanticsNode().boundsInRoot
+            val card = rule.onNodeWithTag("taskFilter.project").fetchSemanticsNode().boundsInRoot
+            val image = rule.onNodeWithTag("taskFilter").captureToImage().toPixelMap()
+            val y = (card.center.y - sheet.top).toInt()
+            val inside = image[(card.left - sheet.left + 6 * rule.density.density).toInt(), y]
+            val beside = image[(card.left - sheet.left - 6 * rule.density.density).toInt(), y]
+            fun near(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color) =
+                maxOf(kotlin.math.abs(a.red - b.red), kotlin.math.abs(a.green - b.green), kotlin.math.abs(a.blue - b.blue)) <= 3f / 255f
+            org.junit.Assert.assertTrue("the card is $inside, not the card colour ${PPInk.Card}", near(inside, PPInk.Card))
+            org.junit.Assert.assertTrue("the sheet is $beside, not the page colour ${PPInk.Page}", near(beside, PPInk.Page))
+            org.junit.Assert.assertTrue("the card and the sheet are the same colour $inside", !near(inside, beside))
+        } finally {
+            PPAppearance.choice = ThemeChoice.DEFAULT
+        }
     }
 }
