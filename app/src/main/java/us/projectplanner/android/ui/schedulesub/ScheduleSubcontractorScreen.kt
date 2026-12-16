@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
@@ -335,6 +336,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                     Modifier.weight(1f).semantics { contentDescription = weekday.name },
                     textAlign = TextAlign.Center,
                     fontSize = 13.sp,
+                    lineHeight = 1.2.em,
                     fontWeight = FontWeight.SemiBold,
                     color = PPInk.Ink2,
                     maxLines = 1,
@@ -362,9 +364,10 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     // One line in its circle, shrinking (to half at most) at large text rather than cut.
+                                    // The line height follows the shrunk size (a fixed one would be taller than the cell).
                                     Text(
                                         day.number,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 1.2.em),
                                         fontWeight = if (selected) FontWeight.Bold else if (today) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) Color.White else if (today) PPInk.Blue else PPInk.Ink,
                                         maxLines = 1,
@@ -419,6 +422,7 @@ private fun SelectedDatesSection(r: ScheduleSubcontractorUi.Ready, actions: Sche
                             // One line, shrinking (to half at most) at large text on a small phone rather than cut.
                             Text(
                                 slotName(slot),
+                                style = MaterialTheme.typography.labelLarge.copy(lineHeight = 1.2.em),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f),
