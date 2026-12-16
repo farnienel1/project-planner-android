@@ -29,6 +29,13 @@ object GridEditRouting {
     }
 
     /**
+     * "Book people" is on only when `canWriteBooking` answered yes for a labour booking on the job ([answer]). No answer
+     * (the rules could not run, or no viewer yet) keeps it off for everyone, admins included (RULEBOOK §37, 1.125.0
+     * P198).
+     */
+    fun mayBookPeople(answer: Boolean?): Boolean = answer == true
+
+    /**
      * [bookings] are the tile's booking keys in order; [editable] the keys `canWriteBooking` allows (iOS
      * `ScheduleGridTapGate`: `.edit` or `.none`). Several bookings always open the chooser, as iOS, and each pick is gated
      * again.

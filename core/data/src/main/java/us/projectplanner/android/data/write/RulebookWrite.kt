@@ -101,7 +101,11 @@ object CreateDocumentFields {
         CreateDocumentBuilder.SUBCONTRACTOR_BOOKING to "subcontractorBookings",
         CreateDocumentBuilder.HOLIDAY_REQUEST to "holidayBookings",
         CreateDocumentBuilder.MANAGER_SITE_BOOKING to "managerSiteBookings",
+        CreateDocumentBuilder.NOTIFICATION to "notifications",
     )
+
+    /** Builders whose `set` carries no `id` field (the document id is the path's last part alone). */
+    private val NO_ID_FIELD: Set<String> = setOf(CreateDocumentBuilder.NOTIFICATION)
 
     /**
      * What is wrong with [doc] for [path] before anything is converted: [CreateFields.NotAllowed] (wrong collection for
@@ -112,7 +116,8 @@ object CreateDocumentFields {
     fun problem(doc: CreateDocument, path: String): CreateFields? {
         if (BUILDER_COLLECTIONS[doc.builder] != CreateGuard.organizationCollection(path)) return CreateFields.NotAllowed
         val id = (doc.set["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        if (id != doc.documentId || path.trim().trimEnd('/').substringAfterLast('/') != doc.documentId) return CreateFields.NotAllowed
+        val idMatches = if (doc.builder in NO_ID_FIELD) "id" !in doc.set else id == doc.documentId
+        if (!idMatches || path.trim().trimEnd('/').substringAfterLast('/') != doc.documentId) return CreateFields.NotAllowed
         if ((doc.set.keys + doc.timestampFields + doc.serverTimeFields).any { '.' in it }) return CreateFields.NotAllowed
         if (doc.serverTimeFields.any { it in doc.set || it in doc.timestampFields }) return CreateFields.NotAllowed
         if (doc.timestampFields.any { epochMs(doc.set[it]) == null }) return CreateFields.NoAnswer
