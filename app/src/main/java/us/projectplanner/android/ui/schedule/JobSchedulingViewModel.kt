@@ -131,8 +131,8 @@ sealed interface JobSchedulingUi {
         val pendingLabel: String? = null,
         /**
          * "Book people" opens Schedule booking (iOS `schedulingDualActions`): `canWriteBooking` for a labour booking on
-         * this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or no viewer yet: false (iOS's admin fallback
-         * without an answer is Swift-only).
+         * this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or no viewer yet: false, for everyone, admins
+         * included (RULEBOOK §37, 1.125.0 P198; iOS's admin fallback without an answer is Swift-only and differs).
          */
         val mayBookPeople: Boolean = false,
     ) : JobSchedulingUi
@@ -271,10 +271,10 @@ class JobSchedulingViewModel @Inject constructor(
                 days = days,
                 // The mark's words are the rulebook's; with no answer no mark is shown.
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
-                mayBookPeople = state.viewer?.let { viewer ->
+                mayBookPeople = GridEditRouting.mayBookPeople(state.viewer?.let { viewer ->
                     val booking = JsonObject(mapOf("collection" to JsonPrimitive(BookingCollection.LABOUR), "projectId" to JsonPrimitive(jobId)))
                     engine.canWriteBooking(viewer, booking, state.job, state.managers)
-                } == true,
+                }),
             )
         }
     }

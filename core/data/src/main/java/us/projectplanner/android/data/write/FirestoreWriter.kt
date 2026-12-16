@@ -233,6 +233,9 @@ class FirestoreWriter(
     private val createGuard: CreateGuard = CreateGuard.App,
     private val serverAnswerMillis: Long = SERVER_ANSWER_LIMIT_MILLIS,
 ) {
+    /** [WriteSink.timestamp]: the SDK Timestamp of [epochMs], for a caller's [tokens]. */
+    fun timestamp(epochMs: Long): Any = sink.timestamp(epochMs)
+
     /**
      * Updates the existing document at [path] with [write]. An update never creates a document: Firestore refuses it
      * when the document is gone, and that refusal is read by the rulebook.
