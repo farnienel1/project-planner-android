@@ -360,8 +360,10 @@ class JobEditor(
         // iOS: a blank description is stored as ''; any other is stored as typed.
         next["description"] = JsonPrimitive(input.description.takeUnless { it.isBlank() }.orEmpty())
         next["usesMapPinForLocation"] = JsonPrimitive(input.usesPin)
-        next["latitude"] = if (input.usesPin) input.latitude?.let(::JsonPrimitive) ?: JsonNull else JsonNull
-        next["longitude"] = if (input.usesPin) input.longitude?.let(::JsonPrimitive) ?: JsonNull else JsonNull
+        // iOS `orDelete(job.latitude)` and web `buildProjectFirestorePayload` keep a stored point when the job is placed by
+        // its address; only the Address / Map pin switch clears it (iOS `applyMutualExclusion`).
+        next["latitude"] = input.latitude?.let(::JsonPrimitive) ?: JsonNull
+        next["longitude"] = input.longitude?.let(::JsonPrimitive) ?: JsonNull
 
         val before = opened?.let { openedPayload(it) }
         if (creating) {
