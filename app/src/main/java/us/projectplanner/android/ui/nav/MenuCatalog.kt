@@ -82,6 +82,8 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** Edit user (parity A56): arg `id` (users document id), opened from the profile summary's Edit profile. */
+    const val EDIT_USER = "editUser"
     /** Pay (ui/pay): My Timesheets. */
     const val MY_TIMESHEETS = "myTimesheets"
     /** One timesheet, read only: args `doc` (a rulebook id), `person`, `start`, `end`. */

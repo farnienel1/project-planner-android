@@ -1,0 +1,774 @@
+package us.projectplanner.android.ui.people
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.ToggleOn
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.leave.LeavePalette
+import us.projectplanner.android.ui.profile.SensitiveEditor
+import us.projectplanner.android.ui.session.SessionDataViewModel
+
+// Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
+// `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
+// the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, the trade
+// picker, the allowance figures, password and invitation emails, Change Super Admin, Give app access, Delete user.
+
+@Composable
+fun EditUserScreen(session: Session, shared: SessionDataViewModel, viewModel: EditUserViewModel, id: String, onBack: () -> Unit) {
+    LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val closed by viewModel.closed.collectAsStateWithLifecycle()
+    LaunchedEffect(closed) { if (closed) onBack() }
+    EditUserContent(ui, viewModel.actions ?: NoEditUserActions, onBack)
+}
+
+/** One state of Edit user, with no live data (tests). [ui] null: the person is no longer in the roster. */
+@Composable
+internal fun EditUserContent(ui: PageState<EditUserUi>?, actions: EditUserActions, onCancel: () -> Unit) {
+    val tag = "editUser"
+    val ready = (ui as? PageState.Ready)?.value
+    PPPage(
+        plainBar = true,
+        inlineTitle = true,
+        title = stringResource(if (ready?.operative == true) R.string.edit_operative_title else R.string.edit_user_title),
+        tag = tag,
+        onBack = null,
+        actions = {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
+                Text(stringResource(R.string.edit_user_cancel), color = Color.White)
+            }
+            if (ready?.loaded?.canEdit == true) {
+                TextButton(onClick = actions::save, enabled = ready.canSave, modifier = Modifier.testTag("$tag.save")) {
+                    Text(stringResource(R.string.edit_user_save), color = if (ready.canSave) Color.White else Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+    ) {
+        if (ui == null) {
+            item {
+                Text(stringResource(R.string.person_not_found), style = MaterialTheme.typography.titleMedium, color = PPInk.Ink, modifier = Modifier.padding(24.dp).testTag("$tag.notFound"))
+            }
+            return@PPPage
+        }
+        stateItems(ui, tag) { value -> editUserItems(value, actions, tag) }
+    }
+    ready?.let { EditUserDialogs(it, actions, tag) }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: EditUserUi, actions: EditUserActions, tag: String) {
+    val loaded = ui.loaded
+    if (!ui.online) item {
+        // RULEBOOK §2: every Manage Users change is online only (iOS `OfflinePolicy.onlineOnlyMessage`).
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).testTag("offlinePolicy.onlineOnlyMessage"), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.WifiOff, null, tint = PPInk.Ink2, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(loaded.onlineOnlyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        }
+    }
+    if (loaded.outOfSyncMessage != null && loaded.repairLevel != null) item {
+        // RULEBOOK §11 `accountTypeSyncState`: Save finishes the partly saved user type.
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(PPInk.AmberTint).padding(12.dp).testTag("$tag.accountTypeOutOfSync"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Warning, null, tint = PPInk.AmberText, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(loaded.outOfSyncMessage, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
+        }
+    }
+    item { HeaderCard(ui, tag) }
+    item { SectionTitle(stringResource(R.string.edit_user_details)) }
+    item { DetailsCard(ui, tag) }
+    if (loaded.canEdit) {
+        item {
+            SectionTitle(stringResource(when {
+                loaded.superAdmin -> R.string.edit_user_setup_super_admin
+                loaded.level == TypeSheet.OPERATIVE -> R.string.edit_user_setup_operative
+                loaded.level == TypeSheet.ADMIN -> R.string.edit_user_setup_admin
+                else -> R.string.edit_user_setup_manager
+            }))
+        }
+        item { SetupCard(ui, actions, tag) }
+        item { SectionTitle(loaded.allowance.title) }
+        item {
+            Card {
+                ToggleRow(Icons.Rounded.EventAvailable, PPInk.Blue, PPInk.BlueTint, loaded.allowance.title, loaded.allowance.description, ui.allowanceOn, enabled = true, tag = "$tag.annualLeaveAllowance", onChange = actions::setAllowance)
+                Text(loaded.allowance.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
+            }
+        }
+    }
+    // RULEBOOK §8, §11: a ghost has no timesheets and no tax ids.
+    if (!loaded.ghost && (loaded.canEdit || loaded.sensitive is SensitiveFields.Shown)) {
+        item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
+        item { TaxIdsCard(ui, actions, tag) }
+    }
+    if (loaded.viewerIsAdmin && loaded.canEdit && !loaded.superAdmin) {
+        item { SectionTitle(stringResource(R.string.edit_user_account_status)) }
+        item {
+            Card {
+                ToggleRow(Icons.Rounded.ToggleOn, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_active), stringResource(R.string.edit_user_active_subtitle), ui.active, enabled = true, tag = "$tag.active", onChange = actions::setActive)
+            }
+        }
+    }
+    // RULEBOOK §11: a ghost has no login, so no permissions to show.
+    if (!loaded.ghost) permissionItems(ui, actions, tag)
+    ui.blockingMessage?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.saveBlockingMessage")) }
+    }
+    val changeType = loaded.viewerIsAdmin && loaded.canEdit && !loaded.ghost && !loaded.superAdmin
+    val activeAction = loaded.canEdit && !loaded.superAdmin
+    if (changeType || activeAction) {
+        item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
+        if (changeType) item {
+            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
+        }
+        if (activeAction) item {
+            ActionButton(
+                Icons.Rounded.PauseCircle, PPInk.AmberText, PPInk.AmberTint,
+                stringResource(if (loaded.active) R.string.edit_user_deactivate else R.string.edit_user_reactivate),
+                stringResource(R.string.edit_user_deactivate_subtitle),
+                enabled = ui.online && !ui.saving, chevron = false, tag = "$tag.activeAction", titleColour = PPInk.AmberText,
+                onClick = { if (loaded.active) actions.askDeactivate() else actions.setActiveNow(true) },
+            )
+        }
+    }
+    ui.note?.let { note ->
+        item { Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp).testTag("$tag.note")) }
+    }
+    if (loaded.canEdit && (ui.hasChanges || ui.blockingMessage != null)) item {
+        // iOS `editUserSaveFooter`: the Save button at the foot of the form (the bar's Save stays).
+        Box(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+                .background(PPInk.Blue).alpha(if (ui.canSave) 1f else 0.55f)
+                .clickable(enabled = ui.canSave, role = Role.Button, onClick = actions::save).padding(vertical = 13.dp).testTag("$tag.saveFooter"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(if (ui.saving) R.string.edit_user_saving else R.string.edit_user_save), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+    }
+    item { Spacer(Modifier.heightIn(min = 32.dp)) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeaderCard(ui: EditUserUi, tag: String) {
+    val loaded = ui.loaded
+    val person = loaded.summary.person
+    Card {
+        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(84.dp).alpha(if (loaded.active) 1f else 0.45f).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF7F77DD), Color(0xFF534AB7)))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(initialsOf(person), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            }
+            Text(nameOf(person), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.name"))
+            val verified = person["passwordSet"]?.toString() == "true"
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("$tag.chips")) {
+                if (loaded.summary.levelLabel.isNotEmpty()) Chip(loaded.summary.levelLabel, PPInk.VioletText, PPInk.VioletTint)
+                Chip(stringResource(if (verified) R.string.edit_user_verified else R.string.edit_user_pending), if (verified) PPInk.GreenText else PPInk.AmberText, if (verified) PPInk.GreenTint else PPInk.AmberTint)
+                Chip(stringResource(if (loaded.active) R.string.edit_user_active else R.string.edit_user_inactive), PPInk.BlueText, PPInk.BlueTint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, fg: Color, bg: Color) {
+    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 10.dp, vertical = 4.dp))
+}
+
+@Composable
+private fun DetailsCard(ui: EditUserUi, tag: String) {
+    val loaded = ui.loaded
+    val person = loaded.summary.person
+    Card {
+        StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(person), "$tag.detail.name")
+        if (!loaded.canWriteName && loaded.canEdit) {
+            // RULEBOOK §11 `canWriteMemberName`: the name is locked for writers the rules refuse.
+            Text(loaded.nameRefusedMessage, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp).testTag("$tag.nameRefused"))
+        }
+        if (!loaded.ghost) {
+            RowDivider(start = 60.dp)
+            StaticRow(Icons.Rounded.Email, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_email), person.textOrDash("email"), "$tag.detail.email")
+            RowDivider(start = 60.dp)
+            StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), person.textOrDash("mobileNumber"), "$tag.detail.mobile")
+        } else {
+            RowDivider(start = 60.dp)
+            StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
+        }
+        RowDivider(start = 60.dp)
+        val lastActive = (person["lastSeenAtMs"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+            ?.let { PersonViewModel.lastActive(it.toLong(), ui.zone) } ?: "—"
+        StaticRow(Icons.Rounded.CalendarMonth, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_last_active), lastActive, "$tag.detail.lastActive")
+        val pay = loaded.summary.pay
+        if (!loaded.ghost && pay is ProfilePay.Shown) {
+            RowDivider(start = 60.dp)
+            val employment = stringResource(if (pay.employmentType == "paye") R.string.person_employment_paye else R.string.person_employment_self_employed)
+            StaticRow(Icons.Rounded.Work, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.edit_user_employment_type), employment, "$tag.detail.employment")
+        }
+    }
+}
+
+@Composable
+private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
+    val loaded = ui.loaded
+    var picking by remember { mutableStateOf(false) }
+    Card {
+        // The Super Admin needs no line manager and never sets their own (RULEBOOK §8, §16).
+        if (!loaded.superAdmin) {
+            ChevronRow(
+                Icons.Rounded.PersonAdd, PPInk.Violet, PPInk.VioletTint,
+                stringResource(R.string.edit_user_line_managers_row), ui.lineManagerLabel ?: stringResource(R.string.engine_failed),
+                enabled = loaded.canChangeLineManager, tag = "$tag.lineManagers",
+            ) { picking = true }
+            if (!loaded.canChangeLineManager) {
+                Text(loaded.lineManagerLockedMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp).testTag("$tag.lineManagerLocked"))
+            }
+            RowDivider(start = 60.dp)
+        }
+        val pay = loaded.summary.pay
+        if (pay is ProfilePay.Shown) {
+            val rate = pay.rate?.let {
+                if (pay.basis == "hourly") stringResource(R.string.person_rate_per_hour, it) else stringResource(R.string.person_rate_per_day, it)
+            } ?: "—"
+            StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
+            RowDivider(start = 60.dp)
+        }
+        // The trade picker's list and its "complete" check are Swift only (web proposal P227): the stored trade is shown.
+        StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), tradeOf(loaded.summary.person) ?: "—", "$tag.trade")
+    }
+    if (picking) {
+        LineManagersSheet(
+            candidates = loaded.candidates,
+            selected = ui.selectedLineManagers,
+            none = ui.noLineManager,
+            options = loaded.lineManagerOptions,
+            onDone = { ids, none -> picking = false; actions.setLineManagers(ids, none) },
+        )
+    }
+}
+
+@Composable
+private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
+    Card {
+        when (val sensitive = ui.loaded.sensitive) {
+            is SensitiveFields.HeldByAdmin -> {
+                HeldRow(Icons.Rounded.Description, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_vat), sensitive.copy, "$tag.vatNumber")
+                RowDivider(start = 60.dp)
+                HeldRow(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_utr), sensitive.copy, "$tag.utrNumber")
+            }
+            is SensitiveFields.Shown -> {
+                val enabled = ui.loaded.canEdit
+                fun limit(text: String) = text.take(sensitive.maxLength)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
+                    IconChip(Icons.Rounded.Description, PPInk.Violet, PPInk.VioletTint)
+                    SensitiveEditor(
+                        label = stringResource(R.string.edit_user_vat), placeholder = stringResource(R.string.edit_user_vat_placeholder),
+                        saved = sensitive.vat, masked = sensitive.vatMasked, draft = ui.draft.vat, enabled = enabled, tag = "$tag.vatNumber",
+                        onType = { actions.setVat(ui.draft.vat.copy(typed = limit(it), removed = if (it.isNotEmpty()) false else ui.draft.vat.removed)) },
+                        onRemoved = { actions.setVat(ui.draft.vat.copy(typed = "", removed = it)) },
+                    )
+                }
+                RowDivider(start = 60.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
+                    IconChip(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint)
+                    SensitiveEditor(
+                        label = stringResource(R.string.edit_user_utr), placeholder = stringResource(R.string.edit_user_utr_placeholder),
+                        saved = sensitive.utr, masked = sensitive.utrMasked, draft = ui.draft.utr, enabled = enabled, tag = "$tag.utrNumber",
+                        onType = { actions.setUtr(ui.draft.utr.copy(typed = limit(it), removed = if (it.isNotEmpty()) false else ui.draft.utr.removed)) },
+                        onRemoved = { actions.setUtr(ui.draft.utr.copy(typed = "", removed = it)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.permissionItems(ui: EditUserUi, actions: EditUserActions, tag: String) {
+    val loaded = ui.loaded
+    val rows = ui.rows.filter { it.visible }
+    when {
+        loaded.superAdmin -> {
+            item { SectionTitle(stringResource(R.string.edit_user_permissions)) }
+            item {
+                Card {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                        IconChip(Icons.Rounded.Lock, PeopleColors.Orange, PeopleColors.Orange.copy(alpha = 0.12f))
+                        Spacer(Modifier.width(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.edit_user_super_admin), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PeopleColors.Orange)
+                            Text(stringResource(R.string.edit_user_super_admin_note), fontSize = 11.sp, color = PPInk.Ink2)
+                        }
+                    }
+                    PermissionRows(rows, loaded, actions, tag)
+                }
+            }
+        }
+        !loaded.canEdit -> item {
+            Text(stringResource(R.string.edit_user_no_permission), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp).testTag("$tag.noPermission"))
+        }
+        else -> {
+            item { SectionTitle(stringResource(R.string.edit_user_permissions)) }
+            if (!loaded.viewerIsAdmin) item {
+                Text(stringResource(R.string.edit_user_operative_only_note), fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 22.dp, end = 18.dp, bottom = 4.dp))
+            }
+            item { Card { PermissionRows(rows, loaded, actions, tag) } }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: EditUserState.Ready, actions: EditUserActions, tag: String) {
+    var lockedAlert by remember { mutableStateOf(false) }
+    rows.forEachIndexed { index, row ->
+        if (index > 0) RowDivider(start = 60.dp)
+        val icon = permissionIcon(row.field)
+        val editable = row.editable && loaded.canEdit
+        ToggleRow(
+            icon.first, icon.second, icon.third, row.label, row.help, row.value, enabled = editable, tag = "$tag.permission.${row.field}",
+            onLockedTap = if (!editable && row.note == null && loaded.level == TypeSheet.ADMIN) ({ lockedAlert = true }) else null,
+        ) { actions.setToggle(row.field, it) }
+        row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) }
+    }
+    if (lockedAlert) {
+        // iOS: a greyed-out admin toggle explains itself (`ADMIN_LOCKED_PERMISSION_MESSAGE`).
+        AlertDialog(
+            onDismissRequest = { lockedAlert = false },
+            title = { Text(stringResource(R.string.edit_user_admin_access)) },
+            text = { Text(loaded.adminLockedMessage, modifier = Modifier.testTag("$tag.adminLocked")) },
+            confirmButton = { TextButton(onClick = { lockedAlert = false }) { Text(stringResource(R.string.edit_user_ok)) } },
+        )
+    }
+}
+
+/** iOS `EditUserView.permissionIcon`: each toggle's symbol and chip colours. */
+private fun permissionIcon(field: String): Triple<ImageVector, Color, Color> = when (field) {
+    "operatives" -> Triple(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint)
+    "weeklyReports", "dailyOverview", "subContractors", "siteAudit" -> Triple(Icons.Rounded.Description, PPInk.Green, PPInk.GreenTint)
+    "qualifications" -> Triple(Icons.Rounded.CheckCircle, LeavePalette.Leave, LeavePalette.LeaveTint)
+    "wholesalersOrderHistory", "materials" -> Triple(Icons.Rounded.Work, PPInk.Amber, PPInk.AmberTint)
+    "annualLeaveSelfBook" -> Triple(Icons.Rounded.EventAvailable, PPInk.Blue, PPInk.BlueTint)
+    else -> Triple(Icons.Rounded.ToggleOn, PPInk.Blue, PPInk.BlueTint)
+}
+
+@Composable
+private fun EditUserDialogs(ui: EditUserUi, actions: EditUserActions, tag: String) {
+    if (ui.confirmDeactivate) {
+        AlertDialog(
+            onDismissRequest = actions::cancelDeactivate,
+            title = { Text(stringResource(R.string.edit_user_deactivate_title)) },
+            text = { Text(stringResource(R.string.edit_user_deactivate_message, nameOf(ui.loaded.summary.person))) },
+            confirmButton = {
+                TextButton(onClick = { actions.setActiveNow(false) }, modifier = Modifier.testTag("$tag.deactivateConfirm")) {
+                    Text(stringResource(R.string.edit_user_deactivate_confirm), color = PPInk.RedText)
+                }
+            },
+            dismissButton = { TextButton(onClick = actions::cancelDeactivate) { Text(stringResource(R.string.edit_user_cancel)) } },
+        )
+    }
+    ui.typeSheet?.let { ChangeUserTypeSheet(it, nameOf(ui.loaded.summary.person), actions) }
+}
+
+/** iOS `changeUserTypeSheet`: the intro, the three types, the rulebook's rows for the chosen type, Apply. */
+@Composable
+internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUserActions) {
+    val tag = "changeUserType"
+    Dialog(onDismissRequest = actions::closeTypeSheet, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(PPInk.Page)) {
+            PPPage(
+                plainBar = true, inlineTitle = true, title = stringResource(R.string.change_type_title), tag = tag, onBack = null,
+                actions = {
+                    TextButton(onClick = actions::closeTypeSheet, modifier = Modifier.testTag("$tag.close")) { Text(stringResource(R.string.change_type_close), color = Color.White) }
+                },
+            ) {
+                item { Text(stringResource(R.string.change_type_intro), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp)) }
+                item { KindPicker(sheet.kind, actions::chooseKind, tag) }
+                item {
+                    Text(
+                        stringResource(when (sheet.kind) {
+                            TypeSheet.ADMIN -> R.string.change_type_admin_access
+                            TypeSheet.MANAGER -> R.string.change_type_manager_access
+                            else -> R.string.change_type_operative_access
+                        }),
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
+                    )
+                }
+                val rows = sheet.rows
+                if (rows == null) {
+                    item { Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(20.dp).testTag("$tag.rulesUnavailable")) }
+                } else item {
+                    Card {
+                        rows.forEachIndexed { index, row ->
+                            if (index > 0) RowDivider(start = 60.dp)
+                            val icon = permissionIcon(row.field)
+                            ToggleRow(icon.first, icon.second, icon.third, row.label, row.help, sheet.value(row), enabled = !sheet.busy, tag = "$tag.row.${row.field}") { actions.setTypeToggle(row.field, it) }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        stringResource(when (sheet.kind) {
+                            TypeSheet.ADMIN -> R.string.change_type_admin_note
+                            TypeSheet.OPERATIVE -> R.string.change_type_operative_note
+                            else -> R.string.change_type_leave_note
+                        }),
+                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    )
+                }
+                sheet.message?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp).testTag("$tag.message")) } }
+                item {
+                    val enabled = !sheet.busy && !sheet.isNoOp && sheet.rows != null
+                    Box(
+                        Modifier.padding(20.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.Blue)
+                            .alpha(if (enabled) 1f else 0.55f).clickable(enabled = enabled, role = Role.Button) { actions.applyType() }
+                            .padding(vertical = 12.dp).testTag("$tag.apply"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(stringResource(if (sheet.busy) R.string.edit_user_saving else R.string.change_type_apply), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
+                }
+            }
+            if (sheet.confirmPromote) {
+                AlertDialog(
+                    onDismissRequest = actions::cancelPromote,
+                    title = { Text(stringResource(R.string.change_type_promote_title)) },
+                    text = { Text(stringResource(R.string.change_type_promote_message, name)) },
+                    confirmButton = { TextButton(onClick = { actions.applyType(confirmed = true) }, modifier = Modifier.testTag("$tag.promoteYes")) { Text(stringResource(R.string.change_type_promote_yes)) } },
+                    dismissButton = { TextButton(onClick = actions::cancelPromote) { Text(stringResource(R.string.change_type_cancel)) } },
+                )
+            }
+        }
+    }
+}
+
+/** iOS segmented "Account type" picker: Operative, Manager, Administrator. */
+@Composable
+private fun KindPicker(selected: String, onSelect: (String) -> Unit, tag: String) {
+    Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(PPInk.SlateTint).padding(2.dp).testTag("$tag.accountType")) {
+        TypeSheet.KINDS.forEach { kind ->
+            val on = kind == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(7.dp)).background(if (on) PPInk.Card else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(kind) }.padding(vertical = 8.dp).testTag("$tag.kind.$kind"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(when (kind) { TypeSheet.ADMIN -> R.string.change_type_admin; TypeSheet.MANAGER -> R.string.change_type_manager; else -> R.string.change_type_operative }),
+                    fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = PPInk.Ink,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * iOS `LineManagersMultiSelectSheet`: the pink note, "No line manager" when the rulebook allows it
+ * (`lineManagerOptions`), the candidates (`lineManagerCandidates`), Clear all, and Done, which asks for a choice while
+ * the rulebook says one is required.
+ */
+@Composable
+internal fun LineManagersSheet(
+    candidates: List<us.projectplanner.android.rulebook.LineManagerCandidate>,
+    selected: List<String>,
+    none: Boolean,
+    options: us.projectplanner.android.rulebook.LineManagerOptions,
+    onDone: (List<String>, Boolean) -> Unit,
+) {
+    val tag = "lineManagersMultiSelect"
+    var ids by remember { mutableStateOf(selected) }
+    var noManager by remember { mutableStateOf(none) }
+    var alert by remember { mutableStateOf(false) }
+    val valid = noManager || ids.isNotEmpty() || !options.required
+    Dialog(onDismissRequest = { if (valid) onDone(ids, noManager) else alert = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(PPInk.Page)) {
+            PPPage(
+                plainBar = true, inlineTitle = true, title = stringResource(R.string.line_managers_title), tag = tag, onBack = null,
+                actions = {
+                    TextButton(onClick = { if (valid) onDone(ids, noManager) else alert = true }, modifier = Modifier.testTag("$tag.done")) {
+                        Text(stringResource(R.string.line_managers_done), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            ) {
+                item {
+                    Text(
+                        stringResource(R.string.line_managers_info), style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink2,
+                        modifier = Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.LeaveTint).padding(14.dp),
+                    )
+                }
+                if (options.allowsNoLineManager) item {
+                    PickCard(selected = noManager, tag = "$tag.noLineManager", onClick = { noManager = true; ids = emptyList(); onDone(emptyList(), true) }) {
+                        Column(Modifier.weight(1f)) {
+                            Text(options.noLineManagerLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
+                            Text(options.noLineManagerHelp, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
+                        }
+                    }
+                }
+                item { Text(stringResource(R.string.line_managers_title), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)) }
+                if (candidates.isEmpty()) item {
+                    Text(stringResource(R.string.line_managers_none_available), style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("$tag.empty"))
+                }
+                candidates.forEach { candidate ->
+                    item(key = candidate.id) {
+                        val on = candidate.id in ids
+                        PickCard(selected = on, tag = "$tag.row.${candidate.id}", onClick = {
+                            noManager = false
+                            ids = if (on) ids - candidate.id else ids + candidate.id
+                        }) {
+                            Box(Modifier.size(38.dp).clip(CircleShape).background(LeavePalette.LeaveTint), contentAlignment = Alignment.Center) {
+                                Text(initialsOfName(candidate.name), fontSize = 12.sp, fontWeight = FontWeight.Black, color = LeavePalette.LeaveText)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(candidate.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        stringResource(R.string.line_managers_clear_all), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText,
+                        modifier = Modifier.padding(16.dp).clickable(role = Role.Button) { ids = emptyList(); noManager = false; if (options.required) alert = true }.padding(4.dp).testTag("$tag.clearAll"),
+                    )
+                }
+            }
+            if (alert) {
+                AlertDialog(
+                    onDismissRequest = { alert = false },
+                    title = { Text(stringResource(R.string.line_managers_required_title)) },
+                    text = { Text(stringResource(if (options.allowsNoLineManager) R.string.line_managers_required_either else R.string.line_managers_required_select)) },
+                    confirmButton = { TextButton(onClick = { alert = false }, modifier = Modifier.testTag("$tag.ok")) { Text(stringResource(R.string.edit_user_ok)) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickCard(selected: Boolean, tag: String, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
+            .border(1.dp, if (selected) LeavePalette.Leave else LeavePalette.Line, shape)
+            .clickable(role = Role.Checkbox, onClick = onClick).padding(12.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        content()
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+            tint = if (selected) LeavePalette.Leave else LeavePalette.Ink3, modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+/** iOS `initials(for:)` over a display name: the first letters of the first two words, "?" when none. */
+internal fun initialsOfName(name: String): String =
+    name.split(' ').filter { it.isNotBlank() }.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifEmpty { "?" }
+
+private fun kotlinx.serialization.json.JsonObject.textOrDash(key: String): String =
+    (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifEmpty { null } ?: "—"
+
+// MARK: iOS ManageUser chrome (ManageUserProfileChrome.swift): cards radius 18 with a 0.5 pt border, 34 pt icon chips.
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, color = PPInk.Ink2,
+        modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
+}
+
+@Composable
+private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun StaticRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(icon, tint, background)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(label, fontSize = 11.sp, color = PPInk.Ink2)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        }
+    }
+}
+
+@Composable
+private fun HeldRow(icon: ImageVector, tint: Color, background: Color, label: String, copy: String, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(icon, tint, background)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(label, fontSize = 11.sp, color = PPInk.Ink2)
+            Text(copy, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("sensitiveField.$tag.heldByAdmin"))
+        }
+    }
+}
+
+@Composable
+private fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconChip(icon, tint, background)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, fontSize = 11.sp, color = PPInk.Ink2)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (enabled) PPInk.Ink else PPInk.Ink2)
+        }
+        if (enabled) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+    }
+}
+
+/** iOS `ManageUserPermissionToggleRow`: chip, title, subtitle and a switch; the whole row is the target. */
+@Composable
+private fun ToggleRow(
+    icon: ImageVector,
+    tint: Color,
+    background: Color,
+    title: String,
+    subtitle: String,
+    on: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onLockedTap: (() -> Unit)? = null,
+    onChange: (Boolean) -> Unit,
+) {
+    val base = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+    val target = when {
+        enabled -> base.toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+        onLockedTap != null -> base.clickable(role = Role.Switch, onClick = onLockedTap)
+        else -> base
+    }
+    Row(target.padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(icon, tint, background)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 11.sp, color = PPInk.Ink2)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/** iOS `ManageUserAccountActionButton`: a card-like button with a chip, title and subtitle. */
+@Composable
+private fun ActionButton(
+    icon: ImageVector,
+    tint: Color,
+    background: Color,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    chevron: Boolean,
+    tag: String,
+    titleColour: Color = PPInk.Ink,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(PPInk.Card)
+            .border(0.5.dp, PPInk.Line, shape).alpha(if (enabled) 1f else 0.55f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconChip(icon, tint, background)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = titleColour)
+            Text(subtitle, fontSize = 11.sp, color = PPInk.Ink2)
+        }
+        if (chevron) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+    }
+}

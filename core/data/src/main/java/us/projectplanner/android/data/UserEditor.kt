@@ -1,0 +1,401 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.AccountTypeChange
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SensitiveProfileWrite
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.accountTypeChangeWrites
+import us.projectplanner.android.rulebook.changeRemovesJobManager
+import us.projectplanner.android.rulebook.jobManagerRemovalWrites
+import us.projectplanner.android.rulebook.lineManagerChangeBlock
+import us.projectplanner.android.rulebook.lineManagerChanged
+import us.projectplanner.android.rulebook.lineManagerRequiredError
+import us.projectplanner.android.rulebook.memberLineManagerPath
+import us.projectplanner.android.rulebook.memberLineManagerWriteFields
+import us.projectplanner.android.rulebook.orgLineManagerEditTarget
+import us.projectplanner.android.rulebook.permissionsWriteMap
+import us.projectplanner.android.rulebook.personAccessChange
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.userActiveWrites
+import us.projectplanner.android.rulebook.userProfileWriteFields
+
+/** What an Edit user save or a Change user type came to. The screen words each one; none is a guess. */
+sealed interface UserEditSave {
+    /** The server confirmed every write. [note] the rulebook's note (`ACCOUNT_TYPE_OTHER_COMPANY_NOTE`), when any. */
+    data class Saved(val note: String? = null) : UserEditSave
+
+    /** Nothing had changed: nothing was written (RULEBOOK §1). */
+    data object NothingToSave : UserEditSave
+
+    /** Firestore holds it and sends it when it can ("Pending sync"). */
+    data object PendingSync : UserEditSave
+
+    /** Offline: Edit user saves online only, as iOS (its Save is disabled offline). Nothing was written. */
+    data object Offline : UserEditSave
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing (more) was written. */
+    data object RulesUnavailable : UserEditSave
+
+    /** The rulebook refused the change ([message] its words, with the people it names). Nothing was written. */
+    data class Refused(val message: String) : UserEditSave
+
+    /** The server refused it or it could not be sent. [partly]: an earlier write of this save was already confirmed. */
+    data class Failed(val message: String, val partly: Boolean = false) : UserEditSave
+}
+
+/** The line managers the picker chose ([ids] candidate ids; [none] "No line manager"). */
+data class LineManagerPick(val ids: List<String>, val none: Boolean)
+
+/**
+ * One Edit user save: what the screen loaded ([EditUserState.Ready]) and what changed. A null change was not touched
+ * and is not written.
+ */
+data class UserEdit(
+    val loaded: EditUserState.Ready,
+    val lineManagers: LineManagerPick? = null,
+    /** Every toggle the screen holds (field → on), when any toggle changed. */
+    val toggles: Map<String, Boolean>? = null,
+    val annualLeaveEnabled: Boolean? = null,
+    val active: Boolean? = null,
+    /** VAT, then UTR, as typed, when either changed. */
+    val sensitive: Pair<String, String>? = null,
+) {
+    val hasChanges: Boolean
+        get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
+            loaded.repairLevel != null
+}
+
+/** Edit user's view of [UserEditor], so its controller is tested with a fake. */
+interface UserEditing {
+    val connection: StateFlow<Boolean>
+    suspend fun save(session: Session, edit: UserEdit): UserEditSave
+    suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave
+}
+
+/**
+ * Edit user's and Change user type's writes (parity A56; iOS `EditUserView.saveChanges` / `runPersistUserEdits` and
+ * `applyChangeUserType`, web `userStore.prepareSaveUser` / `prepareChangeAccountType` / `setUserActive`). Online only.
+ * Every field comes from a rulebook builder; this class only routes the answers to [FirestoreWriter]:
+ *
+ * 1. The line manager lock (`lineManagerChanged`, `canChangeLineManager` → `LINE_MANAGER_LOCKED_MESSAGE`) and
+ *    `lineManagerRequiredError` on the person as saved, as iOS checks them first.
+ * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
+ * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
+ *    `next` holds `permissionsWriteMap(draft, level)` (the map and each top-level toggle), `annualLeaveEnabled` and, in
+ *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
+ *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
+ * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
+ *    update by admins only, as web), then the jobs the person stops managing (`jobManagerRemovalWrites`).
+ * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`.
+ *
+ * Each later step runs only once the one before it is confirmed, as web `sequenceProfileSave`.
+ */
+class UserEditor(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val listener: PlannedListener,
+    override val connection: StateFlow<Boolean>,
+    private val readWaitMillis: Long = READ_WAIT_MILLIS,
+) : UserEditing {
+
+    override suspend fun save(session: Session, edit: UserEdit): UserEditSave {
+        if (!edit.hasChanges) return UserEditSave.NothingToSave
+        if (!connection.value) return UserEditSave.Offline
+        val loaded = edit.loaded
+        val draft = draftPerson(loaded.person, edit)
+
+        // 1. The checks iOS runs before any write (`saveChanges` 1–2).
+        if (edit.lineManagers != null) {
+            val changed = engine.lineManagerChanged(loaded.person, draft) ?: return UserEditSave.RulesUnavailable
+            if (changed && !loaded.canChangeLineManager) return UserEditSave.Refused(loaded.lineManagerLockedMessage)
+        }
+        val required = engine.lineManagerRequiredError(draft, loaded.roster) ?: return UserEditSave.RulesUnavailable
+        required.value?.let { return UserEditSave.Refused(it) }
+        if (edit.active == false) {
+            val block = engine.lineManagerChangeBlock(loaded.stored, loaded.storedRoster, personAccessChange(DEACTIVATE))
+                ?: return UserEditSave.RulesUnavailable
+            if (block.blocked) return UserEditSave.Refused(blockMessage(block.message, block.reports))
+        }
+
+        var partly = false
+        // 2. Finish a partly saved user type first (web: the type batch before the profile batch).
+        loaded.repairLevel?.let { level ->
+            when (val out = typeBatch(session, loaded, level, null)) {
+                is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
+                else -> return out
+            }
+        }
+
+        // 3. The profile batch.
+        val profile = profileOps(session, loaded, edit) ?: return failedRules(partly)
+        when (profile) {
+            is ProfileOps.Refused -> return if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message)
+            is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
+                when (val out = outcome(writer.batch(profile.ops, session.uid, SyncWriteTrigger.USER_ACTION), partly)) {
+                    is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
+                    else -> return out
+                }
+            }
+        }
+
+        // 4. Active / inactive.
+        edit.active?.let { active ->
+            when (val out = activeWrites(session, loaded, active, partly)) {
+                is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
+                else -> return out
+            }
+        }
+
+        // 5. VAT and UTR.
+        edit.sensitive?.let { (vat, utr) ->
+            val path = engine.sensitiveProfileDocPath(loaded.stored.text("id").orEmpty()) ?: return failedRules(partly)
+            val fields = when (val built = engine.sensitiveProfileWriteFields(utr, vat, session.uid)) {
+                null -> return failedRules(partly)
+                is SensitiveProfileWrite.Refused -> return UserEditSave.Failed(built.error, partly)
+                is SensitiveProfileWrite.Fields -> built.fields
+            }
+            val result = writer.setDocument(path, fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+            when (val out = outcome(result, partly)) {
+                is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
+                else -> return out
+            }
+        }
+        return UserEditSave.Saved()
+    }
+
+    override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
+        if (!connection.value) return UserEditSave.Offline
+        val change = personAccessChange(LEVEL, kind)
+        val block = engine.lineManagerChangeBlock(loaded.stored, loaded.storedRoster, change) ?: return UserEditSave.RulesUnavailable
+        if (block.blocked) return UserEditSave.Refused(blockMessage(block.message, block.reports))
+        val out = typeBatch(session, loaded, kind, JsonObject(screen.mapValues { JsonPrimitive(it.value) }))
+        if (out !is UserEditSave.Saved && out != UserEditSave.PendingSync) return out
+        val jobs = removeFromJobs(session, loaded, change)
+        return if (jobs is UserEditSave.Saved || jobs == UserEditSave.NothingToSave) out else jobs
+    }
+
+    /** `accountTypeChangeWrites` as one batch (web `prepareChangeAccountType`). */
+    private suspend fun typeBatch(session: Session, loaded: EditUserState.Ready, kind: String, screen: JsonObject?): UserEditSave {
+        val members = loaded.members
+        val roster = loaded.storedRoster.map { row ->
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
+        }
+        val plan = when (val p = engine.accountTypeChangeWrites(loaded.stored, kind, session.organizationId, roster, screen, members)) {
+            null -> return UserEditSave.RulesUnavailable
+            is AccountTypeChange.Refused -> return UserEditSave.Refused(p.message)
+            is AccountTypeChange.Plan -> p
+        }
+        val ops = plan.writes.map { w ->
+            when (w.kind) {
+                USER_PROFILE -> BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = true)
+                MEMBERSHIP -> {
+                    // Admins may not read another person's membership: a merge-set of its role and nested permissions
+                    // (created when missing), as web and iOS write it.
+                    val fields = JsonObject(mapOf(
+                        "organizationId" to JsonPrimitive(session.organizationId),
+                        "role" to JsonPrimitive(w.role ?: kind),
+                        "permissions" to (w.permissions ?: JsonObject(emptyMap())),
+                    ))
+                    BatchWrite.SetDocument(w.path, fields, withMetadata = false, merge = true, serverTimeFields = listOf(UPDATED_AT))
+                }
+                else -> BatchWrite.UpdateDocument(w.path, RulebookWrite(w.fields), withMetadata = false)
+            }
+        }
+        return when (val out = outcome(writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)) {
+            is UserEditSave.Saved -> UserEditSave.Saved(plan.note)
+            else -> out
+        }
+    }
+
+    private sealed interface ProfileOps {
+        data class Ops(val ops: List<BatchWrite>) : ProfileOps
+        data class Refused(val message: String) : ProfileOps
+    }
+
+    /** The profile batch's writes (null: no rulebook answer). */
+    private suspend fun profileOps(session: Session, loaded: EditUserState.Ready, edit: UserEdit): ProfileOps? {
+        val id = loaded.stored.text("id").orEmpty()
+        val next = LinkedHashMap<String, JsonElement>()
+        val ops = mutableListOf<BatchWrite>()
+        edit.toggles?.let { toggles ->
+            val draft = withToggles(loaded.stored, toggles)
+            val map = engine.permissionsWriteMap(draft, loaded.level) ?: return null
+            next["permissions"] = map
+            map.forEach { (key, value) -> next[key] = value }
+        }
+        edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
+        edit.lineManagers?.let { pick ->
+            val record = engine.memberLineManagerWriteFields(pick.ids, pick.none, session.uid) ?: return null
+            val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null
+            when (target.value) {
+                TARGET_USERS -> LINE_MANAGER_FIELDS.forEach { key -> next[key] = record[key] ?: JsonNull }
+                TARGET_RECORD -> {
+                    val path = engine.memberLineManagerPath(session.organizationId, id) ?: return null
+                    ops += BatchWrite.SetDocument(path, record, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+                }
+                else -> return ProfileOps.Refused(engine.textConstant("ORG_LINE_MANAGER_HOME_UNKNOWN_MESSAGE") ?: return null)
+            }
+        }
+        if (next.isNotEmpty()) {
+            val answer = engine.userProfileWriteFields(loaded.stored, JsonObject(next)) ?: return null
+            val write = RulebookWrite.fromAnswer(answer) ?: return null
+            if (!write.isEmpty) ops.add(0, BatchWrite.UpdateDocument("$USERS/$id", write, withMetadata = true))
+        }
+        return ProfileOps.Ops(ops)
+    }
+
+    /** `userActiveWrites`, then the jobs a deactivated person stops managing. */
+    private suspend fun activeWrites(session: Session, loaded: EditUserState.Ready, active: Boolean, partly: Boolean): UserEditSave {
+        val person = JsonObject(mapOf(
+            "id" to (loaded.stored["id"] ?: JsonNull),
+            "email" to (loaded.stored["email"] ?: JsonNull),
+            "organizationId" to (loaded.stored["organizationId"] ?: JsonNull),
+        ))
+        val roster = loaded.storedRoster.map { row ->
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
+        }
+        val writes = engine.userActiveWrites(session.organizationId, person, active, roster) ?: return failedRules(partly)
+        val profiles = writes.filter { it.kind == USER_PROFILE }
+            .map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.fields), withMetadata = false, serverTimeFields = listOf(UPDATED_AT)) }
+        // Web `setUserActive`: memberships are admin writes; a manager with the Operatives toggle writes the users documents only.
+        val memberships = if (session.permissionLevel == ADMIN) writes.filter { it.kind == MEMBERSHIP } else emptyList()
+        var sent = partly
+        if (profiles.isNotEmpty()) {
+            when (val out = outcome(writer.batch(profiles, session.uid, SyncWriteTrigger.USER_ACTION), sent)) {
+                is UserEditSave.Saved, UserEditSave.PendingSync -> sent = true
+                else -> return out
+            }
+        }
+        for (m in memberships) {
+            // An update, never a create: a missing membership stays missing. With users documents written, its
+            // refusal is skipped (web `setUserActive`, iOS).
+            val result = writer.update(m.path, RulebookWrite(m.fields), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+            val out = outcome(result, sent)
+            if (out is UserEditSave.Saved || out == UserEditSave.PendingSync) sent = true
+            else if (profiles.isEmpty()) return out
+        }
+        if (!active) {
+            val jobs = removeFromJobs(session, loaded, personAccessChange(DEACTIVATE))
+            if (jobs !is UserEditSave.Saved && jobs != UserEditSave.NothingToSave) return jobs
+        }
+        return UserEditSave.Saved()
+    }
+
+    /**
+     * `jobManagerRemovalWrites` over every job of the organisation, read from the server (web `removeFromManagedJobs`,
+     * iOS `UserStore.removeFromManagedJobs`), as one batch. [UserEditSave.NothingToSave] when the person manages none.
+     * The admins' `job_manager_removed` notice is not sent yet (known issue #150).
+     */
+    private suspend fun removeFromJobs(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave {
+        val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return failedRules(true)
+        if (!removes) return UserEditSave.NothingToSave
+        val org = session.organizationId
+        suspend fun read(collection: String): List<us.projectplanner.android.rulebook.StoredDocument>? =
+            withTimeoutOrNull(readWaitMillis) {
+                listener.listen(org, listOf(PlannedQuery.All(collection))).first { !it.fromCache || it.failedSources > 0 }
+            }?.takeIf { it.failedSources == 0 }?.documents
+        val projects = read(PROJECTS) ?: return UserEditSave.Failed(JOBS_UNREAD, partly = true)
+        val smallWorks = read(SMALL_WORKS) ?: return UserEditSave.Failed(JOBS_UNREAD, partly = true)
+        val managers = read(MANAGERS).orEmpty()
+        val jobs = projects.map { job(it, PROJECTS) } + smallWorks.map { job(it, SMALL_WORKS) }
+        val roster = loaded.storedRoster
+        val rows = managers.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "email" to (it.data["email"] ?: JsonNull))) }
+        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows) ?: return failedRules(true)
+        if (writes.isEmpty()) return UserEditSave.NothingToSave
+        val ops = writes.map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.set, it.remove), withMetadata = true) }
+        return outcome(writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION).let { run ->
+            run.stoppedWith ?: if (run.pendingSync) WriteResult.PendingSync else WriteResult.Saved
+        }, partly = true)
+    }
+
+    private fun job(doc: us.projectplanner.android.rulebook.StoredDocument, collection: String) = JsonObject(buildMap {
+        put("id", JsonPrimitive(doc.id))
+        put("collection", JsonPrimitive(collection))
+        JOB_MANAGER_FIELDS.forEach { key -> doc.data[key]?.let { put(key, it) } }
+    })
+
+    private fun outcome(result: WriteResult, partly: Boolean): UserEditSave = when (result) {
+        WriteResult.Saved -> UserEditSave.Saved()
+        WriteResult.NothingToWrite -> UserEditSave.Saved()
+        WriteResult.PendingSync -> UserEditSave.PendingSync
+        WriteResult.RulesUnavailable -> failedRules(partly)
+        WriteResult.NotAllowed -> UserEditSave.Failed(NOT_ALLOWED, partly)
+        is WriteResult.Refused -> UserEditSave.Failed(result.message, partly)
+        is WriteResult.Failed -> UserEditSave.Failed(result.message, partly)
+    }
+
+    private fun failedRules(partly: Boolean): UserEditSave =
+        if (partly) UserEditSave.Failed(RULES_UNAVAILABLE, partly = true) else UserEditSave.RulesUnavailable
+
+    companion object {
+        /** iOS waits for the server's read of the jobs; the same bound as [FirestoreWriter.DEFAULT_WAIT_MILLIS]. */
+        const val READ_WAIT_MILLIS = FirestoreWriter.DEFAULT_WAIT_MILLIS
+
+        private const val USERS = "users"
+        private const val USER_PROFILE = "userProfile"
+        private const val MEMBERSHIP = "membership"
+        private const val UPDATED_AT = "updatedAt"
+        private const val ADMIN = "admin"
+        private const val LEVEL = "level"
+        private const val DEACTIVATE = "deactivate"
+        private const val TARGET_USERS = "users"
+        private const val TARGET_RECORD = "record"
+        private const val PROJECTS = "projects"
+        private const val SMALL_WORKS = "smallWorks"
+        private const val MANAGERS = "managers"
+        private const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
+        private const val NOT_ALLOWED = "This change can't be saved."
+        private const val JOBS_UNREAD = "Saved, but the jobs this person managed could not be read, so they are still named on them. Try again online."
+
+        /** `LINE_MANAGER_WRITE_GROUP`'s keys, the shape `memberLineManagerWriteFields` gives. */
+        private val LINE_MANAGER_FIELDS = listOf("assignedManagerUserIds", "assignedManagerUserId", "hasNoLineManager")
+
+        /** The job fields `jobManagerRemovalWrites` reads (`JobManagerRemovalJob`). */
+        private val JOB_MANAGER_FIELDS = listOf("managerId", "managerIds", "managerUserIds", "assignedManagerUserIds")
+
+        /** iOS `lineManagerChangeBlockMessage`: the rulebook's message, then each report's name on its own line. */
+        internal fun blockMessage(message: String?, reports: List<String>): String {
+            val names = reports.joinToString("\n") { "• $it" }
+            return listOfNotNull(message, names.ifEmpty { null }).joinToString("\n\n")
+        }
+
+        /** The stored person with the screen's toggles, top level and under `permissions` (the builder's draft). */
+        internal fun withToggles(stored: JsonObject, toggles: Map<String, Boolean>): JsonObject {
+            val map = LinkedHashMap((stored["permissions"] as? JsonObject).orEmpty())
+            val out = LinkedHashMap<String, JsonElement>(stored)
+            toggles.forEach { (key, on) -> map[key] = JsonPrimitive(on); out[key] = JsonPrimitive(on) }
+            out["permissions"] = JsonObject(map)
+            return JsonObject(out)
+        }
+
+        /** The parsed person as this save would leave them: the toggles and the line managers (`lineManagerRequiredError`'s input). */
+        internal fun draftPerson(person: JsonObject, edit: UserEdit): JsonObject {
+            var out = edit.toggles?.let { withToggles(person, it) } ?: person
+            edit.lineManagers?.let { pick ->
+                out = JsonObject(out + mapOf(
+                    "assignedManagerUserIds" to JsonArray(if (pick.none) emptyList() else pick.ids.map(::JsonPrimitive)),
+                    "assignedManagerUserId" to (if (pick.none) JsonNull else pick.ids.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
+                    "hasNoLineManager" to JsonPrimitive(pick.none),
+                ))
+            }
+            edit.active?.let { out = JsonObject(out + ("isActive" to JsonPrimitive(it))) }
+            return out
+        }
+    }
+}

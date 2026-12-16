@@ -1,0 +1,236 @@
+package us.projectplanner.android.ui.people
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.AllowanceToggle
+import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.LineManagerPick
+import us.projectplanner.android.data.PersonState
+import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserEdit
+import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.data.UserEditing
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.profile.SensitiveDraft
+
+/**
+ * Edit user's screen state (parity A56, A60) with canned rulebook answers: what the screen holds, when Save is offered,
+ * and what it hands to the writer. Every answer here (rows, line manager label and requirement, type rows) stands in
+ * for the rulebook's; the controller only keeps drafts and passes them on.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditUserControllerTest {
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", json("{}"), json("{}"))
+
+    private fun row(field: String, value: Boolean, editable: Boolean = true) = PermissionToggleRow(field, field, "", visible = true, editable = editable, value = value, note = null)
+
+    private fun ready(
+        rows: List<PermissionToggleRow> = listOf(row("materials", true), row("siteAudit", false), row("projects", true, editable = false)),
+        sensitive: SensitiveFields = SensitiveFields.Shown("GB1", "", "•••1", "", 20),
+        repairLevel: String? = null,
+    ): EditUserState.Ready {
+        val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative"}""")
+        return EditUserState.Ready(
+            summary = PersonState.Ready(person, "Operative", "", "active", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
+            stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
+            level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
+            canChangeLineManager = true, canWriteName = true, permissionRows = rows, candidates = emptyList(),
+            selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
+            lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
+            outOfSyncMessage = repairLevel?.let { "OUT OF SYNC" }, repairLevel = repairLevel,
+            allowance = AllowanceToggle("Annual leave allowance", "d", "n", on = true), sensitive = sensitive, active = true,
+            lineManagerLockedMessage = "LOCKED", adminLockedMessage = "ADMIN", nameRefusedMessage = "NAME",
+            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "Pending sync", offline = false,
+        )
+    }
+
+    private class FakeEditing(var answer: UserEditSave = UserEditSave.Saved()) : UserEditing {
+        override val connection = MutableStateFlow(true)
+        val saves = mutableListOf<UserEdit>()
+        val types = mutableListOf<Pair<String, Map<String, Boolean>>>()
+        override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; return answer }
+        override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
+            types += kind to screen
+            return answer
+        }
+    }
+
+    private class FakeRules(var required: Answered<String>? = Answered(null)) : EditUserRules {
+        val typeKinds = mutableListOf<String>()
+        override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String = "Mia Manager"
+        override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
+        override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow> {
+            typeKinds += kind
+            return if (kind == "admin") listOf(PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "", true, true, false, null))
+            else listOf(PermissionToggleRow("materials", "Materials", "", true, true, true, null))
+        }
+    }
+
+    private class Run(val controller: EditUserController, val editing: FakeEditing, val rules: FakeRules, val state: MutableStateFlow<EditUserState>) {
+        val ui: EditUserUi get() = (controller.ui.value as PageState.Ready).value
+    }
+
+    private fun TestScope.start(state: EditUserState = ready(), editing: FakeEditing = FakeEditing(), rules: FakeRules = FakeRules()): Run {
+        val states = MutableStateFlow(state)
+        val controller = EditUserController(backgroundScope, session, editing, rules, states)
+        runCurrent()
+        return Run(controller, editing, rules, states)
+    }
+
+    @Test
+    fun nothingChangedOffersNoSave() = runTest {
+        val run = start()
+        assertFalse(run.ui.hasChanges)
+        assertFalse(run.ui.canSave)
+        assertEquals("Mia Manager", run.ui.lineManagerLabel)
+    }
+
+    @Test
+    fun aToggleIsSavedWithEveryEditableRowAndClosesThePage() = runTest {
+        val run = start()
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        assertTrue(run.ui.rows.first { it.field == "siteAudit" }.value)
+        run.controller.save()
+        runCurrent()
+        val edit = run.editing.saves.single()
+        assertEquals(mapOf("materials" to true, "siteAudit" to true), edit.toggles)
+        assertNull(edit.lineManagers)
+        assertNull(edit.sensitive)
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test
+    fun aLockedRowIgnoresTheDraft() = runTest {
+        val run = start()
+        run.controller.setToggle("projects", false)
+        runCurrent()
+        assertFalse(run.ui.hasChanges)
+        assertTrue(run.ui.rows.first { it.field == "projects" }.value)
+    }
+
+    @Test
+    fun theRulebooksLineManagerRequirementBlocksSave() = runTest {
+        val run = start(rules = FakeRules(required = Answered("Choose a line manager.")))
+        run.controller.setLineManagers(emptyList(), none = false)
+        runCurrent()
+        assertEquals("Choose a line manager.", run.ui.blockingMessage)
+        assertFalse(run.ui.canSave)
+    }
+
+    @Test
+    fun noRulebookAnswerShowsRulesUnavailable() = runTest {
+        val run = start(rules = FakeRules(required = null))
+        assertEquals(PageState.RulesUnavailable, run.controller.ui.value)
+    }
+
+    @Test
+    fun aRefusalStaysOnThePageWithItsMessage() = runTest {
+        val run = start(editing = FakeEditing(UserEditSave.Refused("Olly reports to them.")))
+        run.controller.setLineManagers(listOf("m2"), none = false)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals(LineManagerPick(listOf("m2"), false), run.editing.saves.single().lineManagers)
+        assertEquals("Olly reports to them.", run.ui.blockingMessage)
+        assertFalse(run.controller.closed.value)
+    }
+
+    @Test
+    fun offlineSaveIsNotOffered() = runTest {
+        val editing = FakeEditing()
+        editing.connection.value = false
+        val run = start(editing = editing)
+        run.controller.setAllowance(false)
+        runCurrent()
+        assertTrue(run.ui.hasChanges)
+        assertFalse(run.ui.online)
+        assertFalse(run.ui.canSave)
+    }
+
+    @Test
+    fun billingDetailsAreSavedAsTypedOverTheStoredValues() = runTest {
+        val run = start()
+        run.controller.setUtr(SensitiveDraft(typed = "999"))
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals("GB1" to "999", run.editing.saves.single().sensitive)
+    }
+
+    @Test
+    fun aPartlySavedTypeIsAChangeOnItsOwn() = runTest {
+        val run = start(state = ready(repairLevel = "manager"))
+        assertTrue(run.ui.hasChanges)
+        assertTrue(run.ui.canSave)
+    }
+
+    @Test
+    fun deactivateAsksThenSavesOnlyActive() = runTest {
+        val run = start(state = ready(repairLevel = "manager"))
+        run.controller.askDeactivate()
+        runCurrent()
+        assertTrue(run.ui.confirmDeactivate)
+        run.controller.setActiveNow(false)
+        runCurrent()
+        val edit = run.editing.saves.single()
+        assertEquals(false, edit.active)
+        assertNull("the type repair waits for Save", edit.loaded.repairLevel)
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test
+    fun changeTypeAsksBeforeMakingAnAdministrator() = runTest {
+        val run = start(editing = FakeEditing(UserEditSave.Saved(note = "Their other company keeps its own type.")))
+        run.controller.openTypeSheet()
+        runCurrent()
+        assertTrue(run.ui.typeSheet!!.isNoOp)
+        run.controller.chooseKind("admin")
+        runCurrent()
+        val sheet = run.ui.typeSheet!!
+        assertTrue(sheet.promotes)
+        assertFalse(sheet.isNoOp)
+        run.controller.applyType()
+        runCurrent()
+        assertTrue(run.ui.typeSheet!!.confirmPromote)
+        assertTrue(run.editing.types.isEmpty())
+        run.controller.applyType(confirmed = true)
+        runCurrent()
+        assertEquals("admin" to mapOf("annualLeaveSelfBook" to false), run.editing.types.single())
+        assertNull(run.ui.typeSheet)
+        assertEquals("Their other company keeps its own type.", run.ui.note)
+        assertEquals(listOf("operative", "admin"), run.rules.typeKinds)
+    }
+
+    @Test
+    fun aRefusedTypeChangeKeepsTheSheetOpenWithTheMessage() = runTest {
+        val run = start(editing = FakeEditing(UserEditSave.Refused("Choose a user type.")))
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        run.controller.applyType()
+        runCurrent()
+        assertEquals("Choose a user type.", run.ui.typeSheet!!.message)
+        assertFalse(run.ui.typeSheet!!.busy)
+    }
+}

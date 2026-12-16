@@ -1,0 +1,159 @@
+package us.projectplanner.android.ui.people
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.AllowanceToggle
+import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.PersonState
+import us.projectplanner.android.data.ProfilePay
+import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.rulebook.LineManagerCandidate
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/**
+ * Edit user, the line managers picker and Change user type (parity A56, A60) for fixed states: what shows, what is
+ * greyed out, and that every row stays whole and usable at the largest text, in dark mode and on a small phone. The
+ * words and locks are canned stand-ins for the rulebook's answers; nothing here decides a rule.
+ */
+@RunWith(AndroidJUnit4::class)
+class EditUserContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+    private val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative","email":"o1@x.test","mobileNumber":"07700 900123","passwordSet":true}""")
+
+    private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true) = EditUserState.Ready(
+        summary = PersonState.Ready(person, "Operative", "", "active", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
+        stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
+        level = "operative", isSelf = false, viewerIsAdmin = viewerIsAdmin, ghost = false, superAdmin = false, canEdit = canEdit,
+        canChangeLineManager = canChangeLineManager, canWriteName = true,
+        permissionRows = listOf(
+            PermissionToggleRow("materials", "Materials", "Request materials for their jobs.", true, true, true, null),
+            PermissionToggleRow("siteAudit", "Site audit", "Complete site audits.", true, true, false, null),
+        ),
+        candidates = listOf(LineManagerCandidate("m1", "Mia Manager", "manager"), LineManagerCandidate("m2", "Max Manager", "manager")),
+        selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
+        lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "No line manager", noLineManagerHelp = "For directors."),
+        outOfSyncMessage = null, repairLevel = null,
+        allowance = AllowanceToggle("Annual leave allowance", "Turn off annual leave allowances using this toggle.", "When off, this person can still book and see annual leave.", on = true),
+        sensitive = SensitiveFields.Shown("GB123456789", "", "•••••6789", "", 20), active = true,
+        lineManagerLockedMessage = "Only an admin can change the line manager once the person has been added.",
+        adminLockedMessage = "Admins have every permission.", nameRefusedMessage = "Only an admin can change this name.",
+        onlineOnlyMessage = "You're offline. This needs an internet connection.", pendingSyncLabel = "Pending sync", offline = false,
+    )
+
+    private fun ui(loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null) = EditUserUi(
+        loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
+        selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
+        hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
+        confirmDeactivate = false, zone = "Europe/London",
+    )
+
+    private class Recorder : EditUserActions by NoEditUserActions {
+        val calls = mutableListOf<String>()
+        override fun setToggle(field: String, on: Boolean) { calls += "toggle $field $on" }
+        override fun save() { calls += "save" }
+        override fun openTypeSheet() { calls += "type" }
+        override fun askDeactivate() { calls += "deactivate" }
+        override fun setLineManagers(ids: List<String>, none: Boolean) { calls += "lineManagers $ids $none" }
+        override fun chooseKind(kind: String) { calls += "kind $kind" }
+    }
+
+    @Test fun theEditPageShowsEachSectionAndPassesTaps() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui(hasChanges = true)), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.name").assertUsable()
+        rule.onNodeWithTag("editUser.detail.email").assertUsable()
+        rule.onNodeWithTag("editUser.lineManagers").assertUsable()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.permission.siteAudit"))
+        rule.onNodeWithTag("editUser.permission.siteAudit").performClick()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeUserType"))
+        rule.onNodeWithTag("editUser.changeUserType").performClick()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.activeAction"))
+        rule.onNodeWithTag("editUser.activeAction").performClick()
+        rule.onNodeWithTag("editUser.save").assertUsable().performClick()
+        assertEquals(listOf("toggle siteAudit true", "type", "deactivate", "save"), actions.calls)
+    }
+
+    @Test fun aLockedLineManagerSaysWhy() {
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canChangeLineManager = false))), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.lineManagers").assertIsNotEnabled()
+        rule.onNodeWithTag("editUser.lineManagerLocked").assertUsable()
+    }
+
+    @Test fun viewOnlyHasNoSaveAndSaysSo() {
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canEdit = false, viewerIsAdmin = false))), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.save").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.noPermission"))
+        rule.onNodeWithTag("editUser.noPermission").assertUsable()
+    }
+
+    @Test fun offlineSaysTheChangeNeedsTheInternet() {
+        rule.setContent { EditUserContent(PageState.Ready(ui(online = false, hasChanges = true)), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertUsable()
+        rule.onNodeWithTag("editUser.save").assertIsNotEnabled()
+    }
+
+    @Test fun theLineManagersPickerAsksForOneWhenTheRulebookRequiresIt() {
+        val picked = mutableListOf<Pair<List<String>, Boolean>>()
+        rule.setContent {
+            LineManagersSheet(loaded().candidates, listOf("m1"), none = false, options = loaded().lineManagerOptions, onDone = { ids, none -> picked += ids to none })
+        }
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.clearAll").performClick()
+        rule.onNodeWithText("Line manager required").assertUsable()
+        rule.onNodeWithTag("lineManagersMultiSelect.ok").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.row.m2").performClick()
+        rule.onNodeWithTag("lineManagersMultiSelect.done").performClick()
+        assertEquals(listOf(listOf("m2") to false), picked)
+    }
+
+    @Test fun changeUserTypeListsTheRulebooksRowsForTheChosenType() {
+        val actions = Recorder()
+        val sheet = TypeSheet("operative", "manager", listOf(PermissionToggleRow("operatives", "Operatives", "Manage operatives.", true, true, false, null)))
+        rule.setContent { ChangeUserTypeSheet(sheet, "Olly Operative", actions) }
+        rule.onNodeWithTag("changeUserType.row.operatives").assertUsable()
+        rule.onNodeWithTag("changeUserType.kind.admin").performClick()
+        rule.onNodeWithTag("changeUserType.apply").assertUsable()
+        assertEquals(listOf("kind admin"), actions.calls)
+    }
+
+    /** Launch checklist 6.7: Edit user at the largest text, in dark mode, on a small phone and all together. */
+    @Test fun editUserStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(hasChanges = true)), NoEditUserActions, onCancel = {})
+        }) { condition ->
+            rule.onNodeWithTag("editUser.cancel").assertUsable()
+            rule.onNodeWithTag("editUser.save").assertUsable()
+            rule.onNodeWithTag("editUser.name").assertUsable().assertTextNotCut()
+            listOf("editUser.detail.email", "editUser.detail.mobile", "editUser.lineManagers", "editUser.dayRate", "editUser.trade",
+                "editUser.annualLeaveAllowance", "editUser.permission.materials", "editUser.permission.siteAudit",
+                "editUser.changeUserType", "editUser.activeAction", "editUser.saveFooter").forEach { tag ->
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            if (condition.dark) rule.textOf("editUser.detail.email").assertStandsOutInDark()
+        }
+    }
+}

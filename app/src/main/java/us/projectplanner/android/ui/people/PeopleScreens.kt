@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -581,20 +584,28 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
 // MARK: User profile summary (iOS UserProfileSummaryView), read only
 
 @Composable
-fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonViewModel, id: String, onBack: () -> Unit) {
+fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonViewModel, id: String, onBack: () -> Unit, onEdit: () -> Unit = {}) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val canEdit by viewModel.canEdit.collectAsStateWithLifecycle()
     // iOS `UserProfileSummaryView`: `InAppRemoteDocumentViewer(remoteURL:, title: "Certificate")`, noun "certificate" (A24).
     var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_certificate_title)
     val noun = stringResource(R.string.viewer_certificate_noun)
-    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) })
+    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) }, canEdit = canEdit, onEdit = onEdit)
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /** The profile summary for one state, with no live data (tests). */
 @Composable
-internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCertificate: (String) -> Unit = {}) {
+internal fun PersonContent(
+    ui: PageState<PersonUi>,
+    onBack: () -> Unit,
+    onOpenCertificate: (String) -> Unit = {},
+    /** iOS `editButton`: "Edit profile" (true), "View full profile" and "View only" (false); hidden while unknown. */
+    canEdit: Boolean? = null,
+    onEdit: () -> Unit = {},
+) {
     val tag = "userProfile"
     PPPage(plainBar = true, title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { value ->
@@ -612,6 +623,7 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCe
                 }
                 is PersonUi.Ready -> {
                     item { ProfileHeader(value, tag) }
+                    canEdit?.let { edit -> item { EditProfileButton(edit, onEdit) } }
                     item { CardTitle(stringResource(R.string.person_details)) }
                     item { DetailsCard(value, tag) }
                     item { CardTitle(stringResource(R.string.person_qualifications)) }
@@ -643,6 +655,39 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                     chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE, vertical = 4.dp, shape = CircleShape) }
                 }
             }
+        }
+    }
+}
+
+/**
+ * iOS `UserProfileSummaryView.editButton`: a full-width blue button, "Edit profile" (pencil) when the viewer may edit
+ * the person, else "View full profile" with "View only" under it; both open Edit user (read-only for the second).
+ */
+@Composable
+private fun EditProfileButton(canEdit: Boolean, onEdit: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Blue)
+                .clickable(role = Role.Button, onClick = onEdit).padding(vertical = 12.dp)
+                .testTag(if (canEdit) "userProfile.edit" else "userProfile.viewFull"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (canEdit) Icons.Rounded.Edit else Icons.Rounded.Badge, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(if (canEdit) R.string.person_edit_profile else R.string.person_view_full_profile),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+            )
+        }
+        if (!canEdit) {
+            Text(
+                stringResource(R.string.person_view_only),
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.Ink2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().testTag("userProfile.viewOnly"),
+            )
         }
     }
 }

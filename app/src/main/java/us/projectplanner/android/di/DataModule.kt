@@ -69,6 +69,7 @@ import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
@@ -330,6 +331,19 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
+     * `accountTypeChangeWrites`, `userActiveWrites`, `memberLineManagerWriteFields`, `jobManagerRemovalWrites`,
+     * `sensitiveProfileWriteFields`) through the writer, online only, as iOS.
+     */
+    @Provides @Singleton
+    fun provideUserEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        listener: PlannedListener,
+        connectivity: Connectivity,
+    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
 
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton

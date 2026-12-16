@@ -1,0 +1,373 @@
+package us.projectplanner.android.ui.people
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.LineManagerPick
+import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserEdit
+import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.data.UserEditing
+import us.projectplanner.android.data.UserEditor
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.accountTypePermissions
+import us.projectplanner.android.rulebook.lineManagerRequiredError
+import us.projectplanner.android.rulebook.lineManagerSummaryLabel
+import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.profile.SensitiveDraft
+
+/*
+ * Edit user (parity A56, A60; iOS `EditUserView` in ManageUsersView.swift, `LineManagersMultiSelectSheet`, the Change
+ * user type sheet). Plain state over [EditUserState] so it is tested on the JVM with canned rulebook answers. Every rule
+ * is the rulebook's: the rows, the line manager summary and requirement, the type sheet's rows; this file only keeps
+ * what was typed and tapped.
+ */
+
+/** What the screen holds that is not saved yet. A null field was not touched. */
+data class EditUserDraft(
+    val lineManagers: LineManagerPick? = null,
+    /** Toggles the person tapped (field → on); compared with the stored rows. */
+    val toggles: Map<String, Boolean> = emptyMap(),
+    val annualLeave: Boolean? = null,
+    val active: Boolean? = null,
+    val vat: SensitiveDraft = SensitiveDraft(),
+    val utr: SensitiveDraft = SensitiveDraft(),
+)
+
+/** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
+data class TypeSheet(
+    val storedKind: String,
+    val kind: String,
+    val rows: List<PermissionToggleRow>?,
+    val toggles: Map<String, Boolean> = emptyMap(),
+    /** "Make this user an administrator?" is showing. */
+    val confirmPromote: Boolean = false,
+    val busy: Boolean = false,
+    val message: String? = null,
+) {
+    /** iOS `changeUserTypeIsNoOp`: the same type with every toggle as stored. */
+    val isNoOp: Boolean
+        get() = kind == storedKind && rows.orEmpty().all { (toggles[it.field] ?: it.value) == it.value }
+
+    /** iOS `isPromotingToAdministrator`. */
+    val promotes: Boolean get() = kind == ADMIN && storedKind != ADMIN
+
+    fun value(row: PermissionToggleRow): Boolean = toggles[row.field] ?: row.value
+
+    companion object {
+        const val ADMIN = "admin"
+        const val MANAGER = "manager"
+        const val OPERATIVE = "operative"
+        val KINDS = listOf(OPERATIVE, MANAGER, ADMIN)
+    }
+}
+
+/** Draft-dependent rulebook answers: the engine in the app ([EngineEditUserRules]), canned answers in tests. */
+interface EditUserRules {
+    /** `lineManagerSummary(person, roster).label` for the person as the draft leaves them. */
+    suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String?
+
+    /** `lineManagerRequiredError(person, roster)`. */
+    suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>?
+
+    /**
+     * The Change user type rows for [kind]: `permissionToggleRows({ level: kind, user, mode: 'edit' })`, visible and
+     * editable, over the stored person with `accountTypePermissions(kind, stored)` (the saved toggles kept, only the
+     * level flags changed; iOS `applyDraftsForChangeUserTypeSelection`).
+     */
+    suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>?
+}
+
+class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
+    override suspend fun lineManagerLabel(person: JsonObject, roster: List<JsonObject>): String? = engine.lineManagerSummaryLabel(person, roster)
+
+    override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = engine.lineManagerRequiredError(person, roster)
+
+    override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
+        val kept = engine.accountTypePermissions(kind, stored) ?: return null
+        val toggles = kept.mapNotNull { (key, value) -> (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull?.let { key to it } }.toMap()
+        val user = UserEditor.withToggles(stored, toggles)
+        return engine.permissionToggleRows(kind, user, "edit", isSelf)?.filter { it.visible && it.editable }
+    }
+}
+
+/** One Edit user page as shown. */
+data class EditUserUi(
+    val loaded: EditUserState.Ready,
+    val draft: EditUserDraft,
+    /** iOS `editNavigationTitle`: "Edit operative" for an operative, else "Edit user". */
+    val operative: Boolean,
+    /** The rows with the draft's toggles. */
+    val rows: List<PermissionToggleRow>,
+    /** The line manager summary for the draft; null: no rulebook answer. */
+    val lineManagerLabel: String?,
+    val selectedLineManagers: List<String>,
+    val noLineManager: Boolean,
+    val allowanceOn: Boolean,
+    val active: Boolean,
+    val hasChanges: Boolean,
+    val online: Boolean,
+    val saving: Boolean,
+    /** Red above Save: a refused save's message, else `lineManagerRequiredError` for the draft. */
+    val blockingMessage: String?,
+    /** A grey line under Account actions ("User reactivated." / the type change's note). */
+    val note: String?,
+    val typeSheet: TypeSheet?,
+    val confirmDeactivate: Boolean,
+    /** The organisation's zone, for "Last active" (never the phone's). */
+    val zone: String,
+) {
+    /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, or offline. */
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && blockingMessage == null
+}
+
+/** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */
+interface EditUserActions {
+    fun setLineManagers(ids: List<String>, none: Boolean)
+    fun setToggle(field: String, on: Boolean)
+    fun setAllowance(on: Boolean)
+    fun setActive(on: Boolean)
+    fun setVat(value: SensitiveDraft)
+    fun setUtr(value: SensitiveDraft)
+    fun save()
+    fun askDeactivate()
+    fun cancelDeactivate()
+    fun setActiveNow(active: Boolean)
+    fun openTypeSheet()
+    fun chooseKind(kind: String)
+    fun setTypeToggle(field: String, on: Boolean)
+    fun closeTypeSheet()
+    fun cancelPromote()
+    fun applyType(confirmed: Boolean = false)
+}
+
+/** Does nothing (Compose tests of one state). */
+object NoEditUserActions : EditUserActions {
+    override fun setLineManagers(ids: List<String>, none: Boolean) = Unit
+    override fun setToggle(field: String, on: Boolean) = Unit
+    override fun setAllowance(on: Boolean) = Unit
+    override fun setActive(on: Boolean) = Unit
+    override fun setVat(value: SensitiveDraft) = Unit
+    override fun setUtr(value: SensitiveDraft) = Unit
+    override fun save() = Unit
+    override fun askDeactivate() = Unit
+    override fun cancelDeactivate() = Unit
+    override fun setActiveNow(active: Boolean) = Unit
+    override fun openTypeSheet() = Unit
+    override fun chooseKind(kind: String) = Unit
+    override fun setTypeToggle(field: String, on: Boolean) = Unit
+    override fun closeTypeSheet() = Unit
+    override fun cancelPromote() = Unit
+    override fun applyType(confirmed: Boolean) = Unit
+}
+
+/**
+ * Edit user's state and actions, given the live [states], the writer ([UserEditing]) and the draft-dependent rulebook
+ * answers ([EditUserRules]). [closed] turns true when the page should close (a saved edit, as iOS `dismiss()`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditUserController(
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val editing: UserEditing,
+    private val rules: EditUserRules,
+    states: Flow<EditUserState>,
+) : EditUserActions {
+    private val draft = MutableStateFlow(EditUserDraft())
+    private val saving = MutableStateFlow(false)
+    private val refusal = MutableStateFlow<String?>(null)
+    private val note = MutableStateFlow<String?>(null)
+    private val sheet = MutableStateFlow<TypeSheet?>(null)
+    private val confirmDeactivate = MutableStateFlow(false)
+    private val _closed = MutableStateFlow(false)
+    val closed: StateFlow<Boolean> = _closed.asStateFlow()
+
+    private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
+
+    private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean)
+
+    private val chrome: Flow<Chrome> = combine(saving, refusal, note, sheet, confirmDeactivate) { s, r, n, t, c -> Chrome(s, r, n, t, c) }
+
+    val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection) { state, d, c, online -> Quad(state, d, c, online) }
+        .mapLatest { (state, d, c, online) ->
+            latest.value = state
+            when (state) {
+                EditUserState.Loading -> PageState.Loading
+                EditUserState.RulesUnavailable -> PageState.RulesUnavailable
+                is EditUserState.NotFound -> null
+                is EditUserState.Ready -> present(state, d, c, online)?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, PageState.Loading)
+
+    private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean)
+
+    private suspend fun present(loaded: EditUserState.Ready, d: EditUserDraft, c: Chrome, online: Boolean): EditUserUi? {
+        val edit = edit(loaded, d)
+        val person = UserEditor.draftPerson(loaded.person, edit)
+        val label = rules.lineManagerLabel(person, loaded.roster)
+        val required = rules.lineManagerRequired(person, loaded.roster) ?: return null
+        val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
+        return EditUserUi(
+            loaded = loaded,
+            draft = d,
+            operative = loaded.level == TypeSheet.OPERATIVE,
+            rows = rows,
+            lineManagerLabel = label,
+            selectedLineManagers = d.lineManagers?.ids ?: loaded.selectedLineManagerIds,
+            noLineManager = d.lineManagers?.none ?: loaded.hasNoLineManager,
+            allowanceOn = d.annualLeave ?: loaded.allowance.on,
+            active = d.active ?: loaded.active,
+            hasChanges = edit.hasChanges,
+            online = online,
+            saving = c.saving,
+            blockingMessage = c.refusal ?: required.value,
+            note = c.note,
+            typeSheet = c.sheet,
+            confirmDeactivate = c.confirm,
+            zone = session.timeZone,
+        )
+    }
+
+    /** What a save of [d] writes: only what differs from what was loaded. */
+    internal fun edit(loaded: EditUserState.Ready, d: EditUserDraft): UserEdit {
+        val pick = d.lineManagers?.takeUnless { it.none == loaded.hasNoLineManager && it.ids.toSet() == loaded.selectedLineManagerIds.toSet() }
+        val editable = loaded.permissionRows.filter { it.editable }
+        val togglesChanged = editable.any { row -> (d.toggles[row.field] ?: row.value) != row.value }
+        val toggles = if (togglesChanged) editable.associate { it.field to (d.toggles[it.field] ?: it.value) } else null
+        val sensitive = (loaded.sensitive as? SensitiveFields.Shown)?.let { shown ->
+            if (d.vat.isDirty(shown.vat) || d.utr.isDirty(shown.utr)) d.vat.valueToSave(shown.vat) to d.utr.valueToSave(shown.utr) else null
+        }
+        return UserEdit(
+            loaded = loaded,
+            lineManagers = pick,
+            toggles = toggles,
+            annualLeaveEnabled = d.annualLeave?.takeIf { it != loaded.allowance.on },
+            active = d.active?.takeIf { it != loaded.active },
+            sensitive = sensitive,
+        )
+    }
+
+    private fun edited(change: (EditUserDraft) -> EditUserDraft) {
+        refusal.value = null
+        draft.update(change)
+    }
+
+    override fun setLineManagers(ids: List<String>, none: Boolean) = edited { it.copy(lineManagers = LineManagerPick(if (none) emptyList() else ids, none)) }
+    override fun setToggle(field: String, on: Boolean) = edited { it.copy(toggles = it.toggles + (field to on)) }
+    override fun setAllowance(on: Boolean) = edited { it.copy(annualLeave = on) }
+    override fun setActive(on: Boolean) = edited { it.copy(active = on) }
+    override fun setVat(value: SensitiveDraft) = edited { it.copy(vat = value) }
+    override fun setUtr(value: SensitiveDraft) = edited { it.copy(utr = value) }
+
+    /** iOS `saveChanges`. */
+    override fun save() {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        if (saving.value) return
+        val edit = edit(loaded, draft.value)
+        run(edit, closeOnSave = true)
+    }
+
+    /** Deactivate user (after "Deactivate user?") or Reactivate user: saved at once, as iOS `toggleActiveStatus`. */
+    override fun askDeactivate() { confirmDeactivate.value = true }
+    override fun cancelDeactivate() { confirmDeactivate.value = false }
+
+    override fun setActiveNow(active: Boolean) {
+        confirmDeactivate.value = false
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        if (saving.value) return
+        run(UserEdit(loaded.copy(repairLevel = null), active = active), closeOnSave = true)
+    }
+
+    private fun run(edit: UserEdit, closeOnSave: Boolean) {
+        val loaded = edit.loaded
+        saving.value = true
+        refusal.value = null
+        scope.launch {
+            val result = editing.save(session, edit)
+            saving.value = false
+            when (result) {
+                is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
+                UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
+                else -> refusal.value = message(result, loaded)
+            }
+        }
+    }
+
+    /** Change user type: opens on the person's stored type (iOS `storedAccountKind`). */
+    override fun openTypeSheet() {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        chooseKind(loaded, loaded.level, loaded.level)
+    }
+
+    override fun chooseKind(kind: String) {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        val current = sheet.value ?: return
+        if (current.kind == kind) return
+        chooseKind(loaded, current.storedKind, kind)
+    }
+
+    private fun chooseKind(loaded: EditUserState.Ready, storedKind: String, kind: String) {
+        scope.launch {
+            val rows = rules.typeRows(kind, loaded.stored, loaded.isSelf)
+            sheet.value = TypeSheet(storedKind = storedKind, kind = kind, rows = rows)
+        }
+    }
+
+    override fun setTypeToggle(field: String, on: Boolean) = sheet.update { it?.copy(toggles = it.toggles + (field to on), message = null) }
+    override fun closeTypeSheet() { sheet.value = null }
+    override fun cancelPromote() = sheet.update { it?.copy(confirmPromote = false) }
+
+    /** Apply: an administrator promotion asks first ("Make this user an administrator?"). */
+    override fun applyType(confirmed: Boolean) {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        val current = sheet.value ?: return
+        val rows = current.rows ?: return
+        if (current.busy || current.isNoOp) return
+        if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
+        sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
+        scope.launch {
+            val screen = rows.associate { it.field to current.value(it) }
+            val result = editing.changeType(session, loaded, current.kind, screen)
+            when (result) {
+                is UserEditSave.Saved -> { sheet.value = null; note.value = result.note }
+                UserEditSave.PendingSync -> { sheet.value = null; note.value = loaded.pendingSyncLabel }
+                else -> sheet.update { it?.copy(busy = false, message = message(result, loaded)) }
+            }
+        }
+    }
+
+    private fun message(result: UserEditSave, loaded: EditUserState.Ready): String? = when (result) {
+        is UserEditSave.Refused -> result.message
+        is UserEditSave.Failed -> result.message
+        UserEditSave.Offline -> loaded.onlineOnlyMessage
+        UserEditSave.RulesUnavailable -> RULES_UNAVAILABLE
+        else -> null
+    }
+
+    companion object {
+        /** The app's `engine_failed` words, for a save the rules could not answer. */
+        const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
+    }
+}
+
+/** The profile summary's "Edit profile" / "View full profile" gate (iOS `canOpenEditProfile`; known issue #150, P226). */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun editGate(state: Flow<EditUserState>): Flow<Boolean?> = state.mapLatest { (it as? EditUserState.Ready)?.canEdit }

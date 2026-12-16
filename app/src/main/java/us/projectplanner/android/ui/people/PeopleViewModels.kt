@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.AccountTypeSyncNotice
+import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleData
 import us.projectplanner.android.data.PeopleState
@@ -149,7 +150,7 @@ data class QualificationUi(val id: String, val name: String, val expiry: String?
  * Builds the session's [PeopleData] once per view model, with the `platformConfig/app` document and where each answer
  * came from ([PlatformConfigRepository.configSnapshots]) for `privatePay`: a cache-only miss waits for the server.
  */
-private fun peopleData(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository, vm: ViewModel): PeopleData {
+internal fun peopleData(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository, vm: ViewModel): PeopleData {
     @OptIn(ExperimentalCoroutinesApi::class)
     val platformConfig: Flow<PlatformConfigSnapshot> = flow { emit(shared.engine.platformConfigAppPath()) }
         .flatMapLatest { path ->
@@ -287,9 +288,21 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
+    private val gate = MutableStateFlow<Flow<Boolean?>?>(null)
+
+    /**
+     * "Edit profile" (true) or "View full profile" with "View only" (false); null until known (iOS `editButton`,
+     * `canOpenEditProfile`; known issue #150, P226).
+     */
+    val canEdit: StateFlow<Boolean?> = gate
+        .flatMapLatest { it ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (source.value != null) return
-        source.value = peopleData(session, shared, config, this).person(id) to session.timeZone
+        val people = peopleData(session, shared, config, this)
+        source.value = people.person(id) to session.timeZone
+        gate.value = editGate(EditUserData(shared.engine, shared.listener, session, people, shared.organization(session)).state(id))
     }
 
     private fun present(state: PersonState.Ready, zone: String): PersonUi.Ready {
