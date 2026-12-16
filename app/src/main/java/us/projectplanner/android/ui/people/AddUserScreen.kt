@@ -532,11 +532,11 @@ private fun ReviewStep(ui: AddUserUi) {
                     val denied = ui.summary.filter { !it.on }
                     Text(stringResource(R.string.add_user_can_access, allowed.size).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Green)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        allowed.forEach { Chip(it.label, PPInk.Ink, PPInk.GreenTint) }
+                        allowed.forEach { AccessChipView(it.label, PPInk.GreenTint) }
                     }
                     Text(stringResource(R.string.add_user_cannot_access, denied.size).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Red)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        denied.forEach { Chip(it.label, PPInk.Ink, PPInk.RedTint) }
+                        denied.forEach { AccessChipView(it.label, PPInk.RedTint) }
                     }
                 }
             }
@@ -554,8 +554,8 @@ private fun ReviewRow(label: String, value: String) {
 }
 
 @Composable
-private fun Chip(text: String, fg: Color, bg: Color) {
-    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = fg, modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 5.dp))
+private fun AccessChipView(text: String, bg: Color) {
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 5.dp))
 }
 
 // MARK: Footer and success

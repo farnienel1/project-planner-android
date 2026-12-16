@@ -663,6 +663,7 @@ internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
 }
 
+/** iOS `ManageUserIconChip`: 34 pt, radius 9 (shared by the people pages). */
 @Composable
 internal fun IconChip(icon: ImageVector, tint: Color, background: Color) {
     Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {

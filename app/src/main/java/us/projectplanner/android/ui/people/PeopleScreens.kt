@@ -829,14 +829,6 @@ private fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
 }
 
-/** iOS `ManageUserIconChip`: 34 pt, radius 9. */
-@Composable
-private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-    }
-}
-
 /**
  * Text inside drawn at a font scale of 1, so its sp sizes are dp sizes whatever the phone's text size: iOS's fixed point
  * sizes (`.font(.system(size:))`), which never grow with Dynamic Type (as the tab bar's `BarName`). Layout only.
