@@ -135,7 +135,7 @@ private fun Legend() {
     // The app's mode (Settings → Appearance), not the phone's.
     val dark = PPAppearance.isDark
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        LegendDot(if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight, stringResource(R.string.leave_gate_legend_booked))
+        LegendDot(if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight, ui.bookedLabel)
         LegendDot(if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight, stringResource(R.string.leave_gate_legend_leave))
     }
 }
