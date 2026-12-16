@@ -242,12 +242,14 @@ suspend fun RulebookEngine.variationRenumberPlan(rows: List<JsonObject>, prefix:
 }
 
 /**
- * `variationPinnedMoveText(row, {})` for many rows: "VO-003 is submitted and locked. Submitted and closed variations keep
- * their numbers. They cannot be moved." `mayReopen` is not passed, so no reopen help is added: Android has no Reopen yet
- * (known issue #159). iOS: `CanonicalBusinessEngine.variationPinnedMoveText` (`VariationTrackerView.showPinned`).
+ * `variationPinnedMoveText(row, { mayReopen })` for many rows: "VO-003 is submitted and locked. Submitted and closed
+ * variations keep their numbers. They cannot be moved." then the reopen help: with [mayReopen] true how to reopen it
+ * (`VARIATION_REOPEN_TO_MOVE_TEXT`), false who can (`VARIATION_REOPEN_ASK_TEXT`). iOS:
+ * `CanonicalBusinessEngine.variationPinnedMoveText` (`VariationTrackerView.showPinned`, `mayReopen: canEditVariation`).
  */
-suspend fun RulebookEngine.variationPinnedMoveTextEach(rows: List<JsonObject>): List<String>? =
-    each("variationPinnedMoveText", rows.map { args(it, JsonObject(emptyMap())) })?.map { it.textOrNull() ?: return null }
+suspend fun RulebookEngine.variationPinnedMoveTextEach(rows: List<JsonObject>, mayReopen: Boolean): List<String>? =
+    each("variationPinnedMoveText", rows.map { args(it, JsonObject(mapOf("mayReopen" to JsonPrimitive(mayReopen)))) })
+        ?.map { it.textOrNull() ?: return null }
 
 /**
  * `variationTrackerWriteFields(stored, { kind: 'unlockOrder' })`: the `{ set, remove }` that clears the tracker's order

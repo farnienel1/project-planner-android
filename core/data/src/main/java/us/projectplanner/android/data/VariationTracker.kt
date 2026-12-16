@@ -41,6 +41,8 @@ data class VariationTrackerRow(
  * `VariationTrackerView` (its read side) over `VariationStore`'s variations and `observeVariationTracker`.
  */
 data class VariationTracker(
+    /** The job's row is loaded. Without it the iPhone shows the tracker read only, with its "Read-only tracker…" words. */
+    val jobLoaded: Boolean,
     /** `canRenumberVariations(role, { managesJob: isJobManager(viewer, job, managers) })`; false when the job is not loaded. */
     val canReorder: Boolean,
     /** `parseVariationTrackerDocument(...).orderLocked`. */
@@ -73,13 +75,12 @@ data class VariationTracker(
 class VariationTrackerBuilder(private val engine: RulebookEngine, private val timeZone: String) {
     /**
      * [viewer] is the job-access viewer (`OrganizationData.viewer`), [role] its role; [jobs] the organisation's jobs as
-     * read (with `collection`); [managers] the `managers` catalogue; [merged] every variation of the job
+     * read; [managers] the `managers` catalogue; [merged] every variation of the job
      * (`mergeVariationSources`), [live] those not removed; [trackerRow] `parseVariationTrackerDocument`'s answer;
      * [listTotals] `variationListTotals(live)`. Null when the engine did not answer.
      */
     suspend fun build(
         jobId: String,
-        kind: String,
         viewer: JsonObject,
         role: JsonObject,
         jobs: List<JsonObject>,
@@ -90,7 +91,7 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
         listTotals: JsonObject,
     ): VariationTracker? {
         // iOS passes the job itself (`Project`); without it the tracker is read only (`canReorder` false).
-        val jobRow = jobs.firstOrNull { it.text("id") == jobId && it.text("collection") == kind }
+        val jobRow = SiteJob.row(jobs, jobId)
         val canReorder = if (jobRow == null) false else {
             val catalogue = managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
             val managesJob = engine.isJobManager(viewer, jobRow, catalogue) ?: return null
@@ -107,7 +108,9 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
         val byId = live.associateBy { it.text("id").orEmpty().lowercase() }
         val shown = plan.mapNotNull { row -> byId[row.id.lowercase()]?.let { row to it } }
         val pinnedTexts = if (canReorder) {
-            engine.variationPinnedMoveTextEach(shown.filter { it.first.pinned }.map { it.second }) ?: return null
+            // `mayReopen: false` while Android has no Reopen: the words say who can (`VARIATION_REOPEN_ASK_TEXT`), never
+            // "reopen it" (iOS passes `canEditVariation`; known issue #159).
+            engine.variationPinnedMoveTextEach(shown.filter { it.first.pinned }.map { it.second }, mayReopen = false) ?: return null
         } else emptyList()
         var pinnedAt = 0
         val rows = shown.map { (row, variation) ->
@@ -124,6 +127,7 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
             engine.variationDateTextEach(listOf(trackerRow.siteNumber("orderLockedAtMs")), timeZone)?.singleOrNull() ?: return null
         } else ""
         return VariationTracker(
+            jobLoaded = jobRow != null,
             canReorder = canReorder,
             orderLocked = orderLocked,
             lockedByName = trackerRow.text("orderLockedByName").orEmpty(),
@@ -148,8 +152,11 @@ sealed interface TrackerUnlockResult {
     /** Offline: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`; nothing was written. */
     data class OnlineOnly(val message: String) : TrackerUnlockResult
 
-    /** The server refused it or it could not run; [message] is Firestore's, shown as iOS shows `error.localizedDescription`. */
-    data class Failed(val message: String) : TrackerUnlockResult
+    /**
+     * The server refused it or it could not run; [message] is Firestore's, shown as iOS shows `error.localizedDescription`.
+     * Null when the writer refused the write before sending it: the screen words it.
+     */
+    data class Failed(val message: String?) : TrackerUnlockResult
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : TrackerUnlockResult
@@ -191,7 +198,7 @@ class VariationTrackerActions(
         return when (result) {
             is TransactionResult.Committed -> TrackerUnlockResult.Unlocked(done)
             TransactionResult.RulesUnavailable -> TrackerUnlockResult.RulesUnavailable
-            TransactionResult.NotAllowed -> TrackerUnlockResult.RulesUnavailable
+            TransactionResult.NotAllowed -> TrackerUnlockResult.Failed(null)
             is TransactionResult.Failed -> TrackerUnlockResult.Failed(result.message)
         }
     }

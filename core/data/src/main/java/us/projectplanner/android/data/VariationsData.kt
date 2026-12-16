@@ -143,6 +143,11 @@ class VariationsData(
     private val jobId: String,
     private val kind: String,
     scope: CoroutineScope,
+    /**
+     * Build the Tracker page too ([VariationsPage.tracker]): only the Tracker screen asks, so the list and the detail
+     * never wait for the `managers` list it needs.
+     */
+    private val withTracker: Boolean = false,
 ) {
     /**
      * `canSeeVariations(role)` from the viewer first: null while the viewer loads, [SiteState.RulesUnavailable] when the
@@ -189,7 +194,7 @@ class VariationsData(
                         listener.listenDocument(siteDocumentPath(session.organizationId, "settings", "variations_$jobId")),
                         listener.listen(session.organizationId, listOf(PlannedQuery.Where("settings", "recordType", "==", listOf("variationItem")))),
                         listener.listenDocument(siteDocumentPath(session.organizationId, "variationTrackers", jobId)),
-                        org.managers,
+                        if (withTracker) org.managers else flowOf(null),
                     ),
                 ) { it.toList() }.mapLatest { build(it) }
             }
@@ -206,11 +211,10 @@ class VariationsData(
         val sources = values.subList(3, 8).map { it as PlannedRows }
         val managers = values[8] as Live?
         if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || users is Live.RulesUnavailable) return SiteState.RulesUnavailable
-        if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows || managers !is Live.Rows) return SiteState.Loading
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
         users as Live.Rows
         val (organizationRows, collectionRows, fallbackRows, itemRows, trackerRows) = sources
-        val offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
+        var offline = sources.any { it.failedSources > 0 } || jobs.failedSources > 0
         val job = SiteJob.find(jobs.items, jobId, kind)
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
 
@@ -316,8 +320,13 @@ class VariationsData(
                 numberHistory = row.siteRows("numberHistory").map { it.text("from").orEmpty() to it.text("to").orEmpty() },
             )
         }
-        val tracker = if (trackerOn) {
-            VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals) ?: return SiteState.RulesUnavailable
+        // The managers list is waited for only when the Tracker page is asked for and the tracker is on.
+        val tracker = if (withTracker && trackerOn) {
+            if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
+            if (managers !is Live.Rows) return SiteState.Loading
+            if (managers.failedSources > 0) offline = true
+            VariationTrackerBuilder(engine, session.timeZone).build(jobId, viewer.viewer.viewer, role, jobs.items, managers.items, merged, live, trackerRow, listTotals)
+                ?: return SiteState.RulesUnavailable
         } else null
         return SiteState.Ready(
             VariationsPage(

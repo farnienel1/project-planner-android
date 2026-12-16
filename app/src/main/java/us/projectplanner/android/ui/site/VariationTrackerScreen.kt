@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,9 +81,13 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import javax.inject.Inject
 
-/** A banner under the info card (iOS `TrackerMessage`): [text] null is "Couldn't load the rules — try again". */
-internal data class TrackerMessage(val text: String?, val tone: Tone) {
+/**
+ * A banner under the info card (iOS `TrackerMessage`). [text] null is worded by the screen: "Couldn't load the rules —
+ * try again" ([Fallback.RulesUnavailable]), or that the order was not unlocked ([Fallback.NotSaved]).
+ */
+internal data class TrackerMessage(val text: String?, val tone: Tone, val fallback: Fallback = Fallback.RulesUnavailable) {
     enum class Tone { Ok, Warn, Locked }
+    enum class Fallback { RulesUnavailable, NotSaved }
 }
 
 /**
@@ -118,7 +123,7 @@ class VariationTrackerViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         this.jobId = jobId
-        data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope, withTracker = true)
         actions.value = VariationTrackerActions(shared.engine, writer, offlineGate, connectivity.isOnline, session)
     }
 
@@ -131,7 +136,7 @@ class VariationTrackerViewModel @Inject constructor(
             _message.value = when (val result = a.unlockOrder(jobId)) {
                 is TrackerUnlockResult.Unlocked -> TrackerMessage(result.message, TrackerMessage.Tone.Ok)
                 is TrackerUnlockResult.OnlineOnly -> TrackerMessage(result.message, TrackerMessage.Tone.Warn)
-                is TrackerUnlockResult.Failed -> TrackerMessage(result.message, TrackerMessage.Tone.Warn)
+                is TrackerUnlockResult.Failed -> TrackerMessage(result.message?.takeIf { it.isNotBlank() }, TrackerMessage.Tone.Warn, TrackerMessage.Fallback.NotSaved)
                 TrackerUnlockResult.RulesUnavailable -> TrackerMessage(null, TrackerMessage.Tone.Warn)
             }
             _busy.value = false
@@ -194,7 +199,7 @@ internal fun VariationTrackerContent(
                 OverviewTitle(
                     eyebrow = jobLine(page.job.jobNumber, page.job.siteName),
                     count = tracker.count,
-                    label = stringResource(if (tracker.count == 1) R.string.variation_tracker_count_one else R.string.variation_tracker_count_many),
+                    label = pluralStringResource(R.plurals.variation_tracker_count, tracker.count),
                     subtitle = null,
                     tag = "variationTracker.header",
                 )
@@ -209,8 +214,13 @@ internal fun VariationTrackerContent(
     ) {
         stateItems(state, "variationTracker") { ready ->
             val t = ready.tracker
-            if (!ready.allowed || t == null) {
+            if (!ready.allowed) {
                 item { EmptyCard(stringResource(R.string.variations_not_allowed), "variationTracker.notAllowed") }
+                return@stateItems
+            }
+            if (t == null) {
+                // The tracker was turned off while the page was open (iOS: the list's Tracker button goes away).
+                item { EmptyCard(stringResource(R.string.variation_tracker_off), "variationTracker.off") }
                 return@stateItems
             }
             item { InfoCard(t, gate, busy, onUnlock) }
@@ -232,6 +242,8 @@ internal fun VariationTrackerContent(
 @Composable
 private fun InfoCard(tracker: VariationTracker, gate: ActionGate?, busy: Boolean, onUnlock: () -> Unit) {
     val info = when {
+        // iOS `infoText`: no job (`project == nil`) first.
+        !tracker.jobLoaded -> stringResource(R.string.variation_tracker_info_read_only)
         !tracker.canReorder -> stringResource(R.string.variation_tracker_info_managers)
         gate is ActionGate.Disabled -> gate.message
         // Android has no drag yet (known issue #159): the iPhone's read-only words.
@@ -291,7 +303,12 @@ private fun MessageBanner(message: TrackerMessage, onDismiss: () -> Unit) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                message.text ?: stringResource(R.string.engine_failed),
+                message.text ?: stringResource(
+                    when (message.fallback) {
+                        TrackerMessage.Fallback.RulesUnavailable -> R.string.engine_failed
+                        TrackerMessage.Fallback.NotSaved -> R.string.variation_tracker_not_unlocked
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = PPInk.Ink,
                 modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("variationTracker.message.text"),

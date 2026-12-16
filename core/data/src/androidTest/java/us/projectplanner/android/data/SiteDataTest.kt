@@ -198,6 +198,39 @@ class SiteDataTest {
         assertEquals(listOf("v2", "v1"), page.variations.take(2).map { it.id })
     }
 
+    /** The Tracker page (A52, iOS `VariationTrackerView`): only the Tracker screen builds it, from the same reads. */
+    @Test fun theTrackerPageComesFromTheRulebook() = runTest(timeout = 120.seconds) {
+        val w = world(variations)
+        assertEquals(null, ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page).tracker)
+        val t = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope, withTracker = true).page).tracker!!
+        // `variationRenumberPlan` in the stored order; the removed v3 left out; Submitted and Closed pinned.
+        assertEquals(listOf("v1", "v2", "v4", "v5"), t.rows.map { it.id })
+        assertEquals(listOf(false, true, true, false), t.rows.map { it.pinned })
+        assertEquals("VO-002", t.rows[1].number)
+        // An admin may reorder (`canRenumberVariations`), so the pinned rows have the rulebook's words.
+        assertTrue(t.jobLoaded)
+        assertTrue(t.canReorder)
+        assertTrue(t.rows[1].pinnedText!!.startsWith("VO-002 is submitted and locked."))
+        assertEquals(null, t.rows[0].pinnedText)
+        assertEquals(false, t.orderLocked)
+        assertEquals(4, t.count)
+        assertTrue(t.numberNote.isNotEmpty())
+    }
+
+    @Test fun aLockedTrackerSaysWhoAndWhen() = runTest(timeout = 120.seconds) {
+        val tracker = doc("p-now", "orderLocked" to true, "orderLockedByName" to "Sam Site", "orderLockedAt" to at("2026-11-15T10:00:00Z"))
+        val w = world(variations + ("organizations/orgA/variationTrackers/p-now" to listOf(tracker)))
+        val t = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope, withTracker = true).page).tracker!!
+        assertTrue(t.orderLocked)
+        assertEquals("Sam Site", t.lockedByName)
+        assertEquals("15 Nov 2026", t.lockedOn)
+    }
+
+    @Test fun aTrackerTurnedOffBuildsNoTrackerPage() = runTest(timeout = 120.seconds) {
+        val w = world(variations + ("organizations/orgA/variationTrackers/p-now" to listOf(doc("p-now", "enabled" to false))))
+        assertEquals(null, ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope, withTracker = true).page).tracker)
+    }
+
     // MARK: Site audits
 
     private val audits = mapOf(

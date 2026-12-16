@@ -66,7 +66,12 @@ class VariationTrackerTest {
         "variationPinnedMoveText" to { a ->
             val row = a[0].jsonObject
             val label = if (row["status"] == JsonPrimitive("closed")) "closed" else "submitted"
-            JsonPrimitive("${row["voNumber"]!!.jsonPrimitive.content} is $label and locked. Submitted and closed variations keep their numbers. They cannot be moved.")
+            val help = when (a[1].jsonObject["mayReopen"]) {
+                JsonPrimitive(true) -> " To move it, reopen it: change its status back to Open."
+                JsonPrimitive(false) -> " An admin or a manager can reopen it."
+                else -> ""
+            }
+            JsonPrimitive("${row["voNumber"]!!.jsonPrimitive.content} is $label and locked. Submitted and closed variations keep their numbers. They cannot be moved.$help")
         },
         "variationDateText" to { a -> if (a[0] is JsonNull) JsonPrimitive("") else JsonPrimitive("15 Nov 2026") },
         "VARIATION_ORDER_LOCKED_MESSAGE" to { _ -> JsonPrimitive(lockedMessage) },
@@ -111,7 +116,7 @@ class VariationTrackerTest {
         who: JsonObject = viewer,
         tracker: JsonObject = lockedTracker,
         jobs: List<JsonObject> = listOf(job),
-    ) = VariationTrackerBuilder(e, "Europe/London").build("j1", "projects", who, role, jobs, emptyList(), variations, live, tracker, totals)
+    ) = VariationTrackerBuilder(e, "Europe/London").build("j1", who, role, jobs, emptyList(), variations, live, tracker, totals)
 
     // MARK: the page
 
@@ -141,11 +146,12 @@ class VariationTrackerTest {
     @Test fun aManagerOfThisJobMayReorderAndSeesThePinnedWords() = runTest {
         val t = build()!!
         assertTrue(t.canReorder)
-        assertEquals("VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved.", t.rows[0].pinnedText)
+        assertTrue(t.jobLoaded)
+        assertEquals("VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. An admin or a manager can reopen it.", t.rows[0].pinnedText)
         assertNull(t.rows[1].pinnedText)
-        assertEquals("VO-004 is closed and locked. Submitted and closed variations keep their numbers. They cannot be moved.", t.rows[2].pinnedText)
-        // No `mayReopen`: Android has no Reopen yet (known issue #159).
-        assertEquals(JsonObject(emptyMap()), asked.getValue("variationPinnedMoveText").first()[1])
+        assertEquals("VO-004 is closed and locked. Submitted and closed variations keep their numbers. They cannot be moved. An admin or a manager can reopen it.", t.rows[2].pinnedText)
+        // `mayReopen: false`: Android has no Reopen yet, so the words say who can (known issue #159).
+        assertEquals(json("""{"mayReopen":false}"""), asked.getValue("variationPinnedMoveText").first()[1])
         assertEquals(JsonPrimitive(true), asked.getValue("canRenumberVariations").single()[1].jsonObject["managesJob"])
     }
 
@@ -158,9 +164,17 @@ class VariationTrackerTest {
 
     @Test fun withoutTheJobTheTrackerIsReadOnlyAsOnTheIphone() = runTest {
         val t = build(role = json("""{"isAdmin":true}"""), jobs = emptyList())!!
+        assertFalse(t.jobLoaded)
         assertFalse(t.canReorder)
         assertNull(asked["isJobManager"])
         assertNull(asked["canRenumberVariations"])
+    }
+
+    @Test fun theJobIsFoundByIdAsTheListFindsIt() = runTest {
+        // `SiteJob.row`: the job's id, whatever its collection field says.
+        val t = build(jobs = listOf(json("""{"id":"j1","managerIds":["m1"]}""")))!!
+        assertTrue(t.jobLoaded)
+        assertTrue(t.canReorder)
     }
 
     @Test fun theLockShowsWhoAndWhenWithTheRulebooksWords() = runTest {

@@ -46,8 +46,10 @@
     <!-- Tracker (A52, iOS VariationTrackerView: its read side and Unlock order). -->
     <string name="variation_tracker_button">Tracker</string>
     <string name="variation_tracker_title">Tracker</string>
-    <string name="variation_tracker_count_one">variation</string>
-    <string name="variation_tracker_count_many">variations</string>
+    <plurals name="variation_tracker_count">
+        <item quantity="one">variation</item>
+        <item quantity="other">variations</item>
+    </plurals>
     <string name="variation_tracker_totals">%1$s hrs · %2$d materials · %3$d evidence</string>
     <string name="variation_tracker_group">Variations</string>
     <string name="variation_tracker_untitled">Untitled</string>
@@ -58,6 +60,8 @@
     <string name="variation_tracker_keeps_number">Keeps its number</string>
     <string name="variation_tracker_pinned_hint">Submitted and closed variations keep their numbers.</string>
     <string name="variation_tracker_dismiss">Dismiss</string>
+    <string name="variation_tracker_off">The tracker is off for this job.</string>
+    <string name="variation_tracker_not_unlocked">The order was not unlocked. Try again.</string>
     <!-- Excel export (A52, iOS VariationsListView toolbar). -->
     <string name="variations_export">Export variations to Excel</string>
     <string name="variations_export_preparing">Preparing the Excel file…</string>

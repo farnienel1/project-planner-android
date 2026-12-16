@@ -39,6 +39,7 @@ class VariationTrackerContentTest {
     private val note = "New variations and drags never reuse a number, and the others do not close a gap. An admin or the job's manager can give an open variation any number no live variation has, and is asked first if another variation had that number before."
 
     private val tracker = VariationTracker(
+        jobLoaded = true,
         canReorder = true,
         orderLocked = true,
         lockedByName = "Sam Site",
@@ -145,6 +146,22 @@ class VariationTrackerContentTest {
     @Test fun noRulesInTheBannerSaysSo() {
         rule.setContent(content(message = TrackerMessage(null, TrackerMessage.Tone.Warn)))
         rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
+    }
+
+    @Test fun withoutTheJobTheTrackerSaysItIsReadOnly() {
+        rule.setContent(content(page(tracker.copy(jobLoaded = false, canReorder = false))))
+        rule.onNodeWithText("Read-only tracker. The order and numbering can be managed on the web app.").assertExists()
+    }
+
+    @Test fun aTrackerTurnedOffMeanwhileSaysSo() {
+        rule.setContent(content(page(null)))
+        rule.onNodeWithTag("variationTracker.off").assertIsDisplayed()
+        rule.onNodeWithTag("variationTracker.notAllowed").assertDoesNotExist()
+    }
+
+    @Test fun anUnlockRefusedWithoutWordsSaysItWasNotDone() {
+        rule.setContent(content(message = TrackerMessage(null, TrackerMessage.Tone.Warn, TrackerMessage.Fallback.NotSaved)))
+        rule.onNodeWithText("The order was not unlocked. Try again.").assertExists()
     }
 
     @Test fun noRulesSaysSo() {

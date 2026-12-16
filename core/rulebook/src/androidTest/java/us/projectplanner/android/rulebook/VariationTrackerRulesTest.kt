@@ -58,13 +58,17 @@ class VariationTrackerRulesTest {
         )
     }
 
-    @Test fun thePinnedWordsNameTheStatusWithoutReopenHelp() = runTest {
+    @Test fun thePinnedWordsNameTheStatusAndWhoMayReopen() = runTest {
         assertEquals(
             listOf(
-                "VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved.",
-                "VO-004 is closed and locked. Submitted and closed variations keep their numbers. They cannot be moved.",
+                "VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. An admin or a manager can reopen it.",
+                "VO-004 is closed and locked. Submitted and closed variations keep their numbers. They cannot be moved. An admin or a manager can reopen it.",
             ),
-            engine.variationPinnedMoveTextEach(listOf(rows[0], rows[3])),
+            engine.variationPinnedMoveTextEach(listOf(rows[0], rows[3]), mayReopen = false),
+        )
+        assertEquals(
+            listOf("VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. To move it, reopen it: change its status back to Open."),
+            engine.variationPinnedMoveTextEach(listOf(rows[0]), mayReopen = true),
         )
     }
 
