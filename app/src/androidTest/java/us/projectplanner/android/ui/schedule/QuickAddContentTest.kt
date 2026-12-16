@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -112,6 +113,8 @@ class QuickAddContentTest {
             if (condition.dark) {
                 rule.textOf("scheduleQuickAdd.date").assertStandsOutInDark()
                 rule.textOf("scheduleQuickAdd.fullDay").assertStandsOutInDark()
+                // Below the hours card the note can sit under the fold (large text): bring it on screen to picture it.
+                rule.onNodeWithTag("scheduleQuickAdd.saveNotBuilt").performScrollTo()
                 rule.textOf("scheduleQuickAdd.saveNotBuilt").assertStandsOutInDark()
             }
         }
