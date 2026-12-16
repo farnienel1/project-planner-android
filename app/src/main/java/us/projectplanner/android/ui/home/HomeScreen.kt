@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.displayName
 import us.projectplanner.android.rulebook.text
@@ -71,8 +72,9 @@ import us.projectplanner.android.ui.components.ppNavyHeader
  * open it, today at a glance from Daily Overview (tapping it opens the full Daily Overview). The light sheet: the admins'
  * Getting started and insurance reminder cards ([HomeCardsContent]), Up next (`homeUpNextRows`), the Site map card and
  * the Maintenance teaser ([HomeSheetSections]). The ↻ button and pull to refresh ([ConnectionRefreshViewModel]) run iOS
- * `refreshHomeConnection`. Not built (Swift-only on iPhone, see the parity checklist A11): the
- * figures row, the Heads up pill, the Warnings and Tasks chips, Quick actions and the task-limit banner.
+ * `refreshHomeConnection`. The figures, Heads up / On track, the Warnings and Tasks chips and the admin's ⚙ sheet come
+ * from the rulebook (1.124.0 §23, [HomeOverviewTitle], [HomeStatusChips], [HomeMetricsSheetHost]). Not built (no rule
+ * yet, parity checklist A11): the Tasks chip's "N pending" (P208), Quick actions (P207) and the task-limit banner (P209).
  */
 @Composable
 fun HomeScreen(
@@ -97,6 +99,8 @@ fun HomeScreen(
     LaunchedEffect(session) { home.open(session, shared) }
     val homeState by home.state.collectAsStateWithLifecycle()
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
+    val figures by home.figures.collectAsStateWithLifecycle()
+    val draft by home.draft.collectAsStateWithLifecycle()
     // One Daily Overview page for the whole app (also opened from More): Home's card resets it to today, then opens it.
     val nav = LocalNavigator.current
     val canOpen by overview.canOpen.collectAsStateWithLifecycle()
@@ -144,8 +148,22 @@ fun HomeScreen(
                     color = PPColor.OnNavyCaption,
                     modifier = Modifier.testTag("home.organisation"),
                 )
-                // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, 16 below the greeting row.
-                HomeOverviewTitle(homeState, modifier = Modifier.padding(top = 16.dp))
+                // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, the ⚙ and Heads up / On track,
+                // then the three figures, 16 below the greeting row.
+                HomeOverviewTitle(
+                    homeState,
+                    modifier = Modifier.padding(top = 16.dp),
+                    figures = figures,
+                    onCustomise = { (figures as? HomeFiguresState.Ready)?.customise?.let { home.openCustomise(it.chosen) } },
+                    onRetry = home::retry,
+                )
+                // iOS `homeSecondaryStatusRow`: the Warnings and Tasks chips, 18 below.
+                HomeStatusChips(
+                    figures,
+                    onWarnings = { nav.open(Routes.WARNINGS) },
+                    onTasks = { nav.open(Routes.TASKS) },
+                    modifier = Modifier.padding(top = 18.dp),
+                )
                 if (canOpen == true) {
                     TodayCard(today, onOpen = { nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
                 }
@@ -177,6 +195,19 @@ fun HomeScreen(
                 }
             }
         }
+    }
+    // iOS `AdminHomeOverviewCustomizeSheet`: the ⚙ sheet while a draft is open (admins only).
+    val customise = (figures as? HomeFiguresState.Ready)?.customise
+    val open = draft
+    if (customise != null && open != null) {
+        HomeMetricsSheetHost(
+            customise = customise,
+            draft = open,
+            onAdd = home::addMetric,
+            onRemove = home::removeMetric,
+            onSave = home::saveCustomise,
+            onCancel = home::closeCustomise,
+        )
     }
 }
 

@@ -155,9 +155,9 @@ Your ruling of 14 Dec (`docs/HANDOVER.md`): Android matches the iPhone exactly, 
 | iOS screen | iOS file:line | Android file:line | Status | Gap types | Cause | Build now? | Size | Confidence | Notes |
 |---|---|---|---|---|---|---|---|---|---|
 | Main shell and tab bar | `ContentView.swift:51` | `ui/tabs/MainTabs.kt` | Partly | b, c | Web export: P55, P155 | No | M | [Likely] | No booking toast (ContentView.swift:130, P55); organisation tab names not read (known issue #89, P155). iOS's role-preview banner (:806) is not counted: nothing on iOS switches it on (owner question) |
-| Home | `Views/HomeView.swift:12` | `ui/home/HomeScreen.kt:77` | Partly | b, c, e | Web export: P24 | No | L | [Certain] | No figures row, Heads up pill, chips, Quick actions, task-limit banner |
+| Home | `Views/HomeView.swift:12` | `ui/home/HomeScreen.kt:77` | Partly | b, c, e | Web export: P207, P208, P209 | No | L | [Certain] | Figures, pill and chips built from 1.124.0 (branch `home-overview-figures`, known issue #142); no Quick actions, task-limit banner, Tasks chip count |
 | Home profile sheet | `Views/HomeView.swift:1922` | `ui/profile/MyProfileScreen.kt:304` | Built | — | — | — | — | [Certain] | — |
-| Admin overview customise sheet | `Views/HomeOverviewCustomization.swift:52` | — | Missing | a | Web export: P24 | No | M | [Certain] | — |
+| Admin overview customise sheet | `Views/HomeOverviewCustomization.swift:52` | `ui/home/HomeMetricsSheet.kt` | Built | — | — | — | — | [Certain] | Branch `home-overview-figures` |
 | Add quick action sheet | `Views/HomeView.swift:1978` | — | Missing | a | Web export: P24 | No | S | [Certain] | — |
 | Main Menu sheet (quick create + catalogue) | `Views/QuickMenuSheet.swift:10` | `ui/tabs/MainTabs.kt:516 (More sheet only)` | Partly | a, b | Web export: P109, P100, P62 | No | M | [Likely] | Quick create opens New project, New small work, Add user and New task, which wait on P109, P100 and P62; the Home button sits in the Quick actions header (P24) |
 | More sheet | `Views/MainMenuMoreSheet.swift:10` | `ui/tabs/MainTabs.kt:516` | Built | c | — | — | — | [Certain] | Differences in known issue #89 |
