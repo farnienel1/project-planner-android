@@ -123,4 +123,29 @@ class LeaveRequestRulesTest {
         assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("annual_leave.cancel_request"))
         assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("annual_leave.change_slot"))
     }
+
+    // MARK: - 1.125.0 (P199)
+
+    @Test fun thePicksSummaryGivesTheContractsAnswers() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == "leavePicksSummary" }
+        assertTrue("ruleCalls for leavePicksSummary", calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val picks = input.getValue("picks").jsonArray.map {
+                LeavePick(it.jsonObject.getValue("dayKey").jsonPrimitive.content, it.jsonObject.getValue("timeSlot").jsonPrimitive.content)
+            }
+            val remaining = (input["remaining"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+            val e = c.getValue("expected").jsonObject
+            val expected = LeavePicksSummary(
+                totalText = e.getValue("totalText").jsonPrimitive.content,
+                oneDay = e.getValue("unit").jsonPrimitive.content == "day",
+                remainingAfterText = (e["remainingAfterText"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                over = e.getValue("over").jsonPrimitive.content == "true",
+            )
+            assertEquals(c["name"].toString(), expected, engine.leavePicksSummary(picks, remaining))
+        }
+        // Node, same pack: one full day is "day".
+        assertEquals(LeavePicksSummary("1", oneDay = true, remainingAfterText = null, over = false), engine.leavePicksSummary(listOf(LeavePick("2026-12-14", "FULL DAY")), null))
+    }
 }

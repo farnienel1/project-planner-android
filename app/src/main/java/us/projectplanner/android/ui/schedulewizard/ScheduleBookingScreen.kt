@@ -36,9 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -87,6 +84,8 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
@@ -468,17 +467,15 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
     SectionTitle(stringResource(R.string.schedule_booking_hours))
     PPCard(tag = "scheduleOperative.hours") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                r.slots.forEachIndexed { i, slot ->
-                    SegmentedButton(
-                        selected = slot.value == r.slot,
-                        onClick = { actions.onSlot(slot.value) },
-                        enabled = slot.enabled,
-                        shape = SegmentedButtonDefaults.itemShape(i, r.slots.size),
-                        modifier = Modifier.testTag("scheduleOperative.slot.${slot.value.replace(' ', '_')}"),
-                    ) { Text(slotName(slot.value), maxLines = 1) }
-                }
-            }
+            // iOS `PPSegmentedPills` (ScheduleOperativeView.swift:1082–1092): navy capsule on a grey capsule track,
+            // not the system segmented control and not Material's segmented buttons.
+            PPSegmentedPills(
+                segments = r.slots.map { PPSegment("scheduleOperative.slot.${it.value.replace(' ', '_')}", it.enabled) },
+                titles = r.slots.map { slotName(it.value) },
+                selectedIndex = r.slots.indexOfFirst { it.value == r.slot },
+                onSelect = { i -> actions.onSlot(r.slots[i].value) },
+                modifier = Modifier.fillMaxWidth(),
+            )
             for (note in r.weekendNotes) Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText)
             // Start and End open the Hours sheet for every selected person and date (iOS `openBulkHoursSheet`).
             val dash = stringResource(R.string.schedule_booking_dash)

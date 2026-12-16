@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.ui.components.LocalOnNavy
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.theme.PPColor
@@ -103,10 +104,11 @@ fun HeaderStats(stats: List<Triple<String, String, Boolean>>, tag: String) {
     }
 }
 
-/** A short eyebrow line above a navy page's title ("P100 · Project"). */
+/** A short eyebrow line above a navy page's title ("P100 · Project"); in [PPInk.Ink2] under the system bar ([LocalOnNavy]). */
 @Composable
 fun Eyebrow(text: String) {
-    if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 2.dp))
+    val colour = if (LocalOnNavy.current) PPColor.OnNavyCaption else PPInk.Ink2
+    if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colour, modifier = Modifier.padding(top = 2.dp))
 }
 
 /** "P100 · High Street" (iOS `VariationNumbering.parentName`): display only. */

@@ -384,7 +384,7 @@ internal fun JobTasksContent(
     var showingFilters by rememberSaveable { mutableStateOf(false) }
     ready?.filter?.let { filter -> if (showingFilters) TaskFilterSheetHost(filter, onFilters) { showingFilters = false } }
     PPPage(
-        plainBar = true,
+        systemBar = true,
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
         onBack = onBack,
@@ -478,7 +478,9 @@ internal fun TaskDetailContent(
 ) {
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
-        plainBar = true,
+        systemBar = true,
+        // iOS's bar says "Task" (ProjectDetailView.swift:6663); the task's own title is the first line, whole.
+        systemBarTitle = stringResource(R.string.task_title),
         title = ready?.card?.title ?: stringResource(R.string.task_title),
         tag = "task",
         onBack = onBack,
@@ -489,7 +491,8 @@ internal fun TaskDetailContent(
                 Capsule(ready.card.priorityLabel, ready.card.priorityTone, "task.priority")
                 ready.card.jobLine?.let { line ->
                     // iOS `CompletedTaskDetailView` header (ProjectDetailView.swift:6785–6797): the job line has no line limit.
-                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 9.dp, vertical = 3.dp))
+                    // Off the navy (iOS has the system bar here): blue words on the blue tint, as iOS (:6791–6795).
+                    Text(line, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.BlueText, modifier = Modifier.clip(CircleShape).background(PPInk.BlueTint).padding(horizontal = 9.dp, vertical = 3.dp))
                 }
             }
         },
