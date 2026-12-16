@@ -376,7 +376,7 @@ class UserEditor(
         }
 
         /** The stored person with the screen's toggles, top level and under `permissions` (the builder's draft). */
-        internal fun withToggles(stored: JsonObject, toggles: Map<String, Boolean>): JsonObject {
+        fun withToggles(stored: JsonObject, toggles: Map<String, Boolean>): JsonObject {
             val map = LinkedHashMap((stored["permissions"] as? JsonObject).orEmpty())
             val out = LinkedHashMap<String, JsonElement>(stored)
             toggles.forEach { (key, on) -> map[key] = JsonPrimitive(on); out[key] = JsonPrimitive(on) }
@@ -385,7 +385,7 @@ class UserEditor(
         }
 
         /** The parsed person as this save would leave them: the toggles and the line managers (`lineManagerRequiredError`'s input). */
-        internal fun draftPerson(person: JsonObject, edit: UserEdit): JsonObject {
+        fun draftPerson(person: JsonObject, edit: UserEdit): JsonObject {
             var out = edit.toggles?.let { withToggles(person, it) } ?: person
             edit.lineManagers?.let { pick ->
                 out = JsonObject(out + mapOf(

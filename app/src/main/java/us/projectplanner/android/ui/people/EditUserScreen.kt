@@ -141,7 +141,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
             Text(loaded.onlineOnlyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
-    if (loaded.outOfSyncMessage != null && loaded.repairLevel != null) item {
+    val outOfSync = loaded.outOfSyncMessage
+    if (outOfSync != null && loaded.repairLevel != null) item {
         // RULEBOOK §11 `accountTypeSyncState`: Save finishes the partly saved user type.
         Row(
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -150,7 +151,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
         ) {
             Icon(Icons.Rounded.Warning, null, tint = PPInk.AmberText, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(loaded.outOfSyncMessage, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
+            Text(outOfSync, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText)
         }
     }
     item { HeaderCard(ui, tag) }
