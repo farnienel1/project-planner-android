@@ -23,6 +23,9 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.data.TaskBoardState
 import us.projectplanner.android.data.TaskDetailState
+import us.projectplanner.android.data.TaskEditor
+import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TasksData
@@ -197,13 +200,27 @@ sealed interface JobTasksUi {
         val offline: Boolean,
         /** Filters (n), the sort menu, the chips and the sheet (no project / small works filter here); null only in tests. */
         val filter: TaskFilterUi? = null,
+        /** `taskAccess(role).canCreate`: "New task" shows in the bar. */
+        val canCreate: Boolean = false,
     ) : JobTasksUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobTasksViewModel @Inject constructor(private val filterStore: TaskFilterStore) : ViewModel() {
+class JobTasksViewModel @Inject constructor(
+    private val filterStore: TaskFilterStore,
+    private val editing: TaskEditor,
+) : ViewModel() {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
+
+    private val _controller = MutableStateFlow<TaskEditController?>(null)
+    /** New task (parity A42); null until [open]. */
+    val controller: StateFlow<TaskEditController?> = _controller
+
+    /** The board as last read, for the New task form's people and job. */
+    private val board: StateFlow<TaskBoardState> = source
+        .flatMapLatest { it?.first?.board ?: flowOf(TaskBoardState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TaskBoardState.Loading)
     private val filtering = MutableStateFlow<TaskListFilters?>(null)
     /** iOS default: Active. */
     private val pill = MutableStateFlow("active")
@@ -221,7 +238,15 @@ class JobTasksViewModel @Inject constructor(private val filterStore: TaskFilterS
         if (source.value != null) return
         source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to jobId
         filtering.value = TaskListFilters(shared.engine, session.timeZone)
+        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session)
         viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
+    }
+
+    /** "New task": the form on this job, once the board is read. */
+    fun newTask() {
+        val ready = board.value as? TaskBoardState.Ready ?: return
+        val jobId = source.value?.second ?: return
+        _controller.value?.openNew(ready, jobId)
     }
 
     fun choose(next: String) {
@@ -268,13 +293,21 @@ class JobTasksViewModel @Inject constructor(private val filterStore: TaskFilterS
                     tasks = TaskCardUi.list(state.board, if (pill == "mine") mine else slice.tabs[pill].orEmpty()),
                     offline = state.board.failedSources > 0,
                     filter = filter,
+                    canCreate = state.board.access["canCreate"] == true,
                 )
             }
         }
     }
 }
 
-/** A task's page (iOS `CompletedTaskDetailView`), read only. */
+/** The task page's buttons: loading, no rulebook answer, or ready. */
+sealed interface TaskActionsState {
+    data object Loading : TaskActionsState
+    data object RulesUnavailable : TaskActionsState
+    data class Ready(val ui: TaskActionsUi) : TaskActionsState
+}
+
+/** A task's page (iOS `CompletedTaskDetailView`), with its buttons in [TaskDetailViewModel.actions]. */
 sealed interface TaskDetailUi {
     data object Loading : TaskDetailUi
     data object RulesUnavailable : TaskDetailUi
@@ -311,17 +344,71 @@ sealed interface TaskDetailUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TaskDetailViewModel @Inject constructor() : ViewModel() {
+class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor) : ViewModel() {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
+    private val engine = MutableStateFlow<RulebookEngine?>(null)
 
-    val ui: StateFlow<TaskDetailUi> = source
+    private val state: StateFlow<TaskDetailState> = source
         .flatMapLatest { it?.first?.task(it.second) ?: flowOf(TaskDetailState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskDetailState.Loading)
+
+    val ui: StateFlow<TaskDetailUi> = state
         .map(::present)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskDetailUi.Loading)
+
+    private val _controller = MutableStateFlow<TaskEditController?>(null)
+    /** Edit, Start / Complete / Reopen, Save progress and Delete (parity A42); null until [open]. */
+    val controller: StateFlow<TaskEditController?> = _controller
+
+    /**
+     * The page's buttons ([TaskEditController.actionsFor]), asked again as the task or the connection changes. Null
+     * while loading; [TaskActionsState.RulesUnavailable] when the rulebook gave no answer.
+     */
+    val actions: StateFlow<TaskActionsState> = combine(state, engine, editing.connection) { s, e, _ -> s to e }
+        .mapLatest { (s, e) ->
+            if (s !is TaskDetailState.Ready || e == null) TaskActionsState.Loading else {
+                val blocked = when (val b = editing.blocked()) {
+                    null -> null
+                    is TaskSave.OnlineOnly -> b.message
+                    else -> return@mapLatest TaskActionsState.RulesUnavailable
+                }
+                TaskEditController.actionsFor(e, s.board, s.task, blocked)?.let { TaskActionsState.Ready(it) } ?: TaskActionsState.RulesUnavailable
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskActionsState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, taskId: String) {
         if (source.value != null) return
         source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to taskId
+        engine.value = shared.engine
+        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session)
+    }
+
+    /** Try again on the buttons' "Couldn't load the rules — try again". */
+    fun retryActions() {
+        val e = engine.value ?: return
+        engine.value = null
+        engine.value = e
+    }
+
+    /** A rulebook action: Complete opens the complete step; Start and Reopen write at once. */
+    fun act(action: String) {
+        val s = state.value as? TaskDetailState.Ready ?: return
+        val c = _controller.value ?: return
+        val id = s.task.text("id") ?: return
+        val isAssignee = id in s.board.mineIds
+        if (action == "complete") c.openComplete(s.task, isAssignee) else c.act(id, action, isAssignee)
+    }
+
+    fun edit() {
+        val s = state.value as? TaskDetailState.Ready ?: return
+        _controller.value?.openEdit(s.board, s.task)
+    }
+
+    fun askDelete() {
+        val s = state.value as? TaskDetailState.Ready ?: return
+        val id = s.task.text("id") ?: return
+        _controller.value?.askDelete(id, s.task.text("title").orEmpty())
     }
 
     companion object {

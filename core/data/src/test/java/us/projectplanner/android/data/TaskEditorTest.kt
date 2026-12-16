@@ -1,0 +1,271 @@
+package us.projectplanner.android.data
+
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * The task writes (parity A42) against canned rulebook answers. `tasks-writes-canned.json` was produced by running the
+ * packed `canonical-business.js` 1.124.0 with node: each entry of `calls` is a function, the exact arguments Android
+ * must pass and the rulebook's answer (constants have no arguments). The fake engine answers only a call whose
+ * arguments match exactly, so these tests also prove the inputs Android builds for `taskFormErrors`, `taskFields`,
+ * `taskWriteFields`, `taskStatusChangeFields` and `taskCompleteStep`. Nothing here decides who may act or what is
+ * stored: the tests check the editor writes what the answers say, where they say, and nothing when they refuse. The
+ * real engine is tested on the emulator (`TaskWriteRulesTest`).
+ */
+class TaskEditorTest {
+    private val canned: JsonObject = Json.parseToJsonElement(javaClass.getResource("/tasks-writes-canned.json")!!.readText()).jsonObject
+    private val refs: JsonObject = canned["refs"]!!.jsonObject
+    private val stored: JsonObject = refs["stored"]!!.jsonObject
+
+    private class Canned(private val calls: List<JsonObject>) : RulebookEngine {
+        val asked = mutableListOf<String>()
+        val missed = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            asked += function
+            val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
+            if (hit == null) {
+                missed += "$function $args"
+                return RuleAnswer.NoAnswer("not canned: $function $args")
+            }
+            return RuleAnswer.Value(hit["answer"]!!)
+        }
+    }
+
+    private class FakeReader(var answer: DocumentRead) : DocumentReader {
+        val asked = mutableListOf<String>()
+        override suspend fun serverThenCache(path: String): DocumentRead = answer
+        override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
+    }
+
+    private fun engine() = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject })
+
+    /** A constant's canned answer (its text). */
+    private fun constantText(name: String): String =
+        canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"]!!.jsonPrimitive.content == name }["answer"]!!.jsonPrimitive.content
+
+    private fun taskCopy(group: String, key: String): String =
+        canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"]!!.jsonPrimitive.content == "TASK_COPY" }["answer"]!!
+            .jsonObject[group]!!.jsonObject[key]!!.jsonPrimitive.content
+
+    private val adminDocument = Json.parseToJsonElement("""{"permissions":{"adminAccess":true},"firstName":"Site","surname":"Lead"}""").jsonObject
+    private val managerDocument = Json.parseToJsonElement("""{"permissions":{"managerAccess":true},"permissionLevel":"manager"}""").jsonObject
+
+    private fun session(userDocument: JsonObject = adminDocument) = Session(
+        uid = "u1",
+        email = null,
+        organizationId = "org1",
+        organizationName = "Test organisation",
+        timeZone = "Europe/London",
+        permissionLevel = "admin",
+        user = JsonObject(emptyMap()),
+        userDocument = userDocument,
+    )
+
+    private val path = "organizations/org1/tasks/T1"
+    private val nowMs = 1_797_100_000_123L
+    private val now = Timestamp(1_797_100_000L, 123_000_000)
+
+    /** The stored task as Firestore hands it over: its instants as Timestamps. */
+    private fun storedData(): Map<String, Any?> = (plain(stored) as Map<String, Any?>).mapValues { (_, v) ->
+        if (v is Map<*, *> && v.keys == setOf("seconds", "nanoseconds")) Timestamp((v["seconds"] as Long), (v["nanoseconds"] as Long).toInt()) else v
+    }
+
+    private fun plain(value: JsonElement): Any? = when (value) {
+        JsonNull -> null
+        is JsonPrimitive -> if (value.isString) value.content else value.booleanOrNull ?: value.longOrNull ?: value.content.toDouble()
+        is JsonObject -> value.mapValues { plain(it.value) }
+        is JsonArray -> value.map { plain(it) }
+    }
+
+    private fun editor(
+        engine: Canned,
+        sink: FakeSink = FakeSink(),
+        reader: FakeReader = FakeReader(DocumentRead.Found(storedData(), fromCache = false)),
+        online: Boolean = true,
+    ) = TaskEditor(
+        engine,
+        FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        reader,
+        MutableStateFlow(online),
+        newId = { "T1" },
+        nowMs = { nowMs },
+    )
+
+    private val newTask = TaskDraft(
+        title = " Fix gate ",
+        locationId = "J1",
+        operativeIds = listOf("op1"),
+        dueDayKey = "2026-12-12",
+        priority = "High",
+        items = listOf(TaskDraftItem("I1", "Isolate supply"), TaskDraftItem("I2", "  ")),
+    )
+
+    private val storedDraft = TaskDraft(
+        title = "Fix gate now",
+        locationId = "J1",
+        operativeIds = listOf("op1"),
+        dueDayKey = "2026-12-12",
+        priority = "High",
+        items = listOf(TaskDraftItem("i1", "Isolate supply"), TaskDraftItem("i2", "Fit new gate")),
+        status = "In Progress",
+    )
+
+    private val metadata = mapOf("updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME")
+
+    @Test fun aNewTaskIsTheRulebooksFieldsWithTimestampsAndTheWriteMetadata() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).create(session(), newTask)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val (writtenPath, fields, merge) = sink.sets.single()
+        assertEquals(path, writtenPath)
+        assertFalse("a new task is written whole", merge)
+        val set = plain(refs["created"]!!.jsonObject["set"]!!) as Map<String, Any?>
+        val dueMs = refs["dueMs"]!!.jsonPrimitive.longOrNull!!
+        val expected = set + mapOf(
+            "dueDate" to Timestamp(dueMs / 1000, 0),
+            "createdAt" to now,
+        ) + metadata
+        assertEquals(expected, fields)
+        assertEquals("the organisation's day start (organizationDayStartMs)", Timestamp(1_797_033_600L, 0), fields["dueDate"])
+        assertEquals("Site Lead", fields["createdBy"])
+        assertEquals("u1", fields["createdByUserId"])
+    }
+
+    @Test fun aFormTheRulebookRefusesIsNotSaved() = runTest {
+        val sink = FakeSink()
+        val result = editor(engine(), sink).create(session(), TaskDraft(locationId = "J1"))
+        val errors = (refs["invalid"]!!.jsonObject).mapValues { it.value.jsonPrimitive.content }
+        assertEquals(TaskSave.Invalid(errors), result)
+        assertTrue(errors.isNotEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun offlineNothingIsWrittenAndTheRulebookSaysWhy() = runTest {
+        val sink = FakeSink()
+        val reader = FakeReader(DocumentRead.Found(storedData(), fromCache = false))
+        val e = editor(engine(), sink, reader, online = false)
+        val expected = TaskSave.OnlineOnly(constantText("OFFLINE_ONLINE_ONLY_MESSAGE"))
+        assertEquals(expected, e.blocked())
+        assertEquals(expected, e.create(session(), newTask))
+        assertEquals(expected, e.delete(session(), "T1"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committed.isEmpty())
+        assertTrue(reader.asked.isEmpty())
+    }
+
+    @Test fun anEditWritesOnlyWhatChangedFromTheServerCopy() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val reader = FakeReader(DocumentRead.Found(storedData(), fromCache = false))
+        val result = editor(engine, sink, reader).update(session(), "T1", storedDraft)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        assertEquals(listOf(path), reader.asked)
+        assertTrue("a partial update, never a set", sink.sets.isEmpty())
+        val (writtenPath, fields) = sink.written.single()
+        assertEquals(path, writtenPath)
+        assertEquals(expectedUpdate("edited"), fields)
+        assertFalse("the due day did not change, so it is not asked again", "organizationDayStartMs" in engine.asked)
+    }
+
+    @Test fun startWritesTheRulebooksStatusChange() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).act(session(), "T1", "start", isAssignee = false)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        assertEquals(expectedUpdate("started"), sink.written.single().second)
+    }
+
+    @Test fun completeIsRefusedUntilTheChecklistIsTicked() = runTest {
+        val sink = FakeSink()
+        val hint = refs["notReady"]!!.jsonObject["hint"]!!.jsonPrimitive.content
+        val result = editor(engine(), sink).complete(session(), "T1", listOf("i1"), "", isAssignee = false)
+        assertEquals(TaskSave.NotReady(hint), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun completeWritesTheTicksNotesAndCompletion() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).complete(session(), "T1", listOf("i1", "i2"), " Done ", isAssignee = false)
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        val fields = sink.written.single().second
+        assertEquals(expectedUpdate("completed"), fields)
+        assertEquals(now, fields["completedAt"])
+        assertEquals("Site Lead", fields["completedBy"])
+    }
+
+    @Test fun anAdminDeletesTheTaskInATransaction() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val result = editor(engine, sink).delete(session(), "T1")
+        assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        assertEquals(listOf(path to null), sink.committed.single())
+    }
+
+    @Test fun aManagerMayNotDelete() = runTest {
+        val sink = FakeSink()
+        assertEquals(false, refs["managerAccess"]!!.jsonObject["canDelete"]!!.jsonPrimitive.booleanOrNull)
+        assertEquals(TaskSave.NotAllowed, editor(engine(), sink).delete(session(managerDocument), "T1"))
+        assertTrue(sink.committed.isEmpty())
+    }
+
+    @Test fun aRefusedDeleteSaysOnlyAnAdminMay() = runTest {
+        val sink = FakeSink()
+        sink.transactionErrors.add(Refusal("permission-denied"))
+        val result = editor(engine(), sink).delete(session(), "T1")
+        assertEquals(TaskSave.Failed(taskCopy("errors", "deleteRefused")), result)
+    }
+
+    @Test fun anEditOfATaskDeletedElsewhereIsRefused() = runTest {
+        val sink = FakeSink()
+        val result = editor(engine(), sink, FakeReader(DocumentRead.Missing)).update(session(), "T1", storedDraft)
+        assertEquals(TaskSave.Failed(constantText("EDIT_OF_MISSING_DOCUMENT_MESSAGE")), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditIsNeverBuiltOnThePhonesCopy() = runTest {
+        val sink = FakeSink()
+        val cached = FakeReader(DocumentRead.Found(storedData(), fromCache = true))
+        val result = editor(engine(), sink, cached).update(session(), "T1", storedDraft)
+        assertEquals(TaskSave.Failed(taskCopy("errors", "saveFailed")), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** The rulebook's `{ set, remove }` for [ref] as the writer sends it: tokens as Timestamps, removals as deletes. */
+    private fun expectedUpdate(ref: String): Map<String, Any?> {
+        val answer = refs[ref]!!.jsonObject
+        val set = (plain(answer["set"]!!) as Map<String, Any?>).mapValues { (_, v) -> if (v == TaskEditor.NOW_TOKEN) now else v }
+        val removed = answer["remove"]!!.jsonArray.associate { it.jsonPrimitive.content to "DELETE" }
+        return set + removed + metadata
+    }
+}

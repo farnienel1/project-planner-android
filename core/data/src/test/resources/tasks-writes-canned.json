@@ -1,0 +1,1473 @@
+{
+ "rulebook": "1.124.0",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditor passes and the rulebook answer (constants have no arguments). refs: the stored task and the answers the tests check.",
+ "refs": {
+  "stored": {
+   "projectId": "J1",
+   "title": "Fix gate",
+   "details": "",
+   "status": "To Do",
+   "priority": "High",
+   "assignedOperativeId": "op1",
+   "assignedOperativeIds": [
+    "op1"
+   ],
+   "assignedManagerIds": [],
+   "dueDate": {
+    "seconds": 1797033600,
+    "nanoseconds": 0
+   },
+   "items": [
+    {
+     "id": "i1",
+     "title": "Isolate supply",
+     "description": ""
+    },
+    {
+     "id": "i2",
+     "title": "Fit new gate",
+     "description": ""
+    }
+   ],
+   "completedItemIds": [
+    "i1"
+   ],
+   "createdBy": "Site Lead",
+   "createdByUserId": "u1",
+   "createdAt": {
+    "seconds": 1796000000,
+    "nanoseconds": 0
+   },
+   "organizationId": "org1"
+  },
+  "dueMs": 1797033600000,
+  "created": {
+   "set": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "dueDate": "__ANDROID_TASK_DUE_DATE__",
+    "items": [
+     {
+      "id": "I1",
+      "title": "Isolate supply",
+      "description": ""
+     }
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": "__ANDROID_TASK_NOW__",
+    "organizationId": "org1"
+   },
+   "remove": []
+  },
+  "invalid": {
+   "title": "Add a task name.",
+   "assignees": "Assign at least one person.",
+   "dueDate": "Pick a due date."
+  },
+  "edited": {
+   "set": {
+    "title": "Fix gate now",
+    "status": "In Progress"
+   },
+   "remove": [
+    "assignedManagerIds"
+   ]
+  },
+  "started": {
+   "set": {
+    "status": "In Progress"
+   },
+   "remove": [
+    "assignedManagerIds"
+   ]
+  },
+  "notReady": {
+   "total": 2,
+   "done": 1,
+   "remaining": 1,
+   "completeEnabled": false,
+   "saveProgressEnabled": true,
+   "hint": "Tick 1 more to complete",
+   "showChecklist": true
+  },
+  "completed": {
+   "set": {
+    "status": "Completed",
+    "completedBy": "Site Lead",
+    "completedAt": "__ANDROID_TASK_NOW__",
+    "completionNotes": "Done",
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ]
+   },
+   "remove": [
+    "assignedManagerIds"
+   ]
+  },
+  "managerAccess": {
+   "seesEveryone": true,
+   "canCreate": true,
+   "canEdit": true,
+   "canDelete": false,
+   "canAct": true
+  }
+ },
+ "calls": [
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     },
+     "firstName": "Site",
+     "surname": "Lead"
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": true,
+    "isManager": false,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "taskAccess",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": true,
+     "isManager": false,
+     "isOperativeMode": false
+    },
+    {
+     "isAssignee": false
+    }
+   ],
+   "answer": {
+    "seesEveryone": true,
+    "canCreate": true,
+    "canEdit": true,
+    "canDelete": true,
+    "canAct": true
+   }
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "tasks.save"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "taskFormErrors",
+   "args": [
+    {
+     "title": " Fix gate ",
+     "locationId": "J1",
+     "assigneeCount": 1,
+     "dueDate": "2026-12-12",
+     "checklistCount": 1
+    }
+   ],
+   "answer": {}
+  },
+  {
+   "function": "liveCollection",
+   "args": [
+    "tasks"
+   ],
+   "answer": {
+    "id": "tasks",
+    "path": "organizations/{orgId}/tasks",
+    "scope": "organization",
+    "listen": true,
+    "note": ""
+   }
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2026-12-12",
+    "Europe/London"
+   ],
+   "answer": 1797033600000
+  },
+  {
+   "function": "rosterPersonName",
+   "args": [
+    {
+     "permissions": {
+      "adminAccess": true
+     },
+     "firstName": "Site",
+     "surname": "Lead"
+    }
+   ],
+   "answer": "Site Lead"
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "assignedManagerIds": [],
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerId": null,
+     "assignedOperativeId": "op1",
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "dueDate": "__ANDROID_TASK_DUE_DATE__",
+     "items": [
+      {
+       "id": "I1",
+       "title": "Isolate supply",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": "__ANDROID_TASK_NOW__",
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": "__ANDROID_TASK_DUE_DATE__",
+    "completedBy": null,
+    "completedAt": null,
+    "completionNotes": null,
+    "completionImages": null,
+    "completionFiles": null,
+    "attachedImageURLs": null,
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "I1",
+      "title": "Isolate supply",
+      "description": ""
+     }
+    ],
+    "completedItemIds": null,
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": "__ANDROID_TASK_NOW__",
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    null,
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": "__ANDROID_TASK_DUE_DATE__",
+     "completedBy": null,
+     "completedAt": null,
+     "completionNotes": null,
+     "completionImages": null,
+     "completionFiles": null,
+     "attachedImageURLs": null,
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "items": [
+      {
+       "id": "I1",
+       "title": "Isolate supply",
+       "description": ""
+      }
+     ],
+     "completedItemIds": null,
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": "__ANDROID_TASK_NOW__",
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "dueDate": "__ANDROID_TASK_DUE_DATE__",
+     "items": [
+      {
+       "id": "I1",
+       "title": "Isolate supply",
+       "description": ""
+      }
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": "__ANDROID_TASK_NOW__",
+     "organizationId": "org1"
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "taskFormErrors",
+   "args": [
+    {
+     "title": "",
+     "locationId": "J1",
+     "assigneeCount": 0,
+     "dueDate": null,
+     "checklistCount": 0
+    }
+   ],
+   "answer": {
+    "title": "Add a task name.",
+    "assignees": "Assign at least one person.",
+    "dueDate": "Pick a due date."
+   }
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "taskFormErrors",
+   "args": [
+    {
+     "title": "Fix gate now",
+     "locationId": "J1",
+     "assigneeCount": 1,
+     "dueDate": "2026-12-12",
+     "checklistCount": 2
+    }
+   ],
+   "answer": {}
+  },
+  {
+   "function": "parseTaskDocument",
+   "args": [
+    "T1",
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": null,
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "status": "To Do",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": [],
+    "dueDateMs": 1797033600000,
+    "dueDayKey": "2026-12-12",
+    "completedBy": null,
+    "completedAtMs": null,
+    "completionNotes": null,
+    "completionImages": [],
+    "completionFiles": [],
+    "attachedImageURLs": [],
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "idStored": true,
+      "title": "Isolate supply",
+      "description": null
+     },
+     {
+      "id": "i2",
+      "idStored": true,
+      "title": "Fit new gate",
+      "description": null
+     }
+    ],
+    "completedItemIds": [
+     "i1"
+    ],
+    "organizationId": "org1",
+    "createdAtMs": 1796000000000,
+    "updatedAtMs": 1796000000000
+   }
+  },
+  {
+   "function": "taskEditStatus",
+   "args": [
+    "To Do",
+    "In Progress"
+   ],
+   "answer": "In Progress"
+  },
+  {
+   "function": "taskChecklistAfterEdit",
+   "args": [
+    {
+     "items": [
+      {
+       "id": "i1"
+      },
+      {
+       "id": "i2"
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ]
+    }
+   ],
+   "answer": [
+    "i1"
+   ]
+  },
+  {
+   "function": "taskStatusChangeFields",
+   "args": [
+    {
+     "completedAt": null,
+     "completedBy": null
+    },
+    "In Progress",
+    {
+     "completedBy": "",
+     "now": "__ANDROID_TASK_NOW__"
+    }
+   ],
+   "answer": {
+    "status": "In Progress",
+    "completedAt": null,
+    "completedBy": null
+   }
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate now",
+     "details": "",
+     "createdBy": "Site Lead",
+     "status": "In Progress",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "completedBy": null,
+     "completionNotes": null,
+     "completionImages": [],
+     "completionFiles": [],
+     "attachedImageURLs": [],
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "completedItemIds": [
+      "i1"
+     ],
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "createdByUserId": "u1",
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedAt": null,
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate now",
+    "details": "",
+    "status": "In Progress",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": {
+     "seconds": 1797033600,
+     "nanoseconds": 0
+    },
+    "completedBy": null,
+    "completedAt": null,
+    "completionNotes": null,
+    "completionImages": null,
+    "completionFiles": null,
+    "attachedImageURLs": null,
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1"
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": {
+     "seconds": 1796000000,
+     "nanoseconds": 0
+    },
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    },
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate now",
+     "details": "",
+     "status": "In Progress",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedBy": null,
+     "completedAt": null,
+     "completionNotes": null,
+     "completionImages": null,
+     "completionFiles": null,
+     "attachedImageURLs": null,
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "title": "Fix gate now",
+     "status": "In Progress"
+    },
+    "remove": [
+     "assignedManagerIds"
+    ]
+   }
+  },
+  {
+   "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+   "args": [],
+   "answer": "This was deleted on another device."
+  },
+  {
+   "function": "TASK_COPY",
+   "args": [],
+   "answer": {
+    "page": {
+     "title": "Tasks",
+     "subtitle": "Work across your projects and small works",
+     "newTask": "New task",
+     "searchPlaceholder": "Search tasks, projects or people",
+     "searchPlaceholderLocation": "Search tasks or people"
+    },
+    "empty": {
+     "active_mine": {
+      "title": "Nothing assigned to you",
+      "body": "Tasks assigned to you will show here."
+     },
+     "active_everyone": {
+      "title": "No active tasks",
+      "body": "Create a task to get work moving."
+     },
+     "overdue": {
+      "title": "Nothing overdue",
+      "body": "Every active task is on time."
+     },
+     "completed": {
+      "title": "No completed tasks yet",
+      "body": "Completed tasks show here with who finished them."
+     },
+     "search": {
+      "title": "No tasks match \"{query}\"",
+      "body": "Try a different word or clear the filters."
+     }
+    },
+    "form": {
+     "titleNew": "New task",
+     "titleEdit": "Edit task",
+     "create": "Create task",
+     "save": "Save changes",
+     "cancel": "Cancel",
+     "me": "Me",
+     "addPeople": "Add people",
+     "addChecklistItem": "Add item",
+     "titleLabel": "Task",
+     "titlePlaceholder": "What needs doing? e.g. Replace fuse board",
+     "descriptionLabel": "Details",
+     "descriptionPlaceholder": "Anything the team needs to know first",
+     "locationLabel": "Project or small works",
+     "assigneesLabel": "Assign to",
+     "dueDateLabel": "Due date",
+     "priorityLabel": "Priority",
+     "checklistLabel": "Checklist",
+     "checklistHelper": "Assignees tick every item before they can complete the task.",
+     "checklistEditHelper": "Ticked items stay ticked when you save. Untick one here if the work needs redoing.",
+     "attachmentsLabel": "Attachments",
+     "statusLabel": "Status",
+     "statusCompletedHint": "To complete a task, use Complete so the checklist and proof of work are captured.",
+     "unsavedTitle": "Discard changes?",
+     "unsavedBody": "Your changes to this task haven’t been saved.",
+     "discard": "Discard",
+     "keepEditing": "Keep editing"
+    },
+    "attachments": {
+     "dropHint": "Drag photos or PDFs here",
+     "failed": "{name} didn’t upload",
+     "retry": "Retry",
+     "remove": "Remove",
+     "reportProblem": "Report a problem with this file"
+    },
+    "detail": {
+     "assigned": "Assigned to",
+     "details": "Details",
+     "activity": "Activity",
+     "edit": "Edit",
+     "delete": "Delete task",
+     "copyLink": "Copy link",
+     "completion": "Completion",
+     "reassign": "Someone on this task was removed. Edit the task to assign someone else."
+    },
+    "complete": {
+     "title": "Complete task",
+     "proofOfWork": "Proof of work",
+     "notesLabel": "Notes for the manager",
+     "notesPlaceholder": "Anything the manager should know about how the job went",
+     "saveProgress": "Save progress",
+     "confirm": "Complete task",
+     "back": "Back"
+    },
+    "delete": {
+     "title": "Delete {title}?",
+     "body": "This removes the task and its checklist for everyone on iOS and web. Its files are kept for recovery for 30 days.",
+     "confirm": "Delete"
+    },
+    "toasts": {
+     "created": "Task created",
+     "saved": "Changes saved",
+     "started": "Task started",
+     "completed": "Task completed",
+     "reopened": "Task reopened",
+     "deleted": "Task deleted",
+     "progressSaved": "Progress saved",
+     "linkCopied": "Link copied"
+    },
+    "errors": {
+     "uploadStalled": "{name} stopped uploading. Check your connection and retry.",
+     "saveFailed": "The task wasn’t saved. Check your connection and try again.",
+     "noAccess": "You don’t have access to this task.",
+     "deleteRefused": "Only an admin can delete a task."
+    }
+   }
+  },
+  {
+   "function": "taskActionStatus",
+   "args": [
+    "start"
+   ],
+   "answer": "In Progress"
+  },
+  {
+   "function": "taskStatusChangeFields",
+   "args": [
+    {
+     "completedAt": null,
+     "completedBy": null
+    },
+    "In Progress",
+    {
+     "completedBy": "Site Lead",
+     "now": "__ANDROID_TASK_NOW__"
+    }
+   ],
+   "answer": {
+    "status": "In Progress",
+    "completedAt": null,
+    "completedBy": null
+   }
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": null,
+     "createdBy": "Site Lead",
+     "status": "In Progress",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "completedBy": null,
+     "completionNotes": null,
+     "completionImages": [],
+     "completionFiles": [],
+     "attachedImageURLs": [],
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "completedItemIds": [
+      "i1"
+     ],
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "createdByUserId": "u1",
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedAt": null,
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "In Progress",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": {
+     "seconds": 1797033600,
+     "nanoseconds": 0
+    },
+    "completedBy": null,
+    "completedAt": null,
+    "completionNotes": null,
+    "completionImages": null,
+    "completionFiles": null,
+    "attachedImageURLs": null,
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1"
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": {
+     "seconds": 1796000000,
+     "nanoseconds": 0
+    },
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    },
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "In Progress",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedBy": null,
+     "completedAt": null,
+     "completionNotes": null,
+     "completionImages": null,
+     "completionFiles": null,
+     "attachedImageURLs": null,
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "status": "In Progress"
+    },
+    "remove": [
+     "assignedManagerIds"
+    ]
+   }
+  },
+  {
+   "function": "taskStatusChangeFields",
+   "args": [
+    {
+     "completedAt": null,
+     "completedBy": null
+    },
+    "Completed",
+    {
+     "completedBy": "Site Lead",
+     "now": "__ANDROID_TASK_NOW__"
+    }
+   ],
+   "answer": {
+    "status": "Completed",
+    "completedAt": "__ANDROID_TASK_NOW__",
+    "completedBy": "Site Lead"
+   }
+  },
+  {
+   "function": "taskCompleteStep",
+   "args": [
+    {
+     "items": [
+      {
+       "id": "i1",
+       "idStored": true,
+       "title": "Isolate supply",
+       "description": null
+      },
+      {
+       "id": "i2",
+       "idStored": true,
+       "title": "Fit new gate",
+       "description": null
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ]
+    }
+   ],
+   "answer": {
+    "total": 2,
+    "done": 1,
+    "remaining": 1,
+    "completeEnabled": false,
+    "saveProgressEnabled": true,
+    "hint": "Tick 1 more to complete",
+    "showChecklist": true
+   }
+  },
+  {
+   "function": "taskCompleteStep",
+   "args": [
+    {
+     "items": [
+      {
+       "id": "i1",
+       "idStored": true,
+       "title": "Isolate supply",
+       "description": null
+      },
+      {
+       "id": "i2",
+       "idStored": true,
+       "title": "Fit new gate",
+       "description": null
+      }
+     ],
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    }
+   ],
+   "answer": {
+    "total": 2,
+    "done": 2,
+    "remaining": 0,
+    "completeEnabled": true,
+    "saveProgressEnabled": true,
+    "hint": null,
+    "showChecklist": true
+   }
+  },
+  {
+   "function": "taskFields",
+   "args": [
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": null,
+     "createdBy": "Site Lead",
+     "status": "Completed",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "completedBy": "Site Lead",
+     "completionNotes": "Done",
+     "completionImages": [],
+     "completionFiles": [],
+     "attachedImageURLs": [],
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ],
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "createdByUserId": "u1",
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedAt": "__ANDROID_TASK_NOW__",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "id": "T1",
+    "projectId": "J1",
+    "title": "Fix gate",
+    "details": "",
+    "status": "Completed",
+    "priority": "High",
+    "assignedOperativeId": "op1",
+    "assignedManagerId": null,
+    "assignedOperativeIds": [
+     "op1"
+    ],
+    "assignedManagerIds": null,
+    "dueDate": {
+     "seconds": 1797033600,
+     "nanoseconds": 0
+    },
+    "completedBy": "Site Lead",
+    "completedAt": "__ANDROID_TASK_NOW__",
+    "completionNotes": "Done",
+    "completionImages": null,
+    "completionFiles": null,
+    "attachedImageURLs": null,
+    "attachedFileURL": null,
+    "attachedFileName": null,
+    "attachedSiteAuditId": null,
+    "attachedSiteAuditTitle": null,
+    "items": [
+     {
+      "id": "i1",
+      "title": "Isolate supply",
+      "description": ""
+     },
+     {
+      "id": "i2",
+      "title": "Fit new gate",
+      "description": ""
+     }
+    ],
+    "completedItemIds": [
+     "i1",
+     "i2"
+    ],
+    "createdBy": "Site Lead",
+    "createdByUserId": "u1",
+    "createdAt": {
+     "seconds": 1796000000,
+     "nanoseconds": 0
+    },
+    "organizationId": "org1"
+   }
+  },
+  {
+   "function": "taskWriteFields",
+   "args": [
+    {
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "To Do",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": [],
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    },
+    {
+     "id": "T1",
+     "projectId": "J1",
+     "title": "Fix gate",
+     "details": "",
+     "status": "Completed",
+     "priority": "High",
+     "assignedOperativeId": "op1",
+     "assignedManagerId": null,
+     "assignedOperativeIds": [
+      "op1"
+     ],
+     "assignedManagerIds": null,
+     "dueDate": {
+      "seconds": 1797033600,
+      "nanoseconds": 0
+     },
+     "completedBy": "Site Lead",
+     "completedAt": "__ANDROID_TASK_NOW__",
+     "completionNotes": "Done",
+     "completionImages": null,
+     "completionFiles": null,
+     "attachedImageURLs": null,
+     "attachedFileURL": null,
+     "attachedFileName": null,
+     "attachedSiteAuditId": null,
+     "attachedSiteAuditTitle": null,
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ],
+     "createdBy": "Site Lead",
+     "createdByUserId": "u1",
+     "createdAt": {
+      "seconds": 1796000000,
+      "nanoseconds": 0
+     },
+     "organizationId": "org1"
+    }
+   ],
+   "answer": {
+    "set": {
+     "status": "Completed",
+     "completedBy": "Site Lead",
+     "completedAt": "__ANDROID_TASK_NOW__",
+     "completionNotes": "Done",
+     "items": [
+      {
+       "id": "i1",
+       "title": "Isolate supply",
+       "description": ""
+      },
+      {
+       "id": "i2",
+       "title": "Fit new gate",
+       "description": ""
+      }
+     ],
+     "completedItemIds": [
+      "i1",
+      "i2"
+     ]
+    },
+    "remove": [
+     "assignedManagerIds"
+    ]
+   }
+  },
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "permissions": {
+      "managerAccess": true
+     },
+     "permissionLevel": "manager"
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": true,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "taskAccess",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": false,
+     "isManager": true,
+     "isOperativeMode": false
+    },
+    {
+     "isAssignee": false
+    }
+   ],
+   "answer": {
+    "seesEveryone": true,
+    "canCreate": true,
+    "canEdit": true,
+    "canDelete": false,
+    "canAct": true
+   }
+  }
+ ]
+}
