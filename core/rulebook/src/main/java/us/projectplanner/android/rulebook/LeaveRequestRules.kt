@@ -184,3 +184,44 @@ suspend fun RulebookEngine.leaveRecordDayKeys(record: JsonObject, timeZone: Stri
     ).valueOrNull() as? JsonArray ?: return null
     return answer.map { it.asText() ?: return null }
 }
+
+/**
+ * `leavePicksSummary`'s answer (1.125.0, Android P199): [totalText] the days picked ("2.5"), [oneDay] when its `unit`
+ * is "day", [remainingAfterText] the days left after the picks (null without an allowance) and [over] when the picks are
+ * more than the days left (shown red; the request can still be sent).
+ */
+data class LeavePicksSummary(val totalText: String, val oneDay: Boolean, val remainingAfterText: String?, val over: Boolean)
+
+/** Reads `{ totalText, unit, remainingAfterText, over }`; null when it is not that shape. */
+internal fun readLeavePicksSummary(answer: JsonElement?): LeavePicksSummary? {
+    val obj = answer as? JsonObject ?: return null
+    val unit = obj["unit"].asText() ?: return null
+    if (unit != "day" && unit != "days") return null
+    val remaining = when (val v = obj["remainingAfterText"]) {
+        JsonNull -> Answered(null)
+        else -> Answered(v.asText() ?: return null)
+    }
+    return LeavePicksSummary(
+        totalText = obj["totalText"].asText() ?: return null,
+        oneDay = unit == "day",
+        remainingAfterText = remaining.value,
+        over = obj["over"].asBool() ?: return null,
+    )
+}
+
+/**
+ * `leavePicksSummary({ picks, remaining })` (1.125.0, Android P199): the line under the picked days, "2.5 days
+ * selected", "Remaining after 7.5". [remaining] is `annualLeaveBalance(...).remaining` before the picks, null when the
+ * person has no allowance (or it is still loading). Null when the engine had no answer. iOS twin: not yet (iOS hand-off
+ * v1.125.0; `HolidayView.submitButton` until it syncs).
+ */
+suspend fun RulebookEngine.leavePicksSummary(picks: List<LeavePick>, remaining: Double?): LeavePicksSummary? =
+    readLeavePicksSummary(
+        call(
+            "leavePicksSummary",
+            args(JsonObject(mapOf(
+                "picks" to JsonArray(picks.map { it.json() }),
+                "remaining" to (remaining?.let(::JsonPrimitive) ?: JsonNull),
+            ))),
+        ).valueOrNull(),
+    )

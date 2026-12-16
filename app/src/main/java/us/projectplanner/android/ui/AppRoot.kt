@@ -338,7 +338,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                             when (shown) {
-                                MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
+                                MainTab.Home -> HomeScreen(session, hiltViewModel())
                                 MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
                                 MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
                                 MainTab.Operatives, MainTab.Managers -> {
