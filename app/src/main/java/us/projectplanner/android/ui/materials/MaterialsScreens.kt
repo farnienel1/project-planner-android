@@ -198,7 +198,7 @@ internal fun JobMaterialsContent(
                     } else {
                         PPCard(tag = "materials.empty") {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom, size = 52.dp)
+                                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
                                 Spacer(Modifier.height(14.dp))
                                 Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Spacer(Modifier.height(6.dp))
@@ -263,7 +263,7 @@ private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 private fun MaterialLineCard(line: MaterialLineUi) {
     PPCard(tag = "materials.line.${line.id}") {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
+            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134): name and brand line,
@@ -389,7 +389,7 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
     val family = if (send.isQuote) PPFamily.Plan else PPFamily.Sites
     PPCard(tag = "materialsHistory.send.${send.id}") {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(14.dp).testTag("materialsHistory.send.${send.id}.toggle"), verticalAlignment = Alignment.Top) {
-            IconTile(if (send.isQuote) Icons.Rounded.Description else Icons.Rounded.Inventory2, Color.White, family.bottom)
+            IconTile(if (send.isQuote) Icons.Rounded.Description else Icons.Rounded.Inventory2, family)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -529,7 +529,7 @@ internal fun MaterialCatalogueContent(
                 c.total == 0 -> item {
                     PPCard(tag = "catalogue.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom, size = 52.dp)
+                            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
                             Spacer(Modifier.height(12.dp))
                             Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
@@ -545,7 +545,7 @@ internal fun MaterialCatalogueContent(
                                 .padding(horizontal = 20.dp, vertical = 10.dp).testTag("catalogue.group.${group.category}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconTile(Icons.Rounded.Category, Color.White, PPFamily.Trade.bottom)
+                            IconTile(Icons.Rounded.Category, PPFamily.Trade)
                             Spacer(Modifier.width(13.dp))
                             Text(group.category.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
                             Text(
@@ -585,7 +585,7 @@ private fun unitSummary(row: CatalogueRowUi): String =
 private fun CatalogueRow(row: CatalogueRowUi, onClick: () -> Unit) {
     PPCard(tag = "catalogue.row.${row.id}", onClick = onClick) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Inventory2, Color.White, PPFamily.Trade.bottom)
+            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -659,6 +659,7 @@ internal fun CatalogueItemContent(
     val shown = (ui as? PageState.Ready)?.value
     val allowed = manage as? CatalogueManage.Allowed
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.catalogue_item_title),
         tag = "catalogueItem",
         onBack = onBack,
