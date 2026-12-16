@@ -1,0 +1,289 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StoredDocument
+
+/**
+ * The Add user wizard's writes (parity A57) against canned rulebook answers. `add-user-canned.json` was produced by
+ * running the packed `canonical-business.js` 1.124.0 with node for exactly the calls these tests make: the fake engine
+ * answers only a call whose arguments match exactly, so the tests also prove the input Android builds. The tests check
+ * that the adder writes what the builders answer (`invitationCreateFields`, `invitationProfileFields`,
+ * `invitePlaceholderUserWriteFields`, `ghostCreateWrites`, `sharedDocumentPayWrite`), where and in the order web and iOS
+ * write them, and nothing when a rule refuses. The real engine is tested on the emulator (`AddUserRulesTest`).
+ */
+class UserAdderTest {
+    private val canned: JsonArray = Json.parseToJsonElement(javaClass.getResource("/add-user-canned.json")!!.readText()).jsonArray
+
+    private class Canned(private val calls: List<JsonObject>) : RulebookEngine {
+        val missed = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args, false)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args, it.constant) }
+        private fun answer(function: String, args: JsonArray, constant: Boolean): RuleAnswer {
+            val hit = calls.firstOrNull {
+                it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
+            }
+            if (hit == null) {
+                missed += "$function $args"
+                return RuleAnswer.NoAnswer("not canned: $function")
+            }
+            return hit["answer"]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no answer")
+        }
+    }
+
+    /** The organisation's users and the `userEmails` pointer, from the server. */
+    private class Server(private val users: List<StoredDocument>, private val docs: Map<String, StoredDocument>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(users, fromCache = false, failedSources = 0))
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            flowOf(PlannedRows(listOfNotNull(docs[path]), fromCache = false, failedSources = 0))
+    }
+
+    private class Emails : InviteEmailSender {
+        val sent = mutableListOf<Triple<String, String, String>>()
+        var problem: String? = null
+        override suspend fun send(organizationId: String, email: String, invitationId: String): String? {
+            sent += Triple(organizationId, email, invitationId)
+            return problem
+        }
+    }
+
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val admin = json("""{"id":"a1","email":"a@x.test","firstName":"Ada","surname":"Admin","organizationId":"org1","role":"admin","adminAccess":true,"isActive":true,"passwordSet":true}""")
+    private val manager = json("""{"id":"m1","email":"m1@x.test","firstName":"Mia","surname":"Manager","organizationId":"org1","role":"manager","manager":true,"isActive":true,"passwordSet":true}""")
+    private val operative = json("""{"id":"o1","email":"o1@x.test","firstName":"Olly","surname":"Operative","organizationId":"org1","role":"operative","operativeMode":true,"isActive":true,"passwordSet":true}""")
+    private val roster = listOf(admin, manager, operative)
+
+    private fun session(level: String = "admin") = Session(
+        uid = "a1", email = "a@x.test", organizationId = "org1", organizationName = "Org", timeZone = "Europe/London",
+        permissionLevel = level, user = admin, userDocument = admin,
+    )
+
+    private fun context(admin: Boolean = true, privatePay: Boolean = false) = AddUserContext(
+        roster = roster, claimedEmails = listOf("a@x.test", "m1@x.test", "o1@x.test"), viewerIsAdmin = admin,
+        canCreateGhost = true, ghostAccountsEnabled = true, privatePay = privatePay, canEnterTaxIds = admin,
+        canSetOperativePay = true, canSetOtherPay = admin,
+        leaveDefaults = LeaveDefaults(25.0, 1, 12, false), sensitiveMax = 20,
+    )
+
+    private val leave = NewLeave(enabled = true, daysPerYear = 25.0, startMonth = 1, endMonth = 12, carriesOver = false)
+
+    private val operativeToggles = mapOf(
+        "adminAccess" to false, "manager" to false, "operatives" to false, "skills" to false, "qualifications" to false,
+        "materials" to false, "projects" to true, "smallWorks" to true, "operativeMode" to true, "siteAudit" to false,
+        "subContractors" to false, "wholesalersOrderHistory" to true, "annualLeaveSelfBook" to false,
+        "timesheetSelfSign" to false, "weeklyReports" to false, "dailyOverview" to true,
+    )
+
+    private fun invite(
+        firstName: String = "Nia",
+        email: String = "Nia@X.test ",
+        level: String = "operative",
+        toggles: Map<String, Boolean> = operativeToggles,
+        lineManagers: List<String> = listOf("m1"),
+        dayRate: Double? = 150.0,
+        vat: String = "",
+    ) = NewInvite(
+        firstName = firstName, surname = "New", email = email, mobileNumber = "", level = level,
+        employmentType = "self_employed", toggles = toggles, lineManagerIds = lineManagers, hasNoLineManager = false,
+        dayRate = dayRate, leave = leave, vatNumber = vat, utrNumber = "",
+    )
+
+    private class Setup(val engine: Canned, val sink: FakeSink, val emails: Emails, val adder: UserAdder, val online: MutableStateFlow<Boolean>)
+
+    private fun setup(users: List<StoredDocument> = emptyList(), docs: Map<String, StoredDocument> = emptyMap()): Setup {
+        val engine = Canned(canned.map { it.jsonObject })
+        val sink = FakeSink()
+        val emails = Emails()
+        val online = MutableStateFlow(true)
+        val ids = ArrayDeque(listOf("id1", "id2", "id3"))
+        val adder = UserAdder(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Server(users, docs), online, emails, { ids.removeFirst() }, readWaitMillis = 1_000)
+        return Setup(engine, sink, emails, adder, online)
+    }
+
+    private fun Map<String, Any?>.text(key: String): String? = this[key] as? String
+
+    @Test
+    fun anInviteWritesTheInvitationPlaceholderAndClaimInOneBatchThenSendsTheEmail() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session(), context(), invite(), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        assertEquals(1, s.sink.batches.size)
+        val ops = s.sink.batches.single().map { it as SinkOp.SetDoc }
+        // The placeholder id comes first (`resolveInviteEmailClaim` found none to reuse), then the invitation's.
+        assertEquals(listOf("invitations/id2", "users/id1", "organizations/org1/userEmails/nia@x.test"), ops.map { it.path })
+        val invitation = ops[0].fields
+        assertEquals("nia@x.test", invitation.text("email"))
+        assertEquals("operative", invitation.text("role"))
+        assertEquals("new_user", invitation.text("inviteType"))
+        assertEquals(false, invitation["isUsed"])
+        assertEquals("SERVER_TIME", invitation["createdAt"])
+        assertEquals(listOf("m1"), invitation["assignedManagerUserIds"])
+        assertEquals(150.0, (invitation["dayRate"] as Number).toDouble(), 0.0)
+        assertFalse("the invitation never carries tax ids", invitation.containsKey("vatNumber"))
+        val placeholder = ops[1].fields
+        assertEquals("nia@x.test", placeholder.text("email"))
+        assertEquals("org1", placeholder.text("organizationId"))
+        assertEquals("operative", placeholder.text("role"))
+        assertEquals(false, placeholder["passwordSet"])
+        assertEquals(true, placeholder["isActive"])
+        assertEquals(false, placeholder["isSuperAdmin"])
+        assertEquals(true, placeholder["operativeMode"])
+        assertEquals("m1", placeholder.text("assignedManagerUserId"))
+        assertEquals("day", placeholder.text("payBasis"))
+        assertEquals(25.0, (placeholder["annualLeaveDaysPerYear"] as Number).toDouble(), 0.0)
+        assertEquals("SERVER_TIME", placeholder["createdAt"])
+        assertEquals("a1", placeholder.text("lastModifiedBy") ?: placeholder.text("updatedBy"))
+        assertEquals(mapOf("userId" to "id1"), ops[2].fields)
+        assertEquals(listOf(Triple("org1", "nia@x.test", "id2")), s.emails.sent)
+    }
+
+    @Test
+    fun aFailedSetUpEmailStillCreatesTheInvitationAndSaysWhy() = runTest {
+        val s = setup()
+        s.emails.problem = "the email service answered 500"
+        assertEquals(AddUserResult.Created("the email service answered 500"), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        assertEquals(1, s.sink.batches.size)
+    }
+
+    @Test
+    fun anEmailAlreadyInTheOrganisationIsRefusedAndNothingIsWritten() = runTest {
+        val s = setup(users = listOf(StoredDocument("o1", JsonObject(operative - "id"))))
+        val result = s.adder.invite(session(), context(), invite(email = "o1@x.test"), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Refused(UserAdder.emailTakenMessage("o1@x.test")), result)
+        assertTrue(s.sink.written.isEmpty())
+        assertTrue(s.emails.sent.isEmpty())
+    }
+
+    @Test
+    fun theSameNameWarnsFirstAndAddAnywaySaves() = runTest {
+        val s = setup()
+        val warned = s.adder.invite(session(), context(), invite(firstName = "Olly").copy(surname = "Operative"), nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), warned is AddUserResult.SameName)
+        assertEquals(listOf("o1"), (warned as AddUserResult.SameName).people.map { it.id })
+        assertTrue(s.sink.written.isEmpty())
+        val saved = s.adder.invite(session(), context(), invite(firstName = "Olly").copy(surname = "Operative"), nameConfirmed = true)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), saved)
+    }
+
+    @Test
+    fun aSelfEmployedInviteWithNoRateIsRefusedUnderTheRateField() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session(), context(), invite(dayRate = null), nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused && result.rateField)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun anOperativeWithNoLineManagerIsRefused() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session(), context(), invite(lineManagers = emptyList()), nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused && !result.rateField)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun aManagerMayInviteOnlyAnOperative() = runTest {
+        val s = setup()
+        val managerToggles = operativeToggles + mapOf("operativeMode" to false, "manager" to true)
+        val result = s.adder.invite(session("manager"), context(admin = false), invite(level = "manager", toggles = managerToggles), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Refused(UserAdder.OPERATIVES_ONLY_MESSAGE), result)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun withPrivatePayTheRateGoesToThePayProfileAfterThePlaceholder() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session(), context(privatePay = true), invite(), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        assertEquals(2, s.sink.batches.size)
+        val placeholder = (s.sink.batches[0][1] as SinkOp.SetDoc).fields
+        assertFalse(placeholder.containsKey("dayRate"))
+        val pay = s.sink.batches[1].single() as SinkOp.SetDoc
+        assertEquals("organizations/org1/payProfiles/id1", pay.path)
+        assertTrue(pay.merge)
+        assertEquals(150.0, (pay.fields["dayRate"] as Number).toDouble(), 0.0)
+    }
+
+    @Test
+    fun offlineWritesNothing() = runTest {
+        val s = setup()
+        s.online.value = false
+        assertEquals(AddUserResult.Offline, s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    private val ghost = NewGhost(firstName = "Gus", surname = "Ghost", payBasis = "day", rate = 180.0, lineManagerIds = listOf("m1"), leave = leave)
+
+    @Test
+    fun aGhostIsTheRulebooksUsersDocument() = runTest {
+        val s = setup()
+        val result = s.adder.createGhost(session(), context(), ghost, nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        val (path, fields, merge) = s.sink.sets.single()
+        assertEquals("users/id1", path)
+        assertFalse(merge)
+        assertEquals(true, fields["ghost"])
+        assertEquals("", fields["email"])
+        assertEquals("operative", fields["role"])
+        assertEquals(180.0, (fields["dayRate"] as Number).toDouble(), 0.0)
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertTrue(s.emails.sent.isEmpty())
+    }
+
+    @Test
+    fun withPrivatePayAGhostsPayGoesToItsPayProfileAfterTheUser() = runTest {
+        val s = setup()
+        val result = s.adder.createGhost(session(), context(privatePay = true), ghost, nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        assertEquals(listOf("users/id1", "organizations/org1/payProfiles/id1"), s.sink.sets.map { it.first })
+        assertNull(s.sink.sets[0].second["dayRate"])
+    }
+
+    @Test
+    fun aGhostWithNoLineManagerIsRefused() = runTest {
+        val s = setup()
+        val result = s.adder.createGhost(session(), context(), ghost.copy(lineManagerIds = emptyList()), nameConfirmed = false)
+        assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused)
+        assertTrue(s.sink.written.isEmpty())
+    }
+
+    @Test
+    fun theEmailFunctionsAnswersReadAsIOSReadsThem() {
+        assertNull(inviteEmailProblem(200, """{"sentCount":1}"""))
+        assertEquals("the email service did not confirm delivery", inviteEmailProblem(200, """{"sentCount":0}"""))
+        assertEquals("not allowed", inviteEmailProblem(403, """{"error":"not allowed"}"""))
+        assertEquals("the email service answered 500", inviteEmailProblem(500, "oops"))
+        assertEquals("this email is already being sent", inviteEmailProblem(409, """{"inProgress":true}"""))
+        assertEquals(INVITE_EMAIL_UNCONFIRMED, inviteEmailProblem(200, """{"unconfirmed":true}"""))
+    }
+}

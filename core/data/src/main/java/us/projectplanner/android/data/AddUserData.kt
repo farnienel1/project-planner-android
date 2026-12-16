@@ -1,0 +1,573 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SameNamePerson
+import us.projectplanner.android.rulebook.SensitiveProfileWrite
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.canChangePersonPay
+import us.projectplanner.android.rulebook.canCreateGhost
+import us.projectplanner.android.rulebook.canManageOperatives
+import us.projectplanner.android.rulebook.canViewSensitiveProfile
+import us.projectplanner.android.rulebook.defaultTimesheetsEnabled
+import us.projectplanner.android.rulebook.ghostAccountsEnabled
+import us.projectplanner.android.rulebook.ghostCreateError
+import us.projectplanner.android.rulebook.ghostCreateWrites
+import us.projectplanner.android.rulebook.invitationCreateFields
+import us.projectplanner.android.rulebook.invitationIsOperativeOnly
+import us.projectplanner.android.rulebook.invitationProfileFields
+import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
+import us.projectplanner.android.rulebook.inviteEmailOrgLookup
+import us.projectplanner.android.rulebook.invitePlaceholderUserWriteFields
+import us.projectplanner.android.rulebook.leaveYearEndMonth
+import us.projectplanner.android.rulebook.lineManagerRequiredError
+import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.payProfilePath
+import us.projectplanner.android.rulebook.payProfileWriteFieldsFromProfileWrite
+import us.projectplanner.android.rulebook.payRateRequiredError
+import us.projectplanner.android.rulebook.permissionsWriteMap
+import us.projectplanner.android.rulebook.resolveInviteEmailClaim
+import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
+import us.projectplanner.android.rulebook.sensitiveValueMax
+import us.projectplanner.android.rulebook.sharedDocumentPayWrite
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.userCreateRequiresAgeConfirmation
+import us.projectplanner.android.rulebook.userMissingLevel
+import us.projectplanner.android.rulebook.usersWithSameName
+import us.projectplanner.android.rulebook.validateLeaveYearMonths
+
+/**
+ * What the Add user wizard reads before it opens (parity A57), as iOS `AddUserView` reads `UserStore`: the roster and
+ * the organisation's claimed emails (`lineManagerCandidates`, `usersWithSameName`), the viewer's rights
+ * (`canCreateGhost`, `canViewSensitiveProfile`, `canChangePersonPay`), the `platformConfig/app` switches
+ * (`ghostAccountsEnabled`, `privatePay` through `securitySwitchOn`) and the organisation's leave defaults
+ * (`parseAnnualLeaveDefaults`, `leaveYearEndMonth`).
+ */
+sealed interface AddUserContextState {
+    data object Loading : AddUserContextState
+    data object RulesUnavailable : AddUserContextState
+    data class Ready(val context: AddUserContext) : AddUserContextState
+}
+
+/** The organisation's leave year for a new person (iOS `resetAnnualLeaveInviteDefaults`). */
+data class LeaveDefaults(val daysPerYear: Double, val startMonth: Int, val endMonth: Int, val carriesOver: Boolean)
+
+data class AddUserContext(
+    /** The organisation's people as `parseUserDocument` reads them (`org.users`). */
+    val roster: List<JsonObject>,
+    /** `organizations/{org}/userEmails` ids; null when the read failed (`usersWithSameName` then keeps pending invites). */
+    val claimedEmails: List<String>?,
+    /** The viewer's `permissionLevelOf` is "admin" (iOS `AddUserMode.admin`); else Add user adds an operative only. */
+    val viewerIsAdmin: Boolean,
+    /** `canCreateGhost(viewer)`. */
+    val canCreateGhost: Boolean,
+    /** `ghostAccountsEnabled(config, org)`. */
+    val ghostAccountsEnabled: Boolean,
+    /** `securitySwitchOn(config, org, "privatePay")`. */
+    val privatePay: Boolean,
+    /** `canViewSensitiveProfile(viewer, "")`: the admin half, for a person with no uid yet. */
+    val canEnterTaxIds: Boolean,
+    /** `canChangePersonPay(viewer, { isOperative: true })` and `{ isOperative: false }`. */
+    val canSetOperativePay: Boolean,
+    val canSetOtherPay: Boolean,
+    val leaveDefaults: LeaveDefaults,
+    /** `SENSITIVE_VALUE_MAX`. */
+    val sensitiveMax: Int,
+)
+
+class AddUserData(
+    private val engine: RulebookEngine,
+    private val listener: PlannedListener,
+    private val session: Session,
+    private val org: OrganizationData,
+    private val platformConfig: Flow<JsonObject?>,
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun context(): Flow<AddUserContextState> {
+        val claims: Flow<List<String>?> = listener.listen(session.organizationId, listOf(PlannedQuery.All(CLAIMS)))
+            .map<PlannedRows, List<String>?> { rows -> if (rows.failedSources > 0) null else rows.documents.map { it.id }.sorted() }
+            .onStart { emit(null) }
+        val organization: Flow<JsonObject?> = listener.listenOrganization(session.organizationId)
+            .map<PlannedRows, JsonObject?> { it.documents.firstOrNull()?.data }
+            .onStart { emit(null) }
+        return combine(org.users, claims, platformConfig.onStart { emit(null) }, organization) { users, emails, config, orgDoc ->
+            Inputs(users, emails, config, orgDoc)
+        }
+            .mapLatest { build(it) }
+            .distinctUntilChanged()
+    }
+
+    private data class Inputs(val users: Live, val claimedEmails: List<String>?, val config: JsonObject?, val organization: JsonObject?)
+
+    private suspend fun build(inputs: Inputs): AddUserContextState {
+        val unavailable = AddUserContextState.RulesUnavailable
+        val users = when (val u = inputs.users) {
+            Live.RulesUnavailable -> return unavailable
+            is Live.Rows -> u.items
+        }
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val level = session.permissionLevel
+        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
+        val operatives = engine.canManageOperatives(session.userDocument) ?: return unavailable
+        // `canChangePersonPay`'s writer, from the rulebook's answers for the viewer (iOS `canChangePay`).
+        val writer = JsonObject(
+            mapOf(
+                "userId" to JsonPrimitive(session.uid),
+                "isAdmin" to JsonPrimitive(level == ADMIN),
+                "isManager" to JsonPrimitive(level == MANAGER),
+                "hasOperativesAccess" to JsonPrimitive(operatives),
+                "isOperativeMode" to JsonPrimitive(level == OPERATIVE),
+            ),
+        )
+        fun subject(operative: Boolean) = JsonObject(mapOf("userId" to JsonPrimitive(""), "isOperative" to JsonPrimitive(operative)))
+        val defaults = engine.parseAnnualLeaveDefaults(
+            (inputs.organization?.get("annualLeaveDefaults") as? JsonObject) ?: session.annualLeaveDefaults,
+        ) ?: return unavailable
+        val start = (defaults["startMonth"] as? JsonPrimitive)?.intOrNull ?: return unavailable
+        val leave = LeaveDefaults(
+            daysPerYear = (defaults["daysPerYear"] as? JsonPrimitive)?.doubleOrNull ?: return unavailable,
+            startMonth = start,
+            endMonth = engine.leaveYearEndMonth(start) ?: return unavailable,
+            carriesOver = (defaults["carriesOver"] as? JsonPrimitive)?.content == "true",
+        )
+        return AddUserContextState.Ready(
+            AddUserContext(
+                roster = users,
+                claimedEmails = inputs.claimedEmails,
+                viewerIsAdmin = level == ADMIN,
+                canCreateGhost = engine.canCreateGhost(viewer) ?: return unavailable,
+                ghostAccountsEnabled = engine.ghostAccountsEnabled(inputs.config, session.organizationId) ?: return unavailable,
+                privatePay = engine.securitySwitchOn(inputs.config, session.organizationId, "privatePay") ?: return unavailable,
+                canEnterTaxIds = engine.canViewSensitiveProfile(session.uid, "", role) ?: return unavailable,
+                canSetOperativePay = engine.canChangePersonPay(writer, subject(true)) ?: return unavailable,
+                canSetOtherPay = engine.canChangePersonPay(writer, subject(false)) ?: return unavailable,
+                leaveDefaults = leave,
+                sensitiveMax = engine.sensitiveValueMax() ?: return unavailable,
+            ),
+        )
+    }
+
+    companion object {
+        const val ADMIN = "admin"
+        const val MANAGER = "manager"
+        const val OPERATIVE = "operative"
+        private const val CLAIMS = "userEmails"
+    }
+}
+
+/** The leave year typed on Add user (iOS `annualLeaveInvitationSection`). */
+data class NewLeave(val enabled: Boolean, val daysPerYear: Double, val startMonth: Int, val endMonth: Int, val carriesOver: Boolean)
+
+/** An invitation as the wizard typed it (iOS `AddUserView.createUser` → `UserStore.inviteUser`). */
+data class NewInvite(
+    val firstName: String,
+    val surname: String,
+    val email: String,
+    val mobileNumber: String,
+    /** "admin", "manager" or "operative". */
+    val level: String,
+    /** "paye" or "self_employed". */
+    val employmentType: String,
+    /** The toggles shown (`permissionToggleRows`), as the admin left them. */
+    val toggles: Map<String, Boolean>,
+    val lineManagerIds: List<String>,
+    val hasNoLineManager: Boolean,
+    val dayRate: Double?,
+    val leave: NewLeave,
+    val vatNumber: String,
+    val utrNumber: String,
+)
+
+/** A ghost as the wizard typed it (the rulebook's `GhostDraft`). */
+data class NewGhost(
+    val firstName: String,
+    val surname: String,
+    /** "day" or "hourly". */
+    val payBasis: String,
+    val rate: Double?,
+    val lineManagerIds: List<String>,
+    val leave: NewLeave,
+)
+
+sealed interface AddUserResult {
+    /** Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost. */
+    data class Created(val emailProblem: String?) : AddUserResult
+    data object Offline : AddUserResult
+    data object RulesUnavailable : AddUserResult
+    /** `usersWithSameName` found people: the warning; Add anyway saves with `nameConfirmed`. */
+    data class SameName(val people: List<SameNamePerson>) : AddUserResult
+    /** Refused before anything was written. [rateField]: the message belongs under the rate field too. */
+    data class Refused(val message: String, val rateField: Boolean = false) : AddUserResult
+    /** A write failed. [partly]: something was already written (the invitation exists). */
+    data class Failed(val message: String, val partly: Boolean) : AddUserResult
+}
+
+/** Sends the invitation's set-up email through the same `sendEmail` function iOS calls (template `invite_setup`). */
+fun interface InviteEmailSender {
+    /** Null when sent; else why not, in plain words (iOS `AppEmailClient.message`). */
+    suspend fun send(organizationId: String, email: String, invitationId: String): String?
+}
+
+interface UserAdding {
+    val connection: StateFlow<Boolean>
+    suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult
+    suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult
+}
+
+/**
+ * The Add user writes, as iOS `UserStore.inviteUser` → `FirebaseBackend.createUserInvitation` and
+ * `UserStore.createGhost`, and web `inviteUserCore`. Every check and every stored field is a rulebook answer:
+ * `validateLeaveYearMonths`, `payRateRequiredError`, `permissionsWriteMap`, `userMissingLevel`,
+ * `lineManagerRequiredError`, `usersWithSameName`, `invitationIsOperativeOnly`, `inviteEmailOrgLookupConstraints`,
+ * `resolveInviteEmailClaim`, `userCreateRequiresAgeConfirmation`, `invitationCreateFields`, `invitationProfileFields`,
+ * `invitePlaceholderUserWriteFields`, `defaultTimesheetsEnabled`, `sharedDocumentPayWrite`,
+ * `payProfileWriteFieldsFromProfileWrite`, `sensitiveProfileWriteFields`; a ghost `ghostCreateError` and
+ * `ghostCreateWrites`. Online only (RULEBOOK §2: creating a user sends the invitation).
+ *
+ * The invitation, the placeholder users document and the email claim are one batch (web 1.31.0 §11); the pay profile
+ * and the tax ids follow, then the set-up email. The placeholder is the invitation's own profile fields
+ * (`invitationProfileFields`) with the identity and leave fields the invitation stores and the pending-invite flags —
+ * the fields web `buildInvitedUserPayload` and iOS `saveUser(newUser)` write; no rulebook builder names the whole
+ * document yet (known issue #151, web proposal P229).
+ */
+class UserAdder(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val listener: PlannedListener,
+    override val connection: StateFlow<Boolean>,
+    private val email: InviteEmailSender,
+    private val newId: () -> String,
+    private val readWaitMillis: Long = READ_WAIT_MILLIS,
+) : UserAdding {
+
+    override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
+        if (!connection.value) return AddUserResult.Offline
+        val rules = AddUserResult.RulesUnavailable
+        val operative = invite.level == AddUserData.OPERATIVE
+
+        // 1. The leave year and the rate (iOS `createUser` before the name check).
+        if (invite.leave.enabled) {
+            val yearError = engine.validateLeaveYearMonths(invite.leave.startMonth, invite.leave.endMonth) ?: return rules
+            yearError.value?.let { return AddUserResult.Refused(it) }
+        }
+        val maySetPay = if (operative) context.canSetOperativePay else context.canSetOtherPay
+        if (maySetPay) {
+            val rateError = engine.payRateRequiredError(invite.employmentType, DAY, invite.dayRate) ?: return rules
+            rateError.value?.let { return AddUserResult.Refused(it, rateField = true) }
+        }
+
+        // 2. The toggles stored (`permissionsWriteMap`: an admin's locked toggles on) and the level check.
+        val draft = permissionDraft(invite.level, invite.employmentType, invite.toggles)
+        val written = engine.permissionsWriteMap(draft, invite.level) ?: return rules
+        val permissions = JsonObject(invite.toggles.mapValues { JsonPrimitive(it.value) } + written)
+        if (engine.userMissingLevel(JsonObject(mapOf("id" to JsonPrimitive("invite"), "email" to JsonPrimitive("invite")) + permissions)) ?: return rules) {
+            return AddUserResult.Refused(MISSING_LEVEL_MESSAGE)
+        }
+
+        // 3. The line manager (`lineManagerRequiredError` on the invite as it will be saved).
+        val subject = engine.inviteDraftLineManagerSubject(invite.email, invite.level) ?: return rules
+        val lineManagerDraft = JsonObject(
+            subject + permissions + mapOf(
+                "employmentType" to JsonPrimitive(invite.employmentType),
+                "permissions" to permissions,
+                "assignedManagerUserIds" to JsonArray(invite.lineManagerIds.map(::JsonPrimitive)),
+                "hasNoLineManager" to JsonPrimitive(invite.hasNoLineManager),
+                "annualLeaveEnabled" to JsonPrimitive(invite.leave.enabled),
+            ),
+        )
+        val lineManagerError = engine.lineManagerRequiredError(lineManagerDraft, context.roster) ?: return rules
+        lineManagerError.value?.let { return AddUserResult.Refused(it) }
+
+        // 4. Same name (owner decision 10 Nov): a warning; no answer saves nothing.
+        sameName(context, invite.firstName, invite.surname, nameConfirmed)?.let { return it }
+
+        // 5. The invitation, then the checks iOS and web make on it before writing.
+        val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, invite.email) ?: return rules
+        if (organizationId.isEmpty() || emailLower.isEmpty()) return AddUserResult.Refused(LOOKUP_MESSAGE)
+        val timesheets = engine.defaultTimesheetsEnabled(permissions["operativeMode"].isOn(), invite.employmentType) ?: return rules
+        val invitation = engine.invitationCreateFields(
+            JsonObject(
+                buildMap {
+                    put("email", JsonPrimitive(emailLower))
+                    put("organizationId", JsonPrimitive(organizationId))
+                    put("invitedBy", JsonPrimitive(session.uid))
+                    put("firstName", JsonPrimitive(invite.firstName))
+                    put("surname", JsonPrimitive(invite.surname))
+                    put("employmentType", JsonPrimitive(invite.employmentType))
+                    put("permissions", permissions)
+                    put("role", JsonPrimitive(invite.level))
+                    put("createdAt", JsonNull)
+                    put("mobileNumber", JsonPrimitive(invite.mobileNumber))
+                    put("assignedManagerUserIds", JsonArray((if (invite.hasNoLineManager) emptyList() else invite.lineManagerIds).map(::JsonPrimitive)))
+                    put("hasNoLineManager", JsonPrimitive(invite.hasNoLineManager))
+                    if (invite.dayRate != null) {
+                        put("payBasis", JsonPrimitive(DAY))
+                        put("dayRate", JsonPrimitive(invite.dayRate))
+                    }
+                    put("timesheetsEnabled", JsonPrimitive(timesheets))
+                    put("annualLeaveEnabled", JsonPrimitive(invite.leave.enabled))
+                    put("annualLeaveDaysPerYear", JsonPrimitive(invite.leave.daysPerYear))
+                    put("annualLeaveYearStartMonth", JsonPrimitive(invite.leave.startMonth))
+                    put("annualLeaveYearEndMonth", JsonPrimitive(invite.leave.endMonth))
+                    put("annualLeaveCarriesOver", JsonPrimitive(invite.leave.carriesOver))
+                },
+            ),
+        ) ?: return AddUserResult.Refused(LOOKUP_MESSAGE)
+        if (!context.viewerIsAdmin && engine.invitationIsOperativeOnly(invitation) != true) {
+            return AddUserResult.Refused(OPERATIVES_ONLY_MESSAGE)
+        }
+
+        // 6. Who already has this email (`resolveInviteEmailClaim`, read from the server).
+        val claim = when (val read = claimInput(organizationId, emailLower)) {
+            null -> return AddUserResult.Refused(claimUnreadMessage(emailLower))
+            else -> engine.resolveInviteEmailClaim(emailLower, read.first, read.second) ?: return rules
+        }
+        if (claim.action != ALLOW) return AddUserResult.Refused(emailTakenMessage(emailLower))
+        val userId = claim.reuseUserId ?: newId()
+        if (engine.userCreateRequiresAgeConfirmation(session.uid, userId) ?: return rules) return AddUserResult.Refused(PLACEHOLDER_MESSAGE)
+
+        // 7. The placeholder users document.
+        val profile = engine.invitationProfileFields(invitation) ?: return rules
+        val flags = engine.invitePlaceholderUserWriteFields() ?: return rules
+        val identity = invitation.filterKeys { it in PLACEHOLDER_FROM_INVITATION }
+        val placeholder = JsonObject(identity + profile + flags)
+        val shared = engine.sharedDocumentPayWrite(placeholder, context.privatePay) ?: return rules
+        val payFields = if (context.privatePay) engine.payProfileWriteFieldsFromProfileWrite(userId, placeholder) ?: return rules else null
+        val payPath = if (payFields?.value != null) engine.payProfilePath(organizationId, userId) ?: return rules else null
+        val tax = if (context.canEnterTaxIds && (invite.vatNumber.isNotBlank() || invite.utrNumber.isNotBlank())) {
+            val path = engine.sensitiveProfileDocPath(userId) ?: return rules
+            when (val built = engine.sensitiveProfileWriteFields(invite.utrNumber.trim(), invite.vatNumber.trim(), session.uid)) {
+                null -> return rules
+                is SensitiveProfileWrite.Refused -> return AddUserResult.Refused(built.error)
+                is SensitiveProfileWrite.Fields -> path to built.fields
+            }
+        } else null
+
+        // 8. One batch: the invitation, the placeholder and the email claim.
+        val invitationId = newId()
+        val batch = listOf(
+            BatchWrite.SetDocument("$INVITATIONS/$invitationId", invitation, withMetadata = false, serverTimeFields = listOf(CREATED_AT)),
+            BatchWrite.SetDocument("$USERS/$userId", shared, withMetadata = true, serverTimeFields = listOf(CREATED_AT)),
+            BatchWrite.SetDocument("organizations/$organizationId/$CLAIMS/$emailLower", JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
+        )
+        failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return it }
+        if (payPath != null) {
+            val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
+            failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true)?.let { return it }
+        }
+        if (tax != null) {
+            val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+            failure(result, partly = true)?.let { return it }
+        }
+
+        // 9. The set-up email. The invitation stands either way; a failed send is shown (Resend from Manage Users).
+        return AddUserResult.Created(email.send(organizationId, emailLower, invitationId))
+    }
+
+    override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
+        if (!connection.value) return AddUserResult.Offline
+        val rules = AddUserResult.RulesUnavailable
+        val words = engine.textConstant("GHOST_CREATE_REFUSED_MESSAGE")
+        if (!context.canCreateGhost) return AddUserResult.Refused(words ?: return rules)
+        if (ghost.leave.enabled) {
+            val yearError = engine.validateLeaveYearMonths(ghost.leave.startMonth, ghost.leave.endMonth) ?: return rules
+            yearError.value?.let { return AddUserResult.Refused(it) }
+        }
+        val draft = ghostDraft(ghost)
+        val error = engine.ghostCreateError(draft, context.roster) ?: return rules
+        error.value?.let { return AddUserResult.Refused(it) }
+        sameName(context, ghost.firstName, ghost.surname, nameConfirmed)?.let { return it }
+        val plan = engine.ghostCreateWrites(session.organizationId, newId(), draft, session.uid, context.privatePay, context.roster) ?: return rules
+        // `users/{ghostId}` first: the pay profile's rules read it.
+        val user = writer.setDocument(plan.user.path, plan.user.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = plan.user.serverTimeFields)
+        failure(user, partly = false)?.let { return it }
+        plan.payProfile?.let { pay ->
+            val result = writer.setDocument(pay.path, pay.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = pay.serverTimeFields)
+            failure(result, partly = true)?.let { return it }
+        }
+        return AddUserResult.Created(null)
+    }
+
+    private suspend fun sameName(context: AddUserContext, firstName: String, surname: String, confirmed: Boolean): AddUserResult? {
+        val people = engine.usersWithSameName(context.roster, firstName, surname, context.claimedEmails)
+            ?: return AddUserResult.Refused(SAME_NAME_UNAVAILABLE_MESSAGE)
+        return if (confirmed || people.isEmpty()) null else AddUserResult.SameName(people)
+    }
+
+    /**
+     * iOS `inviteEmailClaimInput` / web `loadInviteClaimState`: the organisation's users with this email, the
+     * `userEmails/{email}` pointer and the user it points at, each the server's first answer. A pointer that could not
+     * be read is null (the rulebook then keeps the claim). Null when the users could not be read in time.
+     */
+    private suspend fun claimInput(organizationId: String, email: String): Pair<List<JsonObject>, JsonObject?>? {
+        val users = serverRead(listener.listenUsers(organizationId)) ?: return null
+        val existing = users.documents
+            .filter { (it.data["email"] as? JsonPrimitive)?.content == email && (it.data["organizationId"] as? JsonPrimitive)?.content == organizationId }
+            .map { claimUser(it.id, it.data) }
+            .toMutableList()
+        val pointerRows = serverRead(listener.listenDocument("organizations/$organizationId/$CLAIMS/$email"))
+            ?: return existing to null
+        val pointerDoc = pointerRows.documents.firstOrNull()
+        val pointedId = (pointerDoc?.data?.get("userId") as? JsonPrimitive)?.content?.trim().orEmpty()
+        val pointedUser = if (pointedId.isNotEmpty()) {
+            serverRead(listener.listenDocument("$USERS/$pointedId"))?.documents?.firstOrNull()?.let { claimUser(pointedId, it.data) }
+        } else null
+        if (pointedUser != null && existing.none { (it["userId"] as? JsonPrimitive)?.content == pointedId }) existing += pointedUser
+        val pointer = JsonObject(
+            buildMap {
+                put("exists", JsonPrimitive(pointerDoc != null))
+                if (pointedId.isNotEmpty()) put("pointedUserId", JsonPrimitive(pointedId))
+                put("pointedUser", pointedUser ?: JsonNull)
+            },
+        )
+        return existing to pointer
+    }
+
+    private suspend fun serverRead(rows: Flow<PlannedRows>): PlannedRows? =
+        withTimeoutOrNull(readWaitMillis) { rows.first { !it.fromCache || it.failedSources > 0 } }?.takeIf { it.failedSources == 0 }
+
+    private fun failure(result: WriteResult, partly: Boolean): AddUserResult? = when (result) {
+        WriteResult.Saved, WriteResult.NothingToWrite -> null
+        // Online only: a write left waiting for the server did not reach it.
+        WriteResult.PendingSync -> AddUserResult.Failed(NOT_CONFIRMED_MESSAGE, partly)
+        WriteResult.RulesUnavailable -> if (partly) AddUserResult.Failed(RULES_MESSAGE, true) else AddUserResult.RulesUnavailable
+        WriteResult.NotAllowed -> AddUserResult.Failed(NOT_ALLOWED_MESSAGE, partly)
+        is WriteResult.Refused -> AddUserResult.Failed(result.message, partly)
+        is WriteResult.Failed -> AddUserResult.Failed(result.message, partly)
+    }
+
+    companion object {
+        const val READ_WAIT_MILLIS = 8_000L
+
+        private const val DAY = "day"
+        private const val ALLOW = "allow"
+        private const val USERS = "users"
+        private const val INVITATIONS = "invitations"
+        private const val CLAIMS = "userEmails"
+        private const val CREATED_AT = "createdAt"
+        private const val UPDATED_AT = "updatedAt"
+
+        /**
+         * The invitation's identity, trade, timesheet and leave fields the placeholder also stores (web
+         * `buildInvitedUserPayload`, iOS `createUserInvitation`'s `AppUser`). Copied as the rulebook built them.
+         */
+        val PLACEHOLDER_FROM_INVITATION = setOf(
+            "email", "organizationId", "firstName", "surname", "mobileNumber", "tradeTypePreset", "tradeTypeCustom",
+            "timesheetsEnabled", "annualLeaveEnabled", "annualLeaveDaysPerYear", "annualLeaveYearStartMonth",
+            "annualLeaveYearEndMonth", "annualLeaveCarriesOver",
+        )
+
+        // iOS and web wording.
+        const val MISSING_LEVEL_MESSAGE = "Choose a user level (admin, manager or operative) before inviting this person."
+        const val OPERATIVES_ONLY_MESSAGE = "Managers can only add operatives."
+        const val LOOKUP_MESSAGE = "Organisation and email are required to invite a user."
+        const val PLACEHOLDER_MESSAGE = "Could not check the invite placeholder. Try again."
+        const val SAME_NAME_UNAVAILABLE_MESSAGE = "Couldn't check this user — try again."
+        const val NOT_CONFIRMED_MESSAGE = "The server did not confirm the save. Check your connection and try again."
+        const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
+        const val RULES_MESSAGE = "Couldn't load the rules — try again"
+
+        fun emailTakenMessage(email: String) =
+            "A user with the email address '$email' already exists in this organization. Each email address can only be used once per organization."
+
+        fun claimUnreadMessage(email: String) = "Could not check whether $email is already in this organisation. Try again."
+
+        /** The permission subject the rules read for an invite (iOS `invitePermissionDraft`). */
+        fun permissionDraft(level: String, employmentType: String, toggles: Map<String, Boolean>): JsonObject {
+            val flags = toggles.mapValues { JsonPrimitive(it.value) }
+            return JsonObject(
+                flags + mapOf(
+                    "role" to JsonPrimitive(level),
+                    "isSuperAdmin" to JsonPrimitive(false),
+                    "employmentType" to JsonPrimitive(employmentType),
+                    "permissions" to JsonObject(flags),
+                ),
+            )
+        }
+
+        /** The rulebook's `GhostDraft` (iOS `ghostDraft`). */
+        fun ghostDraft(ghost: NewGhost): JsonObject = JsonObject(
+            buildMap {
+                put("firstName", JsonPrimitive(ghost.firstName))
+                put("surname", JsonPrimitive(ghost.surname))
+                put("payBasis", JsonPrimitive(ghost.payBasis))
+                if (ghost.rate != null) put(if (ghost.payBasis == "hourly") "hourlyRate" else "dayRate", JsonPrimitive(ghost.rate))
+                put("lineManagerIds", JsonArray(ghost.lineManagerIds.sorted().map(::JsonPrimitive)))
+                put(
+                    "annualLeave",
+                    JsonObject(
+                        buildMap {
+                            put("enabled", JsonPrimitive(ghost.leave.enabled))
+                            if (ghost.leave.enabled) {
+                                put("daysPerYear", JsonPrimitive(ghost.leave.daysPerYear))
+                                put("startMonth", JsonPrimitive(ghost.leave.startMonth))
+                                put("endMonth", JsonPrimitive(ghost.leave.endMonth))
+                                put("carriesOver", JsonPrimitive(ghost.leave.carriesOver))
+                            }
+                        },
+                    ),
+                )
+            },
+        )
+
+        /** One `InviteEmailClaimUser` row: the document's fields as the rulebook reads them (web `inviteClaimUserFromDoc`). */
+        private fun claimUser(id: String, data: JsonObject): JsonObject {
+            fun t(key: String): JsonElement = (data[key] as? JsonPrimitive)?.takeIf { it.isString } ?: JsonPrimitive("")
+            fun b(key: String): JsonElement = (data[key] as? JsonPrimitive)?.takeUnless { it.isString } ?: JsonNull
+            return JsonObject(
+                mapOf(
+                    "userId" to JsonPrimitive(id),
+                    "email" to t("email"), "firstName" to t("firstName"), "surname" to t("surname"), "lastName" to t("lastName"),
+                    "name" to t("name"), "displayName" to t("displayName"), "passwordSet" to b("passwordSet"), "isActive" to b("isActive"),
+                    "mobileNumber" to t("mobileNumber"), "mobile" to t("mobile"), "phone" to t("phone"),
+                ),
+            )
+        }
+
+        private fun JsonElement?.isOn(): Boolean = (this as? JsonPrimitive)?.content == "true"
+    }
+}
+
+const val INVITE_EMAIL_UNCONFIRMED = "the email service did not confirm the send — check your inbox before sending again"
+
+/**
+ * The `sendEmail` answer in iOS's words (`MaterialRequestEmailPayload.parseResponse`, `AppEmailClient.message`): null
+ * when sent, else why not.
+ */
+fun inviteEmailProblem(status: Int, text: String): String? {
+    val json = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+    fun flag(key: String) = (json[key] as? JsonPrimitive)?.booleanOrNull == true
+    if (status == 409 && flag("inProgress")) return "this email is already being sent"
+    if (flag("unconfirmed")) return INVITE_EMAIL_UNCONFIRMED
+    if (status != 200) {
+        val raw = ((json["error"] as? JsonPrimitive)?.content ?: (json["message"] as? JsonPrimitive)?.content).orEmpty().trim()
+        return raw.ifEmpty { "the email service answered $status" }
+    }
+    val sent = (json["sentCount"] as? JsonPrimitive)?.intOrNull ?: (json["results"] as? JsonArray)?.size ?: 0
+    return if (sent > 0) null else "the email service did not confirm delivery"
+}

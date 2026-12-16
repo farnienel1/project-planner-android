@@ -28,6 +28,7 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.rulebook.platformConfigAppPath
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -206,7 +207,12 @@ class RosterViewModel @Inject constructor(private val config: PlatformConfigRepo
 /** Manage Users, read only. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class ManageUsersViewModel @Inject constructor(private val config: PlatformConfigRepository) : ViewModel() {
+class ManageUsersViewModel @Inject constructor(
+    private val config: PlatformConfigRepository,
+    connectivity: Connectivity,
+) : ViewModel() {
+    /** iOS `ManageUsersView`: "Add" is disabled offline (RULEBOOK §2: invites are online only). */
+    val online: StateFlow<Boolean> = connectivity.isOnline
     private val data = MutableStateFlow<PeopleData?>(null)
     private val tab = MutableStateFlow(RoleTab.Admins)
     private val segment = MutableStateFlow(RosterSegment.Active)

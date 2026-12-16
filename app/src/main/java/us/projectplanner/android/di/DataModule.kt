@@ -16,6 +16,7 @@ import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
+import us.projectplanner.android.data.FirebaseInviteEmailSender
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
@@ -69,6 +70,7 @@ import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
@@ -344,6 +346,22 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
     ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
+
+    /**
+     * The Add user writes (parity A57): the invitation, placeholder and email claim in one batch, the pay profile and tax
+     * ids, then the set-up email through the `sendEmail` function iOS calls; a ghost from `ghostCreateWrites`. Online only.
+     */
+    @Provides @Singleton
+    fun provideUserAdder(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        listener: PlannedListener,
+        connectivity: Connectivity,
+    ): UserAdder = UserAdder(
+        engine, writer, listener, connectivity.isOnline,
+        FirebaseInviteEmailSender(Firebase.auth) { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
+        newId = { java.util.UUID.randomUUID().toString() },
+    )
 
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton

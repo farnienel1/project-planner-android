@@ -422,7 +422,7 @@ private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: 
 }
 
 /** iOS `EditUserView.permissionIcon`: each toggle's symbol and chip colours. */
-private fun permissionIcon(field: String): Triple<ImageVector, Color, Color> = when (field) {
+internal fun permissionIcon(field: String): Triple<ImageVector, Color, Color> = when (field) {
     "operatives" -> Triple(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint)
     "weeklyReports", "dailyOverview", "subContractors", "siteAudit" -> Triple(Icons.Rounded.Description, PPInk.Green, PPInk.GreenTint)
     "qualifications" -> Triple(Icons.Rounded.CheckCircle, LeavePalette.Leave, LeavePalette.LeaveTint)
@@ -650,7 +650,7 @@ private fun kotlinx.serialization.json.JsonObject.textOrDash(key: String): Strin
 // MARK: iOS ManageUser chrome (ManageUserProfileChrome.swift): cards radius 18 with a 0.5 pt border, 34 pt icon chips.
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, color = PPInk.Ink2,
         modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
@@ -658,13 +658,13 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
+internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
 }
 
 @Composable
-private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
+internal fun IconChip(icon: ImageVector, tint: Color, background: Color) {
     Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
     }
@@ -695,7 +695,7 @@ private fun HeldRow(icon: ImageVector, tint: Color, background: Color, label: St
 }
 
 @Composable
-private fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag),
@@ -713,7 +713,7 @@ private fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label:
 
 /** iOS `ManageUserPermissionToggleRow`: chip, title, subtitle and a switch; the whole row is the target. */
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     icon: ImageVector,
     tint: Color,
     background: Color,

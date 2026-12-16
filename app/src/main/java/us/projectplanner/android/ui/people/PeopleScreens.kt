@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Build
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,6 +126,7 @@ fun RosterScreen(
     kind: String,
     onBack: () -> Unit,
     onPerson: (String) -> Unit,
+    onAdd: (() -> Unit)? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "$kind.refresh"),
 ) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
@@ -130,7 +134,7 @@ fun RosterScreen(
     // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
     // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() })
+    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() }, onAdd = onAdd)
 }
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
@@ -142,6 +146,8 @@ internal fun RosterContent(
     onSegment: (RosterSegment) -> Unit,
     onPerson: (String) -> Unit,
     refresh: PageRefresh? = null,
+    /** iOS `OperativesView` "+" (`canViewOperatives`, the same gate as the page): Add user for an operative. */
+    onAdd: (() -> Unit)? = null,
 ) {
     val managers = kind == "managers"
     val tag = if (managers) "managers" else "operatives"
@@ -151,6 +157,13 @@ internal fun RosterContent(
         tag = tag,
         onBack = onBack,
         refresh = refresh,
+        actions = {
+            if (!managers && onAdd != null) {
+                IconButton(onClick = onAdd, modifier = Modifier.testTag("$tag.add")) {
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_user_add_operative), tint = Color.White)
+                }
+            }
+        },
         header = {
             if (ready != null) {
                 StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
@@ -318,6 +331,7 @@ fun ManageUsersScreen(
     viewModel: ManageUsersViewModel,
     onBack: () -> Unit,
     onPerson: (String) -> Unit,
+    onAdd: (() -> Unit)? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
@@ -325,9 +339,11 @@ fun ManageUsersScreen(
     // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): live listeners here, kept (known issue
     // #85); a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
+        onAdd = onAdd, addEnabled = online,
     )
 }
 
@@ -349,6 +365,9 @@ internal fun ManageUsersContent(
     onSegment: (RosterSegment) -> Unit,
     onPerson: (String) -> Unit,
     refresh: PageRefresh? = null,
+    /** iOS `ManageUsersView` "Add" (`canManageUsers`: the admin view here); disabled offline. */
+    onAdd: (() -> Unit)? = null,
+    addEnabled: Boolean = true,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
@@ -358,6 +377,13 @@ internal fun ManageUsersContent(
         tag = tag,
         onBack = onBack,
         refresh = refresh,
+        actions = {
+            if (ready?.admin == true && onAdd != null) {
+                TextButton(onClick = onAdd, enabled = addEnabled, modifier = Modifier.testTag("$tag.add")) {
+                    Text(stringResource(R.string.add_user_add), fontWeight = FontWeight.SemiBold, color = if (addEnabled) Color.White else PPColor.OnNavySecondary)
+                }
+            }
+        },
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
