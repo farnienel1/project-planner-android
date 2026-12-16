@@ -22,6 +22,8 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
         return Timestamp(seconds, ((epochMs - seconds * 1000L) * 1_000_000L).toInt())
     }
 
+    override fun timestamp(seconds: Long, nanoseconds: Int): Any = Timestamp(seconds, nanoseconds)
+
     override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) {
         db.document(path).update(fields).addOnCompleteListener { task -> onComplete(task.exception) }
     }

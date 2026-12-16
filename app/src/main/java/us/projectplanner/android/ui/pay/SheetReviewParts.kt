@@ -1,0 +1,322 @@
+package us.projectplanner.android.ui.pay
+
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import us.projectplanner.android.R
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.TimesheetEntryDecisions
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.RowDivider
+
+/**
+ * Review Timesheet (parity A67), the reviewer's view of someone's sheet: iOS `OperativeTimesheetReviewView`
+ * (`InvoicingView.swift` :7040–7960). Every decision on screen is the rulebook's ([SheetDetail.review]); the page only
+ * draws it and passes ✓ / ✕ to [onDecide].
+ *
+ * Not built (known issue #152): the labour lines and their ✓ ✕ ⚙, ⚙ on an entry (P233), "Sign off & finalise" (P232)
+ * and late extras added after sign-off. They need the week's payroll lines or the edited-amount rule, which only Swift and
+ * web hold today.
+ */
+internal data class SheetReviewActions(
+    val ui: SheetReviewUi = SheetReviewUi(),
+    val onDecide: (SheetEntry, String) -> Unit = { _, _ -> },
+)
+
+/** iOS's two review cards, expenses first then price work, each only when it has rows (`reviewExpensesCard`). */
+internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetReviewActions) {
+    val canDecide = sheet.review?.canDecide == true
+    actions.ui.message?.let { message ->
+        item { Text(message, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("pay.review.message")) }
+    }
+    if (sheet.expenses.isNotEmpty()) {
+        item { GroupTitle(stringResource(if (canDecide) R.string.pay_review_expenses_required else R.string.pay_expenses)) }
+        item {
+            PPCard(tag = "pay.review.expenses") {
+                sheet.expenses.forEachIndexed { i, entry ->
+                    if (i > 0) RowDivider()
+                    val base = stringResource(R.string.pay_review_expense_subtitle, PayFormat.day(entry.dayKey), entry.jobNumber)
+                    ReviewRow(entry, withEvidence(base, entry), canDecide, actions, "pay.review.expenses")
+                }
+            }
+        }
+    }
+    if (sheet.priceWork.isNotEmpty()) {
+        item { GroupTitle(stringResource(if (canDecide) R.string.pay_review_price_work_required else R.string.pay_price_work_tile)) }
+        item {
+            PPCard(tag = "pay.review.priceWork") {
+                sheet.priceWork.forEachIndexed { i, entry ->
+                    if (i > 0) RowDivider()
+                    val base = stringResource(R.string.pay_review_agreed_with, entry.agreedManagerName, PayFormat.day(entry.dayKey), entry.jobNumber)
+                    ReviewRow(entry, withEvidence(base, entry), canDecide, actions, "pay.review.priceWork")
+                }
+            }
+        }
+    }
+    if (sheet.review?.heldForBookingCheck == true) item {
+        Text(
+            stringResource(R.string.pay_review_held_for_booking_check), style = MaterialTheme.typography.bodyMedium, color = PPInk.AmberText,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.review.heldForBookingCheck"),
+        )
+    }
+    if (canDecide) item {
+        Text(
+            stringResource(R.string.pay_review_edit_not_ready), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.review.editNotReady"),
+        )
+    }
+}
+
+/** iOS `extraSubtitle`: "… · 2 pieces of evidence" (`claimEvidenceCountText`, nothing added for none). */
+private fun withEvidence(base: String, entry: SheetEntry): String = if (entry.evidenceCount.isEmpty()) base else "$base · ${entry.evidenceCount}"
+
+/**
+ * iOS `managerExtraRow`: title, subtitle, the decision label, the amount and, while the reviewer may decide, the action
+ * bar. A declined row is drawn at 55 %. The amount follows iOS: while deciding, a declined amount is struck through in
+ * grey and an edited one shows the original struck and the revised amount in blue; otherwise the amount it pays
+ * ([SheetEntry.decidedAmount], `timesheetEntryEffectiveAmount`).
+ */
+@Composable
+private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, actions: SheetReviewActions, tag: String) {
+    val declined = entry.decision == TimesheetEntryDecisions.DECLINED
+    val edited = entry.decision == "edited"
+    Column(Modifier.fillMaxWidth().alpha(if (declined) 0.55f else 1f).padding(14.dp).testTag("$tag.${entry.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                // iOS `managerExtraRow` :8254–8258: title and subtitle only, both struck through when declined.
+                val strike = if (declined) TextDecoration.LineThrough else null
+                Text(entry.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textDecoration = strike)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = strike, modifier = Modifier.testTag("$tag.${entry.id}.subtitle"))
+                // While deciding, the action bar shows the decision (iOS has no label there).
+                if (!canDecide) ReviewDecisionLabel(entry.decision, "$tag.${entry.id}.decision")
+            }
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+                val amount = entry.amount
+                val decided = entry.decidedAmount
+                when {
+                    amount == null -> Unit
+                    edited && decided != null && decided != amount -> {
+                        Text(amount, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.testTag("$tag.${entry.id}.original"))
+                        Text(decided, fontWeight = FontWeight.Bold, color = PPInk.BlueText, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
+                    }
+                    declined -> Text(amount, fontWeight = FontWeight.Bold, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
+                    else -> Text(decided ?: amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.${entry.id}.amount"))
+                }
+            }
+        }
+        if (canDecide) {
+            val busy = actions.ui.busy != null
+            val saving = actions.ui.busy == SheetReviewUi.key(entry)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // iOS `TimesheetManagerReviewActionBar`: ✓ is selected for approved, pending (read as approved) and
+                // edited (`isReviewApproved`); ✕ for declined; the other one is greyed.
+                val approvedLike = entry.decision != TimesheetEntryDecisions.DECLINED
+                ActionButton(
+                    Icons.Rounded.Check, PPInk.Green, selected = approvedLike, inactive = declined, enabled = !busy,
+                    label = stringResource(R.string.pay_review_approve, entry.title), tag = "$tag.${entry.id}.approve",
+                ) { actions.onDecide(entry, TimesheetEntryDecisions.APPROVED) }
+                ActionButton(
+                    Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approvedLike, enabled = !busy,
+                    label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.${entry.id}.decline",
+                ) { actions.onDecide(entry, TimesheetEntryDecisions.DECLINED) }
+                // ⚙ (an edited amount) is not built: P233. Drawn as iOS draws it (blue on a light blue square), never active.
+                ActionButton(
+                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = false,
+                    label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.${entry.id}.edit",
+                ) {}
+                if (saving) Text(stringResource(R.string.pay_review_saving), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${entry.id}.saving"))
+            }
+        }
+    }
+}
+
+/**
+ * iOS `TimesheetManagerReviewActionBar` button: 34 × 34, corners 9. Selected: filled in its colour, white symbol.
+ * Inactive (the other choice is selected): grey square, grey symbol. Otherwise its colour at 14 % with a 25 % edge.
+ */
+@Composable
+private fun ActionButton(
+    icon: ImageVector, colour: Color, selected: Boolean, inactive: Boolean, enabled: Boolean, label: String, tag: String, onClick: () -> Unit,
+) {
+    val background = when {
+        selected -> colour
+        inactive -> PPInk.SlateTint
+        else -> colour.copy(alpha = 0.14f)
+    }
+    val tint = when {
+        selected -> Color.White
+        inactive -> PPInk.Ink3
+        else -> colour
+    }
+    val edge = when {
+        selected -> Color.Transparent
+        inactive -> PPInk.Line
+        else -> colour.copy(alpha = 0.25f)
+    }
+    Box(
+        Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(background)
+            .border(1.dp, edge, RoundedCornerShape(9.dp))
+            .alpha(if (enabled) 1f else 0.6f)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label; this.selected = selected; role = Role.Button }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** iOS `TimesheetManagerDecision.label` / `tint`: Awaiting review (orange, also pending), Approved (green), Declined (red), Edited (blue). */
+@Composable
+private fun ReviewDecisionLabel(decision: String, tag: String) {
+    val (text, colour) = when (decision) {
+        "approved" -> stringResource(R.string.pay_decision_approved) to PPInk.GreenText
+        "declined" -> stringResource(R.string.pay_decision_declined) to PPInk.RedText
+        "edited" -> stringResource(R.string.pay_decision_edited) to PPInk.BlueText
+        else -> stringResource(R.string.pay_decision_awaiting) to PPInk.AmberText
+    }
+    Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.testTag(tag))
+}
+
+/**
+ * iOS "Signatures" card on Review Timesheet: the person's line (green) or "Operative has not signed this week yet."
+ * (orange), each stored signature image, and the manager's line or the empty "Manager signature" box.
+ */
+internal fun LazyListScope.reviewSignatures(sheet: SheetDetail) {
+    item { GroupTitle(stringResource(R.string.pay_signatures)) }
+    item {
+        PPCard(tag = "pay.review.signatures") {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (sheet.operativeSigned) {
+                    Text(
+                        stringResource(R.string.pay_review_operative_line, sheet.operativeSignedBy.ifBlank { stringResource(R.string.pay_operative_fallback) }, PayFormat.day(sheet.operativeSignedDayKey)),
+                        color = PPInk.GreenText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.review.operativeSigned"),
+                    )
+                    SignatureImage(sheet.operativeSignatureBase64, stringResource(R.string.pay_review_operative_signature_image), "pay.review.operativeSignature")
+                } else {
+                    Text(stringResource(R.string.pay_operative_not_signed), color = PPInk.AmberText, modifier = Modifier.testTag("pay.review.notSigned"))
+                }
+                if (sheet.managerSigned) {
+                    Text(
+                        stringResource(R.string.pay_review_manager_line, sheet.managerSignedBy.ifBlank { stringResource(R.string.pay_line_manager_fallback) }, PayFormat.day(sheet.managerSignedDayKey)),
+                        color = PPInk.Ink, modifier = Modifier.testTag("pay.review.managerSigned"),
+                    )
+                    SignatureImage(sheet.managerSignatureBase64, stringResource(R.string.pay_review_manager_signature), "pay.review.managerSignature")
+                } else {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 64.dp).border(1.dp, PPInk.Line, RoundedCornerShape(10.dp)).testTag("pay.review.managerSignatureBox"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(stringResource(R.string.pay_review_manager_signature), fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, color = PPInk.Ink2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A stored signature (base64 PNG as `parseTimesheetStatusFields` gives it); nothing when there is none or it will not decode. */
+@Composable
+private fun SignatureImage(base64: String, label: String, tag: String) {
+    val bitmap: ImageBitmap? = remember(base64) {
+        if (base64.isEmpty()) null
+        else runCatching {
+            val bytes = Base64.decode(base64.substringAfter("base64,"), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap, contentDescription = label, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 90.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).testTag(tag),
+        )
+    }
+}
+
+/**
+ * iOS's sign-off section. Signed off: "Signed off" and its note (the exported wording once exported). Not yet: the
+ * orange line while any entry still waits for a decision (iOS `extrasPendingReview`, the rulebook's
+ * `managerDecision` "pending"), then "Sign off & finalise", never active on Android (P232) with the reason under it.
+ */
+internal fun LazyListScope.reviewSignOff(sheet: SheetDetail) {
+    val exported = sheet.bucket == "exported"
+    if (sheet.managerSigned || exported) {
+        item {
+            PPCard(tag = "pay.review.signedOff") {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.pay_review_signed_off), fontWeight = FontWeight.Bold, color = PPInk.GreenText)
+                    Text(
+                        stringResource(if (exported) R.string.pay_review_exported_note else R.string.pay_review_signed_off_note),
+                        style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signedOffNote"),
+                    )
+                }
+            }
+        }
+        return
+    }
+    val pending = (sheet.expenses + sheet.priceWork).any { it.decision == "pending" }
+    item {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (pending) Text(stringResource(R.string.pay_review_pending_lines), color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.review.pending"))
+            Button(
+                onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().testTag("pay.review.signOff"),
+                colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green, contentColor = Color.White),
+            ) {
+                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.pay_review_sign_off), modifier = Modifier.padding(start = 6.dp), fontWeight = FontWeight.SemiBold)
+            }
+            Text(stringResource(R.string.pay_review_sign_off_not_ready), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.review.signOffNotReady"))
+        }
+    }
+}

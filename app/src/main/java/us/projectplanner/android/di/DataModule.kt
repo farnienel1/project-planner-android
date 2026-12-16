@@ -84,6 +84,7 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -552,6 +553,14 @@ object DataModule {
         afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
+
+    /**
+     * A reviewer's ✓ / ✕ on a timesheet's price work and expenses (parity A67; iOS `OperativeTimesheetReviewView`):
+     * `timesheetEntryReviewWriteFields` in one transaction, online only (`approvals.timesheet_signing`).
+     */
+    @Provides @Singleton
+    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
+        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
