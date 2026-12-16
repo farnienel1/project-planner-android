@@ -87,6 +87,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.components.ppNavyHeader
@@ -261,6 +262,9 @@ internal fun WorksListContent(
                                 Text(
                                     if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
                                     style = MaterialTheme.typography.titleMedium,
+                                    // iOS empty state: `.title3` rounded semibold (ProjectsView.swift:157–159, :528–530).
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = PPFont.Rounded,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.empty"),
                                 )
@@ -297,7 +301,8 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 24.dp),
     ) {
-        Text(stringResource(kind.title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("${kind.tag}.title"))
+        // iOS `PPNavyPageTitle` (ProjectsView.swift:368, SmallWorksView.swift:386): `.largeTitle` rounded bold.
+        Text(stringResource(kind.title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("${kind.tag}.title"))
         Text(stringResource(kind.subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
         val ready = ui as? WorksUi.Ready ?: return@Column
         // iOS `WorksDashboardStatsRow`: Active is always the projects green, on both lists.

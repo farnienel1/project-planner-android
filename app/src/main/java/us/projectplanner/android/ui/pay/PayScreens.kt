@@ -92,6 +92,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPSystem
@@ -293,11 +294,13 @@ internal fun TimesheetsLandingContent(
     PPPage(
         title = stringResource(R.string.pay_timesheets_title),
         tag = "pay.landing",
+        roundedTitle = true,
         onBack = onBack,
         header = {
             if (ready != null && (ready.showsMine || ready.showsUsers)) {
                 NavyEyebrow(stringResource(R.string.pay_current_payment_run))
-                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("pay.landing.run"))
+                // iOS `paymentRunTitle`: `.title` rounded bold (InvoicingView.swift:271–273).
+                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("pay.landing.run"))
                 ready.note?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).background(PPColor.OnNavyFill).padding(10.dp).testTag("pay.landing.note"))
                 }
@@ -403,7 +406,8 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
         header = {
             if (ready != null) {
                 NavyEyebrow(stringResource(R.string.pay_current_pay_run_period))
-                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+                // iOS `PPNavyPageTitle(eyebrow: "Current pay run period", title:)` (InvoicingView.swift:2645): rounded bold.
+                Text(ready.run.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroTile("${ready.pending.size}", stringResource(R.string.pay_pending_manager_signature), if (ready.pending.isNotEmpty()) PPInk.Amber else PPInk.Ink3, Modifier.weight(1f), tag = "pay.mine.pendingCount")
                     HeroTile("${ready.past.size}", stringResource(R.string.pay_past_timesheets), PPInk.Blue, Modifier.weight(1f), tag = "pay.mine.pastCount")
@@ -510,6 +514,7 @@ internal fun UserTimesheetsContent(
                     }),
                     Modifier.testTag("pay.users.section.${tab.name.lowercase()}"),
                     detail = stringResource(help),
+                    rounded = false,
                 )
             }
             if (rows.isEmpty()) item {
@@ -541,7 +546,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(row) }.padding(horizontal = 14.dp, vertical = 11.dp).testTag("pay.users.row.${row.key}"),
         spacing = 12.dp,
     ) {
-        Avatar(row.name, size = 40.dp)
+        Avatar(row.name, size = 40.dp, rounded = true)
         Column(Modifier.testTag("pay.users.row.${row.key}.words")) {
             Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             val period = PayFormat.compactRun(row.startDayKey, row.endDayKey)

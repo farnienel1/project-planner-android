@@ -199,7 +199,7 @@ internal fun CatalogueEditorContent(
             }
         },
     ) {
-        item { SectionTitle(stringResource(R.string.catalogue_section_item_details)) }
+        item { SectionTitle(stringResource(R.string.catalogue_section_item_details), rounded = false) }
         item {
             PPCard {
                 Field(stringResource(R.string.catalogue_field_name), input.name, required = true, tag = "catalogueEditor.name") { onChange(input.copy(name = it)) }
@@ -208,7 +208,7 @@ internal fun CatalogueEditorContent(
                 Field(stringResource(R.string.catalogue_field_code), input.productCode, tag = "catalogueEditor.code") { onChange(input.copy(productCode = it)) }
             }
         }
-        item { SectionTitle(stringResource(R.string.catalogue_order_unit)) }
+        item { SectionTitle(stringResource(R.string.catalogue_order_unit), rounded = false) }
         val units = ui.units
         if (units == null) {
             item { RulesRetry("catalogueEditor.units", onRetryUnits) }

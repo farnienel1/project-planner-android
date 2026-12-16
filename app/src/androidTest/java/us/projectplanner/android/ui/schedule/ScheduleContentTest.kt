@@ -99,12 +99,12 @@ class ScheduleContentTest {
         week.forEach { key ->
             val number = key.takeLast(2).trimStart('0')
             val layout = textLayoutIn("schedule.strip.$key", number)
-            assertEquals("$key: Nunito, as iOS's rounded design", PPFont.RoundedDigits, layout.layoutInput.style.fontFamily)
+            assertEquals("$key: Nunito, as iOS's rounded design", PPFont.Rounded, layout.layoutInput.style.fontFamily)
             assertEquals("$key: title2's 22", 22.sp, layout.layoutInput.style.fontSize)
             val weight = if (key == "2026-12-08") FontWeight.Bold else FontWeight.SemiBold
             assertEquals("$key: semibold, bold when chosen", weight, layout.layoutInput.style.fontWeight)
             val weekday = textLayoutIn("schedule.strip.$key", ScheduleFormat.weekday(key))
-            assertTrue("$key: the weekday keeps the normal font", weekday.layoutInput.style.fontFamily != PPFont.RoundedDigits)
+            assertTrue("$key: the weekday keeps the normal font", weekday.layoutInput.style.fontFamily != PPFont.Rounded)
         }
     }
 

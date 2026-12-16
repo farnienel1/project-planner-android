@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -87,9 +88,12 @@ internal fun monogram(name: String): String {
 }
 
 @Composable
-private fun Monogram(name: String, size: Dp) {
+private fun Monogram(name: String, size: Dp, rounded: Boolean = false) {
+    // The list row's is `.heavy` in the system font (WholesalersRevampViews.swift:259–260); the detail hero's is 20 rounded
+    // bold (:430–431).
     Text(
-        monogram(name), color = Color.White, fontWeight = FontWeight.Black, fontSize = (size.value * 0.37f).sp, textAlign = TextAlign.Center,
+        monogram(name), color = Color.White, fontWeight = if (rounded) FontWeight.Bold else FontWeight.Black, fontFamily = if (rounded) PPFont.Rounded else null,
+        fontSize = (size.value * 0.37f).sp, textAlign = TextAlign.Center,
         modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.29f)).background(PPFamily.People.gradient).padding(top = size * 0.22f),
     )
 }
@@ -145,7 +149,7 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 52.dp)
                             Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                            Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                             Spacer(Modifier.height(6.dp))
                             Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
@@ -161,7 +165,8 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
 @Composable
 private fun HeroStat(value: String, label: String, tag: String) {
     Column {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag(tag))
+        // iOS: `.title2` rounded bold, monospaced digits (WholesalersRevampViews.swift:471–474).
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag(tag))
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
     }
 }
@@ -242,10 +247,11 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
             if (w != null) {
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Monogram(w.name, 54.dp)
+                    Monogram(w.name, 54.dp, rounded = true)
                     Spacer(Modifier.width(13.dp))
                     Column {
-                        Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
+                        // iOS `PPNavyPageTitle(title: wholesaler.name)` (WholesalersRevampViews.swift:440): rounded bold.
+                        Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
                         Text(w.trade ?: stringResource(R.string.wholesaler_title), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
                     }
                 }

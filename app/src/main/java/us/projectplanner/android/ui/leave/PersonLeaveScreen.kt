@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +47,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import java.text.DecimalFormat
 import us.projectplanner.android.ui.theme.PPFamily
@@ -68,6 +68,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
         tag = "personLeave",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = shown?.email,
     ) {
@@ -77,7 +78,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                 is PersonLeavePage.Shown -> {
                     // iOS: the balance hero first, under the header (`OperativeAnnualLeaveCalendarView` body).
                     balanceItems(page.balance, BalanceWording.Person, tag = "personLeave")
-                    item { SectionTitle(stringResource(R.string.person_leave_calendar_title)) }
+                    item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
                     item { LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave") }
@@ -88,7 +89,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("personLeave.readOnly"),
                         )
                     }
-                    item { SectionTitle(stringResource(R.string.person_leave_records_title)) }
+                    item { SectionTitle(stringResource(R.string.person_leave_records_title), rounded = false) }
                     if (page.records.isEmpty()) {
                         item { EmptyCard(stringResource(R.string.person_leave_records_empty), "personLeave.records.empty") }
                     } else {
@@ -139,6 +140,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
     PPPage(
         title = shown?.name ?: stringResource(R.string.leave_report_title),
         tag = "leaveReport",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = shown?.email,
         header = {
@@ -147,13 +149,14 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                     stringResource(R.string.leave_report_title).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp),
                 )
-                // iOS year pills: newest first; the chosen one white with navy text.
+                // iOS year pills: newest first; the chosen one white with navy text; `.subheadline` rounded bold with
+                // monospaced digits (HolidayReportView.swift:172–175): Nunito's digits are all one width.
                 Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     shown.years.forEach { year ->
                         val on = year == shown.selected
                         Text(
                             year.title,
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                             color = if (on) PPColor.Navy else Color.White,
                             modifier = Modifier.height(34.dp).clip(CircleShape).background(if (on) Color.White else PPColor.OnNavyFill)
                                 .then(if (on) Modifier else Modifier.border(0.5.dp, PPColor.OnNavyStroke, CircleShape))

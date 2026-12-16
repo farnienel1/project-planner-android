@@ -233,7 +233,7 @@ class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
 /** The Site audit hub: browse by Projects or Small works, and the person's own audits. New audits and drafts come later. */
 @Composable
 fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit) {
-    PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
+    PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, roundedTitle = true, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
         item { GroupTitle(stringResource(R.string.site_audit_browse)) }
         item {
             PPCard {
@@ -297,6 +297,7 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
     PPPage(
         title = stringResource(R.string.site_audits_title),
         tag = "siteAudits",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
     ) {
@@ -379,6 +380,7 @@ internal fun SiteAuditDetailContent(
     PPPage(
         title = audit?.jobNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.site_audit_detail_title),
         tag = "siteAuditDetail",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = audit?.jobName?.takeIf { it.isNotEmpty() },
         header = { if (audit != null) Eyebrow(audit.type) },

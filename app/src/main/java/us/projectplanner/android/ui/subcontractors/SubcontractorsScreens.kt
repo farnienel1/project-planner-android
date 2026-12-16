@@ -88,6 +88,7 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
@@ -314,7 +315,8 @@ fun SubcontractorsScreen(session: Session, shared: SessionDataViewModel, viewMod
 @Composable
 private fun NavyStat(value: Int, label: String, tag: String) {
     Column(Modifier.padding(end = 12.dp).testTag(tag)) {
-        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        // iOS `PPStat`: `.title` rounded bold.
+        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary)
     }
 }
@@ -349,7 +351,7 @@ internal fun SubcontractorsContent(ui: PageState<SubcontractorsUi>, onBack: () -
                         Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Engineering, null, tint = Color.White)
                         }
-                        Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                         Text(stringResource(R.string.subcontractors_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
@@ -365,7 +367,7 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Brush.verticalGradient(colours.gradient)), contentAlignment = Alignment.Center) {
-                    Text(firmInitials(firm.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(firmInitials(firm.name), color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, fontSize = 15.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -458,9 +460,9 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: 
         header = {
             if (firm != null) Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(Brush.verticalGradient(listOf(rgb(0.85, 0.47, 0.10), rgb(0.71, 0.33, 0.04)))), contentAlignment = Alignment.Center) {
-                    Text(firmInitials(firm.name), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text(firmInitials(firm.name), color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, fontSize = 22.sp)
                 }
-                Text(firm.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.name"))
+                Text(firm.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.name"))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NavyPill(firm.trade)
                     NavyPill(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size))
@@ -482,7 +484,7 @@ internal fun FirmContent(ui: PageState<FirmUi?>, onBack: () -> Unit, documents: 
                         if (index > 0) RowDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 14.dp).testTag("$tag.person.${person.id}"), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF8B5CF6), Color(0xFF6D3FD6)))), contentAlignment = Alignment.Center) {
-                                Text(firmInitials(person.name), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(firmInitials(person.name), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
                             }
                             Spacer(Modifier.width(13.dp))
                             Column {

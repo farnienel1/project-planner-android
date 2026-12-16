@@ -76,6 +76,7 @@ import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -200,7 +201,8 @@ internal fun JobMaterialsContent(
                             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
                                 Spacer(Modifier.height(14.dp))
-                                Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                                // iOS: `.title3` rounded bold (AdminManagerMaterialsView.swift:201–203).
+                                Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Spacer(Modifier.height(6.dp))
                                 Text(stringResource(R.string.materials_empty_admin_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                             }
@@ -220,7 +222,8 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.materials_week_previous), "materials.week.previous") { onWeek(-1) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(m.weekTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, modifier = Modifier.testTag("materials.week.title"))
+                // iOS: `.headline` rounded bold (MaterialsProjectListUI.swift:23–25).
+                Text(m.weekTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1, modifier = Modifier.testTag("materials.week.title"))
                 Text(stringResource(R.string.materials_week_items, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
             }
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.materials_week_next), "materials.week.next") { onWeek(1) }
@@ -239,7 +242,8 @@ private fun WeekHeader(m: JobMaterialsUi, onWeek: (Int) -> Unit, onDay: (Int) ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val ink = if (day.selected) PPColor.Navy else if (day.hasLines) Color.White else PPColor.OnNavySecondary
                         Text(day.weekday, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink)
-                        Text(day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+                        // iOS: the day number `.headline` rounded bold, monospaced digits (MaterialsProjectListUI.swift:67–70).
+                        Text(day.day, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = ink)
                     }
                     if (day.hasLines && !day.selected) {
                         Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp).size(6.dp).clip(CircleShape).background(PPColor.WarningAmber).testTag("materials.day.${day.dayKey}.dot"))
@@ -367,7 +371,8 @@ internal fun JobMaterialHistoryContent(ui: PageState<MaterialHistoryUi>, onBack:
                 item {
                     PPCard(tag = "materialsHistory.empty") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                            // iOS: `.headline` rounded bold (MaterialsProjectListUI.swift:453–455).
+                            Text(stringResource(R.string.materials_history_empty_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
                             Text(stringResource(R.string.materials_history_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
@@ -531,7 +536,8 @@ internal fun MaterialCatalogueContent(
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             IconTile(Icons.Rounded.Inventory2, PPFamily.Trade, size = 52.dp)
                             Spacer(Modifier.height(12.dp))
-                            Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                            // iOS: `.title3` rounded bold (MaterialsCatalogueFlow.swift:383–385).
+                            Text(stringResource(R.string.catalogue_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
                             Text(stringResource(R.string.catalogue_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }

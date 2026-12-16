@@ -102,6 +102,7 @@ internal fun DeadlinesContent(ui: DeadlinesUi, onBack: () -> Unit, onTab: (Strin
     PPPage(
         title = stringResource(R.string.deadlines_title),
         tag = "deadlines",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = ready?.subtitle?.takeIf { it.isNotBlank() },
         header = {
@@ -365,7 +366,7 @@ private const val DEADLINE_SURFACE = "deadline"
 /** The menu's Deadlines row opens no job: iOS has deadlines only inside a job. */
 @Composable
 fun DeadlinesNoJob(onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.deadlines_title), tag = "deadlines", onBack = onBack) {
+    PPPage(title = stringResource(R.string.deadlines_title), tag = "deadlines", onBack = onBack, roundedTitle = true) {
         item { EmptyCard(stringResource(R.string.deadlines_pick_job), "deadlines.pickJob") }
         item { Spacer(Modifier.height(1.dp)) }
     }

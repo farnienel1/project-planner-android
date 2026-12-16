@@ -43,6 +43,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.rulebook.HomeOverviewPill
 import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -124,6 +125,8 @@ internal fun HomeFiguresRow(figures: List<HomeOverviewPill>, modifier: Modifier 
                     value,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
+                    // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
+                    fontFamily = PPFont.Rounded,
                     // iOS `PPStat(highlight:)`: the Warnings figure in amber.
                     color = if (figure.id == WARNINGS_METRIC) PPColor.WarningAmber else Color.White,
                     maxLines = 1,
@@ -224,6 +227,8 @@ private fun HomeChip(
                     number?.get(0) ?: words,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    // iOS `PPStatusChipLabel`: `.headline` rounded bold (PPHomeComponents.swift:262–264).
+                    fontFamily = PPFont.Rounded,
                     color = Color.White,
                     modifier = Modifier.testTag("$tag.value"),
                 )
