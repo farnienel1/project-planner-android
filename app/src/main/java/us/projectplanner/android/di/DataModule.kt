@@ -66,6 +66,7 @@ import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
@@ -351,6 +352,14 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * Create project, Create small works and Edit job (parity A40): the rulebook's `jobWriteFields` plus
+     * `writeMetadataFields(uid, 'android')` through the one writer, online only until `OFFLINE_ACTIONS` lists them (P225).
+     */
+    @Provides @Singleton
+    fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
+        JobEditor(engine, writer, gate, connectivity.isOnline)
 
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through

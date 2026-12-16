@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.WorksCard
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.worksListSearch
+import us.projectplanner.android.ui.jobedit.JobEditFlags
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -70,6 +71,8 @@ sealed interface WorksUi {
         val offline: Boolean,
         /** What the last ⚙ My list save said, shown under the chips; null for nothing. */
         val pickerNote: PickerNote? = null,
+        /** `canCreateJob`: the header's "+" opens Create project / Create small works (A40). */
+        val canCreate: Boolean = false,
     ) : WorksUi
 }
 
@@ -398,6 +401,7 @@ class WorksListViewModel @Inject constructor(
                 showClient = !state.operativeMode,
                 offline = state.failedSources > 0,
                 pickerNote = said,
+                canCreate = state.canCreate && JobEditFlags.ENABLED,
             )
         }
     }
