@@ -231,7 +231,7 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
 @Composable
 internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     val tag = "clientDetails"
-    PPPage(title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { detail ->
             val client = detail.client
             if (client == null) {

@@ -175,7 +175,7 @@ internal fun CatalogueCsvContent(
     onDismissAlert: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    PPPage(title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = onBack, inlineTitle = true) {
+    PPPage(plainBar = true, title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = onBack, inlineTitle = true) {
         item { InfoBanner() }
         item { Step(stringResource(R.string.catalogue_csv_step_download)) }
         item {

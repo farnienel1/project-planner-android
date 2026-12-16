@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasTestTag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.components.PPNavyBackdropKey
+import us.projectplanner.android.ui.components.PPNavyPlainBarKey
 import us.projectplanner.android.ui.components.PPTileFamilyKey
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -33,4 +34,15 @@ fun SemanticsNodeInteractionsProvider.assertNavyBackdrop(bleed: Float = 900f) {
         "no navy backdrop with bleed $bleed (${backdrops.map { it.config.getOrNull(PPNavyBackdropKey) }})",
         backdrops.any { it.config.getOrNull(PPNavyBackdropKey) == bleed },
     )
+}
+
+/**
+ * The screen's header is iOS `.ppNavyNavigationBar()` alone: flat navy ([PPNavyPlainBarKey]) and no backdrop (no grid,
+ * no glow), as on the iOS twin that has no `ppNavyHeader()`.
+ */
+fun SemanticsNodeInteractionsProvider.assertPlainNavyBar() {
+    val bars = onAllNodes(SemanticsMatcher.keyIsDefined(PPNavyPlainBarKey), useUnmergedTree = true).fetchSemanticsNodes()
+    assertTrue("no flat navy bar drawn", bars.isNotEmpty())
+    val backdrops = onAllNodes(SemanticsMatcher.keyIsDefined(PPNavyBackdropKey), useUnmergedTree = true).fetchSemanticsNodes()
+    assertTrue("a backdrop drawn where iOS has the flat bar", backdrops.isEmpty())
 }

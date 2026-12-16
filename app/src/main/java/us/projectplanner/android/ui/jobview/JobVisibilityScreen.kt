@@ -104,6 +104,7 @@ internal fun JobVisibilityContent(state: PageState<JobVisibilityPage>, onBack: (
     var filter by rememberSaveable { mutableStateOf(VisibilityFilter.Active) }
     val ready = (state as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.job_view_title),
         tag = "projectVisibilitySettings",
         onBack = onBack,

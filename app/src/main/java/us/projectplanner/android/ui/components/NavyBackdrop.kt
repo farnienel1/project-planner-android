@@ -1,7 +1,9 @@
 package us.projectplanner.android.ui.components
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -36,7 +38,24 @@ import kotlin.math.ceil
 fun Modifier.ppNavyBackdrop(bleed: Dp = 0.dp, extendBottom: Dp = 0.dp): Modifier =
     this
         .semantics { ppNavyBackdrop = bleed.value }
-        .drawBehind { drawNavyBackdrop(bleed.toPx(), extendBottom.toPx()) }
+        .drawWithCache {
+            // Built once per size: the brushes and the lines' positions; drawing only replays them.
+            val backdrop = NavyBackdropGeometry(this, bleed.toPx(), extendBottom.toPx())
+            onDrawBehind { backdrop.draw(this) }
+        }
+
+/**
+ * iOS `.ppNavyNavigationBar()` (`PPNavyPageComponents.swift:16–21`) with no `ppNavyHeader()` below it: flat navy, no
+ * grid and no glow. [extendBottom] as in [ppNavyBackdrop]. Tests find it by [PPNavyPlainBarKey].
+ */
+fun Modifier.ppNavyPlainBar(extendBottom: Dp = 0.dp): Modifier =
+    this
+        .semantics { ppNavyPlainBar = true }
+        .drawBehind { drawRect(PPColor.Navy, size = Size(size.width, size.height + extendBottom.toPx())) }
+
+/** Marks a node drawn with [ppNavyPlainBar]. For tests. */
+val PPNavyPlainBarKey = SemanticsPropertyKey<Boolean>("PPNavyPlainBar")
+var SemanticsPropertyReceiver.ppNavyPlainBar by PPNavyPlainBarKey
 
 /** iOS `.ppNavyHeader()`: [ppNavyBackdrop] with iOS's default bleed of 900. */
 fun Modifier.ppNavyHeader(extendBottom: Dp = 0.dp): Modifier = ppNavyBackdrop(NAVY_HEADER_BLEED, extendBottom)
@@ -58,43 +77,60 @@ internal const val NAVY_GLOW_RADIUS_DP = 150f
 internal const val NAVY_GLOW_INSET_RIGHT_DP = 60f
 internal const val NAVY_GLOW_DOWN_DP = 90f
 
-private fun DrawScope.drawNavyBackdrop(bleedPx: Float, extendPx: Float) {
-    val width = size.width
-    val height = size.height + extendPx
-    // The iOS box: from `top` (above this one by the bleed) down to this box's bottom.
-    val top = -bleedPx
-    clipRect(0f, 0f, width, height) {
-        drawRect(PPColor.Navy, size = Size(width, height))
+/** What [ppNavyBackdrop] draws for one size, worked out once in `drawWithCache`. */
+private class NavyBackdropGeometry(scope: CacheDrawScope, bleedPx: Float, extendPx: Float) {
+    private val width: Float
+    private val height: Float
+    private val stroke: Float
+    private val mask: Brush
+    private val verticals: FloatArray
+    private val horizontals: FloatArray
+    private val glow: Brush?
+    private val glowCentre: Offset
+    private val glowRadius: Float
 
+    init {
+        val box = scope.size
+        width = box.width
+        height = box.height + extendPx
+        // The iOS box: from `top` (above this one by the bleed) down to this box's bottom.
+        val top = -bleedPx
+        fun Float.px() = this * scope.density
+        val spacing = NAVY_GRID_SPACING_DP.px()
+        stroke = 1f.px()
         // The grid, masked by a top-left → bottom-right gradient over the whole iOS box (a point's strength is its
         // projection on that diagonal, as SwiftUI's and Compose's linear gradients both work).
-        val spacing = NAVY_GRID_SPACING_DP.dp.toPx()
-        val stroke = 1.dp.toPx()
-        val mask = Brush.linearGradient(
+        mask = Brush.linearGradient(
             listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = NAVY_GRID_ALPHA)),
             start = Offset(0f, top),
             end = Offset(width, height),
         )
-        var x = 0f
-        while (x <= width) {
-            drawLine(mask, Offset(x, 0f), Offset(x, height), stroke)
-            x += spacing
-        }
+        verticals = steps(0f, width, spacing)
         // Horizontal lines run from the iOS box's top; the first one inside this box:
-        var y = top + ceil((0f - top) / spacing) * spacing
-        while (y <= height) {
-            drawLine(mask, Offset(0f, y), Offset(width, y), stroke)
-            y += spacing
+        horizontals = steps(top + ceil((0f - top) / spacing) * spacing, height, spacing)
+        glowRadius = NAVY_GLOW_RADIUS_DP.px()
+        glowCentre = Offset(width - NAVY_GLOW_INSET_RIGHT_DP.px(), top + NAVY_GLOW_DOWN_DP.px())
+        glow = if (glowCentre.y + glowRadius > 0f) {
+            Brush.radialGradient(listOf(PPColor.Glow.copy(alpha = NAVY_GLOW_ALPHA), PPColor.Glow.copy(alpha = 0f)), glowCentre, glowRadius)
+        } else {
+            null
         }
+    }
 
-        val radius = NAVY_GLOW_RADIUS_DP.dp.toPx()
-        val centre = Offset(width - NAVY_GLOW_INSET_RIGHT_DP.dp.toPx(), top + NAVY_GLOW_DOWN_DP.dp.toPx())
-        if (centre.y + radius > 0f) {
-            drawCircle(
-                Brush.radialGradient(listOf(PPColor.Glow.copy(alpha = NAVY_GLOW_ALPHA), PPColor.Glow.copy(alpha = 0f)), centre, radius),
-                radius,
-                centre,
-            )
+    fun draw(scope: DrawScope) = with(scope) {
+        clipRect(0f, 0f, width, height) {
+            drawRect(PPColor.Navy, size = Size(width, height))
+            for (x in verticals) drawLine(mask, Offset(x, 0f), Offset(x, height), stroke)
+            for (y in horizontals) drawLine(mask, Offset(0f, y), Offset(width, y), stroke)
+            glow?.let { drawCircle(it, glowRadius, glowCentre) }
+        }
+    }
+
+    private companion object {
+        fun steps(from: Float, to: Float, step: Float): FloatArray {
+            if (from > to || step <= 0f) return FloatArray(0)
+            val count = ((to - from) / step).toInt() + 1
+            return FloatArray(count) { from + it * step }
         }
     }
 }

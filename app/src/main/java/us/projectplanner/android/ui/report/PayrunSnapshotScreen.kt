@@ -85,7 +85,7 @@ internal fun PayrunSnapshotContent(
 ) {
     val ready = state as? PayrunSnapshotUiState.Ready
     var picking by rememberSaveable { mutableStateOf(PayrunPicking.None) }
-    PPPage(title = ready?.ui?.label ?: stringResource(R.string.payrun_title), tag = "payrunSnapshot", onBack = onClose, inlineTitle = true) {
+    PPPage(plainBar = true, title = ready?.ui?.label ?: stringResource(R.string.payrun_title), tag = "payrunSnapshot", onBack = onClose, inlineTitle = true) {
         when (state) {
             PayrunSnapshotUiState.Loading, PayrunSnapshotUiState.Locked -> item { LoadingRow("payrunSnapshot") }
             PayrunSnapshotUiState.RulesUnavailable -> item {

@@ -323,7 +323,7 @@ private fun OrganisationCard(organizationName: String, onClick: () -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(stringResource(R.string.account_org_hub_card), style = SettingsText.Headline, color = Color.White)
-            Text(organizationName, style = SettingsText.Footnote, color = PPColor.OnNavySecondary, textAlign = TextAlign.Start)
+            Text(organizationName, style = SettingsText.Footnote, color = PPColor.OnGlowSecondary, textAlign = TextAlign.Start)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(20.dp))
     }

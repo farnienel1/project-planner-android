@@ -493,7 +493,7 @@ fun PersonalSiteAuditsScreen(
 @Composable
 internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onCreate: (() -> Unit)? = null) {
     val page = (state as? PageState.Ready)?.value
-    PPPage(title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
+    PPPage(plainBar = true, title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
         stateItems(state, "personalAudits") { ready ->
             // iOS `PersonalSiteAuditsView`: "Create Personal Site Audit" (`PERSONAL_SITE_AUDIT_CREATE_LABEL`) above the list.
             if (onCreate != null && ready.createLabel.isNotBlank()) item {
@@ -558,7 +558,7 @@ internal fun PersonalSiteAuditContent(
     onPhotoGone: (String) -> Unit = {},
 ) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
-    PPPage(title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
+    PPPage(plainBar = true, title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
         stateItems(state, "personalAudit") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
             if (shown == null) {

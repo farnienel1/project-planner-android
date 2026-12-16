@@ -596,7 +596,7 @@ fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: Pers
 @Composable
 internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCertificate: (String) -> Unit = {}) {
     val tag = "userProfile"
-    PPPage(title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { value ->
             when (value) {
                 PersonUi.NotFound -> item {

@@ -243,7 +243,7 @@ internal fun MyNotificationsContent(
                 }
             },
         ) {
-            PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
+            PPPage(plainBar = true, title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
                 stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
                     item { GroupTitle(stringResource(R.string.my_notifications_section)) }
                     if (list.isEmpty()) {

@@ -22,13 +22,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.assertNavyBackdrop
+import us.projectplanner.android.ui.assertPlainNavyBar
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.leave.AnnualLeaveContent
 import us.projectplanner.android.ui.leave.LeaveUi
+import us.projectplanner.android.ui.pay.OvertimeLinesContent
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.site.PersonalSiteAuditsContent
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.works.WorksKind
@@ -96,6 +100,34 @@ class NavyBackdropContentTest {
         }
     }
 
+    /** Pages whose iOS twin has only `.ppNavyNavigationBar()` keep a flat navy header: no grid, no glow. */
+    @Test fun aPlainBarPageDrawsFlatNavyUnderEveryCondition() {
+        rule.showUnderEachCondition(content = {
+            PPPage(title = "Change password", tag = "plain", onBack = {}, subtitle = "Subtitle under the title", plainBar = true) {
+                item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "plain.row", onClick = {}, family = PPFamily.Sites) } }
+            }
+        }) {
+            rule.assertPlainNavyBar()
+            rule.assertTextsNotCut("plain.title")
+            rule.onNodeWithTag("plain.row").assertUsable()
+        }
+    }
+
+    @Test fun theOvertimeLinesPageKeepsIosFlatBar() {
+        rule.showUnderEachCondition(content = {
+            OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {})
+        }) {
+            rule.assertPlainNavyBar()
+        }
+    }
+
+    @Test fun thePersonalAuditsPageKeepsIosFlatBar() {
+        rule.showUnderEachCondition(content = { PersonalSiteAuditsContent(PageState.Loading, onBack = {}, onOpen = {}) }) {
+            rule.assertPlainNavyBar()
+            rule.assertTextsNotCut("personalAudits.title")
+        }
+    }
+
     /**
      * The pixels: a navy card (bleed 0) shows the glow top right and the grid lines; a header (bleed 900) shows the
      * grid but not the glow, which iOS places 900 above the header.
@@ -105,6 +137,7 @@ class NavyBackdropContentTest {
             Column {
                 Box(Modifier.size(300.dp, 200.dp).ppNavyBackdrop().testTag("card"))
                 Box(Modifier.size(300.dp, 200.dp).ppNavyHeader().testTag("header"))
+                Box(Modifier.size(300.dp, 60.dp).ppNavyPlainBar().testTag("plain"))
             }
         }
         val density = rule.density.density
@@ -127,6 +160,11 @@ class NavyBackdropContentTest {
         assertNear("a header's top right", navy, header.at(290f, 5f))
         val headerLine = header.at(126f, 5f)
         assertTrue("no grid line on a header: $headerLine", headerLine.red > navy.red + 5f / 255f)
+
+        // The flat bar: navy on the grid's line and in the top right alike.
+        val plain = rule.onNodeWithTag("plain").captureToImage().toPixelMap()
+        assertNear("the flat bar on a grid line", navy, plain.at(126f, 5f))
+        assertNear("the flat bar's top right", navy, plain.at(290f, 5f))
     }
 
     private fun assertNear(what: String, expected: Color, actual: Color) {

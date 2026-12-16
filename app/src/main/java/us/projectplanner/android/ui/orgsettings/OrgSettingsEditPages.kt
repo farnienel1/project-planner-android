@@ -143,7 +143,7 @@ internal fun OrgSettingsEditContent(
                 )
             },
         ) {
-            PPPage(title = stringResource(section.titleRes()), tag = tag, onBack = back) {
+            PPPage(plainBar = true, title = stringResource(section.titleRes()), tag = tag, onBack = back) {
                 when (section) {
                     OrgSection.Company -> companyPage(edit, base, actions, tag)
                     OrgSection.Currency -> currencyPage(edit, base, actions, tag)

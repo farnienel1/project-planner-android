@@ -340,6 +340,7 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.AccessTime,
                             "pay.landing.mine",
                             onMine,
+                            family = PPFamily.Plan,
                             subtitle = stringResource(if (landing.showsUsers) R.string.pay_my_timesheets_subtitle else R.string.pay_my_timesheets_operative_subtitle),
                         )
                         first = false
@@ -351,6 +352,7 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.Payments,
                             "pay.landing.overtime",
                             onOvertime,
+                            family = PPFamily.Plan,
                             subtitle = stringResource(
                                 when {
                                     landing.overtimeMine && landing.overtimeUsers -> R.string.pay_overtime_mine_and_team
@@ -415,6 +417,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                         Icons.Rounded.CalendarMonth,
                         "pay.mine.current.open",
                         { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) },
+                        family = PPFamily.Plan,
                         subtitle = "${mine.run.label}\n${stringResource(R.string.pay_current_period_detail)}",
                     )
                 }
@@ -565,6 +568,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
@@ -673,7 +677,7 @@ private fun DecisionLabel(decision: String) {
 @Composable
 internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Unit, onMine: () -> Unit, onUsers: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
-    PPPage(title = ready?.hubLabel ?: stringResource(R.string.pay_overtime), tag = "pay.overtime", onBack = onBack) {
+    PPPage(plainBar = true, title = ready?.hubLabel ?: stringResource(R.string.pay_overtime), tag = "pay.overtime", onBack = onBack) {
         stateItems(state, "pay.overtime") { hub ->
             hub.banner?.let { item { Note(it, "pay.overtime.banner", PPInk.Amber) } }
             if (!hub.mine && !hub.users) {
@@ -698,7 +702,7 @@ internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Uni
 
 @Composable
 internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    PPPage(title = title, tag = "pay.overtimePeople", onBack = onBack) {
+    PPPage(plainBar = true, title = title, tag = "pay.overtimePeople", onBack = onBack) {
         stateItems(state, "pay.overtimePeople") { people ->
             if (people.isEmpty()) item { EmptyCard(stringResource(R.string.pay_nobody_to_show), "pay.overtimePeople.empty") }
             else item {
@@ -723,7 +727,7 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
 @Composable
 internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: String?, onBack: () -> Unit, onKind: (String) -> Unit) {
     val ready = (state as? PageState.Ready)?.value
-    PPPage(title = mineTitle ?: ready?.personName ?: stringResource(R.string.pay_overtime), tag = "pay.overtimePerson", onBack = onBack) {
+    PPPage(plainBar = true, title = mineTitle ?: ready?.personName ?: stringResource(R.string.pay_overtime), tag = "pay.overtimePerson", onBack = onBack) {
         stateItems(state, "pay.overtimePerson") { ranges ->
             if (!ranges.visible) {
                 item { Note(stringResource(R.string.pay_person_not_visible), "pay.overtimePerson.notVisible") }
@@ -756,7 +760,7 @@ internal fun PayRangesContent(
         "priceWork" -> R.string.pay_price_work_tile
         else -> R.string.pay_overtime
     })
-    PPPage(title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
+    PPPage(plainBar = true, title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
             if (!ranges.visible) {
                 item { Note(stringResource(R.string.pay_person_not_visible), "pay.ranges.notVisible") }
@@ -813,6 +817,7 @@ internal fun PayRangesContent(
 internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.pay_overtime),
         tag = "pay.lines",
         onBack = onBack,

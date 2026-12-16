@@ -289,7 +289,7 @@ fun MyQualificationsScreen(session: Session, shared: SessionDataViewModel, viewM
  */
 @Composable
 internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.my_qualifications_title), tag = "myQualifications", onBack = onBack, subtitle = stringResource(R.string.qualifications_title)) {
+    PPPage(plainBar = true, title = stringResource(R.string.my_qualifications_title), tag = "myQualifications", onBack = onBack, subtitle = stringResource(R.string.qualifications_title)) {
         stateItems(ui, "myQualifications") { mine ->
             when (mine) {
                 MyQualificationsUi.NotLinked -> item {

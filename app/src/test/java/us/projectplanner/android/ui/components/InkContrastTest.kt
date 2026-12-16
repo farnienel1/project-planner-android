@@ -362,6 +362,27 @@ class InkContrastTest {
         }
     }
 
+    /**
+     * Muted words on a bleed-0 navy card (`ppNavyBackdrop()`) can sit on the glow's centre: navy under the glow at
+     * 55 % and a grid line at 5.5 %. The team hero's tile labels sit on the 10 % fill at least 60 dp below the centre.
+     */
+    @Test fun onGlowTextReachesFourAndAHalfToOne() {
+        val grid = Color.White.copy(alpha = NAVY_GRID_ALPHA)
+        val centre = over(grid, over(PPColor.Glow.copy(alpha = NAVY_GLOW_ALPHA), PPColor.Navy))
+        val centreRatio = contrast(PPColor.OnGlowSecondary, centre)
+        assertTrue("OnGlowSecondary on the glow's centre: ${"%.2f".format(centreRatio)}:1 < 4.5:1", centreRatio >= 4.5)
+        assertTrue("OnNavySecondary would do there", contrast(PPColor.OnNavySecondary, centre) < 4.5)
+        val tileGlow = NAVY_GLOW_ALPHA * (1f - 60f / NAVY_GLOW_RADIUS_DP)
+        val tile = over(PPColor.OnNavyFill, over(grid, over(PPColor.Glow.copy(alpha = tileGlow), PPColor.Navy)))
+        val tileRatio = contrast(PPColor.OnGlowSecondary, tile)
+        assertTrue("OnGlowSecondary on a hero tile: ${"%.2f".format(tileRatio)}:1 < 4.5:1", tileRatio >= 4.5)
+        // The fixed-date overview's unbooked chip sits on the glow's centre: navy under its amber tint keeps it readable.
+        val amberTint = PPColor.WarningAmber.copy(alpha = 0.14f)
+        assertTrue("amber chip without navy", contrast(PPColor.WarningAmber, over(amberTint, centre)) < 4.5)
+        val chipRatio = contrast(PPColor.WarningAmber, over(amberTint, PPColor.Navy))
+        assertTrue("amber chip on navy: ${"%.2f".format(chipRatio)}:1 < 4.5:1", chipRatio >= 4.5)
+    }
+
     /** Known values, so the maths itself is checked: black on white is 21:1, #777777 on white about 4.48:1. */
     @Test fun contrastMathsMatchesWcagExamples() {
         assertTrue(contrast(Color.Black, Color.White) in 20.99..21.01)

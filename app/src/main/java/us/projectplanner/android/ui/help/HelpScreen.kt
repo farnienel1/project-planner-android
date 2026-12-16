@@ -100,7 +100,7 @@ fun HelpScreen(onBack: () -> Unit, onTopic: (HelpTopic) -> Unit) {
     }
     val questions = stringArrayResource(R.array.help_faq_questions)
     val answers = stringArrayResource(R.array.help_faq_answers)
-    PPPage(title = stringResource(R.string.help_section), tag = "help", onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.help_section), tag = "help", onBack = onBack) {
         item { SettingsSectionTitle(stringResource(R.string.help_section), top = 30.dp) }
         item {
             ChromeCard {
@@ -211,7 +211,7 @@ fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
     val stepDescriptions = stringArrayResource(topic.stepDescriptions)
     val tips = stringArrayResource(topic.tips)
     val title = stringResource(topic.title)
-    PPPage(title = title, tag = "categoryHelp", onBack = onBack) {
+    PPPage(plainBar = true, title = title, tag = "categoryHelp", onBack = onBack) {
         item { SettingsSectionTitle(title, top = 30.dp) }
         item {
             ChromeCard {

@@ -70,6 +70,7 @@ fun SwitchOrganisationContent(
     onClose: (() -> Unit)? = null,
 ) {
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.switch_org_title),
         tag = "switchOrganisation",
         onBack = onBack,

@@ -131,6 +131,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                         tag = "report.payrunSnapshot",
                         onClick = onPayrun,
                         subtitle = stringResource(R.string.payrun_subtitle),
+                        family = PPFamily.Plan,
                     )
                 }
             }

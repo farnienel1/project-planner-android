@@ -659,6 +659,7 @@ internal fun CatalogueItemContent(
     val shown = (ui as? PageState.Ready)?.value
     val allowed = manage as? CatalogueManage.Allowed
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.catalogue_item_title),
         tag = "catalogueItem",
         onBack = onBack,

@@ -264,19 +264,27 @@ fun PPPage(
     contentSheet: Boolean = false,
     /** iOS `.refreshable`: pull to refresh on the whole page ([PPRefreshBox]); null leaves the page without it. */
     refresh: PageRefresh? = null,
+    /**
+     * The iOS twin has only `.ppNavyNavigationBar()` (flat navy, `PPNavyPageComponents.swift:16–21`) and no
+     * `ppNavyHeader()`: the header is plain navy with no grid or glow ([ppNavyPlainBar]). The pages that set it are
+     * listed in known issue #140.
+     */
+    plainBar: Boolean = false,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, body = body)
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
             // One column: an item's root children would otherwise be laid over each other.
-            // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners.
-            Column(Modifier.fillMaxWidth().ppNavyHeader(extendBottom = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp)) {
+            // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners
+            // (flat navy where the iOS twin has only the navy bar).
+            val overhang = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp
+            Column(Modifier.fillMaxWidth().then(if (plainBar) Modifier.ppNavyPlainBar(overhang) else Modifier.ppNavyHeader(overhang))) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
                     // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
@@ -497,8 +505,11 @@ fun MenuRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     detail: String? = null,
-    /** iOS `PPMenuRowLabel`'s family: the gradient tile. Null draws the tinted tile ([tint] on [tile]) where iOS has no family tile. */
-    family: PPFamily? = PPFamily.Plan,
+    /**
+     * iOS `PPMenuRowLabel`'s family: the gradient tile. Null draws the tinted tile ([tint] on [tile]) where iOS has no
+     * family tile. No default, so every row says which it copies.
+     */
+    family: PPFamily?,
     tint: Color = PPColor.Brand,
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,

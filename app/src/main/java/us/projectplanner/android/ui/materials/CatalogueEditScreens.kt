@@ -185,6 +185,7 @@ internal fun CatalogueEditorContent(
 ) {
     val input = ui.input
     PPPage(
+        plainBar = true,
         title = stringResource(if (ui.editingId == null) R.string.catalogue_new_material else R.string.catalogue_edit_material),
         tag = "catalogueEditor",
         onBack = null,

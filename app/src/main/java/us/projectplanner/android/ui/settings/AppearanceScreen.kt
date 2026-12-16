@@ -48,7 +48,7 @@ class AppearanceViewModel @Inject constructor(private val preference: Appearance
 
 @Composable
 internal fun AppearanceContent(selected: ThemeChoice, onChoose: (ThemeChoice) -> Unit, onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.account_appearance), tag = "appearanceSettings", onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.account_appearance), tag = "appearanceSettings", onBack = onBack) {
         // iOS: page padding 16, then `SettingsHubChrome.sectionTitle("Colour mode")` (14 above).
         item { SettingsSectionTitle(stringResource(R.string.appearance_colour_mode), top = 30.dp) }
         item {
