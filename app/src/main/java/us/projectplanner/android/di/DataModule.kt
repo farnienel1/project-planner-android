@@ -95,6 +95,7 @@ import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.BookingReplaceFollowUps
 import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
@@ -267,6 +268,25 @@ object DataModule {
         signedSheets = sheets,
         replaceFollowUps = BookingReplaceFollowUps.None,
         openOrganizationId = replayContext::openOrganizationId,
+        lateRefusal = lateRefusals::refused,
+    )
+
+    /**
+     * A new firm booking (S8; iOS `ScheduleSubcontractorView.save` → `SubcontractorStore.saveBooking`): online only
+     * ([OfflineGate], `booking.create_subcontractor`), with a late refusal's alert as [provideBookingSaver].
+     */
+    @Provides @Singleton
+    fun provideSubcontractorBookingSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        gate: OfflineGate,
+        lateRefusals: LateRefusals,
+    ): SubcontractorBookingSaver = SubcontractorBookingSaver(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        gate = gate,
         lateRefusal = lateRefusals::refused,
     )
 
