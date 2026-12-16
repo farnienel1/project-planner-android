@@ -1,0 +1,908 @@
+package us.projectplanner.android.ui.schedulewizard
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.BankHoliday
+import us.projectplanner.android.data.BankHolidayYears
+import us.projectplanner.android.data.BookingRequestResult
+import us.projectplanner.android.data.BookingSaveExisting
+import us.projectplanner.android.data.BookingSaveInput
+import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.BookingSaveReport
+import us.projectplanner.android.data.BookingSaveRequest
+import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.ScheduleBookingSelection
+import us.projectplanner.android.data.ScheduleBookingSnapshot
+import us.projectplanner.android.data.ScheduleBookingSource
+import us.projectplanner.android.data.ScheduleBookingState
+import us.projectplanner.android.data.ScheduleDayHours
+import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.data.ScheduleHoursPrefill
+import us.projectplanner.android.data.SchedulablePerson
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.BookingConflictDecision
+import us.projectplanner.android.rulebook.BookingSavePlan
+import us.projectplanner.android.rulebook.BookingSavePlanRow
+import us.projectplanner.android.rulebook.DroppedBookingDay
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.MultiPersonBookingBlock
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.dates.OrganizationCalendar
+
+/**
+ * The Schedule booking wizard without Android (S5; iOS `ScheduleOperativeView` / `SelectOperativesView`): picking days
+ * and people, the input the save plan is asked about, Confirm's gate, and what each save outcome does. The rulebook's
+ * answers are the packed script's own ([SCHEDULE_WIZARD_ANSWERS], generated with node from rulebook 1.124.0); the
+ * save plan and the save are a scripted [BookingSaving] (BookingSaverTest covers them against the rulebook).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+open class ScheduleBookingModelTest {
+    /** The rulebook: the packed script's recorded answers (a missing call answers nothing, as a broken engine would). */
+    protected open fun engine(): RulebookEngine = Canned(SCHEDULE_WIZARD_ANSWERS)
+
+    protected class Canned(answers: Map<String, String>) : RulebookEngine {
+        private val parsed = answers.mapValues { Json.parseToJsonElement(it.value) }
+        val missed = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        private fun answer(key: String): RuleAnswer = parsed[key]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(key).also { missed += key }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
+    }
+
+    private val session = Session("u1", "sam@x.test", "o1", "Acme", ZONE, "admin", obj("id" to "u1", "firstName" to "Sam"), obj())
+    private val ann = SchedulablePerson("ann@x.test", "OP-1", listOf("OP-1", "U-1"), "Ann Ay", "ann@x.test", "Operative", "Joiner", onJob = true)
+    private val max = SchedulablePerson("max@x.test", "U-2", listOf("U-2"), "Max Mo", "max@x.test", "Manager", null, onJob = false)
+
+    private fun snapshot() = ScheduleBookingSnapshot(
+        job = obj("id" to "job-1", "jobNumber" to "C1", "siteName" to "One"),
+        jobCollection = "projects",
+        todayKey = TODAY,
+        now = 0L,
+        organization = obj(),
+        users = emptyList(),
+        operatives = emptyList(),
+        managers = emptyList(),
+        jobs = listOf(obj("id" to "job-2", "jobNumber" to "C2", "siteName" to "Two")),
+        labour = Live.Rows(emptyList(), fromCache = false, failedSources = 0),
+        schedule = Live.Rows(emptyList(), fromCache = false, failedSources = 0),
+        leave = emptyList(),
+        storedUsers = emptyList(),
+        storedOperatives = emptyList(),
+        viewer = null,
+        bankHolidays = BankHolidayYears(loaded = mapOf(2026 to listOf(BankHoliday("2026-12-25", "Christmas Day"), BankHoliday("2026-12-28", "Boxing Day")), 2027 to emptyList())),
+        people = listOf(ann, max),
+        fromCache = false,
+        failedSources = 0,
+    )
+
+    /**
+     * The wizard's reads: the snapshot, 8 paid hours a day 07:30–16:30 for Full day and 9 for any custom hours (at their
+     * own times), the organisation's default working hours (`parsePayrollPolicy(null)`) on every day, and the plan's
+     * input built as the app builds it.
+     */
+    private inner class Source : ScheduleBookingSource {
+        val state = MutableStateFlow<ScheduleBookingState>(ScheduleBookingState.Ready(snapshot()))
+        val inputs = mutableListOf<Pair<ScheduleBookingSelection, Map<String, String>>>()
+        var existing: List<BookingSaveExisting> = emptyList()
+        var answers = true
+        /** Whether the bookings reach the days: true, ready; false, still downloading; null, no answer. */
+        var coverage: Boolean? = true
+        val coverageAsked = mutableListOf<List<String>>()
+        /** The weekday prefill's start, scripted (07:30 unless a test gives one the wheels cannot hold). */
+        var weekdayStart = "07:30"
+        override fun state(): Flow<ScheduleBookingState> = state
+        val priced = mutableListOf<ScheduleHoursChoice>()
+        override suspend fun hours(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>, choice: ScheduleHoursChoice): List<ScheduleDayHours> {
+            priced += choice
+            return dayKeys.map {
+                if (choice.start == null) ScheduleDayHours(it, 8.0, "8 hours", "07:30", "16:30", "30m unpaid break")
+                else ScheduleDayHours(it, 9.0, "9 hours", choice.start, choice.end, null)
+            }
+        }
+        override suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Map<String, JsonObject> =
+            dayKeys.associateWith { JsonObject(mapOf("payrollPolicy" to POLICY, "payrollPolicyState" to POLICY)) }
+        override suspend fun weekendNotes(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>) = emptyList<String>()
+        /** `customHoursPrefillForDays`, scripted: the test's Saturday is the only weekend day (its window 07:30–13:00). */
+        override suspend fun prefill(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Answered<ScheduleHoursPrefill>? = Answered(
+            when {
+                dayKeys.isEmpty() -> null
+                dayKeys.all { it == SATURDAY } -> ScheduleHoursPrefill("weekend", "07:30", "13:00")
+                dayKeys.none { it == SATURDAY } -> ScheduleHoursPrefill("weekday", weekdayStart, "16:00")
+                else -> ScheduleHoursPrefill("none", "07:30", "16:00")
+            },
+        )
+        override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? {
+            coverageAsked += dayKeys
+            return coverage
+        }
+        override suspend fun input(snapshot: ScheduleBookingSnapshot, session: Session, selection: ScheduleBookingSelection, decisions: Map<String, String>, saver: BookingSaving): BookingSaveInput? {
+            inputs += selection to decisions
+            if (!answers) return null
+            return BookingSaveInput(
+                requests = selection.people.flatMap { p ->
+                    selection.dayKeys.map { day ->
+                        val hours = selection.hoursFor(p.key, day)
+                        BookingSaveRequest(
+                            ScheduleBookingModel.requestId(p.key, day), "bookings", p.personId, p.personIds, p.name, day, hours.timeSlot,
+                            workStartTime = hours.start, workEndTime = hours.end, isBreakRemoved = hours.breakRemoved,
+                            locationId = "job-1", otMultiplierOverride = hours.rate, jobCollection = "projects",
+                        )
+                    }
+                },
+                existing = existing,
+                decisions = decisions,
+                booker = session.user,
+            )
+        }
+    }
+
+    /** The save plan and the save, scripted: [plan] answers each input, [report] each save. */
+    private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
+        val saved = mutableListOf<BookingSaveInput>()
+        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
+        override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
+        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
+            saved += input
+            return report(input)
+        }
+    }
+
+    private fun plan(input: BookingSaveInput, rows: List<BookingSavePlanRow> = emptyList(), blocks: List<MultiPersonBookingBlock> = emptyList(), dropped: List<DroppedBookingDay> = emptyList()) = BookingSavePlan(
+        canBook = rows.all { it.resolved } && blocks.isEmpty(),
+        rows = rows,
+        unresolvedRequestIds = rows.filter { !it.resolved }.map { it.requestId },
+        blocks = blocks,
+        create = emptyList(),
+        skipSame = emptyList(),
+        droppedDays = dropped,
+        replace = emptyList(),
+        bookedBy = "Sam",
+        bookingGroupId = null,
+    )
+
+    /** Ann's clash on [day] with B-9 (C2 Two, 08:00–12:00), decided as [input]'s decisions say. */
+    private fun clash(input: BookingSaveInput, day: String): BookingSavePlanRow {
+        val id = ScheduleBookingModel.requestId(ann.key, day)
+        val decision = input.decisions[id]
+        return BookingSavePlanRow(id, "OP-1", day, listOf("B-9"), emptyList(), replaceOffered = true, replaceRefs = emptyList(), decision = decision, resolved = decision != null)
+    }
+
+    private val b9 = BookingSaveExisting("B-9", "bookings", "OP-1", MONDAY, "CUSTOM_HOURS", "08:00", "12:00", locationId = "job-2", mayDelete = true)
+
+    private class Harness(val model: ScheduleBookingModel, val closed: MutableList<List<String>>)
+
+    private fun CoroutineScope.harness(source: Source, saver: Saver, online: Boolean = true): Harness {
+        val closed = mutableListOf<List<String>>()
+        val model = ScheduleBookingModel(
+            engine = engine(),
+            source = source,
+            saver = saver,
+            session = session,
+            calendar = OrganizationCalendar(engine(), ZONE) { "2026-12-14T10:00:00Z" },
+            online = MutableStateFlow(online),
+            scope = this,
+            onClose = { closed += it },
+        )
+        model.start()
+        return Harness(model, closed)
+    }
+
+    private suspend fun ScheduleBookingModel.ready(): ScheduleBookingUi.Ready = ui.first { it is ScheduleBookingUi.Ready } as ScheduleBookingUi.Ready
+
+    private fun noClash() = Saver(plan = { plan(it) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+
+    // MARK: - Selection and days
+
+    @Test
+    fun startsOnTodaysMonthWithTheRulebooksChipsAndNothingChosen() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        val ui = h.model.ready()
+        assertEquals("December 2026", ui.month?.title)
+        assertEquals(listOf("Today", "Next 3 working days", "Next 5 working days"), ui.quickOptions.map { it.label })
+        assertEquals(emptyList<String>(), ui.selectedDays)
+        assertEquals(ConfirmBlocked.NO_DATES, ui.blocked)
+        // Weekdays offer Full day and Custom (`allowedTimeSlotsOnDay`); Full day has the organisation's window.
+        // Custom is always on: it opens the Hours sheet (iOS `isEnabled: true`).
+        assertEquals(listOf(WizardSlotUi("FULL DAY", true), WizardSlotUi("CUSTOM", true)), ui.slots)
+    }
+
+    @Test
+    fun aDayTappedIsChosenAndTappedAgainIsTakenOff() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals(listOf(MONDAY, TUESDAY), ui.selectedDays)
+        assertEquals("Mon 14 Dec, Tue 15 Dec", ui.selectedDaysText)
+        assertEquals(WizardRange("Mon 14 Dec", "Tue 15 Dec", 2, consecutive = true), ui.range)
+        assertEquals(ConfirmBlocked.NO_PEOPLE, ui.blocked)
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(listOf(TUESDAY), ui.selectedDays)
+    }
+
+    @Test
+    fun aWeekendDayWithWeekdaysIsRefusedInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+        val alert = h.model.alert.value as ScheduleAlert.DateSelection
+        assertEquals("Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately.", alert.message)
+    }
+
+    @Test
+    fun theFiveWorkingDaysChipSkipsTheRegionsBankHolidays() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(todayKey = "2026-12-24"))
+        val h = backgroundScope.harness(source, noClash())
+        val ui = h.model.ready()
+        h.model.quickSelect(ui.quickOptions.first { it.days == 5 })
+        advanceUntilIdle()
+        val after = h.model.ready()
+        assertEquals(listOf("2026-12-24", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"), after.selectedDays)
+        assertEquals(5, after.quickActive)
+        assertEquals(WizardRange("Thu 24 Dec", "Fri 1 Jan", 5, consecutive = false), after.range)
+    }
+
+    @Test
+    fun theChipsWaitForTheBankHolidaysTheySkip() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(holidayStatus = HolidayStatus.Loading))
+        val h = backgroundScope.harness(source, noClash())
+        var ui = h.model.ready()
+        assertEquals(QuickChips.LOADING, ui.quickChips)
+        h.model.quickSelect(ui.quickOptions.first { it.days == 3 })
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(holidayStatus = HolidayStatus.Missing))
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(QuickChips.MISSING, ui.quickChips)
+        h.model.quickSelect(ui.quickOptions.first { it.days == 3 })
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+        source.state.value = ScheduleBookingState.Ready(snapshot())
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(QuickChips.READY, ui.quickChips)
+        h.model.quickSelect(ui.quickOptions.first { it.days == 1 })
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+    }
+
+    @Test
+    fun aSaturdayAloneTakesCustomHoursAtTheRulebooksWeekendTimesAndIsBooked() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        // The rulebook offers Custom only at weekends (`allowedTimeSlotsOnDay`); the hours reset to the weekend's
+        // custom hours (`customHoursPrefillForDays`: the Saturday window), as iOS `applyCustomHoursPrefillOnKindChange`.
+        assertEquals(listOf(WizardSlotUi("CUSTOM", true)), ui.slots)
+        assertEquals(WizardSlot.CUSTOM, ui.slot)
+        assertEquals("07:30" to "13:00", ui.customTimes)
+        assertEquals("07:30", ui.firstDay?.start)
+        assertEquals("13:00", ui.firstDay?.end)
+        choose(h, emptyList(), listOf(ann))
+        ui = h.model.ready()
+        assertNull(ui.blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        // Stored as the rulebook's custom hours word (`BOOKING_TIME_SLOTS`, `namedSlotKind` "CUSTOM") with its times.
+        assertEquals("CUSTOM_HOURS", request.timeSlot)
+        assertEquals("07:30", request.workStartTime)
+        assertEquals("13:00", request.workEndTime)
+        assertFalse(request.isBreakRemoved)
+        assertNull(request.otMultiplierOverride)
+    }
+
+    @Test
+    fun aWeekdayAfterAnUntickedSaturdayGoesBackToFullDayAsTheIphoneDoes() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        assertEquals(WizardSlot.CUSTOM, h.model.ready().slot)
+        // Untick the Saturday: the slot stays until other days are chosen (iOS resets only on a new kind of days).
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        // A Monday: the days are weekday-only now, so the slot resets to Full day (iOS `applyCustomHoursPrefillOnKindChange`).
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals(WizardSlot.FULL_DAY, ui.slot)
+        assertEquals(ConfirmBlocked.NO_PEOPLE, ui.blocked)
+        // Another weekday keeps the slot the person has.
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+    }
+
+    @Test
+    fun confirmWaitsWhileTheBookingsAreStillDownloadingBackToTheDays() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        assertNull(h.model.ready().blocked)
+        val asked = source.inputs.size
+        source.coverage = false
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertEquals(ConfirmBlocked.LOADING, ui.blocked)
+        assertEquals(listOf(MONDAY, TUESDAY), source.coverageAsked.last())
+        // No plan on bookings that do not reach the days.
+        assertEquals(asked, source.inputs.size)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(emptyList<BookingSaveInput>(), saver.saved)
+        // Select people waits too: Save stays off while loading.
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.loading)
+        assertFalse(h.model.picker.value!!.canSave)
+        h.model.closePicker()
+        // No answer for where the download starts: "Couldn't load the rules — try again".
+        source.coverage = null
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(ConfirmBlocked.PLAN_UNAVAILABLE, ui.blocked)
+        assertTrue(ui.planUnavailable)
+        source.coverage = true
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+    }
+
+    // MARK: - People
+
+    @Test
+    fun addPeopleBeforeADayIsChosenSaysSelectDatesFirst() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        h.model.ready()
+        h.model.openPicker()
+        assertEquals(ScheduleAlert.SelectDatesFirst, h.model.alert.value)
+        assertNull(h.model.picker.value)
+    }
+
+    @Test
+    fun selectPeopleSavesTheTickedPeopleAndBackKeepsTheBookingAsItWas() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay", "Max Mo"), h.model.picker.value!!.rows.map { it.person.name })
+        h.model.togglePicked(ann.key)
+        h.model.closePicker()
+        advanceUntilIdle()
+        assertEquals(emptyList<WizardPersonUi>(), h.model.ready().people)
+
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        h.model.togglePicked(max.key)
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.canSave)
+        h.model.savePicker()
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertNull(h.model.picker.value)
+        assertEquals(listOf("Ann Ay", "Max Mo"), ui.people.map { it.name })
+        assertEquals(listOf("8", "8"), ui.people.map { it.hours })
+        assertEquals(2, ui.shifts)
+        assertEquals("16 hours", ui.totalText)
+        assertEquals("16", ui.totalHours)
+        assertEquals("8", ui.perDay)
+        assertNull(ui.blocked)
+    }
+
+    @Test
+    fun selectPeopleSearchesAndFilters() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.search("joiner")
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay"), h.model.picker.value!!.rows.map { it.person.name })
+        h.model.search("")
+        h.model.filter(PeopleFilter.ON_JOB)
+        advanceUntilIdle()
+        assertEquals(listOf("Ann Ay"), h.model.picker.value!!.rows.map { it.person.name })
+        h.model.filter(PeopleFilter.ANNUAL_LEAVE)
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.rows.isEmpty())
+    }
+
+    // MARK: - The plan's input and Confirm's gate
+
+    @Test
+    fun thePlanIsAskedAboutEachPersonOnEachDayInTheLabourCollection() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val asked = mutableListOf<BookingSaveInput>()
+        val saver = Saver(plan = { asked += it; plan(it) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY, TUESDAY), listOf(ann, max))
+        val input = asked.last()
+        assertEquals(
+            listOf("ann@x.test|$MONDAY", "ann@x.test|$TUESDAY", "max@x.test|$MONDAY", "max@x.test|$TUESDAY"),
+            input.requests.map { it.requestId },
+        )
+        assertTrue(input.requests.all { it.collection == "bookings" && it.timeSlot == "FULL DAY" && it.locationId == "job-1" })
+        assertEquals(ScheduleBookingSelection(listOf(MONDAY, TUESDAY), listOf(ann, max), ScheduleHoursChoice("FULL DAY")), source.inputs.last().first)
+    }
+
+    @Test
+    fun aClashIsAcknowledgedOnSelectPeopleBeforeSaveAndItsDecisionGoesToThePlan() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val saver = Saver(
+            plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" && it.dayKey == MONDAY }.map { clash(input, it.dayKey) }) },
+            report = { BookingSaveReport(BookingSaveOutcome.Confirmed) },
+        )
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        var picker = h.model.picker.value!!
+        val row = picker.rows.first { it.person.key == ann.key }.rows.single()
+        assertEquals("Mon 14 Dec", row.dayLabel)
+        assertEquals(listOf("08:00–12:00" to "C2 Two"), row.clashLines)
+        assertTrue(row.replaceOffered)
+        assertFalse(row.resolved)
+        assertFalse(picker.canSave)
+        h.model.decide(row.requestId, BookingConflictDecision.REPLACE)
+        advanceUntilIdle()
+        picker = h.model.picker.value!!
+        assertTrue(picker.canSave)
+        h.model.savePicker()
+        advanceUntilIdle()
+        var ui = h.model.ready()
+        assertNull(ui.blocked)
+        assertEquals(mapOf(row.requestId to "replace"), source.inputs.last().second)
+        // A change of days clears the decisions (iOS): the clash is to be acknowledged again on the screen.
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        ui = h.model.ready()
+        assertEquals(emptyMap<String, String>(), source.inputs.last().second)
+        assertEquals(ConfirmBlocked.ACKNOWLEDGE, ui.blocked)
+        assertTrue(ui.unacknowledged)
+        h.model.decide(row.requestId, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertNull(h.model.ready().blocked)
+    }
+
+    @Test
+    fun aDroppedDayLeavesThatPersonsShiftOut() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(
+            plan = { input ->
+                val row = clash(input, MONDAY)
+                val annIn = input.requests.any { it.personId == "OP-1" }
+                plan(
+                    input,
+                    rows = if (annIn) listOf(row) else emptyList(),
+                    dropped = if (annIn && row.decision == BookingConflictDecision.DROP) listOf(DroppedBookingDay(row.requestId, "OP-1", MONDAY)) else emptyList(),
+                )
+            },
+            report = { BookingSaveReport(BookingSaveOutcome.Confirmed) },
+        )
+        val h = backgroundScope.harness(Source(), saver)
+        choose(h, listOf(MONDAY, TUESDAY), listOf(ann)) { h.model.decide(ScheduleBookingModel.requestId(ann.key, MONDAY), BookingConflictDecision.DROP) }
+        val ui = h.model.ready()
+        assertEquals(1, ui.people.single().effectiveDays)
+        assertEquals(1, ui.shifts)
+        assertEquals("8 hours", ui.totalText)
+    }
+
+    @Test
+    fun someoneAlreadyBookedBlocksSaveUntilRemoved() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(
+            plan = { input ->
+                val annIn = input.requests.any { it.personId == "OP-1" }
+                val people = input.requests.map { it.personId }.distinct().size
+                plan(input, blocks = if (annIn && people > 1) listOf(MultiPersonBookingBlock(ann.key, "Ann Ay", listOf(MONDAY), "Already booked")) else emptyList())
+            },
+            report = { BookingSaveReport(BookingSaveOutcome.Confirmed) },
+        )
+        val h = backgroundScope.harness(Source(), saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        h.model.togglePicked(max.key)
+        advanceUntilIdle()
+        var picker = h.model.picker.value!!
+        assertEquals(listOf(WizardBlock(ann.key, "Ann Ay", listOf("Mon 14 Dec"), "Already booked")), picker.blocks)
+        assertFalse(picker.canSave)
+        h.model.removePerson(ann.key)
+        advanceUntilIdle()
+        picker = h.model.picker.value!!
+        assertTrue(picker.canSave)
+        h.model.savePicker()
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals(listOf("Max Mo"), ui.people.map { it.name })
+        assertNull(ui.blocked)
+    }
+
+    @Test
+    fun noPlanAnswerSaysSoAndNothingCanBeConfirmed() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { null }, report = { error("never saved") })
+        val h = backgroundScope.harness(Source(), saver)
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        val picker = h.model.picker.value!!
+        assertTrue(picker.planUnavailable)
+        assertFalse(picker.canSave)
+        h.model.closePicker()
+        saver.plan = { input -> plan(input) }
+        choose(h, emptyList(), listOf(ann))
+        saver.plan = { null }
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertTrue(ui.planUnavailable)
+        assertEquals(ConfirmBlocked.PLAN_UNAVAILABLE, ui.blocked)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertNull(h.model.alert.value)
+    }
+
+    // MARK: - Outcomes
+
+    @Test
+    fun confirmedShowsBookingConfirmedAndItsCloseClosesOnTheBookedDays() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.harness(Source(), saver)
+        choose(h, listOf(MONDAY, TUESDAY), listOf(ann))
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(1, saver.saved.size)
+        assertTrue(h.model.confirmed.value)
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+        h.model.confirmationClosed()
+        assertEquals(listOf(listOf(MONDAY, TUESDAY)), h.closed)
+    }
+
+    @Test
+    fun pendingSyncShowsTheAlertAndItsOkClosesTheScreen() = runTest(UnconfinedTestDispatcher()) {
+        val report = BookingSaveReport(BookingSaveOutcome.PendingSync(null), mapOf("r" to BookingRequestResult.Pending(null)))
+        val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(ScheduleAlert.Outcome(report), h.model.alert.value)
+        assertFalse(h.model.confirmed.value)
+        h.model.alertDone(closes = true)
+        assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
+    @Test
+    fun notSavedKeepsTheChoicesAndItsOkLeavesTheScreenOpen() = runTest(UnconfinedTestDispatcher()) {
+        val report = BookingSaveReport(BookingSaveOutcome.NotSaved("Refused"))
+        val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(ScheduleAlert.Outcome(report), h.model.alert.value)
+        val ui = h.model.ready()
+        assertEquals(listOf(MONDAY), ui.selectedDays)
+        assertEquals(listOf("Ann Ay"), ui.people.map { it.name })
+        assertFalse(ui.saving)
+        h.model.alertDone(closes = false)
+        assertTrue(h.closed.isEmpty())
+        assertNull(h.model.alert.value)
+    }
+
+    @Test
+    fun aReplaceWarningFollowsTheOutcome() = runTest(UnconfinedTestDispatcher()) {
+        val report = BookingSaveReport(BookingSaveOutcome.Confirmed, replaceWarning = "This day is on a signed timesheet.")
+        val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { report }))
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(ScheduleAlert.Outcome(report), h.model.alert.value)
+        h.model.alertDone(closes = true)
+        assertEquals(ScheduleAlert.ReplaceWarning("This day is on a signed timesheet."), h.model.alert.value)
+        assertTrue(h.closed.isEmpty())
+        h.model.alertDone()
+        assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
+    @Test
+    fun noInputAnswerIsRulesUnavailableAndNothingIsSaved() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        source.answers = false
+        h.model.confirm()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        assertEquals(ScheduleAlert.Outcome(BookingSaveReport(BookingSaveOutcome.RulesUnavailable)), h.model.alert.value)
+    }
+
+    @Test
+    fun notReadyShowsTheRowsAgainWithNoAlert() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { BookingSaveReport(BookingSaveOutcome.NotReady(plan(it))) }))
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.confirm()
+        advanceUntilIdle()
+        assertNull(h.model.alert.value)
+        assertFalse(h.model.ready().saving)
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+    }
+
+    // MARK: - Custom hours (iOS `ScheduleOperativeView` :366–413, `OperativeCustomHoursSheet`)
+
+    /** The open Hours sheet, once its first figures are in. */
+    private suspend fun ScheduleBookingModel.openSheet(): Pair<WizardHoursSheet, us.projectplanner.android.ui.booking.BookingEditorUi> {
+        val sheet = this.sheet.first { it != null }!!
+        return sheet to sheet.ui.first { !it.loading }
+    }
+
+    @Test
+    fun customOpensTheHoursSheetForEveryoneAndItsSaveBooksThoseHoursForAll() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY, TUESDAY), listOf(ann, max))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val (sheet, ui) = h.model.openSheet()
+        // "Hours", for every selected person and date; it opens on `customHoursPrefillForDays`' times, break on.
+        assertEquals(us.projectplanner.android.ui.booking.CreateHeading(null), ui.create)
+        assertEquals("07:30", ui.startText)
+        assertEquals("16:00", ui.endText)
+        assertTrue(ui.perDay)
+        assertEquals(true, ui.breakCard?.on)
+        // Nothing changes until Save.
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+        sheet.setStart(7 * 60)
+        sheet.setBreak(false)
+        sheet.save()
+        advanceUntilIdle()
+        assertNull(h.model.sheet.value)
+        val after = h.model.ready()
+        assertEquals(WizardSlot.CUSTOM, after.slot)
+        assertEquals("07:00" to "16:00", after.customTimes)
+        assertFalse(after.mixed)
+        assertEquals("9", after.perDay)
+        assertEquals("36 hours", after.totalText)
+        h.model.confirm()
+        advanceUntilIdle()
+        val requests = saver.saved.single().requests
+        assertEquals(4, requests.size)
+        assertTrue(requests.all { it.timeSlot == "CUSTOM_HOURS" && it.workStartTime == "07:00" && it.workEndTime == "16:00" && it.isBreakRemoved })
+    }
+
+    @Test
+    fun cancelLeavesTheHoursAsTheyWere() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val (sheet, _) = h.model.openSheet()
+        sheet.setStart(6 * 60)
+        sheet.cancel()
+        advanceUntilIdle()
+        assertNull(h.model.sheet.value)
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+        assertNull(h.model.ready().customTimes)
+    }
+
+    @Test
+    fun theSheetRefusesNoTimesOfItsOwnAnEndBeforeTheStartIsPricedByTheRulebookUntilP206() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val (sheet, _) = h.model.openSheet()
+        sheet.setStart(16 * 60)
+        sheet.setEnd(7 * 60)
+        advanceUntilIdle()
+        val ui = sheet.ui.value
+        // No Kotlin check (P206 `customHoursTimesError` is the web proposal): the wheels keep 16:00 and 07:00, and the
+        // figures are the rulebook's own (`payrollHoursResult` prices it past midnight).
+        assertEquals("16:00", ui.startText)
+        assertEquals("07:00", ui.endText)
+        assertNull(ui.banner)
+        assertNull(ui.error)
+        assertFalse(ui.rulesUnavailable)
+        assertEquals("22.5 hours", ui.glance?.primary)
+    }
+
+    @Test
+    fun aPrefillTimeTheWheelsCannotHoldIsNoAnswerNotAMadeUpTime() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { weekdayStart = "07:20" }
+        val h = backgroundScope.harness(source, noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val ui = h.model.sheet.value!!.ui.value
+        // iOS clamps it to its own 08:00 (`clampToQuarterHour`); Android shows "Couldn't load the rules" (web P212).
+        assertTrue(ui.rulesUnavailable)
+        assertEquals("", ui.startText)
+        assertEquals("", ui.endText)
+        assertNull(ui.glance)
+    }
+
+    @Test
+    fun hoursCoveringTheUnpaidBreakAskFirstInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val (sheet, _) = h.model.openSheet()
+        sheet.setStart(7 * 60)
+        sheet.save()
+        advanceUntilIdle()
+        val warning = sheet.ui.value.breakWarning!!
+        assertEquals("You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.", warning.message)
+        // The minutes "Keep the break" takes off are the rulebook's (`payrollBreakOnDay`), not worked out here.
+        assertEquals(30, warning.deductedMinutes)
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+        sheet.keepBreak()
+        advanceUntilIdle()
+        assertNull(h.model.sheet.value)
+        assertEquals("07:00" to "16:00", h.model.ready().customTimes)
+    }
+
+    @Test
+    fun aRatePickedAtTheOrganisationsRateIsTheOrganisations() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.harness(Source(), saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val (sheet, ui) = h.model.openSheet()
+        // A create sheet always shows the rate (`overtimeRateCreateControl`), the organisation's chosen.
+        assertTrue(ui.rateCard!!.chips.single { it.value == null }.selected)
+        // `overtimeMultiplierCreateFields`: 1.5 is the organisation's rate, so nothing is stored for it.
+        sheet.pickRate(1.5)
+        advanceUntilIdle()
+        assertTrue(sheet.ui.value.rateCard!!.chips.single { it.value == null }.selected)
+        sheet.pickRate(2.0)
+        advanceUntilIdle()
+        assertTrue(sheet.ui.value.rateCard!!.chips.single { it.value == 2.0 }.selected)
+        sheet.setBreak(false)
+        sheet.save()
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(2.0, saver.saved.single().requests.single().otMultiplierOverride)
+    }
+
+    @Test
+    fun onePersonsOwnHoursAreTheirsOnEveryChosenDayAndTheBookingIsMixed() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source()
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY, TUESDAY), listOf(ann, max))
+        h.model.openHours(ann.key)
+        advanceUntilIdle()
+        val (sheet, ui) = h.model.openSheet()
+        // "Edit booking" for Ann (iOS `operativeDisplaySubtitle`).
+        assertEquals(us.projectplanner.android.ui.booking.CreateHeading("Ann Ay"), ui.create)
+        sheet.setStart(6 * 60)
+        sheet.setBreak(false)
+        sheet.save()
+        advanceUntilIdle()
+        var after = h.model.ready()
+        assertTrue(after.mixed)
+        assertNull(after.perDay)
+        assertEquals(WizardSlot.FULL_DAY, after.slot)
+        assertEquals(listOf("18", "16"), after.people.map { it.hours })
+        h.model.confirm()
+        advanceUntilIdle()
+        val requests = saver.saved.single().requests
+        assertTrue(requests.filter { it.personId == ann.personId }.all { it.timeSlot == "CUSTOM_HOURS" && it.workStartTime == "06:00" })
+        assertTrue(requests.filter { it.personId == max.personId }.all { it.timeSlot == "FULL DAY" && it.workStartTime == null })
+    }
+
+    @Test
+    fun everyonesHoursOrANamedSlotClearThePeoplesOwnAndRemovingAPersonDropsTheirs() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        choose(h, listOf(MONDAY), listOf(ann, max))
+        h.model.openHours(ann.key)
+        advanceUntilIdle()
+        h.model.openSheet().first.apply { setBreak(false); save() }
+        advanceUntilIdle()
+        assertTrue(h.model.ready().mixed)
+        // Full day for everyone: Ann's own hours go (iOS `applyBulkTimeSlot` → `operativeSlotOverrides.removeAll()`).
+        h.model.selectSlot(WizardSlot.FULL_DAY)
+        advanceUntilIdle()
+        assertFalse(h.model.ready().mixed)
+        h.model.openHours(ann.key)
+        advanceUntilIdle()
+        h.model.openSheet().first.apply { setBreak(false); save() }
+        advanceUntilIdle()
+        assertTrue(h.model.ready().mixed)
+        h.model.removePerson(ann.key)
+        advanceUntilIdle()
+        assertFalse(h.model.ready().mixed)
+    }
+
+    /** Days tapped, then Select people: [people] ticked, [beforeSave] (decisions on its rows), Save. */
+    private suspend fun kotlinx.coroutines.test.TestScope.choose(h: Harness, days: List<String>, people: List<SchedulablePerson>, beforeSave: () -> Unit = {}) {
+        h.model.ready()
+        for (day in days) h.model.toggleDay(day)
+        advanceUntilIdle()
+        h.model.openPicker()
+        for (p in people) h.model.togglePicked(p.key)
+        advanceUntilIdle()
+        beforeSave()
+        advanceUntilIdle()
+        h.model.savePicker()
+        advanceUntilIdle()
+    }
+
+    companion object {
+        const val ZONE = "Europe/London"
+        const val TODAY = "2026-12-14"
+        const val MONDAY = "2026-12-14"
+        const val TUESDAY = "2026-12-15"
+        const val SATURDAY = "2026-12-19"
+
+        /** The organisation's default working hours (`parsePayrollPolicy(null)` in rulebook 1.124.0). */
+        val POLICY: JsonObject = Json.parseToJsonElement(
+            """{"standardDayStart":"07:30","standardDayEnd":"16:00","unpaidBreakMinutes":30,"standardPaidHours":8,"breakWindowStart":"12:00","breakWindowEnd":"12:30","weekdayOutsideStandardMultiplier":1.5,"saturday":{"allHoursAtMultiplierMode":false,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"13:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true},"sunday":{"allHoursAtMultiplierMode":true,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"16:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true}}""",
+        ) as JsonObject
+
+        fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) -> k to json(v) })
+
+        private fun json(v: Any?): JsonElement = when (v) {
+            null -> kotlinx.serialization.json.JsonNull
+            is String -> JsonPrimitive(v)
+            is Number -> JsonPrimitive(v)
+            is Boolean -> JsonPrimitive(v)
+            is JsonElement -> v
+            else -> error("unsupported $v")
+        }
+    }
+}

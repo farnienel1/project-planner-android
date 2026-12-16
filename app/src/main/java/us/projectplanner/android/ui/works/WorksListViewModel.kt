@@ -172,6 +172,8 @@ class WorksListViewModel @Inject constructor(
     private val pickLock = Mutex()
     /** The note on the list is a queued save's Pending sync (cleared once the queue has sent it). */
     private var noteIsQueued = false
+    /** Bumped by each ⚙ Save: an older save's outcome is not shown over a newer one's (iOS `saveGeneration`). */
+    private var saveGeneration = 0
 
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
@@ -278,14 +280,21 @@ class WorksListViewModel @Inject constructor(
         val open = sheetState.value ?: return
         if (!open.ready || open.blocked != null) return
         closePicker()
+        val generation = ++saveGeneration
         viewModelScope.launch {
+            // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
+            // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
             val result = writer.saveMyWorksPicks(s, open.kind, open.ids)
             // iOS `MyWorksPickerSheet`: saved → `saved(true)`, Pending sync → `saved(true, pendingSync: true)`, refused → `saved(false)`.
             // Queued offline is iOS's Pending sync too (Firestore holds the save on the phone; `ProjectsView.myListSaveNote`).
             Feedback.saved(FeedbackOutcomes.own(result))
+            // Only the newest save's outcome is shown (iOS `MyWorksPicksModel.start`'s `saveGeneration`).
+            if (generation != saveGeneration) return@launch
+            // Left unsent by the queue: the queue's refusal is the note ([PickerNote.ReplayRefused]), never overwritten.
+            if (result == OwnSave.NotSent) return@launch
             noteIsQueued = result == OwnSave.Queued
             note.value = when (result) {
-                OwnSave.Saved, OwnSave.NothingToSave -> null
+                OwnSave.Saved, OwnSave.NothingToSave, OwnSave.NotSent -> null
                 OwnSave.PendingSync, OwnSave.Queued -> engine.offlinePendingSyncLabel()?.let { PickerNote.PendingSync(it) }
                 OwnSave.RulesUnavailable -> PickerNote.RulesUnavailable
                 is OwnSave.OnlineOnly -> PickerNote.Failed(result.message)
@@ -401,7 +410,7 @@ sealed interface PickerNote {
 
     data object RulesUnavailable : PickerNote
 
-    /** "Could not save your list. …" with Firestore's or the rulebook's reason. */
+    /** "Your list was not saved. …" (iOS `MyWorksPicksSaveOutcome.refused`) with Firestore's or the rulebook's reason. */
     data class Failed(val message: String) : PickerNote
 
     /**

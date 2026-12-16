@@ -67,6 +67,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
+import us.projectplanner.android.ui.theme.PPFamily
 
 /** One client card (iOS `ClientCardView`). The address is shown as stored (iOS tidies UK postcodes in Swift, P23). */
 data class ClientUi(val id: String, val name: String, val phone: String?, val email: String?, val address: String?)
@@ -154,7 +155,7 @@ internal fun OverviewTitle(eyebrow: String, count: Int, label: String, subtitle:
 internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: String, footnote: String? = null) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconTile(icon, Color.White, Color(0xFF6D3FD6), size = 52.dp)
+            IconTile(icon, PPFamily.People, size = 52.dp)
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
             footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center) }
@@ -194,7 +195,7 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
 private fun ClientCard(client: ClientUi, tag: String, onClick: () -> Unit) {
     PPCard(tag = "$tag.row.${client.id}", onClick = onClick, radius = 18.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Apartment, Color.White, Color(0xFF6D3FD6), size = 38.dp)
+            IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 38.dp)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +231,7 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
 @Composable
 internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     val tag = "clientDetails"
-    PPPage(title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { detail ->
             val client = detail.client
             if (client == null) {
@@ -328,7 +329,7 @@ internal fun JobTypesContent(ui: PageState<List<String>>, onBack: () -> Unit) {
                         names.forEachIndexed { index, name ->
                             if (index > 0) RowDivider()
                             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag("$tag.row.$name"), verticalAlignment = Alignment.CenterVertically) {
-                                IconTile(Icons.Rounded.Folder, Color.White, Color(0xFF6D3FD6))
+                                IconTile(Icons.Rounded.Folder, PPFamily.People)
                                 Spacer(Modifier.width(12.dp))
                                 Text(name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
                             }

@@ -97,6 +97,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.PdfPages
 import us.projectplanner.android.ui.pay.claims.fetchAuditPhoto
@@ -236,14 +237,14 @@ fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersona
         item { GroupTitle(stringResource(R.string.site_audit_browse)) }
         item {
             PPCard {
-                MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), tint = PPInk.Green, tile = PPInk.GreenTint)
+                MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), family = PPFamily.Sites)
                 RowDivider()
-                MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), tint = PPInk.Amber, tile = PPInk.AmberTint)
+                MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), family = PPFamily.Trade)
             }
         }
         item {
             PPCard {
-                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), tint = PPInk.Violet, tile = PPInk.VioletTint)
+                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan)
             }
         }
     }
@@ -272,6 +273,7 @@ internal fun SiteAuditJobsContent(state: PageState<List<AuditJobRow>>, kind: Str
                             tag = "siteAuditJobs.row.${job.id}",
                             onClick = { onOpen(job.id) },
                             subtitle = job.address,
+                            family = if (kind == "smallWorks") PPFamily.Trade else PPFamily.Sites,
                         )
                     }
                 }
@@ -491,7 +493,7 @@ fun PersonalSiteAuditsScreen(
 @Composable
 internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onBack: () -> Unit, onOpen: (String) -> Unit, onCreate: (() -> Unit)? = null) {
     val page = (state as? PageState.Ready)?.value
-    PPPage(title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
+    PPPage(plainBar = true, title = page?.label ?: stringResource(R.string.site_audit_personal), tag = "personalAudits", onBack = onBack, subtitle = page?.note) {
         stateItems(state, "personalAudits") { ready ->
             // iOS `PersonalSiteAuditsView`: "Create Personal Site Audit" (`PERSONAL_SITE_AUDIT_CREATE_LABEL`) above the list.
             if (onCreate != null && ready.createLabel.isNotBlank()) item {
@@ -504,7 +506,7 @@ internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onB
                 PPCard {
                     ready.audits.forEachIndexed { index, audit ->
                         if (index > 0) RowDivider()
-                        MenuRow(audit.title, Icons.Rounded.Lock, "personalAudits.row.${audit.id}", onClick = { onOpen(audit.id) }, tint = PPInk.Violet, tile = PPInk.VioletTint)
+                        MenuRow(audit.title, Icons.Rounded.Lock, "personalAudits.row.${audit.id}", onClick = { onOpen(audit.id) }, family = null, tint = PPInk.Violet, tile = PPInk.VioletTint)
                     }
                 }
             }
@@ -556,7 +558,7 @@ internal fun PersonalSiteAuditContent(
     onPhotoGone: (String) -> Unit = {},
 ) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
-    PPPage(title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
+    PPPage(systemBar = true, systemBarTitle = stringResource(R.string.site_audit_personal_bar_title), title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
         stateItems(state, "personalAudit") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
             if (shown == null) {

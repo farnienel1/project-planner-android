@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -10,10 +9,6 @@ import androidx.compose.material.icons.rounded.Outbox
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.WatchLater
 import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -81,6 +76,7 @@ import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.IosHStack
+import us.projectplanner.android.ui.components.IosRowChevron
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -97,6 +93,8 @@ import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPSystem
 
 /** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
 enum class UserTimesheetsTab { Awaiting, Signed, Exported }
@@ -186,15 +184,21 @@ private fun NavyEyebrow(text: String) {
     Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp))
 }
 
+/**
+ * iOS `TimesheetRevisionBadge` (SignedTimesheetChangeViews.swift:73–86): "REV N" in `.caption2.weight(.bold)` (11 pt),
+ * 6 either side and 2 above and below, in `.systemIndigo` on a capsule of indigo at 14 %. On a card the words are
+ * iOS's own indigo in light mode ([PPInk.IndigoTextOnCard]); elsewhere ([onCard] false: the timesheet page's header on
+ * the page colour) indigo's text variant ([PPInk.IndigoText]), as iOS's is under 4.5:1 there (known issue #23).
+ */
 @Composable
-private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp) {
+private fun RevisionBadge(label: String, tag: String, start: Dp = 6.dp, onCard: Boolean = true) {
     if (label.isBlank()) return
     Text(
         label,
-        style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.Black,
-        color = Color.White,
-        modifier = Modifier.padding(start = start).clip(CircleShape).background(PPInk.VioletFill).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+        fontWeight = FontWeight.Bold,
+        color = if (onCard) PPInk.IndigoTextOnCard else PPInk.textFor(PPSystem.Indigo),
+        modifier = Modifier.padding(start = start).clip(CircleShape).background(PPSystem.Indigo.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
     )
 }
 
@@ -224,6 +228,25 @@ private fun BucketPill(bucket: String, tag: String, modifier: Modifier = Modifie
 }
 
 /**
+ * iOS `statusLine` (InvoicingView.swift:8304–8322): "Operative signed" in `.green`, "Awaiting operative signature" in
+ * `.orange`, `.caption.weight(.semibold)` (12 pt), 8 either side and 3 above and below, on a capsule of the colour at
+ * 15 %, with no dot and no line limit. iOS draws it on its white header card; here it sits on the navy header, where
+ * the system colour itself reads at 6:1 or better on its 15 % (green 6.0, orange 6.3), so it is not swapped for a
+ * text variant.
+ */
+@Composable
+private fun SignaturePill(text: String, colour: Color, tag: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, letterSpacing = 0.sp),
+        fontWeight = FontWeight.SemiBold,
+        // On the page now (no navy): the hue's 4.5:1 text variant (known issue #23).
+        color = PPInk.textFor(colour),
+        modifier = Modifier.clip(CircleShape).background(colour.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag(tag),
+    )
+}
+
+/**
  * iOS `statusPillLabel` (InvoicingView.swift:5542–5555), the status on a person's timesheet row: `HStack(spacing: 4)` of
  * the status symbol (`.caption2.weight(.bold)`, 11 pt) and the words (`.caption.weight(.semibold)`, 12 pt,
  * `lineLimit(1)`), 9 either side, `.frame(height: 24)` on a capsule of the colour at 14 %. Both sizes grow with the text
@@ -248,25 +271,6 @@ private fun RowStatusPill(bucket: String, tag: String, modifier: Modifier = Modi
             look.text, style = style, color = PPInk.textFor(look.colour), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.wrapContentHeight(unbounded = true),
         )
-    }
-}
-
-/**
- * iOS's row chevron, `Image(systemName: "chevron.right")` in `.footnote.weight(.semibold)` and `.tertiary`
- * (InvoicingView.swift:5258–5260): about 8 × 13 at footnote's 13 pt, growing with the text size as Dynamic Type.
- */
-@Composable
-private fun RowChevron() {
-    val colour = PPInk.Ink3
-    val (width, height) = with(LocalDensity.current) { 8.sp.toDp() to 13.sp.toDp() }
-    Canvas(Modifier.size(width, height)) {
-        val stroke = this.size.width * 0.25f
-        val path = Path().apply {
-            moveTo(stroke / 2, stroke / 2)
-            lineTo(this@Canvas.size.width - stroke / 2, this@Canvas.size.height / 2)
-            lineTo(stroke / 2, this@Canvas.size.height - stroke / 2)
-        }
-        drawPath(path, colour, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -321,7 +325,7 @@ internal fun TimesheetsLandingContent(
                 PPCard(tag = "pay.landing.disabled") {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(Icons.Rounded.TimerOff, PPInk.Amber, PPInk.AmberTint)
+                            IconTile(Icons.Rounded.TimerOff, PPFamily.Trade, size = 38.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(R.string.pay_disabled_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         }
@@ -338,6 +342,7 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.AccessTime,
                             "pay.landing.mine",
                             onMine,
+                            family = PPFamily.Plan,
                             subtitle = stringResource(if (landing.showsUsers) R.string.pay_my_timesheets_subtitle else R.string.pay_my_timesheets_operative_subtitle),
                         )
                         first = false
@@ -349,6 +354,7 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.Payments,
                             "pay.landing.overtime",
                             onOvertime,
+                            family = PPFamily.Plan,
                             subtitle = stringResource(
                                 when {
                                     landing.overtimeMine && landing.overtimeUsers -> R.string.pay_overtime_mine_and_team
@@ -356,8 +362,6 @@ internal fun TimesheetsLandingContent(
                                     else -> R.string.pay_overtime_team
                                 },
                             ),
-                            tint = PPInk.Violet,
-                            tile = PPInk.VioletTint,
                         )
                         first = false
                     }
@@ -370,6 +374,7 @@ internal fun TimesheetsLandingContent(
                             onUsers,
                             subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
                             detail = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
+                            family = PPFamily.People,
                         )
                     }
                 }
@@ -414,6 +419,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                         Icons.Rounded.CalendarMonth,
                         "pay.mine.current.open",
                         { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) },
+                        family = PPFamily.Plan,
                         subtitle = "${mine.run.label}\n${stringResource(R.string.pay_current_period_detail)}",
                     )
                 }
@@ -422,7 +428,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 item { GroupTitle(stringResource(R.string.pay_pending_timesheets)) }
                 items(mine.pending.size) { i ->
                     val row = mine.pending[i]
-                    OwnSheetCard(row, stringResource(R.string.pay_timesheet_pending_manager_signature), stringResource(R.string.pay_you_signed_waiting), onOpen)
+                    OwnSheetCard(row, stringResource(R.string.pay_timesheet_pending_manager_signature), stringResource(R.string.pay_you_signed_waiting), PPFamily.Trade, onOpen)
                 }
             }
             item { GroupTitle(stringResource(R.string.pay_past_timesheets)) }
@@ -435,7 +441,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                     "awaiting" -> stringResource(R.string.pay_timesheet_pending_manager_signature)
                     else -> stringResource(R.string.pay_saved_draft)
                 }
-                OwnSheetCard(row, subtitle, stringResource(R.string.pay_past_detail), onOpen)
+                OwnSheetCard(row, subtitle, stringResource(R.string.pay_past_detail), PPFamily.System, onOpen)
             }
         }
     }
@@ -446,10 +452,11 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
 }
 
 @Composable
-private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, onOpen: (String, String, String) -> Unit) {
+private fun OwnSheetCard(row: SheetRow, subtitle: String, detail: String, family: PPFamily, onOpen: (String, String, String) -> Unit) {
     PPCard(tag = "pay.mine.sheet.${row.documentId}", onClick = { onOpen(row.documentId, row.startDayKey, row.endDayKey) }) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.Description, PPColor.Brand, PPInk.BlueTint)
+            // iOS `hubCard` (`InvoicingView.swift:2679`): pending in trade, past in system, at 38.
+            IconTile(Icons.Rounded.Description, family, size = 38.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -553,7 +560,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
             RevisionBadge(row.revisionLabel, "pay.users.row.${row.key}.rev", start = 0.dp)
             RowStatusPill(row.bucket, "pay.users.row.${row.key}.status")
         }
-        RowChevron()
+        IosRowChevron()
     }
 }
 
@@ -563,6 +570,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
+        systemBar = true,
         title = stringResource(R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
@@ -570,14 +578,15 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
-                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev")
+                    // On the page (iOS has the system bar here, InvoicingView.swift:3850–3851), not the navy.
+                    Text(PayFormat.compactRun(ready.startDayKey, ready.endDayKey), color = PPInk.Ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("pay.sheet.period"))
+                    RevisionBadge(ready.revisionLabel, "pay.sheet.rev", onCard = false)
                 }
                 // iOS `statusLine` (InvoicingView.swift:8304–8320) shows the signature pill alone (the bucket pill beside
                 // it is Android's: follow-up 3). The two share the width as an iOS `HStack` would ([IosHStack]).
                 IosHStack(Modifier.padding(top = 10.dp), spacing = 8.dp) {
-                    if (ready.operativeSigned) StatusPill(stringResource(R.string.pay_operative_signed), PPInk.Green, PPInk.GreenTint, Modifier.testTag("pay.sheet.operativeSigned"))
-                    else StatusPill(stringResource(R.string.pay_awaiting_operative_signature), PPInk.Amber, PPInk.AmberTint, Modifier.testTag("pay.sheet.awaitingOperative"))
+                    if (ready.operativeSigned) SignaturePill(stringResource(R.string.pay_operative_signed), PPSystem.Green, "pay.sheet.operativeSigned")
+                    else SignaturePill(stringResource(R.string.pay_awaiting_operative_signature), PPSystem.Orange, "pay.sheet.awaitingOperative")
                     BucketPill(ready.bucket, "pay.sheet.status")
                 }
             }
@@ -671,7 +680,7 @@ private fun DecisionLabel(decision: String) {
 @Composable
 internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Unit, onMine: () -> Unit, onUsers: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
-    PPPage(title = ready?.hubLabel ?: stringResource(R.string.pay_overtime), tag = "pay.overtime", onBack = onBack) {
+    PPPage(plainBar = true, title = ready?.hubLabel ?: stringResource(R.string.pay_overtime), tag = "pay.overtime", onBack = onBack) {
         stateItems(state, "pay.overtime") { hub ->
             hub.banner?.let { item { Note(it, "pay.overtime.banner", PPInk.Amber) } }
             if (!hub.mine && !hub.users) {
@@ -680,12 +689,13 @@ internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Uni
             }
             item {
                 PPCard(tag = "pay.overtime.tiles") {
-                    if (hub.mine) MenuRow(hub.mineLabel, Icons.Rounded.Person, "pay.overtime.mine", onMine, subtitle = stringResource(R.string.pay_overtime_mine_subtitle))
+                    if (hub.mine) MenuRow(hub.mineLabel, Icons.Rounded.Person, "pay.overtime.mine", onMine, subtitle = stringResource(R.string.pay_overtime_mine_subtitle), family = null)
                     if (hub.mine && hub.users) RowDivider()
                     if (hub.users) MenuRow(
                         hub.usersLabel, Icons.Rounded.Groups, "pay.overtime.users", onUsers,
                         // As iOS and web: a viewer with their own overtime manages people; otherwise they see everyone (`access.mine`).
                         subtitle = stringResource(if (hub.mine) R.string.pay_overtime_users_subtitle_manager else R.string.pay_overtime_users_subtitle_admin),
+                        family = null,
                     )
                 }
             }
@@ -695,7 +705,7 @@ internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Uni
 
 @Composable
 internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
-    PPPage(title = title, tag = "pay.overtimePeople", onBack = onBack) {
+    PPPage(plainBar = true, title = title, tag = "pay.overtimePeople", onBack = onBack) {
         stateItems(state, "pay.overtimePeople") { people ->
             if (people.isEmpty()) item { EmptyCard(stringResource(R.string.pay_nobody_to_show), "pay.overtimePeople.empty") }
             else item {
@@ -720,7 +730,7 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
 @Composable
 internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: String?, onBack: () -> Unit, onKind: (String) -> Unit) {
     val ready = (state as? PageState.Ready)?.value
-    PPPage(title = mineTitle ?: ready?.personName ?: stringResource(R.string.pay_overtime), tag = "pay.overtimePerson", onBack = onBack) {
+    PPPage(plainBar = true, title = mineTitle ?: ready?.personName ?: stringResource(R.string.pay_overtime), tag = "pay.overtimePerson", onBack = onBack) {
         stateItems(state, "pay.overtimePerson") { ranges ->
             if (!ranges.visible) {
                 item { Note(stringResource(R.string.pay_person_not_visible), "pay.overtimePerson.notVisible") }
@@ -728,11 +738,11 @@ internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: Strin
             }
             item {
                 PPCard(tag = "pay.overtimePerson.tiles") {
-                    MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") })
+                    MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") }, family = null)
                     RowDivider()
-                    MenuRow(stringResource(R.string.pay_expenses), Icons.Rounded.Receipt, "overtime.person.expenses", { onKind("expense") }, tint = PPInk.Amber, tile = PPInk.AmberTint)
+                    MenuRow(stringResource(R.string.pay_expenses), Icons.Rounded.Receipt, "overtime.person.expenses", { onKind("expense") }, family = null, tint = PPInk.Amber, tile = PPInk.AmberTint)
                     RowDivider()
-                    MenuRow(stringResource(R.string.pay_price_work_tile), Icons.Rounded.Bolt, "overtime.person.priceWork", { onKind("priceWork") }, tint = PPInk.Violet, tile = PPInk.VioletTint)
+                    MenuRow(stringResource(R.string.pay_price_work_tile), Icons.Rounded.Bolt, "overtime.person.priceWork", { onKind("priceWork") }, family = null, tint = PPInk.Violet, tile = PPInk.VioletTint)
                 }
             }
         }
@@ -753,7 +763,7 @@ internal fun PayRangesContent(
         "priceWork" -> R.string.pay_price_work_tile
         else -> R.string.pay_overtime
     })
-    PPPage(title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
+    PPPage(plainBar = true, title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
             if (!ranges.visible) {
                 item { Note(stringResource(R.string.pay_person_not_visible), "pay.ranges.notVisible") }
@@ -778,6 +788,7 @@ internal fun PayRangesContent(
                         "overtime.range.current",
                         { if (current != null) onRange(current.start, current.end) },
                         titleColor = if (current == null) PPInk.Ink2 else PPInk.Ink,
+                        family = null,
                     )
                 }
             }
@@ -793,6 +804,7 @@ internal fun PayRangesContent(
                                 "overtime.range.past.${run.start}",
                                 { onRange(run.start, run.end) },
                                 subtitle = stringResource(R.string.pay_paid_on, run.paidDay),
+                                family = null,
                             )
                         }
                     }
@@ -808,6 +820,7 @@ internal fun PayRangesContent(
 internal fun OvertimeLinesContent(state: PageState<OvertimeLines>, onBack: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.pay_overtime),
         tag = "pay.lines",
         onBack = onBack,

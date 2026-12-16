@@ -23,6 +23,8 @@ import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
+import us.projectplanner.android.ui.home.HomeMetricsStore
+import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -87,6 +89,10 @@ import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.BookingReplaceFollowUps
+import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.SubcontractorBookingSaver
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import kotlinx.coroutines.flow.map
@@ -228,6 +234,58 @@ object DataModule {
         notices: BookingLeaveNotices,
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
+    @Provides @Singleton
+    fun provideLateRefusals(): LateRefusals = LateRefusals()
+
+    /**
+     * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
+     * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
+     * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation) and a late refusal's alert.
+     * The overtime reopen after a Replace stays empty until P72 (known issue #55). Notices run in the app's scope.
+     */
+    @Provides @Singleton
+    fun provideBookingSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        store: OutboxStore,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+        sheets: SignedTimesheetSheets,
+        replayContext: ReplaySessionContext,
+        lateRefusals: LateRefusals,
+    ): BookingSaver = BookingSaver(
+        engine = engine,
+        writer = writer,
+        outbox = store,
+        notices = notices,
+        online = connectivity.isOnline,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedSheets = sheets,
+        replaceFollowUps = BookingReplaceFollowUps.None,
+        openOrganizationId = replayContext::openOrganizationId,
+        lateRefusal = lateRefusals::refused,
+    )
+
+    /**
+     * A new firm booking (S8; iOS `ScheduleSubcontractorView.save` → `SubcontractorStore.saveBooking`): online only
+     * ([OfflineGate], `booking.create_subcontractor`), with a late refusal's alert as [provideBookingSaver].
+     */
+    @Provides @Singleton
+    fun provideSubcontractorBookingSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        gate: OfflineGate,
+        lateRefusals: LateRefusals,
+    ): SubcontractorBookingSaver = SubcontractorBookingSaver(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        gate = gate,
+        lateRefusal = lateRefusals::refused,
+    )
+
     /**
      * The open session as the offline replay reads it (known issues #47, #50; iOS `JobAccessContext` and `UserStore`):
      * set by `SessionDataViewModel` while a session is open.
@@ -308,6 +366,10 @@ object DataModule {
     /** Each person's Warnings sort on this phone (iOS `WarningsSortPreference`). */
     @Provides @Singleton
     fun provideWarningsSortStore(@ApplicationContext context: Context): WarningsSortStore = SharedPreferencesWarningsSortStore(context)
+
+    /** An admin's chosen Home figures on this phone (iOS `UserDefaults` `homeOverviewMetrics.v1.{uid}`; never Firestore). */
+    @Provides @Singleton
+    fun provideHomeMetricsStore(@ApplicationContext context: Context): HomeMetricsStore = SharedPreferencesHomeMetricsStore(context)
 
     /** Light / Dark / System on this phone (iOS `UserDefaults` `appAppearanceMode`; RULEBOOK §15, device only). */
     @Provides @Singleton

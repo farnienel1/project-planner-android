@@ -382,7 +382,14 @@ internal fun OrgSettingsPageContent(
         },
     )
     val tag = "orgSettings.${section.id}"
-    PPPage(title = title, tag = tag, onBack = onBack, subtitle = if (section == OrgSection.Warnings) stringResource(R.string.org_warnings_header) else null) {
+    // iOS: only the warnings page (`OrganisationWarningsSettingsView`) has the navy header; the others the flat bar.
+    PPPage(
+        title = title,
+        tag = tag,
+        onBack = onBack,
+        subtitle = if (section == OrgSection.Warnings) stringResource(R.string.org_warnings_header) else null,
+        plainBar = section != OrgSection.Warnings,
+    ) {
         stateItems(settings.asPageState(), tag) { s ->
             when (section) {
                 OrgSection.Company -> item {

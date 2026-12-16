@@ -228,7 +228,7 @@ internal fun ChangePasswordContent(
         WithSaveBar(
             bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
         ) {
-            PPPage(title = title, tag = "changePassword", onBack = back) {
+            PPPage(plainBar = true, title = title, tag = "changePassword", onBack = back) {
                 item { GroupTitle(stringResource(R.string.password_section)) }
                 item {
                     SettingsCard {

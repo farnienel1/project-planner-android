@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -14,10 +15,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -129,6 +134,23 @@ class AnnualLeaveContentTest {
         scrollTo("leave.person.ollie")
         rule.onNodeWithTag("leave.person.ollie").performClick()
         assertEquals(listOf("ollie"), opened)
+    }
+
+    /**
+     * #214 follow-up: a team person row ends in iOS's small `chevron.right` (`.footnote.weight(.semibold)`, `.tertiary`,
+     * HolidayView.swift:1129–1131), about 8 × 13 at normal text, not Material's 24 dp arrow; at least 22 from the name
+     * (`HStack(spacing: 11)` either side of `Spacer(minLength: 0)`), inside the row's right edge.
+     */
+    @Test fun aTeamPersonRowEndsInTheIphoneChevron() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.person.ollie")
+        val chevron = rule.onNodeWithTag("leave.person.ollie.chevron", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val name = rule.onNodeWithTag("leave.person.ollie.name", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val row = rule.onNodeWithTag("leave.person.ollie").getUnclippedBoundsInRoot()
+        assertTrue("chevron ${chevron.width} wide", chevron.width in 7.5.dp..8.5.dp)
+        assertTrue("chevron ${chevron.height} high", chevron.height in 12.5.dp..13.5.dp)
+        assertTrue("gap ${chevron.left - name.right}", chevron.left - name.right >= 21.5.dp)
+        assertTrue("chevron past the row", chevron.right <= row.right)
     }
 
     @Test fun theTeamHeroAndCalendarShowWhoIsOff() {
@@ -324,6 +346,9 @@ class AnnualLeaveContentTest {
             // with a line limit or a scale; in the circle a cut ends in "…".
             rule.onNodeWithTag("leave.person.ollie.initials", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = true, iosBreaksLongWords = true)
             rule.onNodeWithTag("leave.person.ollie.name", useUnmergedTree = true).assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
+            // The iPhone's chevron, drawn whole beside the name at every size and seen on the dark card.
+            rule.onNodeWithTag("leave.person.ollie.chevron", useUnmergedTree = true).assertUsable()
+            if (condition.dark) rule.onNodeWithTag("leave.person.ollie.chevron", useUnmergedTree = true).assertStandsOutInDark()
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), teamMonths)

@@ -125,6 +125,7 @@ private val SmallWorksRed: Color get() = PPSystem.Red
 internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, onShift: (Int) -> Unit) {
     val page = (state as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.site_map_title),
         tag = "siteMap",
         onBack = onBack,

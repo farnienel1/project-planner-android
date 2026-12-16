@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -72,7 +75,18 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 @Composable
-fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewModel: JobSchedulingViewModel, jobId: String, kind: String?, onClose: () -> Unit) {
+fun JobSchedulingScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: JobSchedulingViewModel,
+    jobId: String,
+    kind: String?,
+    onClose: () -> Unit,
+    /** "Book people": Schedule booking for this job (S5). */
+    onBookPeople: () -> Unit = {},
+    /** "Book a sub", or an empty day of a firm's row: Schedule subcontractor for this job (S8). */
+    onBookSub: () -> Unit = {},
+) {
     // This visit of the page (kept across rotation and pages above it, new when the page is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(session, jobId, visit) { viewModel.open(session, shared, jobId, kind, visit) }
@@ -83,10 +97,19 @@ fun JobSchedulingScreen(session: Session, shared: SessionDataViewModel, viewMode
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val chooser by viewModel.chooser.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    // An empty day of a firm's row asked for Schedule subcontractor (each new count opens it once).
+    val bookSub by viewModel.bookSub.collectAsStateWithLifecycle()
+    var bookSubSeen by rememberSaveable { mutableStateOf(bookSub) }
+    LaunchedEffect(bookSub) {
+        if (bookSub != bookSubSeen) {
+            bookSubSeen = bookSub
+            onBookSub()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the grid underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile, onDayRow = viewModel::tapBooking)
+            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile, onDayRow = viewModel::tapBooking, onBookPeople = onBookPeople, onBookSub = onBookSub)
         }
         // Edit booking over the grid (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
@@ -107,6 +130,8 @@ internal fun JobSchedulingContent(
     onShift: (Int) -> Unit,
     onTile: (String, String) -> Unit = { _, _ -> },
     onDayRow: (rowKey: String, dayKey: String, key: String) -> Unit = { _, _, _ -> },
+    onBookPeople: () -> Unit = {},
+    onBookSub: () -> Unit = {},
 ) {
     val state: PageState<JobSchedulingUi.Ready> = when (ui) {
         is JobSchedulingUi.Ready -> PageState.Ready(ui, ui.offline)
@@ -145,7 +170,7 @@ internal fun JobSchedulingContent(
             JobSchedulingUi.Locked -> item {
                 PPCard(tag = "jobgrid.locked") {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
+                        IconTile(Icons.Rounded.Lock, PPFamily.System)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(stringResource(R.string.jobgrid_locked_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -156,6 +181,7 @@ internal fun JobSchedulingContent(
             }
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
+                item { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
                 item { DayHeader(r) }
                 item { SectionTitle(stringResource(R.string.jobgrid_people)) }
                 if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
@@ -180,6 +206,66 @@ internal fun JobSchedulingContent(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * iOS `schedulingDualActions`: "Book people" (Schedule booking, S5) where `canWriteBooking` allows a labour booking on
+ * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking; each faded otherwise.
+ */
+@Composable
+private fun BookingActionCards(mayBookPeople: Boolean, onBookPeople: () -> Unit, mayBookSub: Boolean, onBookSub: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BookingActionCard(
+            title = stringResource(R.string.schedule_book_people),
+            detail = stringResource(R.string.schedule_book_people_detail),
+            icon = Icons.Rounded.Groups,
+            family = PPFamily.Plan,
+            enabled = mayBookPeople,
+            tag = "projectDetail.person2Fill",
+            onClick = onBookPeople,
+            modifier = Modifier.weight(1f),
+        )
+        BookingActionCard(
+            title = stringResource(R.string.schedule_book_sub),
+            detail = stringResource(R.string.schedule_book_sub_detail),
+            icon = Icons.Rounded.Business,
+            family = PPFamily.People,
+            enabled = mayBookSub,
+            tag = "projectDetail.building2Fill",
+            onClick = onBookSub,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun BookingActionCard(
+    title: String,
+    detail: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    family: PPFamily,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    Row(
+        modifier
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(PPInk.Card)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(12.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon, family)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }
@@ -211,7 +297,8 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (tile in row.tiles) {
                     // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
-                    // `ScheduleGridTapGate`); an empty tile does nothing yet (quick add is a later slice).
+                    // `ScheduleGridTapGate`); an empty tile of a firm's row opens Schedule subcontractor when a new firm
+                    // booking is allowed (S8); a person's empty tile does nothing yet (quick add is a later slice).
                     val tap = if (tile.opens) Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) } else Modifier
                     Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}").then(tap))
                 }

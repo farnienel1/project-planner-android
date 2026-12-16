@@ -3,6 +3,12 @@
      notes inside these sheets come from the rulebook; only the fixed iPhone literals are here. -->
 <resources>
     <string name="booking_edit_title">Edit booking</string>
+    <!-- The Schedule booking wizard's Hours sheet (iOS ScheduleOperativeView.operativeCustomHoursSheet). -->
+    <string name="booking_create_hours_title">Hours</string>
+    <string name="booking_create_subtitle_all">Applies to all selected operatives and dates</string>
+    <string name="booking_create_subtitle_person">%1$s · tap hours below, then save</string>
+    <string name="booking_create_at_a_glance">At a glance</string>
+    <string name="booking_create_per_day">%1$s per day</string>
     <string name="booking_edit_cancel">Cancel</string>
     <string name="booking_edit_save">Save</string>
     <string name="booking_edit_delete_a11y">Delete booking</string>

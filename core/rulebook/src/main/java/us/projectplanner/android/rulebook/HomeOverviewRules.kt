@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -106,3 +107,188 @@ suspend fun RulebookEngine.isAdminOutsideOperativeMode(user: JsonObject): Boolea
  */
 suspend fun RulebookEngine.rosterPersonName(profile: JsonObject): String? =
     call("rosterPersonName", args(profile)).valueOrNull().str()
+
+// MARK: - Today's overview figures (RULEBOOK 1.124.0 §23, web `lib/canonical/homeOverview.ts`, `homeCards.ts`)
+
+private val homeFigureKeys = listOf(
+    "tasksDueToday", "tasksDueThisWeek", "tasksOverdue", "outstandingTasksAllUsers",
+    "managersOnSiteToday", "peopleOnSiteToday", "operativesOnALToday", "managersOnALToday",
+)
+
+/**
+ * `homeOverviewMetrics(input)`: Home's figures on the organisation day, each person once under every id they go by
+ * (`{ dayKey, tasksDueToday, tasksDueThisWeek, tasksOverdue, outstandingTasksAllUsers, operativesOnSiteToday,
+ * managersOnSiteToday, peopleOnSiteToday, operativesOnALToday, managersOnALToday }`). The answer is passed on as the
+ * rulebook gave it (to `homeOverviewPills` and `homeOverviewMetricValue`); null when a figure is missing. iOS:
+ * `CanonicalBusinessEngine.homeOverviewMetrics` (`HomeView.HomeOverviewMetrics.compute`).
+ */
+suspend fun RulebookEngine.homeOverviewMetrics(input: JsonObject): JsonObject? {
+    val answer = call("homeOverviewMetrics", args(input)).valueOrNull() as? JsonObject ?: return null
+    return answer.takeIf { figures -> homeFigureKeys.all { figures[it].int() != null } }
+}
+
+/** One of Home's three figures (`homeOverviewPills`). [value] null: no number yet (the warnings scan is running). */
+data class HomeOverviewPill(val id: String, val title: String, val value: Int?)
+
+private fun JsonElement?.pill(): HomeOverviewPill? {
+    val row = this as? JsonObject ?: return null
+    val value = row["value"]
+    return HomeOverviewPill(
+        id = row["id"].str() ?: return null,
+        title = row["title"].str() ?: return null,
+        value = if (value == null || value is JsonNull) null else value.int() ?: return null,
+    )
+}
+
+private fun Int?.orJsonNull(): JsonElement = this?.let(::JsonPrimitive) ?: JsonNull
+
+/**
+ * `homeOverviewPills({ operative, admin, chosen, figures, warningsCount, assignedTasksCount })`: the three figures an
+ * operative, an admin (their chosen metrics, `homeOverviewChosenMetrics`) or anyone else sees, with their titles.
+ * [figures] is `homeOverviewMetrics`' answer; [warningsCount] null while the scan runs; [assignedTasksCount] null when
+ * there is no count (its rule is proposal P208). iOS: none yet (`HomeView.overviewMetricPillsRow` picks in Swift; iOS is
+ * on 1.122.3).
+ */
+suspend fun RulebookEngine.homeOverviewPills(
+    operative: Boolean,
+    admin: Boolean,
+    chosen: List<String>?,
+    figures: JsonObject,
+    warningsCount: Int?,
+    assignedTasksCount: Int?,
+): List<HomeOverviewPill>? {
+    val input = JsonObject(mapOf(
+        "operative" to JsonPrimitive(operative),
+        "admin" to JsonPrimitive(admin),
+        "chosen" to (chosen?.let { list -> JsonArray(list.map(::JsonPrimitive)) } ?: JsonNull),
+        "figures" to figures,
+        "warningsCount" to warningsCount.orJsonNull(),
+        "assignedTasksCount" to assignedTasksCount.orJsonNull(),
+    ))
+    val rows = call("homeOverviewPills", args(input)).valueOrNull() as? JsonArray ?: return null
+    return rows.map { it.pill() ?: return null }
+}
+
+/**
+ * `homeTodayStatus(pills)`: "Heads up" when a shown figure that asks for attention is above 0, else "On track". iOS:
+ * none yet (`HomeView.todayOverviewIsHeadsUp` decides in Swift).
+ */
+suspend fun RulebookEngine.homeTodayStatus(pills: List<HomeOverviewPill>): String? =
+    call("homeTodayStatus", args(JsonArray(pills.map { pill ->
+        JsonObject(mapOf("id" to JsonPrimitive(pill.id), "title" to JsonPrimitive(pill.title), "value" to pill.value.orJsonNull()))
+    }))).valueOrNull().str()
+
+/**
+ * `homeWarningsStatusLabel(count)`: the Warnings chip's words, "Scanning…" while [count] is null, "All clear", else
+ * "N active". iOS: none yet (`WarningsDisplayPhase.homePillValue` says "Checking…" in Swift).
+ */
+suspend fun RulebookEngine.homeWarningsStatusLabel(count: Int?): String? =
+    call("homeWarningsStatusLabel", args(count.orJsonNull())).valueOrNull().str()
+
+/**
+ * `homeOverviewChosenMetrics(stored)`: an admin's figures from what this phone stored (known ids once each, at most
+ * `HOME_OVERVIEW_METRICS_MAX`; none → `DEFAULT_ADMIN_OVERVIEW_METRICS`). iOS: none yet
+ * (`HomeView.loadPersistedAdminOverviewMetricsIfNeeded` cleans the list in Swift).
+ */
+suspend fun RulebookEngine.homeOverviewChosenMetrics(stored: List<String>?): List<String>? {
+    val list = stored?.let { JsonArray(it.map(::JsonPrimitive)) } ?: JsonNull
+    val answer = call("homeOverviewChosenMetrics", args(list)).valueOrNull() as? JsonArray ?: return null
+    return answer.map { it.str() ?: return null }
+}
+
+/**
+ * `homeOverviewMetricValue(id, figures, warningsCount)`: one metric's number for the customise sheet's "Current:" line.
+ * The answer's value is null for warnings while the scan runs; the whole answer is null when the engine had none. iOS:
+ * none yet (`HomeView.overviewMetricValueString`).
+ */
+suspend fun RulebookEngine.homeOverviewMetricValue(id: String, figures: JsonObject, warningsCount: Int?): Maybe<Int>? {
+    val value = call("homeOverviewMetricValue", args(JsonPrimitive(id), figures, warningsCount.orJsonNull())).valueOrNull() ?: return null
+    if (value is JsonNull) return Maybe(null)
+    return Maybe(value.int() ?: return null)
+}
+
+/** One metric an admin may choose: its id, the picker's title and the figure's title. */
+data class HomeOverviewMetricChoice(val id: String, val catalogTitle: String, val pillTitle: String)
+
+/** The metric catalogue and how many may be shown, from the rulebook's constants. */
+data class HomeOverviewCatalog(val metrics: List<HomeOverviewMetricChoice>, val max: Int)
+
+/**
+ * `HOME_OVERVIEW_METRIC_IDS` (in order) with `HOME_OVERVIEW_CATALOG_TITLES` and `HOME_OVERVIEW_PILL_TITLES`, and
+ * `HOME_OVERVIEW_METRICS_MAX`: the "Dashboard metrics" sheet's rows. Null when any is missing. iOS: none yet
+ * (`HomeOverviewMetricID.allCases`, `catalogTitle`, `compactPillTitle` and the 3 are Swift).
+ */
+suspend fun RulebookEngine.homeOverviewCatalog(): HomeOverviewCatalog? {
+    val answers = batch(listOf("HOME_OVERVIEW_METRIC_IDS", "HOME_OVERVIEW_CATALOG_TITLES", "HOME_OVERVIEW_PILL_TITLES", "HOME_OVERVIEW_METRICS_MAX")
+        .map { RuleCall(it, JsonArray(emptyList()), constant = true) })
+    val ids = answers[0].valueOrNull() as? JsonArray ?: return null
+    val catalog = answers[1].valueOrNull() as? JsonObject ?: return null
+    val pills = answers[2].valueOrNull() as? JsonObject ?: return null
+    val max = answers[3].valueOrNull().int() ?: return null
+    val metrics = ids.map { raw ->
+        val id = raw.str() ?: return null
+        HomeOverviewMetricChoice(id, catalog[id].str() ?: return null, pills[id].str() ?: return null)
+    }
+    return HomeOverviewCatalog(metrics, max)
+}
+
+/**
+ * `homeOverviewMetricsStorageKey(uid)`: where this phone keeps an admin's chosen figures, `homeOverviewMetrics.v1.{uid}`
+ * (the key iOS uses in `UserDefaults`; iOS builds it in Swift, `HomeView.adminOverviewStorageKey`).
+ */
+suspend fun RulebookEngine.homeOverviewMetricsStorageKey(uid: String): String? =
+    call("homeOverviewMetricsStorageKey", args(JsonPrimitive(uid))).valueOrNull().str()
+
+/**
+ * `dailyOverviewScopeFor({ viewer, roster, people, operatives, enforced })`: whose rows the viewer's Daily Overview (and
+ * so Home's on-site and on-leave figures) count: `{ kind: 'all' }` or their team. iOS:
+ * `CanonicalBusinessEngine.dailyOverviewScopeFor` (`DailyOverviewScopeSupport.scope`).
+ */
+suspend fun RulebookEngine.dailyOverviewScopeFor(input: JsonObject): JsonObject? =
+    call("dailyOverviewScopeFor", args(input)).valueOrNull() as? JsonObject
+
+// MARK: - Up next words (RULEBOOK 1.124.0 §23)
+
+/** An Up next row's two lines. */
+data class HomeUpNextText(val title: String, val subtitle: String)
+
+private fun JsonElement?.rowText(): HomeUpNextText? {
+    val row = this as? JsonObject ?: return null
+    return HomeUpNextText(row["title"].str() ?: return null, row["subtitle"].str() ?: return null)
+}
+
+/**
+ * `homeUpNextDayHeading(dayKey)`: "Monday 11th May" in fixed English words; empty for a bad key. iOS: none yet
+ * (`HomeUpNextSupport.dayHeadingWithOrdinal` formats in Swift).
+ */
+suspend fun RulebookEngine.homeUpNextDayHeading(dayKey: String): String? =
+    call("homeUpNextDayHeading", args(JsonPrimitive(dayKey))).valueOrNull().str()
+
+/**
+ * `homeUpNextManagerRowText({ booking, siteNameByJobId, startText, timeRange })`: a manager schedule row's place
+ * ("Office", "Working from home", the job's site name…) and "{start} · {time range or slot}". iOS: none yet
+ * (`HomeUpNextSupport.managerLocationTitle` in Swift).
+ */
+suspend fun RulebookEngine.homeUpNextManagerRowText(
+    booking: JsonObject,
+    siteNameByJobId: Map<String, String>,
+    startText: String,
+    timeRange: String,
+): HomeUpNextText? = call("homeUpNextManagerRowText", args(JsonObject(mapOf(
+    "booking" to booking,
+    "siteNameByJobId" to JsonObject(siteNameByJobId.mapValues { JsonPrimitive(it.value) }),
+    "startText" to JsonPrimitive(startText),
+    "timeRange" to JsonPrimitive(timeRange),
+)))).valueOrNull().rowText()
+
+/**
+ * `homeUpNextLabourRowText({ job, startText, bookedByName })`: a labour row's job ("Scheduled work" for a job with no
+ * name, `bookingJobLabel` for a missing one) and "{start} · {job number} · {booked by}". [job] null: the job isn't
+ * loaded. iOS: none yet (`HomeUpNextSupport` joins the words in Swift).
+ */
+suspend fun RulebookEngine.homeUpNextLabourRowText(job: JsonObject?, startText: String, bookedByName: String): HomeUpNextText? =
+    call("homeUpNextLabourRowText", args(JsonObject(mapOf(
+        "job" to (job ?: JsonNull),
+        "startText" to JsonPrimitive(startText),
+        "bookedByName" to JsonPrimitive(bookedByName),
+    )))).valueOrNull().rowText()

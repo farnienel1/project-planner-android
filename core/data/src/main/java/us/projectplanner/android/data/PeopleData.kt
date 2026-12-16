@@ -44,6 +44,8 @@ import us.projectplanner.android.rulebook.rosterSegment
 import us.projectplanner.android.rulebook.rosterSegments
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.securitySwitchOn
+import us.projectplanner.android.rulebook.staffTradeLabel
+import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userLevelLabel
@@ -51,8 +53,11 @@ import us.projectplanner.android.rulebook.usersMissingLevel
 import us.projectplanner.android.rulebook.usersMissingLineManager
 import us.projectplanner.android.rulebook.valueOrNull
 
-/** One person on a people list, with the rulebook's `rosterSegment` and `ghostBadgeLabel` for them. */
-data class RosterRow(val person: JsonObject, val segment: String, val ghostBadge: String)
+/**
+ * One person on a people list, with the rulebook's `rosterSegment`, `ghostBadgeLabel` and `staffTradeLabel` ([trade],
+ * "—" for none) for them.
+ */
+data class RosterRow(val person: JsonObject, val segment: String, val ghostBadge: String, val trade: String)
 
 /**
  * The Manage Users notice of people whose user type was only partly saved (parity A55; RULEBOOK §11 1.12.2
@@ -144,6 +149,8 @@ sealed interface PersonState {
         val ghostBadge: String,
         /** `rosterSegment`. */
         val segment: String,
+        /** `staffTradeLabel(tradeTypePreset, tradeTypeCustom)` ("—" for none). */
+        val trade: String,
         /** `lineManagerSummary(person, roster).label`. */
         val lineManager: String,
         val pay: ProfilePay,
@@ -321,7 +328,8 @@ class PeopleData(
             val listed = engine.rosterListFor(kind, users.items, claims.emails) ?: return unavailable
             val segments = engine.rosterSegments(listed) ?: return unavailable
             val badges = engine.ghostBadgeLabels(listed) ?: return unavailable
-            listed.indices.map { RosterRow(listed[it], segments[it], badges[it]) }
+            val trades = engine.staffTradeLabels(listed) ?: return unavailable
+            listed.indices.map { RosterRow(listed[it], segments[it], badges[it], trades[it]) }
         }
         val manages = engine.canManageOperatives(session.userDocument) ?: return unavailable
         val missingIds = engine.usersMissingLineManager(users.items) ?: return unavailable
@@ -473,6 +481,7 @@ class PeopleData(
             levelLabel = engine.userLevelLabel(person) ?: return unavailable,
             ghostBadge = engine.ghostBadgeLabel(person) ?: return unavailable,
             segment = engine.rosterSegment(person) ?: return unavailable,
+            trade = engine.staffTradeLabel(person.text("tradeTypePreset"), person.text("tradeTypeCustom")) ?: return unavailable,
             lineManager = engine.lineManagerSummaryLabel(person, users.items) ?: return unavailable,
             pay = pay,
             qualifications = qualifications(person, users.items, operatives.items, zone),

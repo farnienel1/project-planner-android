@@ -14,6 +14,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
+import us.projectplanner.android.ui.schedulewizard.ScheduleBookingScreen
+import us.projectplanner.android.ui.schedulesub.ScheduleSubcontractorScreen
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
@@ -222,7 +225,31 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.JOB_SCHEDULING -> {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
             val jobId = page.arg("id").orEmpty()
-            JobSchedulingScreen(session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back)
+            JobSchedulingScreen(
+                session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back,
+                onBookPeople = { nav.open(Routes.SCHEDULE_BOOKING, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
+                onBookSub = { nav.open(Routes.SCHEDULE_SUBCONTRACTOR, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
+            )
+        }
+        Routes.SCHEDULE_BOOKING -> {
+            // A new booking from the job's Scheduling page (iOS `ScheduleOperativeView`); once saved, the Scheduling
+            // page below moves to the week of the first day booked (iOS `onBooked`).
+            val jobId = page.arg("id").orEmpty()
+            val grid: JobSchedulingViewModel = hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}")
+            ScheduleBookingScreen(
+                session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
+                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
+            )
+        }
+        Routes.SCHEDULE_SUBCONTRACTOR -> {
+            // A new firm booking from the job's Scheduling page (iOS `ScheduleSubcontractorView`); once something is
+            // kept, the Scheduling page below moves to the week of the first day booked (iOS `onBooked`).
+            val jobId = page.arg("id").orEmpty()
+            val grid: JobSchedulingViewModel = hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}")
+            ScheduleSubcontractorScreen(
+                session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
+                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
+            )
         }
         Routes.WARNINGS -> WarningsScreen(session, shared, hiltViewModel(), onClose = nav::back)
         Routes.WEEKLY_REPORT -> WeeklyReportScreen(session, shared, hiltViewModel(), onClose = nav::back, onPayrun = { nav.open(Routes.PAYRUN_SNAPSHOT) })

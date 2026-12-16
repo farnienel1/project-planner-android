@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,8 +11,11 @@ import us.projectplanner.android.ui.booking.LeaveTones
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.DarkColors
+import us.projectplanner.android.ui.theme.LightColors
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.warnings.WarningsChosenChipFill
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -52,6 +58,7 @@ class InkContrastTest {
         "RedText" to { PPInk.RedText },
         "BlueText" to { PPInk.BlueText },
         "VioletText" to { PPInk.VioletText },
+        "IndigoText" to { PPInk.IndigoText },
     )
 
     /**
@@ -76,6 +83,7 @@ class InkContrastTest {
         "PPSystem.Red" to { PPSystem.Red },
         "PPSystem.Blue" to { PPSystem.Blue },
         "PPSystem.Purple" to { PPSystem.Purple },
+        "PPSystem.Indigo" to { PPSystem.Indigo },
         "Palette.Red" to { dyn(0xFFD3453F, 0xFFFF6B6B) },
         "Palette.Violet" to { dyn(0xFF7A5BF0, 0xFFA78BFF) },
         "Palette.Sw" to { dyn(0xFFE07B22, 0xFFF59A45) },
@@ -134,8 +142,8 @@ class InkContrastTest {
      * does not reach it fails here.
      */
     @Test fun everyToneTextForListsReachesFourAndAHalfToOne() {
-        val light = PPInk.LightAmbers + PPInk.LightGreens + PPInk.LightReds + PPInk.LightViolets + PPInk.LightBlues + PPInk.LightSlate
-        val dark = PPInk.DarkBlues + PPInk.DarkGreens + PPInk.DarkPurples + PPInk.DarkReds
+        val light = PPInk.LightAmbers + PPInk.LightGreens + PPInk.LightReds + PPInk.LightViolets + PPInk.LightBlues + PPInk.LightSlate + PPInk.LightIndigo
+        val dark = PPInk.DarkBlues + PPInk.DarkGreens + PPInk.DarkPurples + PPInk.DarkReds + PPInk.DarkIndigo
         for ((mode, listed) in listOf(ThemeChoice.Light to light, ThemeChoice.Dark to dark)) inMode(mode) {
             for (tone in listed) {
                 val text = PPInk.textFor(tone)
@@ -293,6 +301,66 @@ class InkContrastTest {
         }
     }
 
+    /**
+     * The "REV N" badge (iOS `TimesheetRevisionBadge`, SignedTimesheetChangeViews.swift:77–82): its words on indigo's
+     * 14 % capsule over a card or the page in both modes, and on the navy header of a timesheet.
+     */
+    @Test fun revisionBadgeWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            for (base in listOf(PPInk.Page, PPInk.Card)) {
+                val ratio = contrast(PPInk.textFor(PPSystem.Indigo), over(PPSystem.Indigo.copy(alpha = 0.14f), base))
+                assertTrue("REV badge in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+            val onNavy = contrast(PPInk.IndigoTextOnNavy, over(PPSystem.Indigo.copy(alpha = 0.14f), PPColor.Navy))
+            assertTrue("REV badge on the navy in $mode: ${"%.2f".format(onNavy)}:1 < 4.5:1", onNavy >= 4.5)
+        }
+    }
+
+    /**
+     * "REV N" on a card (owner ruling 16 Dec, the iPhone's indigo): [PPInk.IndigoTextOnCard] on indigo's 14 % capsule
+     * over [PPInk.Card] in both modes; in light mode it is iOS's `.systemIndigo` itself.
+     */
+    @Test fun revisionBadgeOnACardReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(PPInk.IndigoTextOnCard, over(PPSystem.Indigo.copy(alpha = 0.14f), PPInk.Card))
+            assertTrue("REV badge on a card in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPSystem.Indigo, PPInk.IndigoTextOnCard) }
+    }
+
+    /**
+     * The Warnings chosen filter chip: white words on [WarningsChosenChipFill] reach 4.5:1 in both modes. iOS's dark
+     * `PPColor.brand` (#5A8BFF) gives only about 3.2:1, so dark mode uses [PPInk.BrandFill]; the readability rule wins.
+     */
+    @Test fun warningsChosenChipReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(Color.White, WarningsChosenChipFill)
+            assertTrue("Warnings chosen chip in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPColor.BrandLight, WarningsChosenChipFill) }
+        inMode(ThemeChoice.Dark) { assertTrue(contrast(Color.White, PPColor.Brand) < 4.5) }
+    }
+
+    /** iOS `PPSegmentedPills`: white words on the chosen pill (`PPBookingColor.selected`) reach 4.5:1 in both modes. */
+    @Test fun segmentedPillsChosenWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(Color.White, PPSegmentedPillsSelected)
+            assertTrue("chosen pill in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+    }
+
+    /**
+     * Dark mode's page and card are iOS `PPColor.page` / `PPColor.card` (black / #1C1C1E; owner ruling 16 Dec), so a card
+     * stands out from the page as on the iPhone (about 1.23:1).
+     */
+    @Test fun darkPageAndCardAreTheIphones() {
+        inMode(ThemeChoice.Dark) {
+            assertEquals(Color.Black, PPInk.Page)
+            assertEquals(Color(0xFF1C1C1E), PPInk.Card)
+            assertTrue(contrast(PPInk.Card, PPInk.Page) in 1.22..1.25)
+        }
+    }
+
     /** The variants keep their hue: a tone maps to its own variant (Slate to Ink2), and white or ink is left alone. */
     @Test fun textForKeepsTheHue() {
         inMode(ThemeChoice.Light) {
@@ -344,6 +412,95 @@ class InkContrastTest {
             }
         }
     }
+
+    /**
+     * Muted words on a bleed-0 navy card (`ppNavyBackdrop()`) can sit on the glow's centre: navy under the glow at
+     * 55 % and a grid line at 5.5 %. The team hero's tile labels sit on the 10 % fill at least 60 dp below the centre.
+     */
+    @Test fun onGlowTextReachesFourAndAHalfToOne() {
+        val grid = Color.White.copy(alpha = NAVY_GRID_ALPHA)
+        val centre = over(grid, over(PPColor.Glow.copy(alpha = NAVY_GLOW_ALPHA), PPColor.Navy))
+        val centreRatio = contrast(PPColor.OnGlowSecondary, centre)
+        assertTrue("OnGlowSecondary on the glow's centre: ${"%.2f".format(centreRatio)}:1 < 4.5:1", centreRatio >= 4.5)
+        assertTrue("OnNavySecondary would do there", contrast(PPColor.OnNavySecondary, centre) < 4.5)
+        val tileGlow = NAVY_GLOW_ALPHA * (1f - 60f / NAVY_GLOW_RADIUS_DP)
+        val tile = over(PPColor.OnNavyFill, over(grid, over(PPColor.Glow.copy(alpha = tileGlow), PPColor.Navy)))
+        val tileRatio = contrast(PPColor.OnGlowSecondary, tile)
+        assertTrue("OnGlowSecondary on a hero tile: ${"%.2f".format(tileRatio)}:1 < 4.5:1", tileRatio >= 4.5)
+        // The fixed-date overview's unbooked chip sits on the glow's centre: navy under its amber tint keeps it readable.
+        val amberTint = PPColor.WarningAmber.copy(alpha = 0.14f)
+        assertTrue("amber chip without navy", contrast(PPColor.WarningAmber, over(amberTint, centre)) < 4.5)
+        val chipRatio = contrast(PPColor.WarningAmber, over(amberTint, PPColor.Navy))
+        assertTrue("amber chip on navy: ${"%.2f".format(chipRatio)}:1 < 4.5:1", chipRatio >= 4.5)
+    }
+
+    /**
+     * Light and dark mode set every Material colour slot to an iOS colour (Theme.kt `LightColors`, `DarkColors`): none
+     * is left at Material's lavender or purple default, which dialogs, menus, sheets, pickers and switches draw with.
+     */
+    @Test fun noMaterialDefaultColourIsLeft() {
+        listOf("light" to (LightColors to lightColorScheme()), "dark" to (DarkColors to darkColorScheme())).forEach { (mode, schemes) ->
+            val (ours, material) = schemes
+            slots(ours).zip(slots(material)).forEach { (mine, theirs) ->
+                // Pure white and black are iOS's too (words on accents, the light card): only Material's own hues count.
+                if (theirs.second == Color.White || theirs.second == Color.Black) return@forEach
+                assertTrue("$mode ${mine.first} is still Material's ${theirs.second}", mine.second != theirs.second)
+            }
+        }
+    }
+
+    /** Words Material draws on its surfaces (dialogs, menus, sheets, pickers, fields, containers) reach 4.5:1 in both modes. */
+    @Test fun materialWordsReachFourAndAHalfToOne() {
+        listOf("light" to LightColors, "dark" to DarkColors).forEach { (mode, c) ->
+            val surfaces = listOf(
+                "background" to c.background, "surface" to c.surface, "surfaceVariant" to c.surfaceVariant,
+                "surfaceDim" to c.surfaceDim, "surfaceBright" to c.surfaceBright,
+                "surfaceContainerLowest" to c.surfaceContainerLowest, "surfaceContainerLow" to c.surfaceContainerLow,
+                "surfaceContainer" to c.surfaceContainer, "surfaceContainerHigh" to c.surfaceContainerHigh,
+                "surfaceContainerHighest" to c.surfaceContainerHighest,
+            )
+            surfaces.forEach { (name, bg) ->
+                listOf("onSurface" to c.onSurface, "onSurfaceVariant" to c.onSurfaceVariant).forEach { (word, fg) ->
+                    val ratio = contrast(fg, bg)
+                    assertTrue("$mode $word on $name is ${"%.2f".format(ratio)}:1", ratio >= 4.5)
+                }
+            }
+            listOf(
+                "onPrimary/primary" to (c.onPrimary to c.primary),
+                "onPrimaryContainer/primaryContainer" to (c.onPrimaryContainer to c.primaryContainer),
+                "onSecondary/secondary" to (c.onSecondary to c.secondary),
+                "onSecondaryContainer/secondaryContainer" to (c.onSecondaryContainer to c.secondaryContainer),
+                "onTertiary/tertiary" to (c.onTertiary to c.tertiary),
+                "onTertiaryContainer/tertiaryContainer" to (c.onTertiaryContainer to c.tertiaryContainer),
+                "onError/error" to (c.onError to c.error),
+                "onErrorContainer/errorContainer" to (c.onErrorContainer to c.errorContainer),
+                "onBackground/background" to (c.onBackground to c.background),
+                "inverseOnSurface/inverseSurface" to (c.inverseOnSurface to c.inverseSurface),
+            ).forEach { (pair, colours) ->
+                val ratio = contrast(colours.first, colours.second)
+                assertTrue("$mode $pair is ${"%.2f".format(ratio)}:1", ratio >= 4.5)
+            }
+            // An input's edge and a switch's off thumb (non-text, 3:1) on a card.
+            val edge = contrast(c.outline, c.surface)
+            if (mode == "light") assertTrue("light outline on surface is ${"%.2f".format(edge)}:1", edge >= 3.0)
+        }
+    }
+
+    private fun slots(c: ColorScheme): List<Pair<String, Color>> = listOf(
+        "primary" to c.primary, "onPrimary" to c.onPrimary, "primaryContainer" to c.primaryContainer,
+        "onPrimaryContainer" to c.onPrimaryContainer, "inversePrimary" to c.inversePrimary,
+        "secondary" to c.secondary, "onSecondary" to c.onSecondary, "secondaryContainer" to c.secondaryContainer,
+        "onSecondaryContainer" to c.onSecondaryContainer, "tertiary" to c.tertiary, "onTertiary" to c.onTertiary,
+        "tertiaryContainer" to c.tertiaryContainer, "onTertiaryContainer" to c.onTertiaryContainer,
+        "background" to c.background, "onBackground" to c.onBackground, "surface" to c.surface, "onSurface" to c.onSurface,
+        "surfaceVariant" to c.surfaceVariant, "onSurfaceVariant" to c.onSurfaceVariant, "surfaceTint" to c.surfaceTint,
+        "inverseSurface" to c.inverseSurface, "inverseOnSurface" to c.inverseOnSurface, "error" to c.error,
+        "onError" to c.onError, "errorContainer" to c.errorContainer, "onErrorContainer" to c.onErrorContainer,
+        "outline" to c.outline, "outlineVariant" to c.outlineVariant, "surfaceBright" to c.surfaceBright,
+        "surfaceDim" to c.surfaceDim, "surfaceContainer" to c.surfaceContainer, "surfaceContainerHigh" to c.surfaceContainerHigh,
+        "surfaceContainerHighest" to c.surfaceContainerHighest, "surfaceContainerLow" to c.surfaceContainerLow,
+        "surfaceContainerLowest" to c.surfaceContainerLowest,
+    )
 
     /** Known values, so the maths itself is checked: black on white is 21:1, #777777 on white about 4.48:1. */
     @Test fun contrastMathsMatchesWcagExamples() {

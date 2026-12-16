@@ -164,6 +164,8 @@ class MyNotificationsViewModel @Inject constructor(
                     is OwnSave.Failed -> next.copy(alert = result.message)
                     // A rulebook reason code has no wording here: the alert says only "not saved".
                     is OwnSave.Invalid -> next.copy(alert = "")
+                    // Only a My list save answers this; here it is "not saved" too.
+                    OwnSave.NotSent -> next.copy(alert = "")
                 }
             } finally {
                 val done = next
@@ -241,7 +243,7 @@ internal fun MyNotificationsContent(
                 }
             },
         ) {
-            PPPage(title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
+            PPPage(plainBar = true, title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
                 stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
                     item { GroupTitle(stringResource(R.string.my_notifications_section)) }
                     if (list.isEmpty()) {

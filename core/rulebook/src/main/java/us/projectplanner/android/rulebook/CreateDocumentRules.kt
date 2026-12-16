@@ -36,6 +36,9 @@ object CreateDocumentBuilder {
 
     /** 1.124.0 (web P52): a new manager schedule booking. */
     const val MANAGER_SITE_BOOKING = "managerSiteBookingCreateDocument"
+
+    /** 1.125.0 (Android P190): a new inbox row. Its `set` carries no `id` field (the row id is the document id). */
+    const val NOTIFICATION = "notificationCreateDocument"
 }
 
 /**
@@ -129,6 +132,29 @@ suspend fun RulebookEngine.holidayRequestCreateDocument(input: JsonObject): Crea
  */
 suspend fun RulebookEngine.managerSiteBookingCreateDocument(input: JsonObject): CreateDocumentAnswer? =
     createDocument(CreateDocumentBuilder.MANAGER_SITE_BOOKING, input)
+
+/** What the app found at a new inbox row's id, for [notificationCreateDocument] (`stored`). Names only. */
+object NotificationStored {
+    const val MISSING = "missing"
+    const val EXISTS = "exists"
+    /** No connection and nothing cached, or the read failed: the row is still written (owner decision 16 Dec). */
+    const val UNREADABLE = "unreadable"
+}
+
+/**
+ * `notificationCreateDocument(input, stored)` (1.125.0, Android P190): a new inbox row
+ * (`organizations/{orgId}/notifications/{id}`) in the create-document form: the `notificationCreateFields` shape with
+ * `createdAt` the server time (a scheduled type's due instant as a Timestamp), no write metadata. [input] is
+ * `NotificationDocumentInput` (`id`, `organizationId`, `type`, `title`, `message`, `userId`, `actorUserId`, `relatedId`,
+ * `dayKey`, `catalogue`, …); [stored] a [NotificationStored] name. Refused with `already_stored` when the row exists, or
+ * the missing fields. Null when the engine had no answer. iOS twin: not yet (iOS hand-off v1.125.0;
+ * `FirebaseBackend.saveNotification` until it syncs).
+ */
+suspend fun RulebookEngine.notificationCreateDocument(input: JsonObject, stored: String): CreateDocumentAnswer? =
+    readCreateDocumentAnswer(
+        CreateDocumentBuilder.NOTIFICATION,
+        call(CreateDocumentBuilder.NOTIFICATION, args(input, JsonPrimitive(stored))).valueOrNull(),
+    )
 
 /**
  * `isNewDocumentIdForm(id)`: true when [id] has the form of a new document id (`NEW_DOCUMENT_ID_FORM`, an upper-case
