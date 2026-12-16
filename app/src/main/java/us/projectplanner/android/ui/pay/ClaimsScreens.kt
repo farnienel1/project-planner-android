@@ -334,7 +334,7 @@ private fun ClaimDetailDialog(
 ) {
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(plainBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
+        PPPage(systemBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
             item {
                 PPCard(modifier = Modifier.padding(16.dp), tag = "pay.claims.detail.card") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -708,7 +708,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
     val state by remember { vm.personalAudits() }.collectAsStateWithLifecycle(SiteState.Loading)
     var creating by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(plainBar = true, title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
+        PPPage(systemBar = true, title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
                 SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }

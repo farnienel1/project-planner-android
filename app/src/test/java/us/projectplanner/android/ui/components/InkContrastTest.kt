@@ -315,6 +315,30 @@ class InkContrastTest {
         }
     }
 
+    /**
+     * "REV N" on a card (owner ruling 16 Dec, the iPhone's indigo): [PPInk.IndigoTextOnCard] on indigo's 14 % capsule
+     * over [PPInk.Card] in both modes; in light mode it is iOS's `.systemIndigo` itself.
+     */
+    @Test fun revisionBadgeOnACardReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(PPInk.IndigoTextOnCard, over(PPSystem.Indigo.copy(alpha = 0.14f), PPInk.Card))
+            assertTrue("REV badge on a card in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPSystem.Indigo, PPInk.IndigoTextOnCard) }
+    }
+
+    /**
+     * Dark mode's page and card are iOS `PPColor.page` / `PPColor.card` (black / #1C1C1E; owner ruling 16 Dec), so a card
+     * stands out from the page as on the iPhone (about 1.23:1).
+     */
+    @Test fun darkPageAndCardAreTheIphones() {
+        inMode(ThemeChoice.Dark) {
+            assertEquals(Color.Black, PPInk.Page)
+            assertEquals(Color(0xFF1C1C1E), PPInk.Card)
+            assertTrue(contrast(PPInk.Card, PPInk.Page) in 1.22..1.25)
+        }
+    }
+
     /** The variants keep their hue: a tone maps to its own variant (Slate to Ink2), and white or ink is left alone. */
     @Test fun textForKeepsTheHue() {
         inMode(ThemeChoice.Light) {

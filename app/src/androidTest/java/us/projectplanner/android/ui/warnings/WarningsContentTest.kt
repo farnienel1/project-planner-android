@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -97,12 +98,35 @@ class WarningsContentTest {
         assertEquals(46f, (filters.top - hero.bottom).value, 0.5f)
         assertEquals(14f, (sort.top - filters.bottom).value, 0.5f)
         assertEquals(16f, filters.left.value, 0.5f)
-        val chips = listOf("all", "clashes", "materials", "qualifications").map { chip ->
+        // All six of iOS's chips, in its order (owner ruling 16 Dec; WarningsRevampViews.swift:10–17).
+        val chips = listOf("all", "clashes", "unbooked", "annualLeave", "materials", "qualifications").map { chip ->
             rule.onNodeWithTag("warnings.filter.$chip").assertHeightIsEqualTo(34.dp).getUnclippedBoundsInRoot()
         }
         assertEquals(filters.left.value, chips.first().left.value, 0.5f)
         chips.zipWithNext().forEach { (a, b) -> assertEquals(6f, (b.left - a.right).value, 0.5f) }
         rule.onNodeWithTag("warnings.filter.all").assertTextEquals("All · 3")
+    }
+
+    /**
+     * Unbooked and Annual leave (iOS's chips; owner ruling 16 Dec): Android lists no such rows yet (known issue #108), so
+     * the chip shows "–", never a 0 it has not counted, and choosing it says so instead of "No active warnings".
+     */
+    @Test fun theUnbookedAndAnnualLeaveChipsNeverClaimNone() {
+        show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
+        rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
+        for (chip in listOf("unbooked", "annualLeave")) {
+            rule.onNodeWithTag("warnings.filter.$chip").performScrollTo().performClick().assertIsSelected()
+            rule.onNodeWithTag("warnings.notListed").assertExists()
+            rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+            rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
+        }
+    }
+
+    /** iOS `ppContentSheet()` on Warnings (owner ruling 16 Dec, #215 owner question 2): the rounded sheet is drawn. */
+    @Test fun theWarningsPageHasTheIphoneContentSheet() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.contentSheet").assertExists()
     }
 
     @Test fun nothingActiveSaysSoAndListsTheApproved() {
@@ -280,7 +304,7 @@ class WarningsContentTest {
             rule.onNodeWithTag("warnings.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("warnings.hero").assertUsable()
             rule.assertTextsNotCut("warnings.hero")
-            listOf("all", "clashes", "materials", "qualifications").forEach { chip ->
+            listOf("all", "clashes", "unbooked", "annualLeave", "materials", "qualifications").forEach { chip ->
                 rule.onNodeWithTag("warnings.filter.$chip").assertUsable().assertTextNotCut()
             }
             // iOS `sortDirectionButton`: a fixed 32 pt high capsule (WarningsDetailView.swift:542–546), so one line, then "…".

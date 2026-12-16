@@ -132,6 +132,9 @@ internal fun WarningsContent(
             title = stringResource(R.string.warnings_title),
             tag = "warnings",
             onBack = onClose,
+            // iOS `ppContentSheet()`: the page below the navy is a sheet with rounded top corners (owner ruling 16 Dec;
+            // #215 owner question 2; PPHomeComponents.swift:78–92).
+            contentSheet = true,
             header = {
                 if (ready != null) {
                     Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -164,10 +167,14 @@ internal fun WarningsContent(
                         FILTER_CLASHES -> row is ClashCard
                         FILTER_MATERIALS -> row is NoticeRow && row.kind == NoticeRow.MATERIALS
                         FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind in QUALIFICATION_KINDS
+                        // Android lists no unbooked or annual leave rows yet (known issue #108).
+                        FILTER_UNBOOKED, FILTER_ANNUAL_LEAVE -> false
                         else -> true
                     }
                 }
-                if (rows.isEmpty()) {
+                if (filter in NOT_LISTED_FILTERS) {
+                    item { EmptyCard(stringResource(R.string.warnings_filter_not_listed), "warnings.notListed") }
+                } else if (rows.isEmpty()) {
                     item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
                 }
                 for (row in rows) {
@@ -306,9 +313,11 @@ private fun NoticeRowView(row: NoticeRow) {
  * "Name · count" in `.subheadline.weight(.semibold)` (15 pt) with `.monospacedDigit()`, 14 pt each side, a fixed 34 pt
  * high, white on the brand fill when chosen, primary ink on the card with a 0.5 pt separator line when not. First in the
  * content sheet's `LazyVStack`: its `.padding(.top, 20)` under `PPContentSheet`'s own `.padding(.top, 6)`, so 26
- * (WarningsDetailView.swift:482–494, PPHomeComponents.swift:78–92), inside the 16 pt gutter. Only the kinds built so far, in iOS's order (unbooked and annual leave wait: known issue #108). The chosen
- * fill is [PPInk.BrandFill] (iOS's brand in light mode, deeper in dark) so the white words read at 4.5:1. The counts are
- * iOS `filterCounts`, by each row's kind as the rulebook built it.
+ * (WarningsDetailView.swift:482–494, PPHomeComponents.swift:78–92), inside the 16 pt gutter. All six of iOS's chips in
+ * its order (owner ruling 16 Dec, match the iPhone; #215 owner questions 1 and 4). The chosen fill is iOS's
+ * `PPColor.brand` in both modes ([PPColor.Brand]; in dark mode white on #5A8BFF is about 3.2:1, the owner's choice,
+ * known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Unbooked and Annual
+ * leave show "–" because Android does not list those rows yet (known issue #108), never a 0 it has not counted.
  */
 @Composable
 private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) -> Unit) {
@@ -318,12 +327,16 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
     val materials = r.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 26.dp).horizontalScroll(rememberScrollState()).testTag("warnings.filters"),
+        // 20 under the content sheet's own 6 ([PPPage] `contentSheet`), as iOS.
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp).horizontalScroll(rememberScrollState()).testTag("warnings.filters"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        val notListed = stringResource(R.string.warnings_filter_count_unknown)
         listOf(
             FILTER_ALL to stringResource(R.string.warnings_filter_all, r.active.size),
             FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
+            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, notListed),
+            FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, notListed),
             FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, materials),
             FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, qualifications),
         ).forEach { (key, words) ->
@@ -331,7 +344,7 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
             Text(
                 words, style = style, color = if (on) Color.White else PPInk.Ink, maxLines = 1, softWrap = false,
                 modifier = Modifier.height(34.dp).testTag("warnings.filter.$key")
-                    .background(if (on) PPInk.BrandFill else PPInk.Card, CircleShape)
+                    .background(if (on) PPColor.Brand else PPInk.Card, CircleShape)
                     .then(if (on) Modifier else Modifier.border(0.5.dp, PPSystem.Separator, CircleShape))
                     .clickable(role = Role.Tab) { onFilter(key) }
                     .semantics { selected = on }
@@ -403,6 +416,11 @@ private const val FILTER_ALL = "all"
 private const val FILTER_CLASHES = "clashes"
 private const val FILTER_QUALIFICATIONS = "qualifications"
 private const val FILTER_MATERIALS = "materials"
+private const val FILTER_UNBOOKED = "unbooked"
+private const val FILTER_ANNUAL_LEAVE = "annualLeave"
+
+/** The two chips whose rows Android does not list yet (known issue #108): no count, and no "No active warnings". */
+private val NOT_LISTED_FILTERS = setOf(FILTER_UNBOOKED, FILTER_ANNUAL_LEAVE)
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)
