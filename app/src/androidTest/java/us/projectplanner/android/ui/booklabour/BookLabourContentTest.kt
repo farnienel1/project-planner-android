@@ -121,9 +121,9 @@ class BookLabourContentTest {
         rule.onNodeWithTag("bookLabourFlow.continue").assertIsNotEnabled()
     }
 
-    @Test fun theEmptyAndNoAccessStatesUseTheIphonesWords() {
-        rule.setContent { BookLabourContent(ready(list = BookLabourList.NO_ACCESS, people = emptyList()), BookLabourActions()) }
-        rule.onNodeWithText("You can't see unbooked labour for the whole company").assertExists()
+    @Test fun aJobScopedViewerIsToldItArrivesLater() {
+        rule.setContent { BookLabourContent(BookLabourUi.NotBuilt, BookLabourActions()) }
+        rule.onNodeWithTag("bookLabourFlow.comingLater").assertTextEquals("This part of the Android app arrives in a later update.")
     }
 
     @Test fun everyoneIsBooked() {

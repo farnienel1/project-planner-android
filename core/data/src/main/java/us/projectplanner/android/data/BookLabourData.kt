@@ -11,8 +11,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
@@ -31,6 +29,8 @@ import us.projectplanner.android.rulebook.labourBookingKinds
 import us.projectplanner.android.rulebook.leaveCoverBookingWindow
 import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
+import us.projectplanner.android.rulebook.staffTradeLabel
+import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.taskViewerRoles
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.userLevelLabel
@@ -45,7 +45,8 @@ import us.projectplanner.android.rulebook.worksListSearch
  * @property userId the person's `users` account: the list's key and, for a manager schedule booking, the person booked.
  * @property name the rulebook row's `personName`.
  * @property role `userLevelLabel` of the account ("Admin", "Manager", "Operative"): the row's chip.
- * @property trade the account's stored trade, else the catalogue row's (display only), or null.
+ * @property trade `staffTradeLabel` of the account, else of the catalogue row the rulebook row names; null when both are
+ *   "—" (iOS `tradeDisplayString` shows nothing then).
  * @property labour `labourBookingKind` is "operative": booked onto a job through `bookings` (iOS
  *   `usesOperativeProjectBookings`); else through `managerSiteBookings`.
  * @property labourPersonId the id a labour booking is asked under (iOS `bookingOperative`): the catalogue row the rulebook
@@ -101,8 +102,6 @@ data class BookLabourSnapshot(
      * names only, not who they are, so Android cannot book them from this list yet (web proposal P214, known issue #144).
      */
     val unlisted: List<String>,
-    /** The viewer's warning scope lists unbooked labour (`warningScopeFor`; iOS `warningScopeListsUnbookedLabour`). */
-    val scopeListsUnbooked: Boolean,
     val locations: List<BookLabourLocation>,
     /** `bookableJobs` of each list (`worksListMembership` `projects` / `smallWorks`), in the rulebook's order. */
     val projects: List<JsonObject>,
@@ -128,6 +127,13 @@ sealed interface BookLabourState {
 
     /** `canScheduleOperatives` is false: Book labour is for admins and managers (iOS `canOpenJobScheduling` gate). */
     data object NotAllowed : BookLabourState
+
+    /**
+     * The viewer's warning scope is job-scoped (`warningScopeFor` kind "jobs"). Whether such a scope lists unbooked labour
+     * is iOS Swift (`warningScopeListsUnbookedLabour`) with no rulebook export (web proposal P214), so Android leaves Book
+     * labour off for them: the page says it arrives later (known issue #144).
+     */
+    data object NotBuilt : BookLabourState
     data class Ready(val snapshot: BookLabourSnapshot) : BookLabourState
 }
 
@@ -183,7 +189,7 @@ interface BookLabourSource {
  *   them (proposal P214). iOS builds both lists in Swift (`WarningsComputation.unbookedLabourRowsOnDay`, P166).
  * - **how each is booked**: `labourBookingKind` (from `taskViewerRole`, as Schedule booking asks it), the catalogue row
  *   named by the row, else the account when `bookingIdsForAccount` counts it.
- * - **who may see the list**: `warningScopeFor` (iOS `warningScopeListsUnbookedLabour`).
+ * - **who may see the list**: `warningScopeFor`; a job-scoped viewer gets [BookLabourState.NotBuilt] ([bookLabourJobScoped]).
  * - **where**: `enabledScheduleLocations` (organisation `settings.myScheduleOptions`), `canBookOtherLocationsFor`,
  *   `worksListMembership` + `bookableJobs`, `worksListSearch`, `projectLocalityText`.
  * - **the day**: `englishDayKeyText`, `dailyOverviewSettings`, `allowedTimeSlotsOnDay`, `weekendBookingNotes`,
@@ -233,6 +239,7 @@ class BookLabourData(
         val stored = values[4] as List<StoredDocument>
         val downloadUnanswered = values[5] as Boolean
         val now = values[7] as Long
+        if (bookLabourJobScoped(engine, read, day) ?: return unavailable) return BookLabourState.NotBuilt
         val organization = day.organization ?: return BookLabourState.Loading
         val settings = sources.settings(organization, listOf(dayKey), now)?.get(dayKey) ?: return unavailable
         val dayLine = engine.englishDayKeyText(dayKey, DAY_LINE) ?: return unavailable
@@ -240,10 +247,6 @@ class BookLabourData(
         val candidates = candidates(day, settings) ?: return unavailable
         val unlisted = (day.day["unbookedNames"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return unavailable }
             ?: return unavailable
-        val people = sources.people(day.users, day.operatives) ?: return unavailable
-        val scope = engine.warningScopeFor(scopeInputFor(read, day.users, people, day.jobs, day.managers)) ?: return unavailable
-        // iOS `warningScopeListsUnbookedLabour`: a scope of kind "jobs" lists unbooked labour only when it says so.
-        val scopeLists = scope.text("kind") != JOBS_SCOPE || (scope["unbookedLabour"] as? JsonPrimitive)?.booleanOrNull == true
 
         val options = (organization["settings"] as? JsonObject)?.get("myScheduleOptions") as? JsonObject
         val locations = engine.enabledScheduleLocations(options)?.map { row ->
@@ -275,7 +278,6 @@ class BookLabourData(
             settings = settings,
             candidates = candidates,
             unlisted = unlisted,
-            scopeListsUnbooked = scopeLists,
             locations = locations,
             projects = projects,
             smallWorks = smallWorks,
@@ -296,8 +298,8 @@ class BookLabourData(
     }
 
     /**
-     * The "Half-day unbooked" rows of the day as people to book (iOS `buildCandidates`' second loop), in iOS's order
-     * (by name, case ignored). Null: no answer.
+     * The "Half-day unbooked" rows of the day as people to book (iOS `buildCandidates`' second loop), in the order
+     * `dailyOverviewDay` gives them. Null: no answer.
      */
     private suspend fun candidates(day: DailyOverviewState.Ready, settings: JsonObject): List<BookLabourCandidate>? {
         val rows = (day.day["leaveCoverRows"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
@@ -307,6 +309,7 @@ class BookLabourData(
         val bookable = engine.isBookablePeople(day.users) ?: return null
         val roles = engine.taskViewerRoles(day.users) ?: return null
         val kinds = engine.labourBookingKinds(roles.mapIndexed { i, role -> JsonObject(role + ("isActive" to JsonPrimitive(bookable[i]))) }) ?: return null
+        val trades = engine.staffTradeLabels(day.users) ?: return null
         val policy: JsonElement = settings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: settings["payrollPolicy"] ?: JsonNull
         val out = ArrayList<BookLabourCandidate>()
         val seen = HashSet<String>()
@@ -332,14 +335,25 @@ class BookLabourData(
                 userId = userId,
                 name = row.text("personName").orEmpty(),
                 role = engine.userLevelLabel(user) ?: return null,
-                trade = tradeOf(user) ?: catalogue?.let(::tradeOf),
+                trade = (trade(trades[index], catalogue) ?: return null).ifEmpty { null },
                 labour = labour,
                 labourPersonId = labourPersonId,
                 personIds = (counted + listOfNotNull(labourPersonId)).distinct(),
                 leaveCover = BookLabourLeaveCover(row.text("message").orEmpty(), window?.text("start"), window?.text("end")),
             )
         }
-        return out.sortedBy { it.name.lowercase() }
+        return out
+    }
+
+    /**
+     * iOS `tradeDisplayString`: the account's `staffTradeLabel`, else the catalogue row's; "" when both are "—" (shown as
+     * nothing). Null: no answer.
+     */
+    private suspend fun trade(account: String, catalogue: JsonObject?): String? {
+        if (account != NO_TRADE) return account
+        if (catalogue == null) return ""
+        val label = engine.staffTradeLabel(catalogue.text("tradeTypePreset"), catalogue.text("tradeTypeCustom")) ?: return null
+        return if (label == NO_TRADE) "" else label
     }
 
     override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>): Boolean? =
@@ -441,14 +455,11 @@ class BookLabourData(
         fun requestId(userId: String, dayKey: String) = "$userId|$dayKey"
 
         private const val DAY_LINE = "weekdayDayShortMonth"
-        private const val JOBS_SCOPE = "jobs"
+        /** `staffTradeLabel`'s answer for no trade. */
+        private const val NO_TRADE = "—"
         private const val OPERATIVE_KIND = "operative"
         private const val PROJECTS = "projects"
         private const val SMALL_WORKS = "smallWorks"
-
-        /** A stored trade, as Schedule booking shows it (display only). */
-        private fun tradeOf(row: JsonObject): String? =
-            row.text("tradeTypeCustom")?.ifBlank { null } ?: row.text("tradeTypePreset")?.ifBlank { null }
 
         /** A booking reader row as `multiPersonBookingBlocks` takes it (`{ id, personId, dayKey, status }`). */
         private fun existingRow(row: JsonObject, personField: String) = JsonObject(mapOf(
@@ -459,3 +470,18 @@ class BookLabourData(
         ))
     }
 }
+
+/**
+ * Whether the viewer's warning scope is job-scoped (`warningScopeFor`'s `kind` is "jobs"). Book labour is left off for
+ * them (the capsule hidden, the page "arrives later"): whether a job scope lists unbooked labour is iOS Swift
+ * (`warningScopeListsUnbookedLabour`) with no export yet (web proposal P214, known issue #144). Null: no answer.
+ */
+suspend fun bookLabourJobScoped(engine: RulebookEngine, read: ReadViewer, day: DailyOverviewState.Ready): Boolean? {
+    val people = engine.bookingPersonInput(day.users, day.operatives) ?: return null
+    val scope = engine.warningScopeFor(scopeInputFor(read, day.users, people, day.jobs, day.managers)) ?: return null
+    return scope.text("kind") == "jobs"
+}
+
+/** [bookLabourJobScoped] with the viewer the day was built for; null with no answer or no viewer. */
+suspend fun bookLabourJobScoped(engine: RulebookEngine, day: DailyOverviewState.Ready): Boolean? =
+    bookLabourJobScoped(engine, day.read ?: return null, day)

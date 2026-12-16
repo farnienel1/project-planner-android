@@ -65,7 +65,8 @@ data class OverviewView(
      */
     val jobCollections: Map<String, String> = emptyMap(),
     /**
-     * The Unbooked labour and Half-day unbooked cards show "Book labour": `canScheduleOperatives` (iOS `canBookLabour`).
+     * The Unbooked labour and Half-day unbooked cards show "Book labour": `canScheduleOperatives` (iOS `canBookLabour`), and
+     * never for a job-scoped viewer (known issue #144); no answer: hidden.
      * Worked out by the view model; false on Home's card.
      */
     val canBookLabour: Boolean = false,

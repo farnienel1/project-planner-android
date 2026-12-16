@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +58,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.UUID
@@ -207,7 +209,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions) {
     val state: PageState<BookLabourUi.Ready> = when (ui) {
         is BookLabourUi.Ready -> PageState.Ready(ui, ui.offline)
         BookLabourUi.RulesUnavailable -> PageState.RulesUnavailable
-        BookLabourUi.Loading, BookLabourUi.NotAllowed -> PageState.Loading
+        BookLabourUi.Loading, BookLabourUi.NotAllowed, BookLabourUi.NotBuilt -> PageState.Loading
     }
     val ready = ui as? BookLabourUi.Ready
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
@@ -220,6 +222,15 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions) {
             ) {
                 if (ui == BookLabourUi.NotAllowed) {
                     item { StateCard(stringResource(R.string.jobgrid_locked_title), stringResource(R.string.jobgrid_locked), "bookLabourFlow.notAllowed") }
+                } else if (ui == BookLabourUi.NotBuilt) {
+                    item {
+                        Text(
+                            stringResource(R.string.coming_later),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = PPInk.Ink2,
+                            modifier = Modifier.padding(20.dp).testTag("bookLabourFlow.comingLater"),
+                        )
+                    }
                 } else stateItems(state, "bookLabourFlow") { r ->
                     when (val step = r.step) {
                         BookLabourStep.People -> peopleItems(r, actions)
@@ -278,9 +289,6 @@ private fun BandStat(value: Int, label: String, tint: Color, tag: String) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.peopleItems(r: BookLabourUi.Ready, actions: BookLabourActions) {
     when (r.list) {
-        BookLabourList.NO_ACCESS -> item {
-            StateCard(stringResource(R.string.book_labour_no_access_title), stringResource(R.string.book_labour_no_access_message), "bookLabourFlow.noAccess")
-        }
         BookLabourList.EMPTY -> item {
             StateCard(stringResource(R.string.book_labour_empty_title), stringResource(R.string.book_labour_empty_message), "bookLabourFlow.empty")
         }
@@ -497,16 +505,10 @@ private fun BookTo(r: BookLabourUi.Ready, selected: BookToColumn?, actions: Book
     PPCard(tag = "bookLabourFlow.bookTo") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.book_labour_book_to), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            val cells: @Composable (Modifier) -> Unit = { cell ->
-                BookToCell(BookToColumn.OTHER, selected, r.otherEnabled, cell) { if (selected != BookToColumn.OTHER) actions.onOther() }
-                BookToCell(BookToColumn.PROJECTS, selected, true, cell) { actions.onJobs(false) }
-                BookToCell(BookToColumn.SMALL_WORKS, selected, true, cell) { actions.onJobs(true) }
-            }
-            // Under large text the three tiles stack, so "Projects" and "Small works" stay whole on a small phone.
-            if (LocalDensity.current.fontScale > 1f) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { cells(Modifier.fillMaxWidth()) }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { cells(Modifier.weight(1f)) }
+            TilesOrStack(gap = 8.dp) {
+                BookToCell(BookToColumn.OTHER, selected, r.otherEnabled, Modifier) { if (selected != BookToColumn.OTHER) actions.onOther() }
+                BookToCell(BookToColumn.PROJECTS, selected, true, Modifier) { actions.onJobs(false) }
+                BookToCell(BookToColumn.SMALL_WORKS, selected, true, Modifier) { actions.onJobs(true) }
             }
         }
     }
@@ -535,6 +537,31 @@ private fun BookToCell(column: BookToColumn, selected: BookToColumn?, enabled: B
     ) {
         Icon(icon, null, tint = ink, modifier = Modifier.size(20.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * The tiles side by side in equal widths (iOS's three columns) when each tile's longest word fits its share; otherwise
+ * (large text on a small phone) stacked full width, so a word is never split. As [TextThenControls]. Look only, no rule.
+ */
+@Composable
+private fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
+    Layout(content) { tiles, constraints ->
+        val width = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val share = (width - gapPx * (tiles.size - 1)) / tiles.size
+        val sideBySide = share > 0 && tiles.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
+        if (sideBySide) {
+            val height = tiles.maxOf { it.minIntrinsicHeight(share) }
+            val placed = tiles.map { it.measure(Constraints.fixed(share, height)) }
+            layout(width, height) { placed.forEachIndexed { i, tile -> tile.placeRelative(i * (share + gapPx), 0) } }
+        } else {
+            val placed = tiles.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
+            layout(width, placed.sumOf { it.height } + gapPx * (placed.size - 1)) {
+                var y = 0
+                placed.forEach { tile -> tile.placeRelative(0, y); y += tile.height + gapPx }
+            }
+        }
     }
 }
 

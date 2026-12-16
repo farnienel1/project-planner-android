@@ -22,6 +22,7 @@ import us.projectplanner.android.data.BookLabourPlace
 import us.projectplanner.android.data.BookLabourSnapshot
 import us.projectplanner.android.data.BookLabourSource
 import us.projectplanner.android.data.BookLabourState
+import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
@@ -72,9 +73,6 @@ sealed interface BookLabourStep {
 
 /** What step 1 shows (iOS `pickPersonView`). */
 enum class BookLabourList {
-    /** The viewer's warning scope does not list unbooked labour (web `bookLabourListPhase` `noAccess`). */
-    NO_ACCESS,
-
     /** "Everyone is booked". */
     EMPTY,
     LIST,
@@ -140,6 +138,9 @@ sealed interface BookLabourUi {
 
     /** "You can't open scheduling" (iOS `JobSchedulingAccessCopy`). */
     data object NotAllowed : BookLabourUi
+
+    /** A job-scoped viewer: Book labour arrives in a later update for them (known issue #144, web proposal P214). */
+    data object NotBuilt : BookLabourUi
 
     data class Ready(
         /** "Wednesday 16 Dec" (`englishDayKeyText`). */
@@ -249,6 +250,7 @@ class BookLabourModel(
             BookLabourState.Loading -> return BookLabourUi.Loading
             BookLabourState.RulesUnavailable -> return BookLabourUi.RulesUnavailable
             BookLabourState.NotAllowed -> return BookLabourUi.NotAllowed
+            BookLabourState.NotBuilt -> return BookLabourUi.NotBuilt
             is BookLabourState.Ready -> state.snapshot
         }
         snapshot = snap
@@ -259,7 +261,6 @@ class BookLabourModel(
         val people = candidates.map { personUi(it, it.userId in selected) }
         val party = partyOf(snap, d)
         val list = when {
-            candidates.isEmpty() && !snap.scopeListsUnbooked -> BookLabourList.NO_ACCESS
             candidates.isEmpty() && snap.unlisted.isEmpty() -> BookLabourList.EMPTY
             else -> BookLabourList.LIST
         }
@@ -596,8 +597,12 @@ class BookLabourModel(
             return
         }
         if (outcome.clearsSelection) booked = true
-        // iOS: a party saved without a problem closes the screen.
-        if (outcome == BookingSaveOutcome.Confirmed && report.replaceWarning == null) return onClose(true)
+        // iOS `BookLabourFlowView` save: the screen closes unless a person's save gave an error, Pending sync included.
+        // "Nothing to save" keeps its message (iOS "That booking already exists.").
+        val refused = report.results.values.any { it is BookingRequestResult.NotSaved }
+        if (outcome.closesScreen && !refused && outcome !is BookingSaveOutcome.NothingToSave && report.replaceWarning == null) {
+            return onClose(true)
+        }
         post(BookLabourAlert.Outcome(report))
         report.replaceWarning?.let { post(BookLabourAlert.ReplaceWarning(it)) }
     }

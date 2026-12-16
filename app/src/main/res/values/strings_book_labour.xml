@@ -28,8 +28,6 @@
     <string name="book_labour_blocks_unavailable">Couldn\'t check who is already booked — try again.</string>
     <string name="book_labour_empty_title">Everyone is booked</string>
     <string name="book_labour_empty_message">No unbooked team members for this day.</string>
-    <string name="book_labour_no_access_title">You can\'t see unbooked labour for the whole company</string>
-    <string name="book_labour_no_access_message">Unbooked labour is listed for people who can see every booking. Ask an admin to book this day.</string>
     <!-- Known issue #144 / web proposal P214: the rulebook names these people but does not say who they are yet. -->
     <string name="book_labour_unlisted_title">Unbooked</string>
     <string name="book_labour_unlisted_note">Android can\'t book these people from here yet. Book them from a job\'s Scheduling page.</string>

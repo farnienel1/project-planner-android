@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -26,6 +27,7 @@ import us.projectplanner.android.data.BookLabourPlace
 import us.projectplanner.android.data.BookLabourSnapshot
 import us.projectplanner.android.data.BookLabourSource
 import us.projectplanner.android.data.BookLabourState
+import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
@@ -81,7 +83,7 @@ class BookLabourModelTest {
     private val job = obj("id" to "job-1", "jobNumber" to "C1", "siteName" to "One")
     private val office = BookLabourLocation("office", "Office", "office", null)
 
-    private fun snapshot(candidates: List<BookLabourCandidate> = listOf(ann, max), unlisted: List<String> = emptyList(), scopeLists: Boolean = true) = BookLabourSnapshot(
+    private fun snapshot(candidates: List<BookLabourCandidate> = listOf(ann, max), unlisted: List<String> = emptyList()) = BookLabourSnapshot(
         dayKey = DAY,
         dayLine = "Wednesday 16 Dec",
         now = 0L,
@@ -89,7 +91,6 @@ class BookLabourModelTest {
         settings = obj("payrollPolicy" to obj(), "payrollPolicyState" to obj()),
         candidates = candidates,
         unlisted = unlisted,
-        scopeListsUnbooked = scopeLists,
         locations = listOf(office),
         projects = listOf(job),
         smallWorks = emptyList(),
@@ -204,9 +205,7 @@ class BookLabourModelTest {
     }
 
     @Test
-    fun noScopeSaysSoAndNobodySaysEveryoneIsBooked() = runTest(UnconfinedTestDispatcher()) {
-        val none = Source(snapshot(candidates = emptyList(), scopeLists = false))
-        assertEquals(BookLabourList.NO_ACCESS, backgroundScope.harness(none, noClash()).model.ready().list)
+    fun nobodySaysEveryoneIsBooked() = runTest(UnconfinedTestDispatcher()) {
         val empty = Source(snapshot(candidates = emptyList()))
         assertEquals(BookLabourList.EMPTY, backgroundScope.harness(empty, noClash()).model.ready().list)
     }
@@ -221,6 +220,10 @@ class BookLabourModelTest {
         source.state.value = BookLabourState.RulesUnavailable
         advanceUntilIdle()
         assertEquals(BookLabourUi.RulesUnavailable, h.model.ui.value)
+        // A job-scoped viewer: Book labour is left off (known issue #144).
+        source.state.value = BookLabourState.NotBuilt
+        advanceUntilIdle()
+        assertEquals(BookLabourUi.NotBuilt, h.model.ui.value)
     }
 
     @Test
@@ -500,9 +503,38 @@ class BookLabourModelTest {
     }
 
     @Test
-    fun aProblemShowsTheOutcomeAndItsOkCloses() = runTest(UnconfinedTestDispatcher()) {
-        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.PendingSync(null)) })
+    fun pendingSyncClosesTheScreenAsIos() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.PendingSync(null), mapOf(BookLabourModel.requestId(max.userId, DAY) to BookingRequestResult.Pending(null))) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookMaxToTheOffice(h)
+        assertEquals(null, h.model.alert.value)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun aRefusedBookingShowsTheOutcomeAndItsOkCloses() = runTest(UnconfinedTestDispatcher()) {
+        val refused = BookingRequestResult.NotSaved("Max is on leave")
+        val outcome = BookingSaveOutcome.SavedWithProblem("Max is on leave")
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome, mapOf(BookLabourModel.requestId(max.userId, DAY) to refused)) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookMaxToTheOffice(h)
+        val alert = h.model.alert.value as BookLabourAlert.Outcome
+        assertEquals(outcome, alert.report.outcome)
+        assertEquals(emptyList<Boolean>(), h.closed)
+        h.model.alertDone(closes = alert.report.outcome.closesScreen)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun nothingToSaveKeepsItsMessage() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.NothingToSave(everyDayDropped = false)) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        bookMaxToTheOffice(h)
+        assertTrue(h.model.alert.value is BookLabourAlert.Outcome)
+        assertEquals(emptyList<Boolean>(), h.closed)
+    }
+
+    private suspend fun TestScope.bookMaxToTheOffice(h: Harness) {
         h.model.ready()
         h.model.tapPerson(max.userId)
         advanceUntilIdle()
@@ -512,11 +544,6 @@ class BookLabourModelTest {
         advanceUntilIdle()
         h.model.pickSlot("AM")
         advanceUntilIdle()
-        val alert = h.model.alert.value as BookLabourAlert.Outcome
-        assertEquals(BookingSaveOutcome.PendingSync(null), alert.report.outcome)
-        assertEquals(emptyList<Boolean>(), h.closed)
-        h.model.alertDone(closes = alert.report.outcome.closesScreen)
-        assertEquals(listOf(true), h.closed)
     }
 
     @Test

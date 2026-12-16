@@ -1,0 +1,167 @@
+package us.projectplanner.android.data
+
+import com.google.firebase.Timestamp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingSavePlan
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Book labour's data (slice S7) from made-up stored documents, through the readers and the rulebook as the app runs them:
+ * who `dailyOverviewDay`'s "Half-day unbooked" rows offer, how each is booked, and the save plan's requests.
+ *
+ * Tuesday 8 December 2026 in Auckland: four people have AM annual leave and nothing booked in the afternoon —
+ * - Ann, an operative with an Operatives catalogue row (same email): booked under the catalogue row;
+ * - Ollie, an operative with no catalogue row: booked under the account;
+ * - Mia, a manager: a manager schedule booking;
+ * - Pat, whose account is pending: never offered (`isBookablePerson`).
+ */
+@RunWith(AndroidJUnit4::class)
+class BookLabourDataTest {
+    private val engine get() = TestEngine.engine
+    private val zone = "Pacific/Auckland"
+    private val day = "2026-12-08"
+    private val tuesday = Timestamp(Instant.parse("2026-12-07T19:00:00Z").epochSecond, 0)
+    private fun doc(id: String, vararg pairs: Pair<String, Any?>) = StoredDocument(id, FirestoreJson.document(mapOf(*pairs)))
+    private fun user(id: String, first: String, role: String, vararg more: Pair<String, Any?>) = doc(
+        id, "organizationId" to "orgA", "email" to "${first.lowercase()}@example.test", "role" to role, "firstName" to first, "surname" to "Test", *more,
+    )
+    private fun amLeave(id: String, userId: String) = doc(
+        id, "userId" to userId, "status" to "Approved", "timeSlot" to "AM", "leaveType" to "annual", "startDate" to tuesday, "endDate" to tuesday,
+    )
+
+    private val stored = mapOf(
+        "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "NZ")),
+        "users" to listOf(
+            user("admin-uid", "Bo", "admin"),
+            user("ann-uid", "Ann", "operative"),
+            user("ollie-uid", "Ollie", "operative", "tradeTypePreset" to "Plumber"),
+            user("mia-uid", "Mia", "manager"),
+            user("pat-uid", "Pat", "operative", "status" to "pending"),
+        ),
+        "operatives" to listOf(doc("OP-ANN", "email" to "ann@example.test", "firstName" to "Ann", "surname" to "Test", "tradeTypePreset" to "Electrician")),
+        "managers" to emptyList(),
+        "subcontractors" to emptyList(),
+        "bookings" to emptyList(),
+        "managerSiteBookings" to emptyList(),
+        "subcontractorBookings" to emptyList(),
+        "projects" to listOf(doc("job-1", "jobNumber" to "C1", "siteName" to "One")),
+        "smallWorks" to emptyList(),
+        "holidayBookings" to listOf(amLeave("h-ann", "ann-uid"), amLeave("h-ollie", "ollie-uid"), amLeave("h-mia", "mia-uid"), amLeave("h-pat", "pat-uid")),
+    )
+
+    private class Listener(private val stored: Map<String, List<StoredDocument>>) : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
+        override fun listenDocument(path: String) = flowOf(PlannedRows(stored[path].orEmpty(), false, 0))
+    }
+
+    /** Nothing is stored on the day, so the plan's context reads no existing booking and never asks the saver. */
+    private object NoSaver : BookingSaving {
+        override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? = error("not asked")
+        override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? =
+            error("not asked")
+        override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport = error("not asked")
+    }
+
+    private suspend fun adminSession(): Session {
+        val raw = stored.getValue("users").first().data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive("admin-uid"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        return Session("admin-uid", "bo@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
+    }
+
+    private suspend fun ready(session: Session): Pair<BookLabourData, BookLabourSnapshot> {
+        val listener = Listener(stored)
+        val scope = CoroutineScope(Dispatchers.Default)
+        val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
+        val sources = ScheduleSources(engine, org, listener, session, scope, now)
+        val overview = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(emptyList())), scope, nowMs = now)
+        val data = BookLabourData(engine, sources, overview, day)
+        // Real time: the engine answers from another process.
+        val state = withContext(Dispatchers.Default) { data.state().first { it != BookLabourState.Loading } }
+        assertTrue("got $state", state is BookLabourState.Ready)
+        return data to (state as BookLabourState.Ready).snapshot
+    }
+
+    @Test fun theHalfDayRowsAreOfferedAndBookedAsTheRulebookSays() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val (data, snap) = ready(session)
+        val byId = snap.candidates.associateBy { it.userId }
+        // Pat's account is pending: never offered.
+        assertEquals(setOf("ann-uid", "ollie-uid", "mia-uid"), byId.keys)
+
+        val ann = byId.getValue("ann-uid")
+        assertTrue(ann.labour)
+        assertEquals("OP-ANN", ann.labourPersonId)
+        // No trade on the account: the catalogue row's (`staffTradeLabel`).
+        assertEquals("Electrician", ann.trade)
+        assertNotNull(ann.leaveCover)
+
+        val ollie = byId.getValue("ollie-uid")
+        assertTrue(ollie.labour)
+        assertEquals("ollie-uid", ollie.labourPersonId)
+        assertEquals("Plumber", ollie.trade)
+
+        val mia = byId.getValue("mia-uid")
+        assertTrue(!mia.labour)
+        assertNull(mia.labourPersonId)
+        // No trade anywhere: nothing shown (iOS `tradeDisplayString`).
+        assertNull(mia.trade)
+
+        val job = snap.jobs.first { it.text("id") == "job-1" }
+        val place = BookLabourPlace("project", "C1 One", job, "projects")
+        val people = listOf(ann, ollie, mia)
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, people, place, ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)
+        }
+        assertNotNull("no input", input)
+        val requests = input!!.requests.associateBy { it.requestId }
+        assertEquals(setOf("ann-uid|$day", "ollie-uid|$day", "mia-uid|$day"), requests.keys)
+        requests.getValue("ann-uid|$day").let {
+            assertEquals(BookingCollection.LABOUR, it.collection)
+            assertEquals("OP-ANN", it.personId)
+            assertEquals("job-1", it.locationId)
+            assertNull(it.locationType)
+        }
+        requests.getValue("ollie-uid|$day").let {
+            assertEquals(BookingCollection.LABOUR, it.collection)
+            assertEquals("ollie-uid", it.personId)
+        }
+        requests.getValue("mia-uid|$day").let {
+            assertEquals(BookingCollection.MANAGER_SCHEDULE, it.collection)
+            assertEquals("mia-uid", it.personId)
+            assertEquals("project", it.locationType)
+            assertEquals("job-1", it.locationId)
+            assertEquals("projects", it.jobCollection)
+        }
+        assertTrue(input.requests.all { it.dayKey == day && it.timeSlot == "FULL DAY" })
+    }
+}
