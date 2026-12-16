@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.offline
 
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
-import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,16 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.theme.PPSystem
-import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 
 /** iOS's banner tints (system `.blue`, `.red`, light or dark with the app): blue while sending, red when changes stopped trying. */
 private val SyncBlue: Color get() = PPSystem.Blue
@@ -109,15 +105,8 @@ private fun BannerLine(row: BannerRow, onClick: () -> Unit, modifier: Modifier, 
  */
 @Composable
 private fun StatusBarOverBanner(bannerShows: Boolean) {
-    val view = LocalView.current
     // In dark mode the banner row is dark too, so the text stays white (Settings → Appearance).
-    val dark = PPAppearance.isDark
-    DisposableEffect(view, bannerShows, dark) {
-        val window = (view.context as? Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        if (bannerShows) controller?.isAppearanceLightStatusBars = !dark
-        onDispose { if (bannerShows) controller?.isAppearanceLightStatusBars = false }
-    }
+    DarkStatusBarIconsWhile(bannerShows)
 }
 
 private class BannerRow(val icon: ImageVector, val tint: Color, val text: String, val tag: String)

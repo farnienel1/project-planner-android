@@ -25,19 +25,22 @@ import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
  * The booking and leave request notices with a stand-in engine. The canned answers copy web lib/canonical
- * (bookingLeaveNotices.ts, notificationRecipients.ts, recordsDocuments.ts `notificationCreateFields`, writeRules.ts) for
- * the cases used here; the real rulebook answers the same calls on the emulator (core/rulebook NoticeRulesTest).
+ * (bookingLeaveNotices.ts `bookingCreatedNotices`, notificationRecipients.ts, createWrites.ts
+ * `notificationCreateDocument`) for the cases used here; the real rulebook answers the same calls on the emulator
+ * (core/rulebook NoticeRulesTest, with the contract's ruleCalls).
  */
 class BookingLeaveNoticesTest {
     private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    /** Who the roster says each booked id is (bookingCreatedRecipients' account resolution), the booker left out. */
+    /** Who the roster says each booked id is (`bookingCreatedNotices`' account resolution), the booker left out. */
     private val accounts = mutableMapOf("op-ann" to "uid-ann", "uid-ann" to "uid-ann", "op-bob" to "uid-bob", "uid-boss" to "uid-boss")
     /** The leave saves approved (`canSelfBookAnnualLeave`): nobody is told. */
     private var selfBooks = false
     private var recipientsAnswer = true
     /** The requester each `holidayRequestRecipients` call was given. */
     private val requesters = mutableListOf<JsonObject>()
+    /** The `stored` each `notificationCreateDocument` call was given. */
+    private val storedArgs = mutableListOf<String>()
 
     private val noticeRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "bookingBookedByText" to { a ->
@@ -45,21 +48,33 @@ class BookingLeaveNoticesTest {
             val name = listOfNotNull(text(b["firstName"]), text(b["surname"])).joinToString(" ")
             JsonPrimitive(name.ifBlank { text(b["email"]) ?: "Unknown User" })
         },
-        "bookingCreatedRecipients" to { a ->
-            val booker = text(a[1].jsonObject["id"])
-            JsonArray(a[0].jsonArray.mapNotNull { accounts[it.jsonPrimitive.content] }.filter { it != booker }.distinct().map(::JsonPrimitive))
-        },
-        "bookingCreatedNotice" to { a ->
+        // As the rulebook (P191): no roster, nobody; each booked id to its account, never the booker; one row per
+        // account listing all its days once, in order; the row id from the account.
+        "bookingCreatedNotices" to { a ->
             val i = a[0].jsonObject
-            val days = i["dayKeys"]!!.jsonArray.map { it.jsonPrimitive.content }.distinct().sorted()
-            JsonObject(mapOf(
-                "id" to JsonPrimitive("N-${text(i["recipientUserId"])}-${text(i["bookedPersonId"])}".uppercase()),
-                "title" to JsonPrimitive("You've Been Booked"),
-                "message" to JsonPrimitive("${text(i["bookedBy"])} booked you for C123 Station Rd on ${days.joinToString(", ")}."),
-                "dayKey" to (days.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
-                "relatedId" to ((i["job"] as? JsonObject)?.get("id") ?: JsonNull),
-            ))
+            if (i["roster"]!!.jsonArray.isEmpty()) JsonArray(emptyList())
+            else {
+                val booker = text(i["booker"]!!.jsonObject["id"])
+                val days = LinkedHashMap<String, MutableList<String>>()
+                for (b in i["booked"]!!.jsonArray) {
+                    val account = accounts[text(b.jsonObject["personId"])] ?: continue
+                    if (account == booker) continue
+                    days.getOrPut(account) { mutableListOf() } += b.jsonObject["dayKeys"]!!.jsonArray.map { it.jsonPrimitive.content }
+                }
+                JsonArray(days.map { (account, list) ->
+                    val sorted = list.distinct().sorted()
+                    JsonObject(mapOf(
+                        "id" to JsonPrimitive("N-$account".uppercase()),
+                        "title" to JsonPrimitive("You've Been Booked"),
+                        "message" to JsonPrimitive("${text(i["bookedBy"])} booked you for C123 Station Rd on ${sorted.joinToString(", ")}."),
+                        "dayKey" to (sorted.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
+                        "relatedId" to ((i["job"] as? JsonObject)?.get("id") ?: JsonNull),
+                        "recipientUserId" to JsonPrimitive(account),
+                    ))
+                })
+            }
         },
+        "BOOKING_CREATED_NOTICE_TYPE" to { _ -> JsonPrimitive("booking_created") },
         // As the rulebook for the cases here: the person's own id and the ids listed on their roster row.
         "personIdSet" to { a ->
             val id = text(a[0].jsonObject["id"])!!
@@ -84,24 +99,32 @@ class BookingLeaveNoticesTest {
                 "relatedId" to i["holidayId"]!!,
             ))
         },
-        "notificationCreateFields" to { a ->
-            if (a[1] !is JsonNull) JsonNull
+        // As the rulebook (P190): `exists` refused; otherwise the row whole, `createdAt` the server time, no metadata.
+        "notificationCreateDocument" to { a ->
+            val i = a[0].jsonObject
+            val stored = a[1].jsonPrimitive.content
+            storedArgs += stored
+            if (stored == "exists") JsonObject(mapOf("ok" to JsonPrimitive(false), "errors" to JsonArray(listOf(JsonPrimitive("already_stored")))))
             else {
-                val i = a[0].jsonObject
                 val set = LinkedHashMap<String, JsonElement>()
                 for (k in listOf("organizationId", "type", "title", "message", "userId")) set[k] = i[k]!!
                 set["relatedId"] = i["relatedId"] ?: JsonNull
                 set["requiresPermission"] = JsonNull
                 set["deepLinkUserId"] = JsonNull
                 set["isRead"] = JsonPrimitive(false)
-                set["createdAt"] = i["serverTimestamp"]!!
                 i["actorUserId"]?.let { set["actorUserId"] = it }
                 i["dayKey"]?.let { set["dayKey"] = it }
                 i["catalogue"]?.let { set["catalogue"] = it }
-                JsonObject(mapOf("set" to JsonObject(set)))
+                JsonObject(mapOf(
+                    "ok" to JsonPrimitive(true),
+                    "documentId" to i["id"]!!,
+                    "set" to JsonObject(set),
+                    "timestampFields" to JsonArray(emptyList()),
+                    "serverTimeFields" to JsonArray(listOf(JsonPrimitive("createdAt"))),
+                    "withWriteMetadata" to JsonPrimitive(false),
+                ))
             }
         },
-        "builderWritesMetadata" to { a -> JsonPrimitive(a[0].jsonPrimitive.content != "notificationCreateFields") },
         "HOLIDAY_REQUEST_SUBMITTED_TYPE" to { _ -> JsonPrimitive("holiday_request_submitted") },
     )
 
@@ -128,18 +151,18 @@ class BookingLeaveNoticesTest {
     private fun TestScope.notices(e: CannedEngine = engine) = BookingLeaveNotices(
         e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), reader,
         NoticeRosterSource { org -> rosters[org] }, queue, backgroundScope, { signedIn },
-    ) { 1_797_206_400_000L }
+    )
 
     private val boss = JsonObject(mapOf(
         "id" to JsonPrimitive("uid-boss"), "firstName" to JsonPrimitive("Sam"), "surname" to JsonPrimitive("Lee"),
         "email" to JsonPrimitive("sam@example.test"),
     ))
 
-    private fun save(vararg people: BookedPerson, booker: JsonObject = boss) = BookingNoticeSave(
+    private fun save(vararg people: BookedPerson, booker: JsonObject = boss, roster: List<JsonObject> = listOf(person("uid-ann"), person("uid-bob"), person("uid-boss"))) = BookingNoticeSave(
         organizationId = "o1",
         actorUid = "uid-boss",
         booker = booker,
-        roster = emptyList(),
+        roster = roster,
         catalogue = null,
         job = JsonObject(mapOf("id" to JsonPrimitive("job-1"), "jobNumber" to JsonPrimitive("C123"), "siteName" to JsonPrimitive("Station Rd"))),
         jobCatalogue = "projects",
@@ -166,7 +189,7 @@ class BookingLeaveNoticesTest {
             BookedPerson("op-bob", listOf("2026-12-14")),
         ))
         assertEquals(NoticeReport(written = 2), report)
-        assertEquals(listOf("organizations/o1/notifications/N-UID-ANN-OP-ANN", "organizations/o1/notifications/N-UID-BOB-OP-BOB"), sink.sets.map { it.first })
+        assertEquals(listOf("organizations/o1/notifications/N-UID-ANN", "organizations/o1/notifications/N-UID-BOB"), sink.sets.map { it.first })
         val (_, fields, merge) = sink.sets.first()
         assertFalse("a create is a plain set", merge)
         assertEquals("booking_created", fields["type"])
@@ -179,24 +202,27 @@ class BookingLeaveNoticesTest {
         assertEquals("2026-12-14", fields["dayKey"])
         assertEquals("projects", fields["catalogue"])
         assertEquals(false, fields["isRead"])
-        // `createdAt` is the server time; inbox rows carry no write metadata (builderWritesMetadata false).
+        // `createdAt` is the server time; inbox rows carry no write metadata, and no `id` field.
         assertEquals("SERVER_TIME", fields["createdAt"])
         assertFalse(fields.containsKey("updatedBy"))
         assertFalse(fields.containsKey("updatedAt"))
+        assertFalse(fields.containsKey("id"))
+        assertEquals(listOf("missing", "missing"), storedArgs)
     }
 
-    @Test fun eachBookedIdGetsItsOwnRowAsOnTheIphone() = runTest {
-        // Two booked ids that are one account: one row each (iOS `notifyBookedUsers`); no Kotlin grouping.
+    @Test fun twoIdsOfOnePersonGetOneRowWithAllTheirDays() = runTest {
+        // P191: the rulebook joins the ids of one account; Kotlin writes the rows it gives.
         notices().bookingCreated(save(
             BookedPerson("op-ann", listOf("2026-12-14")),
             BookedPerson("uid-ann", listOf("2026-12-16")),
         ))
-        assertEquals(
-            listOf("organizations/o1/notifications/N-UID-ANN-OP-ANN", "organizations/o1/notifications/N-UID-ANN-UID-ANN"),
-            sink.sets.map { it.first },
-        )
-        assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-14.", sink.sets[0].second["message"])
-        assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-16.", sink.sets[1].second["message"])
+        assertEquals(listOf("organizations/o1/notifications/N-UID-ANN"), sink.sets.map { it.first })
+        assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-14, 2026-12-16.", sink.sets.single().second["message"])
+    }
+
+    @Test fun withoutTheOrganisationsPeopleNobodyIsTold() = runTest {
+        assertEquals(NoticeReport(), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")), roster = emptyList())))
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun bookingYourselfTellsNobody() = runTest {
@@ -212,21 +238,23 @@ class BookingLeaveNoticesTest {
     }
 
     @Test fun aRowAlreadyStoredIsLeftAloneByTheRulebook() = runTest {
-        stored["organizations/o1/notifications/N-UID-ANN-OP-ANN"] = DocumentRead.Found(mapOf("isRead" to true), fromCache = false)
+        stored["organizations/o1/notifications/N-UID-ANN"] = DocumentRead.Found(mapOf("isRead" to true), fromCache = false)
         val report = notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"))))
         assertEquals(NoticeReport(alreadyStored = 1), report)
         assertTrue(sink.written.isEmpty())
-        assertTrue("the rulebook was asked with the stored row", "notificationCreateFields" in engine.calls)
+        assertEquals("the rulebook was told the row is stored", listOf("exists"), storedArgs)
     }
 
-    @Test fun aFailedReadCountsAsNotStoredAsOnTheIphone() = runTest {
-        stored["organizations/o1/notifications/N-UID-ANN-OP-ANN"] = DocumentRead.Failed(IllegalStateException("offline"))
+    @Test fun aRowThatCannotBeReadIsStillWritten() = runTest {
+        // P190, owner decision 16 Dec: `unreadable` is written.
+        stored["organizations/o1/notifications/N-UID-ANN"] = DocumentRead.Failed(IllegalStateException("offline"))
         assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
         assertEquals(1, sink.sets.size)
+        assertEquals(listOf("unreadable"), storedArgs)
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
-        for (missing in listOf("bookingBookedByText", "bookingCreatedRecipients", "bookingCreatedNotice", "notificationCreateFields", "builderWritesMetadata")) {
+        for (missing in listOf("bookingBookedByText", "BOOKING_CREATED_NOTICE_TYPE", "bookingCreatedNotices", "notificationCreateDocument")) {
             val e = CannedEngine(cannedWriteRules + (noticeRules - missing))
             val report = notices(e).bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"))))
             assertTrue(missing, report.rulesUnavailable)

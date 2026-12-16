@@ -444,9 +444,13 @@ class AnnualLeaveViewModel @Inject constructor(
 
     /** What marks a leave row "Pending sync": the queue and Firestore's held writes, the rulebook's word, the organisation. */
     internal data class PendingMarks(val sync: BookingPendingSync, val label: String?, val organizationId: String?) {
-        /** [label] when the record is queued ([queued], or in the queue by id) or Firestore still holds its write. */
+        /**
+         * [label] when the record is queued ([queued], or in the queue by id) or Firestore still holds its write. The
+         * queue is checked by id even before the organisation is known (iOS `PendingSyncIndicator(entityId:)`); only
+         * Firestore's held writes need the organisation's path.
+         */
         fun labelFor(id: String, queued: Boolean): String? {
-            val held = organizationId?.let { sync.isPending(it, HOLIDAY_BOOKINGS, id) } == true
+            val held = sync.queued(id) || organizationId?.let { sync.isPending(it, HOLIDAY_BOOKINGS, id) } == true
             return label?.takeIf { queued || held }
         }
     }
@@ -490,7 +494,7 @@ class AnnualLeaveViewModel @Inject constructor(
         /** The rulebook's summary as shown ([BookPreviewUi.Shown]). Display only. */
         internal fun previewUi(preview: LeaveSelectionPreview): BookPreviewUi = BookPreviewUi.Shown(
             total = preview.total,
-            oneDay = kotlin.math.abs(preview.totalDays - 1) < 0.001,
+            oneDay = preview.oneDay,
             remainingAfter = preview.remainingAfter,
             over = preview.over,
             warning = preview.warning,

@@ -76,6 +76,16 @@ class BookTimeOffPresentTest {
         assertNull(AnnualLeaveViewModel.PendingMarks(sync, "Pending sync", "o2").labelFor("H-HELD", queued = false))
     }
 
+    /** iOS `PendingSyncIndicator(entityId:)` reads the queue by id alone: no organisation is needed for it. */
+    @Test fun aQueuedRowIsPendingBeforeTheOrganisationIsKnown() {
+        val sync = BookingPendingSync.of(listOf(entry("H-QUEUED")), listOf("organizations/o1/holidayBookings/H-HELD"))
+        val marks = AnnualLeaveViewModel.PendingMarks(sync, "Pending sync", null)
+        assertEquals("Pending sync", marks.labelFor("h-queued", queued = false))
+        // Firestore's held write still needs the organisation's path.
+        assertNull(marks.labelFor("H-HELD", queued = false))
+        assertNull(marks.labelFor("H-SAVED", queued = false))
+    }
+
     @Test fun withoutTheRulebooksWordNoBadgeIsShown() {
         val sync = BookingPendingSync.of(listOf(entry("H1")), emptyList())
         assertNull(AnnualLeaveViewModel.PendingMarks(sync, null, "o1").labelFor("H1", queued = true))

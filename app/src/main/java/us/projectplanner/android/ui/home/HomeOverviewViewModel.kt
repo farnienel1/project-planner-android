@@ -7,41 +7,132 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewData
+import us.projectplanner.android.data.HomeStoredChoice
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.homeOverviewChosenMetrics
+import us.projectplanner.android.rulebook.homeOverviewMetricsStorageKey
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.SaveFeedback
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
 /**
- * Home's date line, "N active projects", Up next and the Site map / Maintenance cards ([HomeOverviewData]), on the
- * session's shared listeners. iOS: `HomeView` (`homeGreetingHeader`, `todayOverviewCard`, `upNextSection`,
- * `siteMapHomeCard`, `maintenanceTeaserCompact`).
+ * Home's date line, "N active projects", the figures, Heads up / On track and the chips, Up next and the Site map /
+ * Maintenance cards ([HomeOverviewData]), on the session's shared listeners. iOS: `HomeView` (`homeGreetingHeader`,
+ * `todayOverviewCard`, `homeSecondaryStatusRow`, `upNextSection`, `siteMapHomeCard`, `maintenanceTeaserCompact`) and
+ * `AdminHomeOverviewCustomizeSheet` (the ⚙ sheet's draft, kept on this phone only, [HomeMetricsStore]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HomeOverviewViewModel @Inject constructor() : ViewModel() {
+class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMetricsStore) : ViewModel() {
     private val data = MutableStateFlow<HomeOverviewData?>(null)
+    private var engine: RulebookEngine? = null
+
+    /** The rulebook's key for this person's figures (`homeOverviewMetricsStorageKey`); null until it answers. */
+    private val storageKey = MutableStateFlow<String?>(null)
+    private var uid: String? = null
+
+    /** What this phone stored under the rulebook's key; an admin's figures wait until it is loaded. */
+    private val stored = MutableStateFlow<HomeStoredChoice>(HomeStoredChoice.Loading)
 
     val state: StateFlow<HomeOverviewState> = data
         .flatMapLatest { it?.state ?: flowOf(HomeOverviewState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeOverviewState.Loading)
+
+    /** The figures, the status pill, the Warnings chip and the ⚙ sheet's metrics. */
+    val figures: StateFlow<HomeFiguresState> = data
+        .flatMapLatest { it?.figures ?: flowOf(HomeFiguresState.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeFiguresState.Loading)
 
     /** `homeHeaderDayLabel`: "Wednesday 9 Dec" on the organisation's day. Null until (or without) an answer. */
     val dayLabel: StateFlow<String?> = data
         .flatMapLatest { it?.dayLabel ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    private val _draft = MutableStateFlow<List<String>?>(null)
+
+    /** The ⚙ sheet's draft (iOS `draftAdminOverviewMetricIds`); null while the sheet is closed. */
+    val draft: StateFlow<List<String>?> = _draft.asStateFlow()
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        data.value = HomeOverviewData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        engine = shared.engine
+        uid = session.uid
+        data.value = HomeOverviewData(
+            shared.engine, shared.organization(session), shared.listener, session, viewModelScope,
+            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
+            chosenMetrics = stored,
+            need = { days -> shared.need("home.warnings", days) },
+        )
+        loadStored()
+    }
+
+    /**
+     * Reads this person's stored figures under the rulebook's key. Without a key an admin's figures say "Couldn't load
+     * the rules — try again" (never the defaults as a guess); "Try again" asks again.
+     */
+    private fun loadStored() {
+        val engine = engine ?: return
+        val uid = uid ?: return
+        if (stored.value is HomeStoredChoice.Loaded) return
+        viewModelScope.launch {
+            val key = engine.homeOverviewMetricsStorageKey(uid)
+            if (key == null) {
+                stored.value = HomeStoredChoice.Unavailable
+                return@launch
+            }
+            storageKey.value = key
+            stored.value = HomeStoredChoice.Loaded(metricsStore.get(key))
+        }
     }
 
     /** "Try again" under "Couldn't load the rules": the rulebook is asked again. */
     fun retry() {
         data.value?.retry()
+        loadStored()
+    }
+
+    /** ⚙: the sheet opens on the figures shown now (iOS copies the saved ids into the draft). */
+    fun openCustomise(chosen: List<String>) {
+        _draft.value = chosen
+    }
+
+    fun closeCustomise() {
+        _draft.value = null
+    }
+
+    /** ⊕ on a metric: the rulebook keeps the list (`homeOverviewChosenMetrics`: once each, at most its maximum). */
+    fun addMetric(id: String) {
+        val engine = engine ?: return
+        val current = _draft.value ?: return
+        viewModelScope.launch {
+            val next = engine.homeOverviewChosenMetrics(current + id) ?: return@launch
+            _draft.update { draft -> if (draft == current) next else draft }
+        }
+    }
+
+    /** − on a chosen metric. */
+    fun removeMetric(id: String) {
+        _draft.update { draft -> draft?.filterNot { it == id } }
+    }
+
+    /** Save: kept on this phone only (iOS `UserDefaults`), so nothing can fail; the figures follow at once. */
+    fun saveCustomise() {
+        val ids = _draft.value ?: return
+        val key = storageKey.value ?: return
+        metricsStore.set(key, ids)
+        stored.value = HomeStoredChoice.Loaded(ids)
+        _draft.value = null
+        Feedback.saved(SaveFeedback.SavedHaptic)
     }
 }

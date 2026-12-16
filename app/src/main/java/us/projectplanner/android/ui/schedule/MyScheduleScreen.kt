@@ -179,7 +179,7 @@ internal fun MyScheduleContent(
                 item {
                     PPCard(tag = "schedule.locked") {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
+                            IconTile(Icons.Rounded.Lock, PPFamily.System)
                             Spacer(Modifier.width(12.dp))
                             Text(stringResource(R.string.schedule_locked), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                         }
@@ -345,7 +345,7 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
 private fun LeaveRow(day: ScheduleDayUi) {
     PPCard(tag = "schedule.leave.${day.dayKey}") {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(Icons.Rounded.WbSunny, Color.White, PPFamily.Trade.bottom)
+            IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
             Spacer(Modifier.width(12.dp))
             Text(
                 stringResource(if (day.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave),
@@ -386,7 +386,7 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
         if (day.leaveSlot != null) item(key = "leave-${day.dayKey}") {
             PPCard(tag = "schedule.leave.${day.dayKey}") {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(Icons.Rounded.WbSunny, Color.White, PPFamily.Trade.bottom)
+                    IconTile(Icons.Rounded.WbSunny, PPFamily.Trade)
                     Spacer(Modifier.width(12.dp))
                     Text(
                         stringResource(if (day.leavePending) R.string.schedule_pending_leave_label else R.string.schedule_leave_label, day.leaveSlot),
@@ -431,7 +431,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
     val canDelete = actions != null && b.canDelete
     PPCard(tag = "schedule.booking.${b.id}") {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, Color.White, family.bottom)
+            IconTile(icon, family)
             Spacer(Modifier.width(12.dp))
             Column(
                 Modifier.weight(1f)

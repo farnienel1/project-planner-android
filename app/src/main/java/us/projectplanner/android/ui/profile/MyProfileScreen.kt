@@ -275,6 +275,8 @@ class MyProfileViewModel @Inject constructor(
         OwnSave.RulesUnavailable -> ProfileNote.RulesUnavailable
         is OwnSave.OnlineOnly -> ProfileNote.Failed(result.message)
         is OwnSave.Failed -> ProfileNote.Failed(result.message)
+        // Only a My list save answers this; for this page it is "not saved".
+        OwnSave.NotSent -> ProfileNote.Refused(NOT_SENT)
         is OwnSave.Invalid -> if (result.code == TOO_LONG) {
             engine.sensitiveValueMax()?.let { ProfileNote.TooLong(it) } ?: ProfileNote.RulesUnavailable
         } else ProfileNote.Refused(result.code)
@@ -283,6 +285,9 @@ class MyProfileViewModel @Inject constructor(
     private companion object {
         /** `sensitiveProfileWriteFields`'s reason code for a value over `SENSITIVE_VALUE_MAX`. */
         const val TOO_LONG = "too_long"
+
+        /** [OwnSave.NotSent]'s stand-in reason code, kept for tests, never shown. */
+        const val NOT_SENT = "not_sent"
     }
 }
 
@@ -379,6 +384,7 @@ private fun ProfilePage(
     figures: MyProfileFiguresState,
 ) {
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.account_my_profile),
         tag = "settingsProfileDetail",
         onBack = onBack,

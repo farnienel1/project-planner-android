@@ -361,6 +361,7 @@ internal fun InsuranceAccreditationsContent(
 ) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
+        systemBar = true,
         title = ready?.title ?: stringResource(R.string.compliance_title),
         tag = "orgCompliance",
         onBack = onBack,

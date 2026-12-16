@@ -173,7 +173,9 @@ class OrganizationData(
 
     // A reader that turns a non-empty snapshot into no record keeps the list held (iOS OperativeStore.swift:322-328 and
     // :344-350, SubcontractorStore.swift:55).
-    val operatives: Flow<Live> = read(all("operatives"), refuseUnread = true) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
+    // The stored documents are kept too: a booking save files a new booking under the login account through them
+    // (`bookingPersonIdForWrite`'s context, iOS `BookingPersonIdContext`; Schedule booking, S5).
+    val operatives: Flow<Live> = read(all("operatives"), keepStored = true, refuseUnread = true) { engine.parseOperatives(it, zone) }.shareIn(scope, sharing, 1)
     val managers: Flow<Live> = read(all("managers"), refuseUnread = true) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
     /** Kept as stored too: a firm's Insurance and RAMS documents are read from it (`parseSubcontractorDocuments`, wave 6 slice 4a). */
     val subcontractors: Flow<Live> = read(all("subcontractors"), keepStored = true, refuseUnread = true) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)

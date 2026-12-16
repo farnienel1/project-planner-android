@@ -132,10 +132,16 @@ class OutboxStore(
      * the later value of a field wins, as iOS merges a queued partial update; a later whole document
      * ([PartialUpdatePayload.replacesDocument]) replaces the queued one.
      */
-    suspend fun enqueue(entry: OutboxEntry): EnqueueResult {
-        val availability = engine.offlineAvailability(entry.actionId) ?: return EnqueueResult.RulesUnavailable
-        if (availability != OfflineAvailability.ALLOWED_OFFLINE) return EnqueueResult.OnlineOnly
-        lock.withLock {
+    suspend fun enqueue(entry: OutboxEntry): EnqueueResult = enqueueWithId(entry).first
+
+    /**
+     * [enqueue], with the id the change now waits under: [entry]'s own, or that of the queued change it joined. The id
+     * is null when nothing was queued. Plumbing: lets a caller follow the change until it leaves the queue ([wasSent]).
+     */
+    suspend fun enqueueWithId(entry: OutboxEntry): Pair<EnqueueResult, String?> {
+        val availability = engine.offlineAvailability(entry.actionId) ?: return EnqueueResult.RulesUnavailable to null
+        if (availability != OfflineAvailability.ALLOWED_OFFLINE) return EnqueueResult.OnlineOnly to null
+        val id = lock.withLock {
             loadLocked()
             val list = state.value
             val joinIndex = list.indexOfFirst { it.id !in claimed && joins(it, entry) }
@@ -144,8 +150,9 @@ class OutboxStore(
             } else list + entry
             save(next)
             changeCount.value++
+            if (joinIndex >= 0) list[joinIndex].id else entry.id
         }
-        return EnqueueResult.Queued
+        return EnqueueResult.Queued to id
     }
 
     /** Takes [id] out of the queue because it was sent (the replayer's `Sent`). */
