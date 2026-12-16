@@ -57,6 +57,11 @@ import us.projectplanner.android.rulebook.parsePayeClaimReports
 import us.projectplanner.android.rulebook.parsePayeClaimReviews
 import us.projectplanner.android.rulebook.parsePayeClaims
 import us.projectplanner.android.rulebook.parseTimesheetEntries
+import us.projectplanner.android.rulebook.personIdSet
+import us.projectplanner.android.rulebook.lineManagerIds
+import us.projectplanner.android.rulebook.timesheetWriterIsReviewer
+import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
+import us.projectplanner.android.rulebook.priceWorkJobNumberText
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
 import us.projectplanner.android.rulebook.parseTimesheetStatusFields
 import us.projectplanner.android.rulebook.payeClaimListRows
@@ -159,8 +164,37 @@ data class MyTimesheets(
     val past: List<SheetRow>,
 )
 
-/** A price work or expense entry on a sheet (`parseTimesheetEntries`). */
-data class SheetEntry(val id: String, val title: String, val details: String, val dayKey: String?, val amount: String?, val decision: String)
+/**
+ * A price work or expense entry on a sheet (`parseTimesheetEntries`). [decision] is the rulebook's
+ * (`timesheetEntryDecision`: the stored review, else the inline one when it pays less). [decidedAmount] is what it pays
+ * under that decision (`timesheetEntryEffectiveAmount`), formatted; null when pay is hidden.
+ */
+data class SheetEntry(
+    val id: String,
+    val title: String,
+    val details: String,
+    val dayKey: String?,
+    val amount: String?,
+    val decision: String,
+    /** `priceWork` or `expense` ([TimesheetEntryKinds]). */
+    val kind: String = "",
+    /** Price work: `priceWorkJobNumberText` ("—" for an older entry without one); an expense: its job number as stored. */
+    val jobNumber: String = "",
+    /** Price work: who agreed it (`agreedManagerName`, "Manager" when blank, as the reader gives it). */
+    val agreedManagerName: String = "",
+    /** `claimEvidenceCountText(count)`: "2 pieces of evidence", '' for none. */
+    val evidenceCount: String = "",
+    val decidedAmount: String? = null,
+)
+
+/**
+ * The reviewer's part of Review Timesheet (parity A67): present only when the viewer reviews this sheet
+ * (`timesheetWriterIsReviewer`). [canDecide] is [timesheetEntriesDecidable]: ✓ / ✕ on its price work and expenses now.
+ */
+data class SheetReview(
+    val who: SheetReviewer,
+    val canDecide: Boolean,
+)
 
 /** One timesheet, read only (iOS own sheet and Review Timesheet, without the actions). */
 data class SheetDetail(
@@ -186,6 +220,11 @@ data class SheetDetail(
     val extrasTotal: String?,
     val total: String?,
     val managerNote: String?,
+    /** Null unless the viewer reviews this sheet (Review Timesheet). */
+    val review: SheetReview? = null,
+    /** The stored signature images (`parseTimesheetStatusFields`: base64 PNG), '' when none. */
+    val operativeSignatureBase64: String = "",
+    val managerSignatureBase64: String = "",
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -649,15 +688,39 @@ class PayData(
         val selfSigned = engine.timesheetSelfSignedAll(listOf(person))?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
         val revision = engine.parseTimesheetRevisionDocId(documentId)?.get("revision")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         val revisionLabel = engine.timesheetRevisionLabel(revision) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val who = SheetReviewer(reviewer, selfSigned)
         listener.listenDocument("organizations/$orgId/settings/$documentId")
             .distinctUntilChanged()
-            .settled({ listOf(it) }) { rows, offline -> buildSheet(rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, !selfSigned, offline) }
+            .settled({ listOf(it) }) { rows, offline -> buildSheet(rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline) }
     }.distinctUntilChanged()
+
+    /**
+     * `timesheetWriterIsReviewer` for the viewer and [person], with the inputs iOS `TimesheetApprovalPolicy.writerIsReviewer`
+     * passes (`InvoicingView.swift` :779): every id the viewer goes by (`personIdSet` over the roster), their former ids,
+     * whether they are an admin (`taskViewerRole(...).isAdmin`, the level the rules read) and the subject's line
+     * managers (`lineManagerIds`, as web `lineManagerUserIds`). Null: no rulebook answer.
+     */
+    private suspend fun reviewerOf(b: Base, person: JsonObject, personId: String): Boolean? {
+        val roster = JsonArray(b.users)
+        val aliases = engine.personIdSet(session.user, roster) ?: return null
+        val managers = engine.lineManagerIds(person, b.users) ?: return null
+        return engine.timesheetWriterIsReviewer(JsonObject(mapOf(
+            "writerUserId" to JsonPrimitive(session.uid),
+            "subjectUserId" to JsonPrimitive(personId),
+            "writerIsAdmin" to JsonPrimitive(b.role.flag("isAdmin") == true),
+            "writerFormerIds" to (session.user["formerUserIds"] as? JsonArray ?: JsonArray(emptyList())),
+            "writerAliasIds" to JsonArray(aliases.map(::JsonPrimitive)),
+            "subjectLineManagerIds" to JsonArray(managers.map(::JsonPrimitive)),
+            "roster" to roster,
+        )))
+    }
 
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
-        payVisible: Boolean, hasLineManager: Boolean, offline: Boolean,
+        payVisible: Boolean, who: SheetReviewer, offline: Boolean,
     ): PayLoad<SheetDetail> {
+        val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
         // A never-saved sheet offline: `settled` waits, then builds the empty sheet here, shown offline.
         val data = rows.documents.firstOrNull()?.data ?: JsonObject(emptyMap())
@@ -671,15 +734,26 @@ class PayData(
             if (!payVisible || value == null) return null
             return b.currency?.let { engine.formatMoney(value, it) } ?: run { noMoneyAnswer = true; null }
         }
-        suspend fun entries(name: String, dayField: String): List<SheetEntry>? = (entries[name] as? JsonArray)?.map { raw ->
+        suspend fun entries(name: String, dayField: String, kind: String): List<SheetEntry>? = (entries[name] as? JsonArray)?.map { raw ->
             val row = raw as? JsonObject ?: return null
+            val amount = (row["amount"] as? JsonPrimitive)?.doubleOrNull
+            val decision = row.text("managerDecision").orEmpty()
+            val revised = (row["managerRevisedAmount"] as? JsonPrimitive)?.doubleOrNull
+            val decided = if (payVisible && amount != null) engine.timesheetEntryEffectiveAmount(decision, revised, amount) ?: return null else null
+            val evidence = (row["evidence"] as? JsonArray)?.size ?: 0
             SheetEntry(
                 id = row.text("id").orEmpty(),
                 title = row.text("title").orEmpty(),
                 details = row.text("details").orEmpty(),
                 dayKey = row.text(dayField),
-                amount = money((row["amount"] as? JsonPrimitive)?.doubleOrNull),
-                decision = row.text("managerDecision").orEmpty(),
+                amount = money(amount),
+                decision = decision,
+                kind = kind,
+                jobNumber = if (kind == TimesheetEntryKinds.PRICE_WORK) engine.priceWorkJobNumberText(row.text("jobNumber")) ?: return null
+                else row.text("jobNumber").orEmpty(),
+                agreedManagerName = row.text("agreedManagerName").orEmpty(),
+                evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
+                decidedAmount = money(decided),
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -687,8 +761,9 @@ class PayData(
         fun number(name: String) = (totals[name] as? JsonPrimitive)?.doubleOrNull
         suspend fun signedDay(ms: JsonElement?): String? =
             (ms as? JsonPrimitive)?.doubleOrNull?.let { engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(it.toLong()), zone) }
-        val priceWork = entries("priceWorkEntries", "startDayKey") ?: return unavailable
-        val expenses = entries("expenseEntries", "dayKey") ?: return unavailable
+        val priceWork = entries("priceWorkEntries", "startDayKey", TimesheetEntryKinds.PRICE_WORK) ?: return unavailable
+        val expenses = entries("expenseEntries", "dayKey", TimesheetEntryKinds.EXPENSE) ?: return unavailable
+        val review = if (who.reviewer) SheetReview(who, engine.timesheetEntriesDecidable(data, who) ?: return unavailable) else null
         val labourTotal = if (override) money(number("labour")) else null
         val extrasTotal = if (override) money(number("extras")) else null
         val total = if (override) money(number("total")) else null
@@ -715,6 +790,9 @@ class PayData(
                 extrasTotal = extrasTotal,
                 total = total,
                 managerNote = data.text("managerNote")?.takeIf(String::isNotBlank),
+                review = review,
+                operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
+                managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
             ),
             offline = b.offline || offline,
         )

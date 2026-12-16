@@ -99,7 +99,10 @@ import us.projectplanner.android.ui.theme.PPSystem
 /** The User Timesheets tabs (iOS `ManagerTimesheetListTab`). */
 enum class UserTimesheetsTab { Awaiting, Signed, Exported }
 
-/** Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68) and the claims pages write through their own controllers. */
+/**
+ * Draws one pay page from its route. Nothing here writes; the overtime lines page ([OvertimeLinesPage], parity A68), the
+ * claims pages and Review Timesheet's ✓ / ✕ ([PayViewModel.decide], A67) write through their own controllers.
+ */
 @Composable
 fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val nav = LocalNavigator.current
@@ -133,7 +136,10 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.TIMESHEET -> {
             val doc = page.arg("doc").orEmpty()
             val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
-            SheetContent(state, onBack = nav::back)
+            val review by vm.review.collectAsStateWithLifecycle()
+            SheetContent(state, onBack = nav::back, review = SheetReviewActions(review) { entry, decision ->
+                (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) }
+            })
         }
         Routes.OVERTIME -> {
             val state by vm.state("overtime") { it.overtimeHub }.collectAsStateWithLifecycle()
@@ -562,14 +568,19 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
     }
 }
 
-// MARK: - A65 own timesheet / A67 Review timesheet (read only)
+// MARK: - A65 own timesheet / A67 Review timesheet
 
+/**
+ * A timesheet. When the viewer reviews it ([SheetDetail.review], `timesheetWriterIsReviewer`) it is iOS's Review
+ * Timesheet: ✓ / ✕ on its price work and expenses through [review] ([reviewEntries]), the signatures and the sign-off
+ * section ([reviewSignOff]). Otherwise it reads as before.
+ */
 @Composable
-internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
+internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, review: SheetReviewActions = SheetReviewActions()) {
     val ready = (state as? PageState.Ready)?.value
     PPPage(
         plainBar = true,
-        title = stringResource(R.string.pay_timesheet_title),
+        title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),
         tag = "pay.sheet",
         onBack = onBack,
         subtitle = ready?.personName,
@@ -590,6 +601,7 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
         },
     ) {
         stateItems(state, "pay.sheet") { sheet ->
+            if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
             item { GroupTitle(stringResource(R.string.pay_this_period)) }
             item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
             if (sheet.total != null) item {
@@ -598,6 +610,16 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit) {
                     InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
                     InfoRow(stringResource(R.string.pay_total), sheet.total, "pay.sheet.total")
                 }
+            }
+            if (sheet.review != null) {
+                reviewEntries(sheet, review)
+                sheet.managerNote?.let { note ->
+                    item { GroupTitle(stringResource(R.string.pay_note_to_manager)) }
+                    item { PPCard(tag = "pay.sheet.note") { Text(note, modifier = Modifier.padding(14.dp), color = PPInk.Ink) } }
+                }
+                reviewSignatures(sheet)
+                reviewSignOff(sheet)
+                return@stateItems
             }
             val reviewed = sheet.managerSigned
             entriesCard(

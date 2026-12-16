@@ -77,6 +77,30 @@
     <string name="pay_decision_edited">Edited</string>
     <string name="pay_decision_awaiting">Awaiting review</string>
 
+    <!-- Review Timesheet (A67, iOS OperativeTimesheetReviewView) -->
+    <string name="pay_review_title">Review Timesheet</string>
+    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve, ✕ decline, or ⚙ edit. Changes are shown to the operative when you sign off.</string>
+    <string name="pay_review_expenses_required">Expenses — review required</string>
+    <string name="pay_review_price_work_required">Price work — review required</string>
+    <string name="pay_review_agreed_with">Agreed with: %1$s · %2$s · %3$s</string>
+    <string name="pay_review_expense_subtitle">%1$s · %2$s</string>
+    <string name="pay_review_approve">Approve %1$s</string>
+    <string name="pay_review_decline">Decline %1$s</string>
+    <string name="pay_review_edit">Edit amount of %1$s</string>
+    <string name="pay_review_edit_not_ready">⚙ edit is not on Android yet: change an amount from the iPhone or the web app.</string>
+    <string name="pay_review_operative_line">Operative: %1$s · %2$s</string>
+    <string name="pay_review_manager_line">Manager approved: %1$s · %2$s</string>
+    <string name="pay_review_manager_signature">Manager signature</string>
+    <string name="pay_review_operative_signature_image">Operative signature</string>
+    <string name="pay_review_pending_lines">Approve, decline or edit every expense and price-work line before signing off.</string>
+    <string name="pay_review_sign_off">Sign off &amp; finalise</string>
+    <string name="pay_review_sign_off_not_ready">Signing off is not on Android yet: it needs the week\'s hours, which Android cannot work out yet. Sign off from the iPhone or the web app.</string>
+    <string name="pay_review_signed_off">Signed off</string>
+    <string name="pay_review_signed_off_note">Signed off. Once exported it never changes; a later correction is made as a revision.</string>
+    <string name="pay_review_exported_note">Exported timesheets never change. A correction is made as a revision (REV 1, REV 2 …), signed again by the person and you.</string>
+    <string name="pay_review_saving">Saving…</string>
+    <string name="pay_review_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the decision was not saved.</string>
+
     <!-- Overtime -->
     <string name="pay_overtime_no_access">This section is for PAYE staff, admins and line managers.</string>
     <string name="pay_person_not_visible">This person is not one you can see here.</string>
