@@ -531,6 +531,7 @@ private fun MoreSheet(
                             tag = entry.tag,
                             subtitle = entry.subtitle?.let { stringResource(it) },
                             onClick = { rowClick(entry) },
+                            family = entry.family,
                         )
                     }
                 }
@@ -547,6 +548,7 @@ private fun MoreSheet(
                                 tag = entry.tag,
                                 subtitle = entry.subtitle?.let { stringResource(it) },
                                 onClick = { rowClick(entry) },
+                                family = entry.family,
                             )
                         }
                     }

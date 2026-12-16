@@ -189,7 +189,7 @@ private fun CustomDayRow(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, Color.White, PPFamily.Plan.bottom)
+        IconTile(icon, PPFamily.Plan)
         Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Text(day, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.day"))
@@ -204,7 +204,7 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
     PPCard(tag = "payrunSnapshot.row.${row.personId}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                IconTile(Icons.Rounded.Person, Color.White, PPFamily.Plan.bottom, size = 38.dp)
+                IconTile(Icons.Rounded.Person, PPFamily.Plan, size = 38.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

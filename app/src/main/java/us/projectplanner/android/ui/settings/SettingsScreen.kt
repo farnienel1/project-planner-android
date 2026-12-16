@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * The Settings tab (iOS `SettingsView`). Read only: the rows open pages; Sign out is the only action. Both ways in have
@@ -314,7 +315,7 @@ private fun PayeBanner(text: String, onClick: () -> Unit) {
 private fun OrganisationCard(organizationName: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Row(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(PPColor.Navy).border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).ppNavyBackdrop().border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
             .clickable(role = Role.Button, onClick = onClick).padding(16.dp).testTag("settings.building2Fill2"),
         verticalAlignment = Alignment.CenterVertically,
     ) {

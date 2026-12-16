@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import java.text.DecimalFormat
+import us.projectplanner.android.ui.theme.PPFamily
 
 // MARK: A Team person's leave calendar
 
@@ -101,6 +102,8 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                                     icon = Icons.Rounded.ShowChart,
                                     tag = "personLeave.report",
                                     onClick = { onReport(page.id) },
+                                    // iOS `ManageUserAccountActionButton`: a purple tint, not a family tile.
+                                    family = null,
                                     tint = PPInk.Violet,
                                     tile = PPInk.VioletTint,
                                 )
@@ -173,7 +176,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                     item {
                         PPCard(tag = "leaveReport.summary") {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconTile(Icons.Rounded.WbSunny, PPInk.Amber, PPInk.AmberTint, size = 38.dp)
+                                IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 38.dp)
                                 Spacer(Modifier.width(13.dp))
                                 Text(
                                     stringResource(R.string.leave_report_total, daysText(page.totalDays), yearTitle ?: "—"),
@@ -188,7 +191,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                         item {
                             PPCard(tag = "leaveReport.empty") {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconTile(Icons.Rounded.CalendarMonth, PPInk.Slate, PPInk.SlateTint)
+                                    IconTile(Icons.Rounded.CalendarMonth, PPFamily.System, size = 31.dp)
                                     Spacer(Modifier.width(13.dp))
                                     Text(
                                         stringResource(R.string.leave_report_empty, yearTitle ?: stringResource(R.string.leave_report_this_year)),
@@ -201,7 +204,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                         items(page.rows, key = { "row." + it.id }) { row ->
                             PPCard(tag = "leaveReport.row.${row.id}") {
                                 Row(Modifier.defaultMinSize(minHeight = 54.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconTile(Icons.Rounded.WbSunny, PPInk.Amber, PPInk.AmberTint)
+                                    IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 31.dp)
                                     Spacer(Modifier.width(13.dp))
                                     Column {
                                         Text(row.dates, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)

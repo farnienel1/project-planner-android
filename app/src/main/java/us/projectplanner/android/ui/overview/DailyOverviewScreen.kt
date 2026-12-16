@@ -65,6 +65,8 @@ import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * Daily Overview, in the iPhone's layout (iOS `DailyOverviewView`): a navy header with the day picker and the day at a
@@ -157,7 +159,7 @@ internal fun DailyOverviewContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(PPColor.Navy)
+                .ppNavyHeader()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 32.dp),
@@ -630,7 +632,8 @@ internal fun DateOverviewContent(
                     Modifier
                         .padding(top = 12.dp)
                         .fillMaxWidth()
-                        .background(PPColor.Navy)
+                        // iOS `PPNavyHeaderBackground(bleed: isHistoric ? 0 : 900)`: a fixed date's navy doesn't reach up.
+                        .ppNavyBackdrop()
                         .padding(horizontal = 16.dp)
                         .padding(top = 16.dp, bottom = 32.dp),
                 ) {

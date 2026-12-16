@@ -168,7 +168,7 @@ private fun QuickRow(icon: ImageVector, title: String, detail: String, selected:
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, Color.White, PPFamily.Plan.bottom)
+        IconTile(icon, PPFamily.Plan)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)

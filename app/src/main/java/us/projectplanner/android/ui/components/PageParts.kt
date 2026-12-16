@@ -49,12 +49,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,7 @@ import us.projectplanner.android.ui.filereport.FileReportMenuState
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
@@ -271,8 +275,9 @@ fun PPPage(
     LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
         item {
             // One column: an item's root children would otherwise be laid over each other.
-            Column(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
+            // iOS `ppNavyHeader()`: the navy backdrop behind the header, reaching under the content sheet's rounded corners.
+            Column(Modifier.fillMaxWidth().ppNavyHeader(extendBottom = if (contentSheet) CONTENT_SHEET_CORNER_OVERHANG else 0.dp)) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 20.dp)) {
                     // At least iOS's 44 pt bar; taller when a text action grows with the phone's text size (iOS Dynamic Type).
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                         if (onBack != null && glassBack) {
@@ -329,16 +334,18 @@ private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
  */
 @Composable
 private fun PPContentSheetTop(tag: String) {
-    val navy = PPColor.Navy
     val page = PPInk.Page
     Box(
+        // The navy around the corners is the header's backdrop, drawn [CONTENT_SHEET_CORNER_OVERHANG] below the header.
         Modifier.fillMaxWidth().height(6.dp).testTag("$tag.contentSheet").drawBehind {
             val radius = 28.dp.toPx()
-            drawRect(navy, size = Size(size.width, radius))
             drawRoundRect(page, size = Size(size.width, radius * 2), cornerRadius = CornerRadius(radius))
         },
     )
 }
+
+/** How far the sheet's rounded corners (radius 28) reach below its 6 tall top: the header's navy shows there. */
+private val CONTENT_SHEET_CORNER_OVERHANG = 22.dp
 
 /**
  * iOS `PPSignOutButtonStyle` (Settings, the More sheet): full width, at least 52 tall, the card colour with the card
@@ -438,13 +445,44 @@ fun StripeCard(stripe: Color, modifier: Modifier = Modifier, tag: String? = null
     }
 }
 
-/** A tinted rounded icon square (iOS `PPIconTile`). */
+/**
+ * A tinted rounded icon square: a pale tint with a coloured glyph. Only where the iOS twin draws a tint too (iOS
+ * `ManageUserAccountActionButton`, the leave report's row); iOS `PPIconTile` is the [PPFamily] overload below.
+ */
 @Composable
 fun IconTile(icon: ImageVector, tint: Color, background: Color, size: Dp = 34.dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.55f))
     }
 }
+
+/**
+ * iOS `PPIconTile` (`PPDesign/PPIconTile.swift:22–31`): a rounded square (radius 29 % of the side) filled with the
+ * [family]'s top-to-bottom gradient, a white glyph and a 0.5 hairline of white at 22 %. [size] defaults to the tinted
+ * tile's 34 so a screen's layout is unchanged; menu rows pass iOS `PPMetrics.menuIcon` (31). The white glyph is an icon
+ * (3:1 target), never words.
+ */
+@Composable
+fun IconTile(icon: ImageVector, family: PPFamily, size: Dp = 34.dp) {
+    GradientIconTile(icon, family.gradient, size, family.name)
+}
+
+/** The tile behind [IconTile]'s family overload, for any top-to-bottom [brush] ([familyName] marks it for tests). */
+@Composable
+fun GradientIconTile(icon: ImageVector, brush: Brush, size: Dp = 31.dp, familyName: String? = null) {
+    val shape = RoundedCornerShape(size * 0.29f)
+    Box(
+        Modifier.size(size).clip(shape).background(brush).border(0.5.dp, Color.White.copy(alpha = 0.22f), shape)
+            .then(if (familyName != null) Modifier.semantics { ppTileFamily = familyName } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** Marks a [GradientIconTile] with its [PPFamily]'s name. For tests. */
+val PPTileFamilyKey = SemanticsPropertyKey<String>("PPTileFamily")
+var SemanticsPropertyReceiver.ppTileFamily by PPTileFamilyKey
 
 /**
  * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPDesign/PPMenuComponents.swift:
@@ -459,6 +497,8 @@ fun MenuRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     detail: String? = null,
+    /** iOS `PPMenuRowLabel`'s family: the gradient tile. Null draws the tinted tile ([tint] on [tile]) where iOS has no family tile. */
+    family: PPFamily? = PPFamily.Plan,
     tint: Color = PPColor.Brand,
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
@@ -473,7 +513,7 @@ fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        IconTile(icon, tint, tile)
+        if (family != null) IconTile(icon, family, size = 31.dp) else IconTile(icon, tint, tile)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }

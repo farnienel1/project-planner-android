@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 
 /** A tile's label and icon (iOS `DetailTile`: SF Symbols stand-ins). */
 @StringRes
@@ -107,13 +108,13 @@ private fun JobTile.icon(): ImageVector = when (this) {
     JobTile.Variations -> Icons.Rounded.LibraryAdd
 }
 
-/** iOS `tileFamily`: plan blue, sites green, people violet, trade amber, system slate. */
-private fun JobTile.colours(): Pair<Color, Color> = when (this) {
-    JobTile.Scheduling, JobTile.Deadlines -> PPInk.Blue to PPInk.BlueTint
-    JobTile.Tasks, JobTile.HealthSafety -> PPInk.Green to PPInk.GreenTint
-    JobTile.Visibility -> PPInk.Violet to PPInk.VioletTint
-    JobTile.Materials, JobTile.Variations -> PPInk.Amber to PPInk.AmberTint
-    JobTile.SiteAudit -> PPInk.Slate to PPInk.SlateTint
+/** iOS `tileFamily` (`ProjectDetailView.swift:654–662`): the tile's gradient family. */
+private fun JobTile.family(): PPFamily = when (this) {
+    JobTile.Scheduling, JobTile.Deadlines -> PPFamily.Plan
+    JobTile.Tasks, JobTile.HealthSafety -> PPFamily.Sites
+    JobTile.Visibility -> PPFamily.People
+    JobTile.Materials, JobTile.Variations -> PPFamily.Trade
+    JobTile.SiteAudit -> PPFamily.System
 }
 
 @StringRes
@@ -175,18 +176,18 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                 // iOS `detailSummaryCard`: icon rows in the Home families (plan, people, trade, system, sites).
                 PPCard(tag = "job.details") {
                     if (!job.operativeMode) {
-                        DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPInk.Blue to PPInk.BlueTint, "job.details.client")
+                        DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPFamily.Plan, "job.details.client")
                         RowDivider()
-                        DetailRow(stringResource(R.string.job_manager), job.managers ?: "—", Icons.Rounded.HowToReg, PPInk.Violet to PPInk.VioletTint, "job.details.manager")
+                        DetailRow(stringResource(R.string.job_manager), job.managers ?: "—", Icons.Rounded.HowToReg, PPFamily.People, "job.details.manager")
                         RowDivider()
                     }
-                    DetailRow(stringResource(R.string.job_timeline), job.timeline ?: "—", Icons.Rounded.CalendarMonth, PPInk.Amber to PPInk.AmberTint, "job.details.timeline")
+                    DetailRow(stringResource(R.string.job_timeline), job.timeline ?: "—", Icons.Rounded.CalendarMonth, PPFamily.Trade, "job.details.timeline")
                     RowDivider()
                     DetailRow(
                         stringResource(R.string.job_description),
                         job.description ?: stringResource(R.string.job_no_description),
                         Icons.Rounded.Description,
-                        PPInk.Slate to PPInk.SlateTint,
+                        PPFamily.System,
                         "job.details.description",
                         valueColour = if (job.description == null) PPInk.Ink2 else PPInk.Ink,
                         multiline = true,
@@ -196,7 +197,7 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                         stringResource(R.string.job_location),
                         job.location ?: stringResource(R.string.job_location_hint),
                         Icons.Rounded.LocationOn,
-                        PPInk.Green to PPInk.GreenTint,
+                        PPFamily.Sites,
                         "job.location",
                         valueColour = PPColor.Brand,
                         onClick = onOpenLocation,
@@ -213,7 +214,7 @@ private fun DetailRow(
     title: String,
     value: String,
     icon: ImageVector,
-    colours: Pair<Color, Color>,
+    family: PPFamily,
     tag: String,
     valueColour: Color = PPInk.Ink,
     multiline: Boolean = false,
@@ -225,7 +226,7 @@ private fun DetailRow(
             .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
     ) {
-        IconTile(icon, colours.first, colours.second)
+        IconTile(icon, family, size = 31.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -331,13 +332,12 @@ private val TILE_NAME_SIZE = 12.5.sp
 @Composable
 private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    val (tint, background) = tile.tile.colours()
     Box(
         modifier.clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
             .clickable(role = Role.Button, onClick = onClick).testTag("job.tile.${tile.tile.name}"),
     ) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(tile.tile.icon(), tint, background, size = 40.dp)
+            IconTile(tile.tile.icon(), tile.tile.family(), size = 40.dp)
             Text(
                 stringResource(tile.tile.label(operativeMode)),
                 // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,

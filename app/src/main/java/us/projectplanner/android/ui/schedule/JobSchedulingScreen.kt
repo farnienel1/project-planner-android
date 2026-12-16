@@ -158,7 +158,7 @@ internal fun JobSchedulingContent(
             JobSchedulingUi.Locked -> item {
                 PPCard(tag = "jobgrid.locked") {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
+                        IconTile(Icons.Rounded.Lock, PPFamily.System)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(stringResource(R.string.jobgrid_locked_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -249,7 +249,7 @@ private fun BookingActionCard(
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, Color.White, family.bottom)
+        IconTile(icon, family)
         Spacer(Modifier.width(10.dp))
         Column {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)

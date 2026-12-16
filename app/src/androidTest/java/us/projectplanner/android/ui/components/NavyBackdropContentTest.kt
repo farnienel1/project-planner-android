@@ -1,0 +1,136 @@
+package us.projectplanner.android.ui.components
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.assertNavyBackdrop
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.leave.AnnualLeaveContent
+import us.projectplanner.android.ui.leave.LeaveUi
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.works.WorksKind
+import us.projectplanner.android.ui.works.WorksListContent
+import us.projectplanner.android.ui.works.WorksUi
+import kotlin.math.roundToInt
+
+/**
+ * iOS's navy backdrop (`PPNavyBackdrop` / `ppNavyHeader()`, `PPHomeComponents.swift:17–76`) and family icon tiles
+ * (`PPIconTile`): drawn where iOS draws them, at the largest text, in dark mode and on a small phone, with nothing cut.
+ * Look only: no rule.
+ */
+@RunWith(AndroidJUnit4::class)
+class NavyBackdropContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Composable
+    private fun DemoPage() {
+        PPPage(title = "Annual leave report", tag = "demo", onBack = {}, subtitle = "Subtitle under the title", contentSheet = true) {
+            item { GroupTitle("Navigate") }
+            item {
+                PPCard {
+                    MenuRow("Projects", Icons.Rounded.Folder, "demo.row", onClick = {}, subtitle = "Every project", family = PPFamily.Sites)
+                    RowDivider()
+                    MenuRow("Leave report", Icons.Rounded.WbSunny, "demo.tinted", onClick = {}, family = null)
+                }
+            }
+            item { Box(Modifier.testTag("demo.tile")) { IconTile(Icons.Rounded.WbSunny, PPFamily.Trade) } }
+        }
+    }
+
+    @Test fun aPageHeaderDrawsTheBackdropAndRowsDrawFamilyTilesUnderEveryCondition() {
+        rule.showUnderEachCondition(content = { DemoPage() }) {
+            rule.assertNavyBackdrop(900f)
+            rule.assertTextsNotCut("demo.title")
+            rule.onNodeWithTag("demo.row").assertUsable()
+            rule.assertFamilyTile("demo.row", PPFamily.Sites)
+            rule.assertTextsNotCut("demo.row")
+            rule.onNodeWithTag("demo.tile").assertUsable()
+            rule.assertFamilyTile("demo.tile", PPFamily.Trade)
+        }
+    }
+
+    @Test fun aRowIosDrawsTintedKeepsItsTintedTile() {
+        rule.setContent { DemoPage() }
+        val tiles = rule.onAllNodes(
+            androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("demo.tinted")) and
+                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(PPTileFamilyKey),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        assertTrue("the tinted row drew a family tile", tiles.isEmpty())
+    }
+
+    @Test fun theProjectsAndAnnualLeaveHeadersDrawTheBackdrop() {
+        rule.showUnderEachCondition(content = { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}) }) {
+            rule.assertNavyBackdrop(900f)
+            rule.assertTextsNotCut("projects.title")
+        }
+    }
+
+    @Test fun theAnnualLeaveHeaderDrawsTheBackdrop() {
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(LeaveUi.Loading, onPage = {}, onMonth = {}) }) {
+            rule.assertNavyBackdrop(900f)
+            rule.assertTextsNotCut("leave.title")
+        }
+    }
+
+    /**
+     * The pixels: a navy card (bleed 0) shows the glow top right and the grid lines; a header (bleed 900) shows the
+     * grid but not the glow, which iOS places 900 above the header.
+     */
+    @Test fun theBackdropDrawsTheGridAndPutsTheGlowWhereIosDoes() {
+        rule.setContent {
+            Column {
+                Box(Modifier.size(300.dp, 200.dp).ppNavyBackdrop().testTag("card"))
+                Box(Modifier.size(300.dp, 200.dp).ppNavyHeader().testTag("header"))
+            }
+        }
+        val density = rule.density.density
+        fun PixelMap.at(xDp: Float, yDp: Float): Color = this[(xDp * density).roundToInt(), (yDp * density).roundToInt()]
+        val navy = PPColor.Navy
+
+        val card = rule.onNodeWithTag("card").captureToImage().toPixelMap()
+        // The glow's centre is 60 in from the right and 90 down: about 55 % of #4B87FF over the navy there.
+        val glow = card.at(240f, 95f)
+        assertTrue("no glow top right on a card: $glow", glow.blue > navy.blue + 0.35f)
+        // Bottom left, off the grid and out of the glow's 150 reach: plain navy.
+        assertNear("a card's bottom left", navy, card.at(5f, 195f))
+        // A grid line (every 18 from the left) is lighter than the navy beside it, out of the glow's reach.
+        val line = card.at(126f, 195f)
+        val beside = card.at(135f, 195f)
+        assertTrue("no grid line on a card: $line beside $beside", line.red > beside.red + 3f / 255f)
+
+        val header = rule.onNodeWithTag("header").captureToImage().toPixelMap()
+        // Top right, off the grid: no glow on a header (iOS puts it 900 above).
+        assertNear("a header's top right", navy, header.at(290f, 5f))
+        val headerLine = header.at(126f, 5f)
+        assertTrue("no grid line on a header: $headerLine", headerLine.red > navy.red + 5f / 255f)
+    }
+
+    private fun assertNear(what: String, expected: Color, actual: Color) {
+        val off = maxOf(kotlin.math.abs(expected.red - actual.red), kotlin.math.abs(expected.green - actual.green), kotlin.math.abs(expected.blue - actual.blue))
+        assertTrue("$what is $actual, not $expected", off <= 3f / 255f)
+    }
+}
