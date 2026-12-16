@@ -488,8 +488,9 @@ fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: 
         TaskCompleteContent(completing, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask)
         return
     }
-    c?.deleteConfirm?.collectAsStateWithLifecycle()?.value?.let { confirm ->
-        TaskDeleteDialog(confirm, onDelete = { c.delete(confirm.taskId) }, onCancel = c::cancelDelete)
+    if (c != null) {
+        val confirm by c.deleteConfirm.collectAsStateWithLifecycle()
+        confirm?.let { open -> TaskDeleteDialog(open, onDelete = { c.delete(open.taskId) }, onCancel = c::cancelDelete) }
     }
     // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
     var viewing by rememberFileViewerRequest()
