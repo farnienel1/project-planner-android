@@ -141,6 +141,28 @@ class FirestoreWriterCreateDocumentTest {
         assertEquals(4, sink.sets.size)
     }
 
+    /**
+     * An inbox row (`notificationCreateDocument`, 1.125.0 P190): its `set` has no `id` field, so the row id is the path's
+     * last part alone; written whole with the server's `createdAt` and no write metadata. One with an `id` field, at
+     * another id, or outside `notifications` is refused.
+     */
+    @Test fun anInboxRowIsWrittenWholeAtItsIdWithTheServersTime() = runTest {
+        val sink = FakeSink()
+        val w = writer(sink)
+        val row = createDocumentOf(NOTIFICATION_CREATE_ANSWER)
+        assertEquals(WriteResult.Saved, w.createDocument("organizations/ORG/notifications/N-1", row, "M-1", SyncWriteTrigger.USER_ACTION))
+        val (path, written, merge) = sink.sets.single()
+        assertEquals("organizations/ORG/notifications/N-1", path)
+        assertFalse(merge)
+        assertEquals("SERVER_TIME", written["createdAt"])
+        assertFalse("no write metadata", "updatedBy" in written)
+        assertFalse("no id field", "id" in written)
+        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/ORG/notifications/N-2", row, "M-1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/ORG/notifications/N-1", row.withSet { put("id", JsonPrimitive("N-1")) }, "M-1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/ORG/bookings/N-1", row, "M-1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(1, sink.sets.size)
+    }
+
     @Test fun aServerTimeFieldAlsoInSetIsRefused() = runTest {
         val sink = FakeSink()
         val doc = booking.withSet { put("updatedAt", JsonPrimitive(1)) }

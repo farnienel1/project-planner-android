@@ -66,9 +66,9 @@ private val pat = person("pat", "operative")
 
 private fun ready(admin: Boolean = true) = PeopleState.Ready(
     lists = mapOf(
-        "admins" to listOf(RosterRow(ada, "active", "")),
-        "managers" to listOf(RosterRow(mia, "active", "")),
-        "operatives" to listOf(RosterRow(ollie, "active", ""), RosterRow(pat, "pending", "")),
+        "admins" to listOf(RosterRow(ada, "active", "", "—")),
+        "managers" to listOf(RosterRow(mia, "active", "", "—")),
+        "operatives" to listOf(RosterRow(ollie, "active", "", "—"), RosterRow(pat, "pending", "", "—")),
     ),
     viewerIsAdmin = admin,
     viewerManagesOperatives = admin,

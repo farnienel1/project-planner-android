@@ -4,9 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -16,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +28,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import kotlin.math.abs
 
 /**
  * Book time off on My leave (S3; iOS `HolidayView` :637–651, `submitButton`, the tooltip sheet, toast and error alert):
@@ -227,6 +233,35 @@ class BookTimeOffContentTest {
             scrollTo("leave.day.$key")
             rule.onNodeWithTag("leave.day.$key").assertContentDescriptionEquals(label)
         }
+    }
+
+    /**
+     * iOS's gradients (owner ruling 16 Dec, match the iPhone; AnnualLeaveDashboardUI.swift): an approved half day is split
+     * along the diagonal, top left to bottom right (green top left, its tint bottom right), not top and bottom; a pending
+     * half day is the amber tint all over, as any pending day (`faceVisual`); the legend has iOS's "Half day" swatch.
+     */
+    @Test fun halfDaysAndTheLegendDrawTheIphoneGradients() {
+        val kinds = mapOf(17 to "approvedHalf", 21 to "pendingHalf")
+        show(ready().copy(days = days.map { cell -> kinds[cell.day]?.let { cell.copy(kind = it, isSelected = false) } ?: cell }))
+        scrollTo("leave.day.2026-12-17")
+        val half = rule.onNodeWithTag("leave.day.2026-12-17").captureToImage().toPixelMap()
+        fun at(px: PixelMap, x: Float, y: Float): Color = px[(px.width * x).toInt(), (px.height * y).toInt()]
+        // Left and a little low: green under iOS's diagonal (it would be the tint under a top / bottom split).
+        assertNear("approved half day, left", LeavePalette.ApprovedHalfFill, at(half, 0.15f, 0.6f))
+        // Right and a little high: the tint under the diagonal (it would be green under a top / bottom split).
+        assertNear("approved half day, right", LeavePalette.ApprovedTint, at(half, 0.85f, 0.4f))
+        scrollTo("leave.day.2026-12-21")
+        val pending = rule.onNodeWithTag("leave.day.2026-12-21").captureToImage().toPixelMap()
+        assertNear("pending half day, top", LeavePalette.AmberTint, at(pending, 0.5f, 0.2f))
+        assertNear("pending half day, bottom", LeavePalette.AmberTint, at(pending, 0.5f, 0.85f))
+        scrollTo("leave.legend.halfDay")
+        rule.onNodeWithTag("leave.legend.halfDay").assertIsDisplayed()
+        rule.onNodeWithText("Half day").assertIsDisplayed()
+    }
+
+    private fun assertNear(what: String, expected: Color, actual: Color) {
+        val off = maxOf(abs(expected.red - actual.red), abs(expected.green - actual.green), abs(expected.blue - actual.blue))
+        assertTrue("$what is $actual, not $expected", off <= 6f / 255f)
     }
 
     @Test fun aRequestStillQueuedSaysPendingSync() {

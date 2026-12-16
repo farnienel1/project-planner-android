@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,9 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
@@ -58,7 +55,10 @@ import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.theme.PPSystem
 
 /*
  * Select people (iOS SelectOperativesView.swift), pushed from Schedule booking's "Add people": the search, the filter,
@@ -106,28 +106,25 @@ internal fun SelectPeopleContent(
         }
         item {
             val filters = PeopleFilter.entries
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                filters.forEachIndexed { i, f ->
-                    SegmentedButton(
-                        selected = picker.filter == f,
-                        onClick = { onFilter(f) },
-                        shape = SegmentedButtonDefaults.itemShape(i, filters.size),
-                        modifier = Modifier.testTag("selectOperatives.filter.${f.name}"),
-                        // iOS's segmented control: no tick, little padding, each name on its own and shrunk to fit
-                        // before a word would break (four segments on a 320 dp phone at large text).
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                        icon = {},
-                    ) {
-                        Text(
-                            filterName(f),
-                            style = MaterialTheme.typography.labelMedium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            autoSize = IosLineLimitShrink(MaterialTheme.typography.labelMedium.fontSize, minScale = 0.5f),
-                        )
-                    }
-                }
+            // iOS's segmented control (`Picker` `.segmented`, SelectOperativesView.swift:111): each name on its own and
+            // shrunk to fit before a word would break (four segments on a 320 dp phone at large text).
+            PPSegmentedControl(
+                segments = filters.map { PPSegment("selectOperatives.filter.${it.name}") },
+                selectedIndex = filters.indexOf(picker.filter),
+                onSelect = { i -> onFilter(filters[i]) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) { i, selected ->
+                val size = 13.sp
+                Text(
+                    filterName(filters[i]),
+                    fontSize = size,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = PPSystem.Label,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize = IosLineLimitShrink(size, minScale = 0.5f),
+                )
             }
         }
         picker.blocks?.takeIf { it.isNotEmpty() }?.let { blocks ->

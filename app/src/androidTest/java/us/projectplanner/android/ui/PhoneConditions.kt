@@ -348,7 +348,7 @@ fun SemanticsNodeInteraction.assertStandsOutInDark(appInDarkMode: Boolean = true
     }
     val backdrop = Color(edge.maxBy { it.value }.key)
     val best = all.maxOf { contrast(Color(it), backdrop) }
-    // 0.05: the app's dark surfaces (page #0B1220, cards, #1C1C1E, the navy) are all under 0.02; a mid-grey is 0.2.
+    // 0.05: the app's dark surfaces (page black, cards #1C1C1E, the navy) are all under 0.02; a mid-grey is 0.2.
     assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.05)
     assertTrue("nothing stands out from the backdrop $backdrop (best ${"%.2f".format(best)}:1)", best >= 3.0)
     return this

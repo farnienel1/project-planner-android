@@ -400,7 +400,8 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
  */
 @Composable
 internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
-    PPPage(plainBar = true, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
+    // iOS's location page sits on `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark), not the page grey.
+    PPPage(systemBar = true, systemBarPage = PPInk.WorksCanvas, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
         stateItems(ui.pageState(), "jobLocation") { job ->
             item {
                 PPCard(tag = "jobLocation.card") {
