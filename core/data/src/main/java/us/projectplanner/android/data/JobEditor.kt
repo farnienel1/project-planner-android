@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import com.google.firebase.Timestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -99,7 +98,16 @@ data class JobFormContext(
     val managerRows: List<JsonObject> = emptyList(),
     /** The organisation's users documents (`parseUserDocument`), for `jobManagerUserIds` on save. */
     val userRows: List<JsonObject> = emptyList(),
-)
+) {
+    /**
+     * This form as opened, with [latest]'s permissions and lookups (who may change managers, candidates, clients, job
+     * types, today, the managers and users catalogues). The job, its stored managers, type and postcode stay as they
+     * were opened, so a save diffs against what the person saw and never writes back a change made meanwhile on
+     * another device (iOS diffs `jobDocumentPayload(previous)` of the job it opened).
+     */
+    fun refreshedFrom(latest: JobFormContext): JobFormContext =
+        latest.copy(job = job, assigned = assigned, openedType = openedType, openedPostcode = openedPostcode)
+}
 
 /** The form open state. */
 sealed interface JobFormState {
@@ -270,7 +278,8 @@ class JobFormData(
  *   it was opened (iOS diffs `jobDocumentPayload(previous)`).
  *
  * The document shape (which fields a job holds, as iOS `jobDocumentPayload` and web `buildProjectFirestorePayload`) is
- * built here until web adds a job save builder (proposal P222, known issue #149). No company-activity notice is sent
+ * built here, which the rulebook does not yet allow: no screen reaches this until web adds `jobCreateDocument` /
+ * `jobSaveFields` (proposal P222, known issue #149); the ways in are off (`JobEditFlags.ENABLED`). No company-activity notice is sent
  * (iOS `notifyProjectCreated`'s text is Swift-only: proposal P223).
  */
 class JobEditor(
@@ -279,13 +288,14 @@ class JobEditor(
     private val gate: OfflineGate,
     val online: StateFlow<Boolean>,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
-    /** Epoch milliseconds → the SDK Timestamp, floored as `FirestoreWriteSink.timestamp` does. */
-    private val timestamp: (Long) -> Any = { ms -> Math.floorDiv(ms, 1000L).let { s -> Timestamp(s, ((ms - s * 1000L) * 1_000_000L).toInt()) } },
 ) {
     /** Whether Save may be pressed now ([JOB_CREATE_ACTION] / [JOB_EDIT_ACTION], online only until P225). */
     suspend fun gate(creating: Boolean): ActionGate = gate.gate(if (creating) JOB_CREATE_ACTION else JOB_EDIT_ACTION, online.value)
 
-    /** Writes [input]; [context] is what the form opened with. */
+    /**
+     * Writes [input]. [context] is the form as opened ([JobFormContext.refreshedFrom] the latest lookups): an edit is
+     * diffed against its job, never against a newer copy.
+     */
     suspend fun save(session: Session, context: JobFormContext, input: JobFormInput): JobSaveOutcome {
         val creating = context.job == null
         when (val g = gate(creating)) {
@@ -322,11 +332,18 @@ class JobEditor(
             engine.jobTypeStoredFields(input.jobType, context.collection) ?: return JobSaveOutcome.RulesUnavailable
         }
         val postcode = engine.formatPostcodeForSave(input.postcode.trim()) ?: return JobSaveOutcome.RulesUnavailable
-        val lines = Lines(input.addressLine1.trim(), input.addressLine2.trim(), input.townCity.trim(), postcode)
+        // iOS trims the address lines on a create only (`CreateProjectView`); Edit saves them as typed (`editedJob`).
+        val lines = if (creating) Lines(input.addressLine1.trim(), input.addressLine2.trim(), input.townCity.trim(), postcode)
+        else Lines(input.addressLine1, input.addressLine2, input.townCity, postcode)
         val siteAddress = if (opened != null && lines == linesOf(opened)) opened.text("siteAddress").orEmpty() else {
             engine.formatSiteAddress(lines.json()) ?: return JobSaveOutcome.RulesUnavailable
         }
-        val managerFields = managerFields(managerIds, context.managerRows, context.userRows) ?: return JobSaveOutcome.RulesUnavailable
+        // The manager fields are sent only when the list changed (a create always): an edit that leaves the managers as
+        // opened does not rewrite `managerUserIds` from today's accounts. Someone who may not change managers sends none.
+        val sendManagers = context.canChangeManagers && (creating || managerIds != context.assigned.map { it.id })
+        val managerFields = if (sendManagers) {
+            managerFields(managerIds, context.managerRows, context.userRows) ?: return JobSaveOutcome.RulesUnavailable
+        } else emptyMap()
 
         val next = LinkedHashMap<String, JsonElement>()
         next["jobNumber"] = JsonPrimitive(input.jobNumber.trim())
@@ -357,12 +374,12 @@ class JobEditor(
 
         var nextFields = JsonObject(next)
         var beforeFields = before
-        if (!context.canChangeManagers) {
+        if (!sendManagers) {
             nextFields = engine.jobWriteWithoutManagerList(nextFields) ?: return JobSaveOutcome.RulesUnavailable
             beforeFields = beforeFields?.let { engine.jobWriteWithoutManagerList(it) ?: return JobSaveOutcome.RulesUnavailable }
         }
         val write = RulebookWrite.fromAnswer(engine.jobWriteFields(beforeFields, nextFields)) ?: return JobSaveOutcome.RulesUnavailable
-        val (set, tokens) = withTimestamps(write.set)
+        val (set, tokens) = withTimestamps(write.set, writer::timestamp)
 
         return if (creating) {
             val id = newId()
@@ -422,7 +439,7 @@ class JobEditor(
     }
 
     /** The day fields of [set] swapped for tokens that become Firestore Timestamps (never a stored number). */
-    private fun withTimestamps(set: JsonObject): Pair<JsonObject, Map<String, Any?>> {
+    private fun withTimestamps(set: JsonObject, timestamp: (Long) -> Any): Pair<JsonObject, Map<String, Any?>> {
         val tokens = LinkedHashMap<String, Any?>()
         val out = set.mapValues { (key, value) ->
             if (key != START && key != END) return@mapValues value
