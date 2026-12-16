@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,6 +166,9 @@ object PPInk {
      * small text (known issue #23, `InkContrastTest`).
      */
     val IndigoTextOnCard: Color get() = ppDynamic(Color(0xFF5856D6), Color(0xFF9796F2))
+
+    /** iOS `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark): the works pages' own page colour. */
+    val WorksCanvas: Color get() = ppDynamic(Color(0xFFF7F8FA), Color(0xFF12141A))
 
     // Fills under white text (known issue #23). A solid status fill with white words on it (a pill, a badge, a selected
     // chip, a filled button) needs the words at 4.5:1 too. Several base tones are too light for that (white on [Green]
@@ -296,17 +301,29 @@ fun PPPage(
      * are listed in known issue #140 item 6.
      */
     systemBar: Boolean = false,
+    /**
+     * With [systemBar]: iOS's fixed word in the bar ("Task", "Personal site audit", "Expense"). The bar shows it and
+     * [title] becomes the first line of the content, whole (tags `$tag.barTitle` and `$tag.title`). Null: the bar shows
+     * [title].
+     */
+    systemBarTitle: String? = null,
+    /** With [systemBar]: the page's colour when the iOS twin sets its own (the job location's works canvas); null: [PPInk.Page]. */
+    systemBarPage: Color? = null,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, body = body)
         }
         return
     }
     if (systemBar) {
-        LazyColumn(Modifier.fillMaxSize().background(PPInk.Page).testTag("$tag.page")) {
-            item { PPSystemBar(title, tag, onBack, subtitle, actions, header) }
+        // The bar is pale in light mode: dark status bar icons while the page shows (kept here, outside the list, so
+        // scrolling the bar away does not turn them white over the pale page).
+        DarkStatusBarIconsWhile(true)
+        val page = systemBarPage ?: PPInk.Page
+        LazyColumn(Modifier.fillMaxSize().background(page).testTag("$tag.page")) {
+            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, page) }
             body()
             item { Spacer(Modifier.height(32.dp)) }
         }
@@ -366,27 +383,54 @@ private fun PPSystemBar(
     subtitle: String?,
     actions: @Composable RowScope.() -> Unit,
     header: @Composable ColumnScope.() -> Unit,
+    barTitle: String?,
+    page: Color,
 ) {
-    Column(Modifier.fillMaxWidth().background(PPInk.Page).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 8.dp).testTag("$tag.systemBar")) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-            // UIKit's inline bar title is a fixed 17 pt: it does not grow with Dynamic Type (iOS shows the large-content
-            // viewer instead), so this one never grows with the phone's text size.
-            val titleSize = with(LocalDensity.current) { 17.dp.toSp() }
-            Text(
-                title, fontSize = titleSize, fontWeight = FontWeight.SemiBold, color = PPSystem.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 44.dp).testTag("$tag.title"),
-            )
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (onBack != null) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
-                            .semantics { contentDescription = "Back" }.testTag("$tag.back"),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = PPColor.Tint, modifier = Modifier.size(18.dp)) }
+    Column(Modifier.fillMaxWidth().background(page).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 8.dp).testTag("$tag.systemBar")) {
+        // UIKit's inline bar title is a fixed 17 pt: it does not grow with Dynamic Type (iOS shows the large-content
+        // viewer instead), so this one never grows with the phone's text size.
+        val titleSize = with(LocalDensity.current) { 17.dp.toSp() }
+        val minHeight = with(LocalDensity.current) { 44.dp.roundToPx() }
+        // The back chevron at the start, the actions at the end, the title centred in what is left between them (as
+        // much room either side as the wider of the two, as UIKit centres it), so nothing overlaps the title.
+        Layout(
+            content = {
+                Box {
+                    if (onBack != null) {
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack)
+                                .semantics { contentDescription = "Back" }.testTag("$tag.back"),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = PPColor.Tint, modifier = Modifier.size(18.dp)) }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                actions()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CompositionLocalProvider(LocalOnNavy provides false) { actions() }
+                }
+                Text(
+                    barTitle ?: title, fontSize = titleSize, fontWeight = FontWeight.SemiBold, color = PPSystem.Label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, modifier = Modifier.testTag(if (barTitle != null) "$tag.barTitle" else "$tag.title"),
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val back = measurables[0].measure(loose)
+            val end = measurables[1].measure(loose)
+            val side = maxOf(back.width, end.width)
+            val width = constraints.maxWidth
+            val label = measurables[2].measure(Constraints(maxWidth = (width - 2 * side).coerceAtLeast(0)))
+            val height = maxOf(minHeight, back.height, end.height, label.height)
+            layout(width, height) {
+                back.placeRelative(0, (height - back.height) / 2)
+                end.placeRelative(width - end.width, (height - end.height) / 2)
+                label.placeRelative((width - label.width) / 2, (height - label.height) / 2)
             }
+        }
+        // iOS keeps a fixed word in its bar on some pages ("Task", "Personal site audit", "Expense"): the page's own
+        // title is then the first line of the content, whole, with no line limit.
+        if (barTitle != null) {
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(top = 8.dp).testTag("$tag.title"))
         }
         subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp)) }
         CompositionLocalProvider(LocalOnNavy provides false) { header() }

@@ -558,7 +558,7 @@ internal fun PersonalSiteAuditContent(
     onPhotoGone: (String) -> Unit = {},
 ) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
-    PPPage(systemBar = true, title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
+    PPPage(systemBar = true, systemBarTitle = stringResource(R.string.site_audit_personal_bar_title), title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
         stateItems(state, "personalAudit") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
             if (shown == null) {

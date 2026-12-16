@@ -148,6 +148,15 @@ class NavyBackdropContentTest {
         assertNear("the system bar's top right", PPInk.Page, bar[bar.width - 2, 1])
     }
 
+    /** A system-bar page with its own colour (the job location's works canvas): the bar and page are that colour. */
+    @Test fun aSystemBarPageCanTakeItsOwnColour() {
+        rule.setContent { PPPage(title = "Site location", tag = "system", onBack = {}, systemBar = true, systemBarPage = PPInk.WorksCanvas) { item { PPCard { InfoRow("Hours", "8") } } } }
+        val bar = rule.onNodeWithTag("system.systemBar").captureToImage().toPixelMap()
+        assertNear("the system bar's bottom right", PPInk.WorksCanvas, bar[bar.width - 2, bar.height - 2])
+        val page = rule.onNodeWithTag("system.page").captureToImage().toPixelMap()
+        assertNear("the page's bottom right", PPInk.WorksCanvas, page[page.width - 2, page.height - 2])
+    }
+
     @Test fun theOvertimeLinesPageKeepsIosFlatBar() {
         rule.showUnderEachCondition(content = {
             OvertimeLinesContent(PageState.Ready(OvertimeLines("Pat Paye", false, "26 Nov – 25 Dec", emptyList(), 0.0, "", "")), onBack = {})

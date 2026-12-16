@@ -479,6 +479,8 @@ internal fun TaskDetailContent(
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
         systemBar = true,
+        // iOS's bar says "Task" (ProjectDetailView.swift:6663); the task's own title is the first line, whole.
+        systemBarTitle = stringResource(R.string.task_title),
         title = ready?.card?.title ?: stringResource(R.string.task_title),
         tag = "task",
         onBack = onBack,

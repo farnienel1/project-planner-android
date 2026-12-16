@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.UUID
 import us.projectplanner.android.R
@@ -87,14 +86,13 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSegment
-import us.projectplanner.android.ui.components.PPSegmentedControl
+import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
-import us.projectplanner.android.ui.theme.PPSystem
 
 /*
  * Schedule booking (slice S5): iOS ScheduleOperativeView.swift, reached from a job's Scheduling page ("Book people").
@@ -478,15 +476,15 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
     SectionTitle(stringResource(R.string.schedule_booking_hours))
     PPCard(tag = "scheduleOperative.hours") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // iOS's segmented control (`Picker` `.segmented`), not Material's segmented buttons.
-            PPSegmentedControl(
+            // iOS `PPSegmentedPills` (ScheduleOperativeView.swift:1082–1092): navy capsule on a grey capsule track,
+            // not the system segmented control and not Material's segmented buttons.
+            PPSegmentedPills(
                 segments = r.slots.map { PPSegment("scheduleOperative.slot.${it.value.replace(' ', '_')}", it.enabled) },
+                titles = r.slots.map { slotName(it.value) },
                 selectedIndex = r.slots.indexOfFirst { it.value == r.slot },
                 onSelect = { i -> actions.onSlot(r.slots[i].value) },
                 modifier = Modifier.fillMaxWidth(),
-            ) { i, selected ->
-                Text(slotName(r.slots[i].value), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = PPSystem.Label, maxLines = 1)
-            }
+            )
             for (note in r.weekendNotes) Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText)
             // Start and End open the Hours sheet for every selected person and date (iOS `openBulkHoursSheet`).
             val dash = stringResource(R.string.schedule_booking_dash)

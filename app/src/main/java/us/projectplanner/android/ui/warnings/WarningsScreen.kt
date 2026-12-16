@@ -314,11 +314,15 @@ private fun NoticeRowView(row: NoticeRow) {
  * high, white on the brand fill when chosen, primary ink on the card with a 0.5 pt separator line when not. First in the
  * content sheet's `LazyVStack`: its `.padding(.top, 20)` under `PPContentSheet`'s own `.padding(.top, 6)`, so 26
  * (WarningsDetailView.swift:482–494, PPHomeComponents.swift:78–92), inside the 16 pt gutter. All six of iOS's chips in
- * its order (owner ruling 16 Dec, match the iPhone; #215 owner questions 1 and 4). The chosen fill is iOS's
- * `PPColor.brand` in both modes ([PPColor.Brand]; in dark mode white on #5A8BFF is about 3.2:1, the owner's choice,
- * known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Unbooked and Annual
+ * its order (owner ruling 16 Dec, match the iPhone; #215 owner questions 1 and 4). The chosen fill is
+ * [WarningsChosenChipFill]: iOS's `PPColor.brand` in light mode; in dark mode iOS's #5A8BFF gives white words only
+ * about 3.2:1, so the readability rule wins and it is [PPInk.BrandFill] (#2A69FF, 4.6:1), the nearest iPhone blue that
+ * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Unbooked and Annual
  * leave show "–" because Android does not list those rows yet (known issue #108), never a 0 it has not counted.
  */
+/** The chosen filter chip's fill, under white words: iOS `PPColor.brand` in light mode, [PPInk.BrandFill] in dark mode. */
+internal val WarningsChosenChipFill: Color get() = PPInk.BrandFill
+
 @Composable
 private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) -> Unit) {
     val clashes = r.active.count { it is ClashCard }
@@ -344,7 +348,7 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
             Text(
                 words, style = style, color = if (on) Color.White else PPInk.Ink, maxLines = 1, softWrap = false,
                 modifier = Modifier.height(34.dp).testTag("warnings.filter.$key")
-                    .background(if (on) PPColor.Brand else PPInk.Card, CircleShape)
+                    .background(if (on) WarningsChosenChipFill else PPInk.Card, CircleShape)
                     .then(if (on) Modifier else Modifier.border(0.5.dp, PPSystem.Separator, CircleShape))
                     .clickable(role = Role.Tab) { onFilter(key) }
                     .semantics { selected = on }

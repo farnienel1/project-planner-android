@@ -711,9 +711,9 @@ internal fun Legend() {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
-        // iOS `halfItem("Half day")` (AnnualLeaveDashboardUI.swift:233–246): approved fading to its tint, top left to
-        // bottom right.
-        LegendItem(Brush.linearGradient(listOf(LeavePalette.Approved, LeavePalette.ApprovedTint)), stringResource(R.string.leave_legend_half_day), tag = "leave.legend.halfDay")
+        // iOS `halfItem("Half day")` (AnnualLeaveDashboardUI.swift:233–246): the half day's green fading to its tint, top
+        // left to bottom right; the green is the cells' own [LeavePalette.ApprovedHalfFill], so the key matches the days.
+        LegendItem(Brush.linearGradient(listOf(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint)), stringResource(R.string.leave_legend_half_day), tag = "leave.legend.halfDay")
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))
         LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))

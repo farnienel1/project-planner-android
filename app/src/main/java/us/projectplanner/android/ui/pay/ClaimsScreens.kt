@@ -159,7 +159,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     val row = claims?.rows?.firstOrNull { it.id == openId }
     if (claims != null && item != null && row != null && ready != null) {
         ClaimDetailDialog(
-            row, item, ready, ui,
+            row, item, ready, ui, kind != "expense",
             onEdit = {
                 openId = null
                 form?.open(item)
@@ -326,6 +326,7 @@ private fun ClaimDetailDialog(
     item: JsonObject,
     words: ClaimWords,
     ui: ClaimsUi,
+    priceWork: Boolean,
     onEdit: () -> Unit,
     onAskDelete: () -> Unit,
     onCancelDelete: () -> Unit,
@@ -334,7 +335,11 @@ private fun ClaimDetailDialog(
 ) {
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(systemBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
+        PPPage(
+            systemBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure,
+            // iOS's bar says "Price work" or "Expense"; the claim's own title is the first line of the content.
+            systemBarTitle = stringResource(if (priceWork) R.string.pay_claims_detail_bar_price_work else R.string.pay_claims_detail_bar_expense),
+        ) {
             item {
                 PPCard(modifier = Modifier.padding(16.dp), tag = "pay.claims.detail.card") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
