@@ -421,6 +421,7 @@ class AnnualLeaveData(
             todayKey = today,
             person = person,
             roster = users.items,
+            operatives = operatives.items,
             records = mineRecords,
             nonWorkingDayKeys = nonWorking,
             balanceBase = balanceBase,
