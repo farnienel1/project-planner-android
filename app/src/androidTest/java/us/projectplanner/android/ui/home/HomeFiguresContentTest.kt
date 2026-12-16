@@ -137,6 +137,17 @@ class HomeFiguresContentTest {
         rule.onNodeWithTag("home.tasks").assertIsDisplayed()
     }
 
+    @Test fun aManagersOpenTasksFigureIsShownWithADashUntilTheRulebookCountsIt() {
+        // `homeOverviewPills` gives every row; "Open Tasks (My Tasks)" has no count yet (P208), so its value is "–".
+        show(operativeFigures.copy(figures = listOf(
+            HomeOverviewPill("tasksDueToday", "Tasks Due Today", 1),
+            HomeOverviewPill("tasksDueThisWeek", "Tasks Due This Week", 2),
+            HomeOverviewPill("assignedTasks", "Open Tasks (My Tasks)", null),
+        ), warningsChip = "All clear"))
+        rule.onNodeWithTag("home.figure.assignedTasks.title", useUnmergedTree = true).assertTextEquals("Open Tasks (My Tasks)")
+        rule.onNodeWithTag("home.figure.assignedTasks.value", useUnmergedTree = true).assertTextEquals("–")
+    }
+
     @Test fun whileTheFiguresLoadNothingIsGuessed() {
         show(HomeFiguresState.Loading)
         rule.onNodeWithTag("home.overview.count").assertTextEquals("4")

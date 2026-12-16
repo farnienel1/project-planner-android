@@ -111,7 +111,7 @@ class HomeFiguresBuilderTest {
     private fun inputs(
         operativeMode: Boolean = false,
         warnings: HomeWarningsCount = HomeWarningsCount.Count(2),
-        chosen: List<String>? = null,
+        chosen: HomeStoredChoice = HomeStoredChoice.Loaded(null),
     ) = HomeFiguresInputs(
         viewer = viewer(operativeMode),
         users = listOf(obj("id" to "u1", "email" to "me@example.test")),
@@ -132,7 +132,7 @@ class HomeFiguresBuilderTest {
         HomeFiguresBuilder(CannedEngine(rules), session(role)).build(inputs)
 
     @Test fun anAdminSeesTheirChosenFiguresThePillTheChipAndTheSheet() = runTest {
-        val state = build("admin", inputs(chosen = listOf("operativesOnSite"))) as HomeFiguresState.Ready
+        val state = build("admin", inputs(chosen = HomeStoredChoice.Loaded(listOf("operativesOnSite")))) as HomeFiguresState.Ready
         assertEquals(listOf("tasksDueTodayPersonal", "operativesOnSite", "warnings"), state.figures.map { it.id })
         assertEquals(HomeOverviewPill("warnings", "Warnings", 2), state.figures[2])
         assertEquals("Heads up", state.status)
@@ -156,11 +156,12 @@ class HomeFiguresBuilderTest {
         assertNull(state.customise)
     }
 
-    @Test fun anyoneElsesOpenTasksFigureHasNoRuleYetSoItIsLeftOut() = runTest {
+    @Test fun anyoneElseSeesEveryRulebookFigureTheOpenTasksOneWithNoNumberYet() = runTest {
         val state = build("manager", inputs()) as HomeFiguresState.Ready
-        // P208: no count is made here; the rulebook is told there is none and its figure is not shown.
+        // P208: no count is made here; the rulebook is told there is none, and its row is shown as it gives it.
         assertEquals(JsonNull, pillsInput!!["assignedTasksCount"])
-        assertEquals(listOf("tasksDueToday", "tasksDueThisWeek"), state.figures.map { it.id })
+        assertEquals(listOf("tasksDueToday", "tasksDueThisWeek", "assignedTasks"), state.figures.map { it.id })
+        assertEquals(HomeOverviewPill("assignedTasks", "Open Tasks (My Tasks)", null), state.figures[2])
         assertEquals("2 active", state.warningsChip)
         assertNull(state.customise)
     }
@@ -171,6 +172,23 @@ class HomeFiguresBuilderTest {
         assertNull(state.figures.single { it.id == "warnings" }.value)
         assertNull(state.customise!!.metrics.single { it.id == "warnings" }.value)
         assertEquals(JsonNull, pillsInput!!["warningsCount"])
+    }
+
+    @Test fun anAdminsFiguresWaitForTheStoredChoiceSoTheDefaultsNeverFlash() = runTest {
+        assertEquals(HomeFiguresState.Loading, build("admin", inputs(chosen = HomeStoredChoice.Loading)))
+        assertNull(pillsInput)
+    }
+
+    @Test fun anAdminWithNoStorageKeyAnswerSeesCouldntLoadTheRules() = runTest {
+        assertEquals(HomeFiguresState.RulesUnavailable, build("admin", inputs(chosen = HomeStoredChoice.Unavailable)))
+    }
+
+    @Test fun someoneWhoChoosesNothingNeverWaitsForTheStoredChoice() = runTest {
+        for (choice in listOf(HomeStoredChoice.Loading, HomeStoredChoice.Unavailable)) {
+            val state = build("manager", inputs(chosen = choice)) as HomeFiguresState.Ready
+            assertEquals(JsonNull, pillsInput!!["chosen"])
+            assertEquals(3, state.figures.size)
+        }
     }
 
     @Test fun aScanWithNoAnswerLeavesTheChipOut() = runTest {

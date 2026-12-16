@@ -285,8 +285,8 @@ class HomeOverviewData(
     taskSource: Flow<Live?> = org.tasks,
     /** [BankHolidays.watch]: the region's bank holidays for the organisation document and the years asked. */
     watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears> = { _, _ -> flowOf(BankHolidayYears()) },
-    /** What this phone stored for an admin's chosen figures (null: nothing stored). */
-    chosenMetrics: Flow<List<String>?> = flowOf(null),
+    /** What this phone stored for an admin's chosen figures; an admin's figures wait while it is [HomeStoredChoice.Loading]. */
+    chosenMetrics: Flow<HomeStoredChoice> = flowOf(HomeStoredChoice.Loaded(null)),
     /** Asks the session's booking download for the days the warnings scan reads (`SessionDataViewModel.need`). */
     private val need: (List<String>) -> Unit = {},
 ) {
@@ -359,7 +359,7 @@ class HomeOverviewData(
     val figures: Flow<HomeFiguresState> = combine(
         listOf<Flow<Any?>>(
             org.viewer, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, taskSource, org.jobs,
-            org.leave, holidays, chosenMetrics.onStart { emit(null) }.distinctUntilChanged(), warnings, sources.midnight, attempts,
+            org.leave, holidays, chosenMetrics.onStart { emit(HomeStoredChoice.Loading) }.distinctUntilChanged(), warnings, sources.midnight, attempts,
         ),
     ) { it.toList() }
         .mapLatest { buildFigures(it) }
@@ -369,7 +369,7 @@ class HomeOverviewData(
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 9).map { it as Live? }
         val years = values[9] as BankHolidayYears
-        @Suppress("UNCHECKED_CAST") val chosen = values[10] as List<String>?
+        val chosen = values[10] as HomeStoredChoice
         val warningCount = values[11] as HomeWarningsCount
         val now = values[12] as Long
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return HomeFiguresState.RulesUnavailable

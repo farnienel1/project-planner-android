@@ -54,8 +54,8 @@ sealed interface HomeFiguresState {
 
     data class Ready(
         /**
-         * `homeOverviewPills`, in its order. The figure the rulebook can't count yet ("Open Tasks (My Tasks)",
-         * [OPEN_TASKS_PILL], proposal P208) is left out.
+         * `homeOverviewPills`, every row in its order. A row with no number shows "–": the Warnings figure while the
+         * scan runs, and "Open Tasks (My Tasks)" until the rulebook can count it (proposal P208).
          */
         val figures: List<HomeOverviewPill>,
         /** `homeTodayStatus`: "Heads up" or "On track". */
@@ -67,14 +67,21 @@ sealed interface HomeFiguresState {
         val fromCache: Boolean,
     ) : HomeFiguresState
 
-    companion object {
-        /**
-         * `homeOverviewPills`' id for anyone else's third figure, "Open Tasks (My Tasks)". Its number (iOS
-         * `assignedTasksCount`: the open tasks assigned to the viewer plus their leave approvals) has no rule yet
-         * (proposal P208), so it is left out rather than counted here.
-         */
-        const val OPEN_TASKS_PILL = "assignedTasks"
-    }
+}
+
+/**
+ * What this phone stored for an admin's chosen figures, under the rulebook's key (`homeOverviewMetricsStorageKey`).
+ * An admin's figures wait for it, so the defaults never flash before the saved choice.
+ */
+sealed interface HomeStoredChoice {
+    /** The key or the phone's store has not answered yet. */
+    data object Loading : HomeStoredChoice
+
+    /** The rulebook gave no key: the figures say "Couldn't load the rules — try again". */
+    data object Unavailable : HomeStoredChoice
+
+    /** [ids] null: nothing stored (the rulebook's default is shown). */
+    data class Loaded(val ids: List<String>?) : HomeStoredChoice
 }
 
 /** Everything one figures build reads, as the readers give it. */
@@ -91,8 +98,8 @@ class HomeFiguresInputs(
     val leave: List<JsonObject>,
     /** The region's bank holidays loaded so far (as iOS passes `OrganizationBankHolidays.dayKeys`). */
     val nonWorkingDayKeys: List<String>,
-    /** What this phone stored for the admin's metrics (null: nothing stored). */
-    val chosen: List<String>?,
+    /** What this phone stored for the admin's metrics. */
+    val chosen: HomeStoredChoice,
     val warnings: HomeWarningsCount,
     val nowMs: Long,
     val fromCache: Boolean = false,
@@ -116,17 +123,26 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
         val operative = operativeMode(who)
         val admin = engine.isAdminOutsideOperativeMode(session.userDocument) ?: return no
         val staff = engine.canViewStaffWarnings(role) ?: return no
+        val chosen = when (val stored = inputs.chosen) {
+            is HomeStoredChoice.Loaded -> stored.ids
+            HomeStoredChoice.Loading -> if (admin) return HomeFiguresState.Loading else null
+            HomeStoredChoice.Unavailable -> if (admin) return no else null
+        }
         val metrics = metrics(inputs) ?: return no
         val count = (inputs.warnings as? HomeWarningsCount.Count)?.active
-        val pills = engine.homeOverviewPills(operative, admin, inputs.chosen, metrics, count, assignedTasksCount = null) ?: return no
+        val pills = engine.homeOverviewPills(
+            // P208: the rulebook has no count for "Open Tasks (My Tasks)" (iOS `assignedTasksCount`: open tasks
+            // assigned to the viewer plus their leave decisions), so none is passed and its figure shows "–".
+            operative, admin, chosen, metrics, count, assignedTasksCount = null,
+        ) ?: return no
         val status = engine.homeTodayStatus(pills) ?: return no
         val chip = when {
             !staff || inputs.warnings is HomeWarningsCount.Unavailable || inputs.warnings is HomeWarningsCount.NotStaff -> null
             else -> engine.homeWarningsStatusLabel(count) ?: return no
         }
-        val customise = if (admin) customise(inputs.chosen, metrics, count) ?: return no else null
+        val customise = if (admin) customise(chosen, metrics, count) ?: return no else null
         return HomeFiguresState.Ready(
-            figures = pills.filter { it.id != HomeFiguresState.OPEN_TASKS_PILL },
+            figures = pills,
             status = status,
             warningsChip = chip,
             customise = customise,

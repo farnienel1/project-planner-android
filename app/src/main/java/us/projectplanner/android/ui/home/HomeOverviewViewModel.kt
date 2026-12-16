@@ -8,15 +8,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewData
+import us.projectplanner.android.data.HomeStoredChoice
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -43,10 +42,8 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
     private val storageKey = MutableStateFlow<String?>(null)
     private var uid: String? = null
 
-    /** What this phone stored, once the key is known (null inside: nothing stored). */
-    private val stored = MutableStateFlow<Stored?>(null)
-
-    private class Stored(val ids: List<String>?)
+    /** What this phone stored under the rulebook's key; an admin's figures wait until it is loaded. */
+    private val stored = MutableStateFlow<HomeStoredChoice>(HomeStoredChoice.Loading)
 
     val state: StateFlow<HomeOverviewState> = data
         .flatMapLatest { it?.state ?: flowOf(HomeOverviewState.Loading) }
@@ -74,21 +71,28 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
         data.value = HomeOverviewData(
             shared.engine, shared.organization(session), shared.listener, session, viewModelScope,
             watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
-            chosenMetrics = stored.filterNotNull().map { it.ids },
+            chosenMetrics = stored,
             need = { days -> shared.need("home.warnings", days) },
         )
         loadStored()
     }
 
-    /** Reads this person's stored figures under the rulebook's key; without a key the figures wait (never a guess). */
+    /**
+     * Reads this person's stored figures under the rulebook's key. Without a key an admin's figures say "Couldn't load
+     * the rules — try again" (never the defaults as a guess); "Try again" asks again.
+     */
     private fun loadStored() {
         val engine = engine ?: return
         val uid = uid ?: return
-        if (stored.value != null) return
+        if (stored.value is HomeStoredChoice.Loaded) return
         viewModelScope.launch {
-            val key = engine.homeOverviewMetricsStorageKey(uid) ?: return@launch
+            val key = engine.homeOverviewMetricsStorageKey(uid)
+            if (key == null) {
+                stored.value = HomeStoredChoice.Unavailable
+                return@launch
+            }
             storageKey.value = key
-            stored.value = Stored(metricsStore.get(key))
+            stored.value = HomeStoredChoice.Loaded(metricsStore.get(key))
         }
     }
 
@@ -127,7 +131,7 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
         val ids = _draft.value ?: return
         val key = storageKey.value ?: return
         metricsStore.set(key, ids)
-        stored.value = Stored(ids)
+        stored.value = HomeStoredChoice.Loaded(ids)
         _draft.value = null
         Feedback.saved(SaveFeedback.SavedHaptic)
     }
