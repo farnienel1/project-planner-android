@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -173,6 +174,7 @@ fun WorksListScreen(
         kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) },
         query = query, onSearch = { query = it; viewModel.search(it) }, onOpenPicker = viewModel::openPicker,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
+        onCreate = { nav.open(Routes.JOB_CREATE, "kind" to kind.key) },
     )
     sheet?.let { open ->
         MyWorksPickerSheetHost(
@@ -199,6 +201,7 @@ internal fun WorksListContent(
     onSearch: (String) -> Unit = {},
     onOpenPicker: () -> Unit = {},
     refresh: PageRefresh? = null,
+    onCreate: () -> Unit = {},
 ) {
     PPRefreshBox(refresh, kind.tag, Modifier.fillMaxSize()) {
         LazyColumn(
@@ -207,7 +210,7 @@ internal fun WorksListContent(
                 .background(MaterialTheme.colorScheme.background)
                 .testTag("${kind.tag}.list"),
         ) {
-            item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker) }
+            item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker, onCreate) }
             when (ui) {
                 WorksUi.Loading -> item {
                     Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +291,15 @@ internal fun WorksListContent(
 }
 
 @Composable
-private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, query: String, onSearch: (String) -> Unit, onOpenPicker: () -> Unit) {
+private fun Header(
+    kind: WorksKind,
+    ui: WorksUi,
+    onChoose: (String) -> Unit,
+    query: String,
+    onSearch: (String) -> Unit,
+    onOpenPicker: () -> Unit,
+    onCreate: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -297,7 +308,17 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 24.dp),
     ) {
-        Text(stringResource(kind.title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("${kind.tag}.title"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(kind.title),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f).testTag("${kind.tag}.title"),
+            )
+            // iOS `projects.add` / `smallWorks.add`: the "+" circle, only when `canCreateJob` says so (A40).
+            if ((ui as? WorksUi.Ready)?.canCreate == true) CreateButton(kind, onCreate)
+        }
         Text(stringResource(kind.subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
         val ready = ui as? WorksUi.Ready ?: return@Column
         // iOS `WorksDashboardStatsRow`: Active is always the projects green, on both lists.
@@ -316,6 +337,24 @@ private fun Header(kind: WorksKind, ui: WorksUi, onChoose: (String) -> Unit, que
             Chip(kind, "upcoming", stringResource(R.string.works_chip, stringResource(R.string.works_upcoming), ready.counts["upcoming"] ?: 0), ready.tab, onChoose)
             Chip(kind, "completed", stringResource(R.string.works_chip, stringResource(R.string.works_completed), ready.counts["completed"] ?: 0), ready.tab, onChoose)
         }
+    }
+}
+
+/** The "+" that opens Create project / Create small works (iOS "New project" / "New small works"). */
+@Composable
+private fun CreateButton(kind: WorksKind, onClick: () -> Unit) {
+    val label = stringResource(if (kind == WorksKind.Projects) R.string.job_create_title_project else R.string.job_create_title_small_works)
+    Box(
+        Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(PPColor.OnNavyFill)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("${kind.tag}.add"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 

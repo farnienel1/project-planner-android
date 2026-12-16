@@ -70,6 +70,8 @@ sealed interface WorksUi {
         val offline: Boolean,
         /** What the last ⚙ My list save said, shown under the chips; null for nothing. */
         val pickerNote: PickerNote? = null,
+        /** `canCreateJob`: the header's "+" opens Create project / Create small works (A40). */
+        val canCreate: Boolean = false,
     ) : WorksUi
 }
 
@@ -398,6 +400,7 @@ class WorksListViewModel @Inject constructor(
                 showClient = !state.operativeMode,
                 offline = state.failedSources > 0,
                 pickerNote = said,
+                canCreate = state.canCreate,
             )
         }
     }

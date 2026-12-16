@@ -59,6 +59,8 @@ sealed interface JobUi {
         /** The address, or the pin as "lat, lng" when only a pin is stored; null when neither. */
         val location: String?,
         val offline: Boolean,
+        /** `canEditJob`: the bar's Edit button (A40). */
+        val canEdit: Boolean = false,
     ) : JobUi
 }
 
@@ -129,6 +131,7 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                     description = job.text("description")?.takeIf { it.isNotBlank() },
                     location = location(job),
                     offline = state.failedSources > 0,
+                    canEdit = state.canEdit,
                 )
             }
         }
