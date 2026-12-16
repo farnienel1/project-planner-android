@@ -449,9 +449,10 @@ private fun placeIcon(kind: String) = when (kind) {
     else -> R.drawable.ic_place
 }
 
+// iOS `revampSectionHeader` is `PPSectionHeader` (DailyOverviewView.swift:893): rounded, bold.
 @Composable
 private fun SectionHeader(title: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
 }
 
 /**

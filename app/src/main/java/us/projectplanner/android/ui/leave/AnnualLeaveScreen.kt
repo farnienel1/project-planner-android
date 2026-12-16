@@ -673,9 +673,10 @@ private fun TeamDaySummary(cell: TeamDayCell) {
 private fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 
+// iOS `HolidayView` section headings (HolidayView.swift:756/875/1041/1406/1438): `.title3` rounded, bold.
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
 }
 
 @Composable

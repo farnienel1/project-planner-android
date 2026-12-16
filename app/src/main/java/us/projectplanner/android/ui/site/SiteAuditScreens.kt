@@ -569,7 +569,8 @@ internal fun PersonalSiteAuditContent(
             }
             // iOS `PersonalSiteAuditDetailView`: "Share PDF" ("Making PDF…" while it is drawn) above the items.
             item { SharePersonalPdfRow(share, onShare = { onShare(shown.audit) }, onRetry = onRetryShare) }
-            item { SectionTitle(stringResource(R.string.site_audit_summary)) }
+            // iOS `PersonalSiteAuditDetailView` draws its headers in the system font, not rounded.
+            item { SectionTitle(stringResource(R.string.site_audit_summary), rounded = false) }
             item {
                 PPCard(tag = "personalAudit.summary") {
                     InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
@@ -577,7 +578,7 @@ internal fun PersonalSiteAuditContent(
                     InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
                 }
             }
-            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
+            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString(), rounded = false) }
             itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
                 PPCard(tag = "personalAudit.item.${item.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

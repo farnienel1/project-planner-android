@@ -808,11 +808,12 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
 fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy, rounded: Boolean = false) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        // No line limit, as iOS (its initials `Text` has none), in the fixed circle (iOS `.frame(width: 40, height: 40)`):
-        // at the largest text the initials shrink until they fit whole rather than break mid-word or spill out of the circle.
+        // No line limit, as iOS (its initials `Text` has none), in the fixed circle (iOS `.frame(width: 40, height: 40)`).
+        // Rounded only: Nunito's wider initials shrink at the largest text until they fit whole rather than break
+        // mid-word or spill out of the circle. The system-font avatar is unchanged.
         Text(
             initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, style = MaterialTheme.typography.labelLarge,
-            autoSize = IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f),
+            autoSize = if (rounded) IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f) else null,
         )
     }
 }
