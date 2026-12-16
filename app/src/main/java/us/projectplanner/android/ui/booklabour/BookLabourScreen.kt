@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -496,10 +497,16 @@ private fun BookTo(r: BookLabourUi.Ready, selected: BookToColumn?, actions: Book
     PPCard(tag = "bookLabourFlow.bookTo") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.book_labour_book_to), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BookToCell(BookToColumn.OTHER, selected, r.otherEnabled, Modifier.weight(1f)) { if (selected != BookToColumn.OTHER) actions.onOther() }
-                BookToCell(BookToColumn.PROJECTS, selected, true, Modifier.weight(1f)) { actions.onJobs(false) }
-                BookToCell(BookToColumn.SMALL_WORKS, selected, true, Modifier.weight(1f)) { actions.onJobs(true) }
+            val cells: @Composable (Modifier) -> Unit = { cell ->
+                BookToCell(BookToColumn.OTHER, selected, r.otherEnabled, cell) { if (selected != BookToColumn.OTHER) actions.onOther() }
+                BookToCell(BookToColumn.PROJECTS, selected, true, cell) { actions.onJobs(false) }
+                BookToCell(BookToColumn.SMALL_WORKS, selected, true, cell) { actions.onJobs(true) }
+            }
+            // Under large text the three tiles stack, so "Projects" and "Small works" stay whole on a small phone.
+            if (LocalDensity.current.fontScale > 1f) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { cells(Modifier.fillMaxWidth()) }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { cells(Modifier.weight(1f)) }
             }
         }
     }
