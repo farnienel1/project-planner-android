@@ -188,7 +188,7 @@ class BookLabourContentTest {
         }
     }
 
-    @Test fun theDestinationAndSlotStepsUnderEachCondition() {
+    @Test fun theSlotStepUnderEachCondition() {
         val place = BookLabourPlace("office", "Office")
         rule.showUnderEachCondition(content = {
             BookLabourContent(ready(step = BookLabourStep.Slot(place, BookLabourStep.Other)), BookLabourActions())
@@ -199,6 +199,9 @@ class BookLabourContentTest {
             rule.assertTextsNotCut("bookLabourFlow.slots")
             if (condition.dark) rule.textOf("bookLabourFlow.place").assertStandsOutInDark()
         }
+    }
+
+    @Test fun theBookToStepUnderEachCondition() {
         rule.showUnderEachCondition(content = {
             BookLabourContent(ready(step = BookLabourStep.Destination, otherNote = OtherNote.NO_LOCATIONS, otherEnabled = false), BookLabourActions())
         }) { _ ->
