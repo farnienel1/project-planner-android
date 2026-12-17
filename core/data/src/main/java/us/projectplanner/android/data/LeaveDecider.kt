@@ -168,11 +168,17 @@ class LeaveDecider(
         val path = path(session, id)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path) ?: return@transaction false
-            val record = engine.parseHolidays(listOf(StoredDocument(id, stored)), session.timeZone)?.singleOrNull() ?: noAnswer()
+            val parsed = engine.parseHolidays(listOf(StoredDocument(id, stored)), session.timeZone) ?: noAnswer()
+            // The reader could not read the stored record (no days, say): it is not waiting for anyone. Left alone.
+            val record = parsed.singleOrNull() ?: return@transaction false
             // Still waiting for this viewer, and still the kind the button was for ([offers]); otherwise left alone.
             val kind = offers(basis, record) ?: noAnswer()
             val wanted = if (decision == LeaveDecision.ApproveCancellation) LeaveDecisionKind.CANCELLATION else LeaveDecisionKind.REQUEST
             if (kind.value != wanted) return@transaction false
+            // A removal also needs the reader's own word that a cancellation was asked for on the record just read, so
+            // approved leave with no request is never deleted, whatever the queue says (web proposal P274 asks for one
+            // export naming the action).
+            if (fields == null && !readerSaysCancellationRequested(record)) return@transaction false
             if (fields == null) delete(path)
             else update(path, RulebookWrite(fields), withMetadata = true, serverTimeFields = listOf(APPROVED_AT))
             true
@@ -182,6 +188,16 @@ class LeaveDecider(
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> LeaveDecisionResult.RulesUnavailable
             is TransactionResult.Failed -> LeaveDecisionResult.Failed(result.message)
         }
+    }
+
+    /**
+     * The reader's (`parseHolidayDocument`) answer on a cancellation request: its `cancellationRequested` flag, or its
+     * `cancellationRequestedByUserId`. Only the reader's fields, never the stored document's.
+     */
+    private fun readerSaysCancellationRequested(record: JsonObject): Boolean {
+        val flag = (record["cancellationRequested"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
+        val by = (record["cancellationRequestedByUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return flag || !by.isNullOrBlank()
     }
 
     /** `holidayDecisionWriteFields`' answer; null without one, or when the rulebook refused the decision. */

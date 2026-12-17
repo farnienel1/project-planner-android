@@ -149,6 +149,13 @@ class LeaveDecisionsControllerTest {
         assertEquals(LeaveDecisionKind.CANCELLATION, c.ui.value.offers["h1"])
     }
 
+    @Test fun anAcceptedCancellationShowsNoApprovedToast() {
+        // iOS plays `.leaveRemoved` and shows no words; never "Request approved.".
+        assertEquals(LeaveDecisionAlert.Removed, LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.ApproveCancellation))
+        assertEquals(LeaveDecisionAlert.Done(approved = true), LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.Approve))
+        assertEquals(LeaveDecisionAlert.Done(approved = false), LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.Decline("")))
+    }
+
     @Test fun theFeedbackFollowsIos() {
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_APPROVED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.Approve))
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_DECLINED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.Decline("")))

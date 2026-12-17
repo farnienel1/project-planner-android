@@ -178,13 +178,15 @@ internal fun DeclineRequestDialog(draft: DeclineDraft, enabled: Boolean, onReaso
 
 /**
  * What a decision said when it did not go through: "Not saved" with the reason (Android only; iOS plays the refusal
- * sound). A saved decision is not an alert: [LeaveDecisionAlert.Done] is cleared here unless [toast] shows it.
+ * sound). A saved decision is not an alert: [LeaveDecisionAlert.Done] is cleared here unless [toast] shows it, and
+ * [LeaveDecisionAlert.Removed] (an accepted cancellation, no words on iOS) always is.
  */
 @Composable
 internal fun LeaveDecisionAlertDialog(alert: LeaveDecisionAlert?, onShown: () -> Unit, toast: Boolean = false) {
     when (alert) {
         null -> Unit
         is LeaveDecisionAlert.Done -> if (!toast) LaunchedEffect(alert) { onShown() }
+        LeaveDecisionAlert.Removed -> LaunchedEffect(alert) { onShown() }
         else -> AlertDialog(
             onDismissRequest = onShown,
             title = { Text(stringResource(R.string.leave_decision_not_saved)) },

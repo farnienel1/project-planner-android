@@ -52,13 +52,14 @@ class LeaveDeciderTest {
         availability: String = "onlineOnly",
         waiting: Boolean = true,
         silent: Set<String> = emptySet(),
+        unreadable: Boolean = false,
     ) = CannedEngine(
         (cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
             "offlineAvailability" to { _: JsonArray -> JsonPrimitive(availability) },
             "OFFLINE_ONLINE_ONLY_MESSAGE" to { _: JsonArray -> JsonPrimitive("Connect to the internet to change this") },
             // The reader: the stored document's own fields with its id.
             "parseHolidayDocuments" to { a: JsonArray ->
-                JsonArray(a[0].jsonArray.map { doc ->
+                if (unreadable) JsonArray(emptyList()) else JsonArray(a[0].jsonArray.map { doc ->
                     val d = doc.jsonObject
                     JsonObject(d["data"]!!.jsonObject + ("id" to d["id"]!!))
                 })
@@ -69,11 +70,13 @@ class LeaveDeciderTest {
         )).filterKeys { it !in silent },
     )
 
-    private fun sink(cancellation: Boolean = false) = FakeSink().apply {
-        docs[path] = JsonObject(mapOf(
-            "userId" to JsonPrimitive("u1"),
-            "status" to JsonPrimitive(if (cancellation) "approved" else "pending"),
-        ))
+    private fun sink(cancellation: Boolean = false, requested: Boolean = cancellation) = FakeSink().apply {
+        docs[path] = JsonObject(
+            mapOf(
+                "userId" to JsonPrimitive("u1"),
+                "status" to JsonPrimitive(if (cancellation) "approved" else "pending"),
+            ) + if (requested) mapOf("cancellationRequestedByUserId" to JsonPrimitive("u1")) else emptyMap(),
+        )
     }
 
     private fun decider(engine: CannedEngine, sink: FakeSink, online: Boolean = true) =
@@ -106,6 +109,22 @@ class LeaveDeciderTest {
         val sink = sink(cancellation = true)
         assertEquals(LeaveDecisionResult.Saved, decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.ApproveCancellation))
         assertEquals(listOf(listOf(path to null)), sink.committed)
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun approvedLeaveWithNoCancellationRequestIsNeverDeleted() = runTest {
+        // The (canned) queue keeps it and the reader says approved, but the reader's record names no cancellation request.
+        val sink = sink(cancellation = true, requested = false)
+        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.ApproveCancellation))
+        assertTrue(sink.committed.all { it.isEmpty() })
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun aRecordTheReaderCannotReadIsNoLongerWaiting() = runTest {
+        // The reader answers, but with no record (an unreadable document): left alone, not "Couldn't load the rules".
+        val engine = engine(unreadable = true)
+        val sink = sink()
+        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine, sink).decide(session, basis, "h1", LeaveDecision.Approve))
         assertTrue(sink.committedUpdates.isEmpty())
     }
 

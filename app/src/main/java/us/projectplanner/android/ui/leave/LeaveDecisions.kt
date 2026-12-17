@@ -52,6 +52,12 @@ sealed interface LeaveDecisionAlert {
     /** Saved: the pending-day panel's toast (iOS "Request approved." / "Request declined."). */
     data class Done(val approved: Boolean) : LeaveDecisionAlert
 
+    /**
+     * Saved: a cancellation was accepted and the leave removed. No words, as iOS (`HolidayView.approveRequest` plays
+     * `.leaveRemoved` and shows no toast); cleared at once.
+     */
+    data object Removed : LeaveDecisionAlert
+
     /** Read again, the record no longer waits for this person's decision (decided, withdrawn or changed elsewhere). */
     data object NoLongerWaiting : LeaveDecisionAlert
 
@@ -200,7 +206,11 @@ class LeaveDecisionsController(
         }
 
         internal fun alertFor(result: LeaveDecisionResult, decision: LeaveDecision): LeaveDecisionAlert = when (result) {
-            LeaveDecisionResult.Saved -> LeaveDecisionAlert.Done(approved = decision !is LeaveDecision.Decline)
+            LeaveDecisionResult.Saved -> when (decision) {
+                LeaveDecision.ApproveCancellation -> LeaveDecisionAlert.Removed
+                LeaveDecision.Approve -> LeaveDecisionAlert.Done(approved = true)
+                is LeaveDecision.Decline -> LeaveDecisionAlert.Done(approved = false)
+            }
             LeaveDecisionResult.NoLongerWaiting -> LeaveDecisionAlert.NoLongerWaiting
             LeaveDecisionResult.RulesUnavailable -> LeaveDecisionAlert.RulesUnavailable
             is LeaveDecisionResult.OnlineOnly -> LeaveDecisionAlert.Failed(result.message)
