@@ -27,6 +27,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.AssumptionViolatedException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
@@ -60,14 +61,21 @@ class FileViewerContentTest {
             override fun evaluate() {
                 try {
                     base.evaluate()
+                } catch (skipped: AssumptionViolatedException) {
+                    throw skipped
                 } catch (failure: Throwable) {
-                    val threads = Thread.getAllStackTraces().entries.sortedBy { it.key.id }
-                    threads.forEach { (thread, frames) ->
-                        Log.e("FileViewerThreads", "id=${thread.id} name=${thread.name} state=${thread.state} " + frames.take(8).joinToString(" < "))
+                    // The diagnostic must never replace the real failure: anything it throws is dropped.
+                    try {
+                        val threads = Thread.getAllStackTraces().entries.sortedBy { it.key.id }
+                        Log.e("FileViewerThreads", "all: " + threads.joinToString { (thread, _) -> "${thread.id}=${thread.name}(${thread.state})" })
+                        threads.forEach { (thread, frames) ->
+                            Log.e("FileViewerThreads", "id=${thread.id} name=${thread.name} state=${thread.state} " + frames.take(8).joinToString(" < "))
+                        }
+                        failure.addSuppressed(
+                            AssertionError("Live threads at failure (diagnostic): " + threads.joinToString { (thread, _) -> "${thread.id}=${thread.name}(${thread.state})" }),
+                        )
+                    } catch (ignored: Throwable) {
                     }
-                    failure.addSuppressed(
-                        AssertionError("Live threads at failure (diagnostic): " + threads.joinToString { (thread, _) -> "${thread.id}=${thread.name}(${thread.state})" }),
-                    )
                     throw failure
                 }
             }

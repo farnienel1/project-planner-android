@@ -86,7 +86,7 @@ jobs:
           PY
           # The phone's log lines for crashes and failed tests (the whole log is in the artifact). `logcat -v time` writes
           # "E/TestRunner( 1234): failed: …", so the tag and the message have the pid between them.
-          grep -E "TestRunner\( *[0-9]+\): failed|FATAL EXCEPTION|AndroidRuntime" app/build/app-logcat.txt | head -400 || true
+          grep -E "TestRunner\( *[0-9]+\): failed|FATAL EXCEPTION|AndroidRuntime|FileViewerThreads" app/build/app-logcat.txt | head -400 || true
       - name: Count the tests run per class
         # Read only, as in rulebook.yml: each app test class with how many of its tests ran, were skipped and failed,
         # so a reviewer can see a new class ran. It turns the job red when no result file was written or no test ran
