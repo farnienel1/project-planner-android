@@ -170,7 +170,8 @@ class JobDetailData(
         // No answer hides Edit only; the page itself does not need it.
         val canEdit = engine.canEditJob(who, job, collection, managers.items.map(::idEmail)) == true
         // P49 (the website's rule): the pin when the job uses one, else a mappable address; no link hides the buttons.
-        val mapsUrl = engine.openMapsForProject(job) ?: return no
+        // No answer hides the buttons only (as Edit above): the page itself does not need it.
+        val mapsUrl = engine.openMapsForProject(job)?.value
         // The address as iOS shows it: every UK postcode in it "SW1X 9HR" (`displaySiteAddress`).
         val siteAddress = job.text("siteAddress")?.trim()?.takeIf { it.isNotEmpty() }?.let { engine.tidyUkPostcodesInText(it) ?: return no }
 
@@ -186,7 +187,7 @@ class JobDetailData(
             deadline = deadline,
             operativeMode = operative,
             canEdit = canEdit,
-            mapsUrl = mapsUrl.value,
+            mapsUrl = mapsUrl,
             siteAddress = siteAddress,
             fromCache = rows.any { it.fromCache } || board.fromCache,
             failedSources = rows.sumOf { it.failedSources } + board.failedSources,
