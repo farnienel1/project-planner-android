@@ -68,6 +68,7 @@ import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
@@ -360,6 +361,18 @@ object DataModule {
     @Provides @Singleton
     fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
         JobEditor(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
+     * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     */
+    @Provides @Singleton
+    fun provideTaskEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): TaskEditor = TaskEditor(engine, writer, reader, connectivity.isOnline)
 
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton
