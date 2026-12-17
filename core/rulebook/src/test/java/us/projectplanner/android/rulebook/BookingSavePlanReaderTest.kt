@@ -23,13 +23,13 @@ import org.junit.Test
  */
 class BookingSavePlanReaderTest {
     private val replaced =
-        """{"canBook":true,"rows":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","clashBookingIds":["B-9"],"leave":[],"replaceOffered":true,"replaceRefs":[{"collection":"bookings","bookingId":"B-9"}],"decision":"replace","resolved":true}],"unresolvedRequestIds":[],"blocks":[],"create":[{"requestId":"r2","personId":"U-1","dayKey":"2026-12-15","timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"16:00","locationId":"job-1"}],"skipSame":[],"droppedDays":[],"replace":[{"requestId":"r1","replacedIds":["B-9"],"replaced":[{"collection":"bookings","bookingId":"B-9"}]}],"bookedBy":"Unknown User","bookingGroupId":null}"""
+        """{"canBook":true,"rows":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","clashBookingIds":["B-9"],"leave":[],"replaceOffered":true,"replaceRefs":[{"collection":"bookings","bookingId":"B-9"}],"decision":"replace","resolved":true}],"unresolvedRequestIds":[],"blocks":[],"create":[{"requestId":"r2","personId":"U-1","dayKey":"2026-12-15","timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"16:00","locationId":"job-1"}],"skipSame":[],"droppedDays":[],"replace":[{"requestId":"r1","replacedIds":["B-9"],"replaced":[{"collection":"bookings","bookingId":"B-9"}]}],"bookedBy":"Unknown User","bookingGroupId":null,"everyClashingDayDropped":false}"""
 
     private val leave =
-        """{"canBook":true,"rows":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","clashBookingIds":[],"leave":[{"personId":"U-1","dayKey":"2026-12-14","kind":"annual_leave","leaveId":"H-1","leaveSlot":"FULL DAY","status":"approved","label":"Annual leave booked"}],"replaceOffered":false,"replaceRefs":[],"decision":"confirm","resolved":true}],"unresolvedRequestIds":[],"blocks":[],"create":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"16:00","locationId":"job-1"}],"skipSame":[],"droppedDays":[],"replace":[],"bookedBy":"Unknown User","bookingGroupId":null}"""
+        """{"canBook":true,"rows":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","clashBookingIds":[],"leave":[{"personId":"U-1","dayKey":"2026-12-14","kind":"annual_leave","leaveId":"H-1","leaveSlot":"FULL DAY","status":"approved","label":"Annual leave booked"}],"replaceOffered":false,"replaceRefs":[],"decision":"confirm","resolved":true}],"unresolvedRequestIds":[],"blocks":[],"create":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"16:00","locationId":"job-1"}],"skipSame":[],"droppedDays":[],"replace":[],"bookedBy":"Unknown User","bookingGroupId":null,"everyClashingDayDropped":false}"""
 
     private val blocked =
-        """{"canBook":false,"rows":[],"unresolvedRequestIds":[],"blocks":[{"personKey":"U-2","name":"Bob","dayKeys":["2026-12-14"],"message":"This user already has hours booked for this day. Remove this user from the selection to continue with the booking. The user will have to be booked separately."}],"create":[],"skipSame":[],"droppedDays":[],"replace":[],"bookedBy":"Unknown User","bookingGroupId":"NEW-G"}"""
+        """{"canBook":false,"rows":[],"unresolvedRequestIds":[],"blocks":[{"personKey":"U-2","name":"Bob","dayKeys":["2026-12-14"],"message":"This user already has hours booked for this day. Remove this user from the selection to continue with the booking. The user will have to be booked separately."}],"create":[],"skipSame":[],"droppedDays":[],"replace":[],"bookedBy":"Unknown User","bookingGroupId":"NEW-G","everyClashingDayDropped":false}"""
 
     private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
 
@@ -69,6 +69,12 @@ class BookingSavePlanReaderTest {
         assertEquals("NEW-G", plan.bookingGroupId)
     }
 
+    @Test fun everyClashingDayDroppedIsThePlans() {
+        assertFalse(readBookingSavePlan(obj(replaced))!!.everyClashingDayDropped)
+        assertTrue(readBookingSavePlan(with(replaced, "everyClashingDayDropped", JsonPrimitive(true)))!!.everyClashingDayDropped)
+        assertNull(readBookingSavePlan(with(replaced, "everyClashingDayDropped", JsonPrimitive("true"))))
+    }
+
     @Test fun anUndecidedRowReadsWithNoDecision() {
         val rows = obj(replaced)["rows"]!!.jsonArray
         val undecided = JsonObject(rows[0].jsonObject + ("decision" to JsonNull) + ("resolved" to JsonPrimitive(false)))
@@ -81,7 +87,7 @@ class BookingSavePlanReaderTest {
         assertNull(readBookingSavePlan(null))
         assertNull(readBookingSavePlan(JsonNull))
         assertNull(readBookingSavePlan(JsonPrimitive("plan")))
-        for (key in listOf("canBook", "rows", "unresolvedRequestIds", "blocks", "create", "skipSame", "droppedDays", "replace", "bookedBy")) {
+        for (key in listOf("canBook", "rows", "unresolvedRequestIds", "blocks", "create", "skipSame", "droppedDays", "replace", "bookedBy", "everyClashingDayDropped")) {
             assertNull(key, readBookingSavePlan(with(replaced, key, null)))
         }
         assertNull(readBookingSavePlan(with(replaced, "canBook", JsonPrimitive("true"))))
