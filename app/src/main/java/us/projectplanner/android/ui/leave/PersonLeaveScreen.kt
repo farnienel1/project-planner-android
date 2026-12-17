@@ -80,6 +80,7 @@ fun PersonLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel:
         ),
         done = done,
         onDoneShown = viewModel::doneShown,
+        adjustReason = viewModel.reason,
     )
 }
 
@@ -106,6 +107,8 @@ internal fun PersonLeaveContent(
     adjust: AdjustActions = AdjustActions(),
     done: AdjustDone? = null,
     onDoneShown: () -> Unit = {},
+    /** The reason as typed (Compose state held by the view model, never a flow). */
+    adjustReason: String = "",
 ) {
     val shown = (ui as? PageState.Ready)?.value as? PersonLeavePage.Shown
     PPPage(
@@ -121,7 +124,7 @@ internal fun PersonLeaveContent(
                 is PersonLeavePage.Shown -> {
                     // iOS: the balance hero first, under the header (`OperativeAnnualLeaveCalendarView` body).
                     balanceItems(page.balance, BalanceWording.Person, tag = "personLeave") {
-                        page.adjust?.let { form -> item { AdjustForm(form, adjust) } }
+                        page.adjust?.let { form -> item { AdjustForm(form, adjustReason, adjust) } }
                     }
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
@@ -163,13 +166,24 @@ internal fun PersonLeaveContent(
     done?.let { AdjustDoneAlert(it, onDoneShown) }
 }
 
-/** iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK. */
+/**
+ * iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK. A save held for sync shows the rulebook's
+ * `PENDING_SYNC_MESSAGE` in place of "Success" (no answer: "Couldn't load the rules — try again").
+ */
 @Composable
 private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
+    val words = when (done) {
+        is AdjustDone.Adjusted -> stringResource(R.string.person_leave_adjust_success, done.personName)
+        is AdjustDone.PendingSync -> done.message ?: stringResource(R.string.engine_failed)
+    }
     AlertDialog(
         onDismissRequest = onShown,
-        title = { Text(stringResource(R.string.person_leave_adjust_success_title)) },
-        text = { Text(stringResource(R.string.person_leave_adjust_success, done.personName), modifier = Modifier.testTag("personLeave.adjust.done.text")) },
+        title = if (done is AdjustDone.Adjusted) {
+            { Text(stringResource(R.string.person_leave_adjust_success_title)) }
+        } else {
+            null
+        },
+        text = { Text(words, modifier = Modifier.testTag("personLeave.adjust.done.text")) },
         confirmButton = { TextButton(onClick = onShown, modifier = Modifier.testTag("personLeave.adjust.done.ok")) { Text(stringResource(R.string.ok)) } },
         modifier = Modifier.testTag("personLeave.adjust.done"),
     )
@@ -182,8 +196,10 @@ private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
  * Tags `personLeave.adjust.*` (iOS `leaveAdjustment.*`).
  */
 @Composable
-private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
+private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustActions) {
     val canSave = form.maySave == true
+    // No answer for whether it may be saved: the rules' failure, never a silent disabled button.
+    val availabilityProblem = if (form.availabilityMissing) stringResource(R.string.engine_failed) else null
     if (!form.open) {
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
@@ -196,6 +212,9 @@ private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
             }
             form.onlineOnlyMessage?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personLeave.adjust.offline"))
+            }
+            availabilityProblem?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.rulesMissing"))
             }
         }
         return
@@ -219,8 +238,9 @@ private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.days")) {
+            // While the rulebook is asked, nothing: never the unsigned amount in place of its label.
             Text(
-                form.label ?: form.days,
+                form.label.orEmpty(),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink,
                 modifier = Modifier.weight(1f).testTag("personLeave.adjust.label"),
             )
@@ -235,7 +255,7 @@ private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
             ) { Text(stringResource(R.string.person_leave_adjust_plus)) }
         }
         OutlinedTextField(
-            value = form.reason,
+            value = reason,
             onValueChange = actions.onReason,
             placeholder = { Text(stringResource(R.string.person_leave_adjust_reason)) },
             minLines = 2,
@@ -243,6 +263,9 @@ private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.reason"),
         )
+        if (form.previewMissing) {
+            Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.previewMissing"))
+        }
         form.remaining?.let { after ->
             Text(
                 stringResource(if (form.belowZero) R.string.person_leave_adjust_remaining_below_zero else R.string.person_leave_adjust_remaining, after),
@@ -255,7 +278,7 @@ private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
         val error = when {
             form.notSaved -> stringResource(R.string.person_leave_adjust_not_saved)
             form.rulesUnavailable -> stringResource(R.string.engine_failed)
-            else -> form.error
+            else -> form.error ?: availabilityProblem
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error")) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

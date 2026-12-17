@@ -19,6 +19,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
@@ -48,6 +49,7 @@ class AnnualLeaveAdjusterTest {
         // Not listed in OFFLINE_ACTIONS: online only, as the rulebook answers an unknown id.
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "PENDING_SYNC_MESSAGE" to { _ -> JsonPrimitive("Saved on this phone. Pending sync") },
         "annualLeaveAdjustmentLabel" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content.toDouble() < 0) "\u22121 day" else "+1 day") },
         // 2 days left before any adjustment, plus each adjustment's days.
         "annualLeaveBalance" to { a ->
@@ -61,9 +63,15 @@ class AnnualLeaveAdjusterTest {
     private val online = MutableStateFlow(true)
     private val told = mutableListOf<AnnualLeaveAdjustedNotice>()
     private val notices = AnnualLeaveAdjustedNotices { told += it; NoticeReport(written = 1) }
+    private var lateRefusals = 0
 
+    /**
+     * The late notice is launched in the test's own scope, not `backgroundScope`: `advanceUntilIdle` runs only foreground
+     * work, so a notice launched in `backgroundScope` never ran and the held-write test failed on CI (17b2eab2).
+     */
     private fun TestScope.adjuster() = AnnualLeaveAdjuster(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope, newId = { "ADJ-1" },
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, this, newId = { "ADJ-1" },
+        lateRefusal = { lateRefusals++ },
     )
 
     private val basis = LeaveAdjustBasis(
@@ -118,11 +126,25 @@ class AnnualLeaveAdjusterTest {
 
     @Test fun aHeldWriteTellsTheAdminsOnceTheServerConfirms() = runTest {
         sink.answerAtOnce = null
-        assertEquals(LeaveAdjustResult.Saved(pendingSync = true), adjuster().save(basis, "Sam Lee", 1.0, "x"))
+        assertEquals(
+            LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = "Saved on this phone. Pending sync"),
+            adjuster().save(basis, "Sam Lee", 1.0, "x"),
+        )
         assertTrue(told.isEmpty())
         sink.finish!!.invoke(null)
         advanceUntilIdle()
         assertEquals(listOf("ADJ-1"), told.map { it.adjustmentId })
+        assertEquals(0, lateRefusals)
+    }
+
+    /** Review M1: a held write the server later refuses raises the app's "Change not saved" alert and tells nobody. */
+    @Test fun aLateRefusalIsReportedAndTellsNobody() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(true, (adjuster().save(basis, "Sam Lee", 1.0, "x") as LeaveAdjustResult.Saved).pendingSync)
+        sink.finish!!.invoke(Refusal("permission-denied"))
+        advanceUntilIdle()
+        assertEquals(1, lateRefusals)
+        assertTrue(told.isEmpty())
     }
 
     /** "Remaining becomes" is `annualLeaveBalance` with this adjustment added to the year's others. */

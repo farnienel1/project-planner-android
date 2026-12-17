@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.leave
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -15,9 +18,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +35,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackDecision
+import us.projectplanner.android.ui.feedback.SaveFeedback
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.YearMonth
 import javax.inject.Inject
@@ -65,14 +70,19 @@ sealed interface PersonLeavePage {
 /**
  * iOS `AnnualLeaveAdjustmentForm`: a button that opens it, then Add / Take off, the days, the reason, the line
  * "Remaining becomes …", the error and Cancel / Save. Every word and figure is the rulebook's except the form's own
- * labels (string resources, as iOS's).
+ * labels (string resources, as iOS's). The reason is not here: the screen holds it as Compose state
+ * ([PersonLeaveViewModel.reason]), so typing never waits on a flow.
  *
  * @property note `ANNUAL_LEAVE_ADJUSTMENT_NOTE`.
- * @property label `annualLeaveAdjustmentLabel` of the signed days ("+1 day"); null while it is asked.
+ * @property label `annualLeaveAdjustmentLabel` of the signed days ("+1 day"); null while it is asked (nothing shown).
  * @property remaining the days left after it (`annualLeaveBalance` with this adjustment), formatted; null while asked
- *   or without an answer. [belowZero]: that figure is under zero (shown red, as iOS).
+ *   or without an answer. [belowZero]: that figure is under zero (shown red, as iOS; a display-only copy of Swift,
+ *   known issue #190, P281).
+ * @property previewMissing the engine gave no label or balance: "Couldn't load the rules — try again".
  * @property maySave `offlineAvailability`: the form may save now; false offline (iOS disables the control and shows
- *   [onlineOnlyMessage]); null without an answer.
+ *   [onlineOnlyMessage]); null while asked or without an answer.
+ * @property availabilityMissing the engine gave no `offlineAvailability` (or no online-only words offline): the
+ *   control stays off and "Couldn't load the rules — try again" shows under it.
  * @property error `annualLeaveAdjustmentValidationError`'s words, the server's, or null; [rulesUnavailable] for
  *   "Couldn't load the rules — try again", [notSaved] for "That adjustment could not be saved."
  */
@@ -81,27 +91,36 @@ data class AdjustFormUi(
     val note: String,
     val open: Boolean = false,
     val adds: Boolean = true,
-    val days: String = "1",
     val canStepDown: Boolean = true,
     val label: String? = null,
     val remaining: String? = null,
     val belowZero: Boolean = false,
-    val reason: String = "",
+    val previewMissing: Boolean = false,
     val saving: Boolean = false,
     val maySave: Boolean? = true,
     val onlineOnlyMessage: String? = null,
+    val availabilityMissing: Boolean = false,
     val error: String? = null,
     val rulesUnavailable: Boolean = false,
     val notSaved: Boolean = false,
 )
 
-/** The form's own state, as iOS's `@State` (`isOpen`, `adds`, `days`, `reason`, `isSaving`, `errorText`). */
+/** The form's live line as asked of the rulebook: still asking, its answer, or no answer. */
+internal sealed interface AdjustPreview {
+    data object Loading : AdjustPreview
+    data class Answer(val preview: LeaveAdjustPreview) : AdjustPreview
+    data object NoAnswer : AdjustPreview
+}
+
+/** `offlineAvailability` for the form: [loaded] once the engine was asked; [maySave] null without an answer. */
+internal data class AdjustAvailability(val loaded: Boolean = false, val maySave: Boolean? = null, val onlineOnlyMessage: String? = null)
+
+/** The form's own state, as iOS's `@State` (`isOpen`, `adds`, `days`, `isSaving`, `errorText`; the reason is Compose state). */
 internal data class AdjustDraft(
     val open: Boolean = false,
     val adds: Boolean = true,
     /** The days in half-day steps (iOS `Stepper(step: 0.5)` from 1): 2 is one day. Never below one step. */
     val halfDays: Int = 2,
-    val reason: String = "",
     val saving: Boolean = false,
     val error: AdjustError? = null,
 ) {
@@ -116,13 +135,22 @@ internal data class AdjustDraft(
 
 /** Why the last Save did not save (shown in the form, as iOS `errorText`). */
 internal sealed interface AdjustError {
-    data class Text(val text: String?) : AdjustError
+    data class Text(val text: String) : AdjustError
     data object RulesUnavailable : AdjustError
     data object NotSaved : AdjustError
 }
 
-/** "Annual leave adjusted for {name}." (iOS `successMessage` in the "Success" alert). */
-data class AdjustDone(val personName: String)
+/** The alert after a save. */
+sealed interface AdjustDone {
+    /** "Success" / "Annual leave adjusted for {name}." (iOS `successMessage`): the server has it. */
+    data class Adjusted(val personName: String) : AdjustDone
+
+    /**
+     * Saved on this phone, not yet confirmed: the rulebook's `PENDING_SYNC_MESSAGE` in place of "Success" ([message]
+     * null: no answer, "Couldn't load the rules — try again"). A later refusal raises the app's "Change not saved" alert.
+     */
+    data class PendingSync(val message: String?) : AdjustDone
+}
 
 /** A Team person's leave calendar (iOS `OperativeAnnualLeaveCalendarView`), read only. Every answer is [PersonLeaveData]'s. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -135,6 +163,10 @@ class PersonLeaveViewModel @Inject constructor(
     private val draft = MutableStateFlow(AdjustDraft())
     private val doneState = MutableStateFlow<AdjustDone?>(null)
 
+    /** The reason as typed: synchronous Compose state (review L7), read at Save. */
+    var reason by mutableStateOf("")
+        private set
+
     /** The "Success" alert after a save, until [doneShown]. */
     val done: StateFlow<AdjustDone?> = doneState.asStateFlow()
 
@@ -145,16 +177,19 @@ class PersonLeaveViewModel @Inject constructor(
     private val basis: Flow<LeaveAdjustBasis?> = state.map { (it as? PersonLeaveState.Ready)?.adjust }.distinctUntilChanged()
 
     /** The label and "Remaining becomes" for the signed days, asked again as they or the balance change. */
-    private val preview: Flow<LeaveAdjustPreview?> = combine(basis, draft.map { it.signedDays }.distinctUntilChanged()) { b, d -> b to d }
-        .mapLatest { (b, d) -> b?.let { adjuster.preview(it, d) } }
-        .onStart { emit(null) }
+    private val preview: Flow<AdjustPreview> = combine(basis, draft.map { it.signedDays }.distinctUntilChanged()) { b, d -> b to d }
+        .transformLatest { (b, d) ->
+            // Loading first, so a stale label never stands for the new amount.
+            emit(AdjustPreview.Loading)
+            if (b != null) emit(adjuster.preview(b, d)?.let { AdjustPreview.Answer(it) } ?: AdjustPreview.NoAnswer)
+        }
 
-    private val availability: Flow<Pair<Boolean?, String?>> = adjuster.maySave
-        .mapLatest { may -> may to (if (may == false) adjuster.onlineOnlyMessage() else null) }
-        .onStart { emit(null to null) }
+    private val availability: Flow<AdjustAvailability> = adjuster.maySave
+        .map { may -> AdjustAvailability(loaded = true, maySave = may, onlineOnlyMessage = if (may == false) adjuster.onlineOnlyMessage() else null) }
+        .onStart { emit(AdjustAvailability()) }
 
     val ui: StateFlow<PageState<PersonLeavePage>> = combine(state, draft, preview, availability) { s, d, p, a ->
-        withForm(present(s), s, d, p, a.first, a.second)
+        withForm(present(s), s, d, p, a)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, personId: String) {
@@ -183,7 +218,9 @@ class PersonLeaveViewModel @Inject constructor(
     /** The stepper's − / + (one half-day step; never below one step, as iOS's `in: 0.5...`). */
     fun stepAdjust(by: Int) = draft.update { it.copy(halfDays = (it.halfDays + by).coerceAtLeast(1)) }
 
-    fun adjustReason(text: String) = draft.update { it.copy(reason = text) }
+    fun adjustReason(text: String) {
+        reason = text
+    }
 
     fun doneShown() {
         doneState.value = null
@@ -199,32 +236,54 @@ class PersonLeaveViewModel @Inject constructor(
         val basis = ready.adjust ?: return
         val now = draft.value
         if (now.saving) return
+        val typed = reason
         val name = AnnualLeaveViewModel.nameOf(ready.person).orEmpty()
         draft.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             val result = try {
-                withContext(NonCancellable) { adjuster.save(basis, name, now.signedDays, now.reason) }
+                withContext(NonCancellable) { adjuster.save(basis, name, now.signedDays, typed) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 LeaveAdjustResult.Failed(e.message)
             }
-            Feedback.saved(result is LeaveAdjustResult.Saved)
-            draft.update { current ->
-                when (result) {
-                    is LeaveAdjustResult.Saved -> AdjustDraft()
-                    is LeaveAdjustResult.Refused -> current.copy(saving = false, error = AdjustError.Text(result.message))
-                    is LeaveAdjustResult.OnlineOnly -> current.copy(saving = false, error = AdjustError.Text(result.message))
-                    is LeaveAdjustResult.Failed -> current.copy(saving = false, error = AdjustError.Text(result.message))
-                    LeaveAdjustResult.NotSaved -> current.copy(saving = false, error = AdjustError.NotSaved)
-                    LeaveAdjustResult.RulesUnavailable -> current.copy(saving = false, error = AdjustError.RulesUnavailable)
-                }
-            }
-            if (result is LeaveAdjustResult.Saved) doneState.value = AdjustDone(name)
+            Feedback.saved(feedbackFor(result))
+            val (next, done) = afterSave(result, draft.value, name)
+            draft.value = next
+            if (result is LeaveAdjustResult.Saved) reason = ""
+            if (done != null) doneState.value = done
         }
     }
 
     companion object {
+        /**
+         * The feedback for a save's result (iOS `saveAdjustment`): saved → success; held for sync → saved offline; a
+         * validation refusal → nothing (iOS returns before any feedback, review L5); anything else → refused.
+         */
+        internal fun feedbackFor(result: LeaveAdjustResult): SaveFeedback? = when (result) {
+            is LeaveAdjustResult.Saved -> FeedbackDecision.save(succeeded = true, pendingSync = result.pendingSync)
+            is LeaveAdjustResult.Refused -> null
+            else -> FeedbackDecision.save(succeeded = false)
+        }
+
+        /**
+         * The form and alert after a save: saved → the form closes and resets and the alert says "Annual leave adjusted
+         * for {name}." (held for sync: `PENDING_SYNC_MESSAGE` instead); otherwise the form stays open with the error.
+         */
+        internal fun afterSave(result: LeaveAdjustResult, current: AdjustDraft, personName: String): Pair<AdjustDraft, AdjustDone?> {
+            val kept = current.copy(saving = false)
+            return when (result) {
+                is LeaveAdjustResult.Saved -> AdjustDraft() to
+                    if (result.pendingSync) AdjustDone.PendingSync(result.pendingMessage) else AdjustDone.Adjusted(personName)
+                is LeaveAdjustResult.Refused -> kept.copy(error = AdjustError.Text(result.message)) to null
+                is LeaveAdjustResult.OnlineOnly -> kept.copy(error = AdjustError.Text(result.message)) to null
+                // No words from the server: "That adjustment could not be saved." (review L2), never the rules' message.
+                is LeaveAdjustResult.Failed -> kept.copy(error = result.message?.let { AdjustError.Text(it) } ?: AdjustError.NotSaved) to null
+                LeaveAdjustResult.NotSaved -> kept.copy(error = AdjustError.NotSaved) to null
+                LeaveAdjustResult.RulesUnavailable -> kept.copy(error = AdjustError.RulesUnavailable) to null
+            }
+        }
+
         /**
          * [page] with the adjustment form when [state] offers one ([PersonLeaveState.Ready.adjust]) and the hero is
          * shown (iOS puts the form under `AnnualLeaveBalanceHero`). Display only: every figure is [preview]'s.
@@ -233,31 +292,32 @@ class PersonLeaveViewModel @Inject constructor(
             page: PageState<PersonLeavePage>,
             state: PersonLeaveState,
             draft: AdjustDraft,
-            preview: LeaveAdjustPreview?,
-            maySave: Boolean?,
-            onlineOnlyMessage: String?,
+            preview: AdjustPreview,
+            availability: AdjustAvailability,
         ): PageState<PersonLeavePage> {
             val ready = page as? PageState.Ready ?: return page
             val shown = ready.value as? PersonLeavePage.Shown ?: return page
             val offered = state as? PersonLeaveState.Ready ?: return page
             val basis = offered.adjust ?: return page
             if (shown.balance !is BalanceUi.Shown) return page
+            val answer = (preview as? AdjustPreview.Answer)?.preview
             val form = AdjustFormUi(
                 personName = AnnualLeaveViewModel.nameOf(offered.person).orEmpty(),
                 note = basis.note,
                 open = draft.open,
                 adds = draft.adds,
-                days = AnnualLeaveViewModel.days(draft.halfDays * AdjustDraft.HALF_DAY),
                 canStepDown = draft.halfDays > 1,
-                label = preview?.label,
-                remaining = preview?.let { AnnualLeaveViewModel.days(it.remaining) },
-                belowZero = preview != null && preview.remaining < 0.0,
-                reason = draft.reason,
+                label = answer?.label,
+                remaining = answer?.let { AnnualLeaveViewModel.days(it.remaining) },
+                belowZero = answer != null && answer.remaining < 0.0,
+                previewMissing = preview == AdjustPreview.NoAnswer,
                 saving = draft.saving,
-                maySave = maySave,
-                onlineOnlyMessage = onlineOnlyMessage,
+                maySave = availability.maySave,
+                onlineOnlyMessage = availability.onlineOnlyMessage,
+                availabilityMissing = availability.loaded &&
+                    (availability.maySave == null || (availability.maySave == false && availability.onlineOnlyMessage == null)),
                 error = (draft.error as? AdjustError.Text)?.text,
-                rulesUnavailable = draft.error == AdjustError.RulesUnavailable || (draft.error as? AdjustError.Text)?.let { it.text == null } == true,
+                rulesUnavailable = draft.error == AdjustError.RulesUnavailable,
                 notSaved = draft.error == AdjustError.NotSaved,
             )
             return ready.copy(value = shown.copy(adjust = form))

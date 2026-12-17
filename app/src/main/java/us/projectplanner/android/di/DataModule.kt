@@ -289,7 +289,15 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
-    ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        lateRefusals: LateRefusals,
+    ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        notices = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        lateRefusal = lateRefusals::refused,
+    )
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton

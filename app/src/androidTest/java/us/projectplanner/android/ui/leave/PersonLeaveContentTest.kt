@@ -7,12 +7,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -336,11 +339,15 @@ class PersonLeaveContentTest {
                 withForm(form.copy(open = true, label = "+1 day", remaining = "-0.5", belowZero = true, error = "Add a reason for this change.")),
                 onBack = {}, onMonth = {}, onReport = {},
                 adjust = AdjustActions(onSave = { saved += Unit }, onStep = { steps += it }),
+                adjustReason = "Long service",
             )
         }
         rule.onNodeWithText("Adjust Ollie Op's leave").assertIsDisplayed()
         rule.onNodeWithText("Adds or takes off days for this leave year only.").assertIsDisplayed()
         rule.onNodeWithText("+1 day").assertIsDisplayed()
+        // The rest of the form may sit below the fold on a small screen: scroll to Save first (review L8).
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
+        rule.onNodeWithTag("personLeave.adjust.reason").assertTextContains("Long service")
         rule.onNodeWithText("Remaining becomes -0.5 days — below zero.").assertIsDisplayed()
         rule.onNodeWithText("Add a reason for this change.").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.adjust.plus").performClick()
@@ -351,9 +358,30 @@ class PersonLeaveContentTest {
 
     @Test fun aSaveSaysSuccessAsIos() {
         rule.setContent {
-            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, done = AdjustDone("Ollie Op"))
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, done = AdjustDone.Adjusted("Ollie Op"))
         }
         rule.onNodeWithText("Success").assertIsDisplayed()
         rule.onNodeWithText("Annual leave adjusted for Ollie Op.").assertIsDisplayed()
+    }
+
+    /** Review M1: a save held for sync shows the rulebook's `PENDING_SYNC_MESSAGE`, not "Success". */
+    @Test fun aHeldSaveShowsThePendingMessage() {
+        rule.setContent {
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, done = AdjustDone.PendingSync("Saved on this phone. Pending sync"))
+        }
+        rule.onNodeWithText("Saved on this phone. Pending sync").assertIsDisplayed()
+        rule.onAllNodesWithText("Success").assertCountEquals(0)
+    }
+
+    /** Review M2: no answer for the preview or for whether it may be saved says "Couldn't load the rules — try again". */
+    @Test fun aMissingAnswerSaysTheRulesFailed() {
+        var ui by androidx.compose.runtime.mutableStateOf(withForm(form.copy(maySave = null, availabilityMissing = true)))
+        rule.setContent { PersonLeaveContent(ui, onBack = {}, onMonth = {}, onReport = {}) }
+        rule.onNodeWithTag("personLeave.adjust.open").assertIsNotEnabled()
+        rule.onNodeWithTag("personLeave.adjust.rulesMissing").assertTextContains("Couldn't load the rules — try again")
+        ui = withForm(form.copy(open = true, previewMissing = true))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
+        rule.onNodeWithTag("personLeave.adjust.previewMissing").assertTextContains("Couldn't load the rules — try again")
+        rule.onNodeWithTag("personLeave.adjust.label").assertTextEquals("")
     }
 }

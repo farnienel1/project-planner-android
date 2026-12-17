@@ -367,9 +367,16 @@ class PersonLeaveDataTest {
         val cards = rulebook.trips.filter { trip -> "annualLeaveAdjustmentsCard" in trip }
         assertTrue("no card asked", cards.isNotEmpty())
         assertTrue("the card shares a trip: $cards", cards.all { it == listOf("annualLeaveAdjustmentsCard") })
-        for (old in listOf("annualLeaveAdjustmentAuthorName", "annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear")) {
+        for (old in listOf("annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear")) {
             assertTrue("$old still asked", rulebook.argsOf(old).isEmpty())
         }
+        // `annualLeaveAdjustmentAuthorName` is no longer asked for any row: the card's names are in its one answer. The
+        // adjustment form (A63) still asks it once for the signed-in manager's own name (the admins' notice), with only
+        // `{createdBy: viewer}`, never a stored row (whose `days`, `yearKey`, `reason` would be there). Mia is also a
+        // row's author, so the check is on the whole argument, not on `createdBy` alone.
+        val formOnly = JsonObject(mapOf("createdBy" to JsonPrimitive("mia")))
+        val authorCalls = rulebook.argsOf("annualLeaveAdjustmentAuthorName")
+        assertTrue("annualLeaveAdjustmentAuthorName still asked for a card row: $authorCalls", authorCalls.all { it.firstOrNull() == formOnly })
     }
 
     /**

@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.annualLeaveAdjustmentsCollection
 import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.pendingSyncMessage
 import java.util.UUID
 
 /**
@@ -54,8 +55,12 @@ data class LeaveAdjustPreview(val label: String, val remaining: Double)
 
 /** What saving an adjustment did ([AnnualLeaveAdjuster.save]). */
 sealed interface LeaveAdjustResult {
-    /** Written. [pendingSync]: Firestore holds it past its wait; the admins are told once the server confirms it. */
-    data class Saved(val pendingSync: Boolean) : LeaveAdjustResult
+    /**
+     * Written. [pendingSync]: Firestore holds it past its wait; the admins are told once the server confirms it, and a
+     * late refusal raises the app's "Change not saved" alert ([LateRefusals]). [pendingMessage] is the rulebook's
+     * `PENDING_SYNC_MESSAGE` for a held write (null with no answer, or when not held).
+     */
+    data class Saved(val pendingSync: Boolean, val pendingMessage: String? = null) : LeaveAdjustResult
 
     /** `annualLeaveAdjustmentValidationError`'s words; nothing was written. */
     data class Refused(val message: String) : LeaveAdjustResult
@@ -119,6 +124,11 @@ class AnnualLeaveAdjuster(
     /** Where a late confirmation's notice is sent; it outlives the screen. */
     private val scope: CoroutineScope,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
+    /**
+     * The server refused a write after its wait ran out (the form already said Pending sync): the app-wide "Change not
+     * saved" alert ([LateRefusals.refused]), as [BookingSaver] and [SubcontractorBookingSaver] report theirs.
+     */
+    private val lateRefusal: () -> Unit = {},
 ) {
     /** `offlineAvailability(ACTION)`: true when the form may save now. Null without an answer. */
     suspend fun maySaveNow(): Boolean? = mayWrite(online.value)
@@ -188,7 +198,7 @@ class AnnualLeaveAdjuster(
                 withMetadata = true,
                 serverTimeFields = listOf(CREATED_AT),
                 wait = null,
-                onSettledAfterTimeout = { error -> if (error == null) scope.launch { tell(notice) } },
+                onSettledAfterTimeout = { error -> if (error == null) scope.launch { tell(notice) } else lateRefusal() },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -200,7 +210,7 @@ class AnnualLeaveAdjuster(
                 tell(notice)
                 LeaveAdjustResult.Saved(pendingSync = false)
             }
-            WriteResult.PendingSync -> LeaveAdjustResult.Saved(pendingSync = true)
+            WriteResult.PendingSync -> LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = engine.pendingSyncMessage())
             WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveAdjustResult.RulesUnavailable
             is WriteResult.Refused -> LeaveAdjustResult.Failed(result.message)
             is WriteResult.Failed -> LeaveAdjustResult.Failed(result.message)
