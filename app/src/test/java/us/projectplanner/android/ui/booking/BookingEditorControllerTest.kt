@@ -92,6 +92,12 @@ class BookingEditorControllerTest {
                 "bookingHoursTiles" -> section("tiles")
                 "bookingBreakDeductionText" -> section("deduction")
                 "bookingHoursBreakdownDays" -> section("breakdown")
+                // `customHoursBookingFields` (1.125.0, P196), per times asked (the canned `customFields`, node like the rest).
+                "customHoursBookingFields" -> {
+                    val b = args[0].jsonObject
+                    val key = "${text(b["startTime"])}-${text(b["endTime"])}-${text(b["isBreakRemoved"])}"
+                    byKey("customFields", key)
+                }
                 "customHoursBreakWarning" -> {
                     val b = args[2].jsonObject
                     byKey("warn", "${text(b["workStartTime"])}-${text(b["workEndTime"])}-${text(b["isBreakRemoved"])}")
@@ -200,6 +206,35 @@ class BookingEditorControllerTest {
             "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
             c.ui.value.breakWarning?.message,
         )
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
+    }
+
+    /**
+     * The wheels keep any time; Save asks `customHoursBookingFields` (1.125.0, P196) and shows its refusal: an end before
+     * the start is `CUSTOM_HOURS_ORDER_MESSAGE`, and nothing is sent. Android has no time-order check of its own.
+     */
+    @Test fun anEndBeforeTheStartIsRefusedAtSaveInTheRulebooksWords() = runTest {
+        val c = editor("custom")
+        advanceUntilIdle()
+        c.setStart(16 * 60 + 30)
+        c.setEnd(8 * 60)
+        advanceUntilIdle()
+        assertEquals("16:30" to "08:00", c.ui.value.startText to c.ui.value.endText)
+        assertNull(c.ui.value.error)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(EditorMessage.Text("Choose an end time after the start time."), c.ui.value.error)
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
+    }
+
+    /** No `customHoursBookingFields` answer: "Couldn't load the rules — try again", nothing sent. */
+    @Test fun noCustomHoursAnswerSendsNothing() = runTest {
+        val c = editor("custom", noAnswer = setOf("customHoursBookingFields"))
+        advanceUntilIdle()
+        c.setStart(7 * 60 + 30)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
         assertEquals(emptyList<BookingEditRequest?>(), requests)
     }
 
