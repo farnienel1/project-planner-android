@@ -1,7 +1,11 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -21,12 +25,16 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RulebookStamp
 
 /**
  * The manager's annual leave adjustment with a stand-in engine. The canned answers copy web
  * lib/canonical/annualLeaveAdjustments.ts and offlinePolicy.ts for the cases used here; core/rulebook
  * AnnualLeaveAdjustmentRulesTest runs the real pack on the emulator.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AnnualLeaveAdjusterTest {
     private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -115,6 +123,23 @@ class AnnualLeaveAdjusterTest {
         assertEquals(false, adjuster().maySaveNow())
         assertEquals(LeaveAdjustResult.OnlineOnly("Connect to the internet to change this"), adjuster().save(basis, "Sam Lee", 1.0, "x"))
         assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun noAnswerOnceIsAskedAgainWhenTheEngineBecomesReady() = runTest {
+        var answers = false
+        val availabilityRule: (JsonArray) -> JsonElement = { _ -> if (answers) JsonPrimitive("onlineOnly") else JsonNull }
+        val canned = CannedEngine(rules + ("offlineAvailability" to availabilityRule))
+        val engineState = MutableStateFlow<EngineState>(EngineState.Starting)
+        val engine = object : RulebookEngine by canned {
+            override val state: StateFlow<EngineState> = engineState
+        }
+        val adjuster = AnnualLeaveAdjuster(engine, FirestoreWriter(engine, sink, PendingWrites()), online, notices, backgroundScope)
+        val seen = mutableListOf<Boolean?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { adjuster.maySave.collect { seen += it } }
+        assertEquals(listOf<Boolean?>(null), seen)
+        answers = true
+        engineState.value = EngineState.Ready(RulebookStamp("1.0.0", "sha"), startupMillis = 0)
+        assertEquals(listOf<Boolean?>(null, true), seen)
     }
 
     @Test fun withoutAnAnswerNothingIsWritten() = runTest {

@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -133,8 +134,11 @@ class AnnualLeaveAdjuster(
     /** `offlineAvailability(ACTION)`: true when the form may save now. Null without an answer. */
     suspend fun maySaveNow(): Boolean? = mayWrite(online.value)
 
-    /** [maySaveNow] as the connection changes (iOS disables the form offline: `isOnline: smartCache.isOnline`). */
-    val maySave: Flow<Boolean?> = online.map { mayWrite(it) }.distinctUntilChanged()
+    /**
+     * [maySaveNow] as the connection changes (iOS disables the form offline: `isOnline: smartCache.isOnline`), and asked
+     * again as the engine's state changes, so a form that once had no answer recovers when the engine becomes ready.
+     */
+    val maySave: Flow<Boolean?> = combine(online, engine.state) { isOnline, _ -> isOnline }.map { mayWrite(it) }.distinctUntilChanged()
 
     /** `OFFLINE_ONLINE_ONLY_MESSAGE`, shown under the disabled control. Null without an answer. */
     suspend fun onlineOnlyMessage(): String? = engine.offlineOnlineOnlyMessage()
