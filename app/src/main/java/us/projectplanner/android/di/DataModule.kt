@@ -28,6 +28,7 @@ import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.home.HomeMetricsStore
@@ -297,6 +298,22 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * Your own leave changes (web P57, rulebook 1.124.0; iOS `HolidayView.requestCancellation`,
+     * `HalfDayHolidayBookingEditorSheet`): Request cancellation and a booked day's slot, online only as the rulebook says.
+     */
+    @Provides @Singleton
+    fun provideOwnLeaveChanger(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
+    ): OwnLeaveChanger = OwnLeaveChanger(
+        engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        lateRefused = lateRefusals::refused,
+    )
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
