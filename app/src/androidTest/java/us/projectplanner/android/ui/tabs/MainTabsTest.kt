@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.DpSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.OnPhone
+import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextsDrawnAt
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
@@ -227,6 +228,7 @@ class MainTabsTest {
         show()
         openMoreAndScrollTo("menu.signOut")
         rule.onNodeWithTag("menu.signOut").performClick()
+        rule.waitForSignOutQuestion("more")
         rule.onNodeWithText("Are you sure you want to sign out?").assertIsDisplayed()
         assertEquals(0, signOuts)
         rule.onNodeWithTag("more.signOutConfirm").performClick()

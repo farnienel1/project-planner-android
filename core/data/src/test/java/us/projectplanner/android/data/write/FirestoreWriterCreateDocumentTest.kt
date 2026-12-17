@@ -143,8 +143,8 @@ class FirestoreWriterCreateDocumentTest {
 
     /**
      * An inbox row (`notificationCreateDocument`, 1.125.0 P190): its `set` has no `id` field, so the row id is the path's
-     * last part alone; written whole with the server's `createdAt` and no write metadata. One with an `id` field, at
-     * another id, or outside `notifications` is refused.
+     * last part alone; written whole with the server's `createdAt` and no write metadata. One at another id or outside
+     * `notifications` is refused.
      */
     @Test fun anInboxRowIsWrittenWholeAtItsIdWithTheServersTime() = runTest {
         val sink = FakeSink()
@@ -158,8 +158,23 @@ class FirestoreWriterCreateDocumentTest {
         assertFalse("no write metadata", "updatedBy" in written)
         assertFalse("no id field", "id" in written)
         assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/ORG/notifications/N-2", row, "M-1", SyncWriteTrigger.USER_ACTION))
-        assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/ORG/notifications/N-1", row.withSet { put("id", JsonPrimitive("N-1")) }, "M-1", SyncWriteTrigger.USER_ACTION))
         assertEquals(WriteResult.NotAllowed, w.createDocument("organizations/ORG/bookings/N-1", row, "M-1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(1, sink.sets.size)
+    }
+
+    /**
+     * #235 review L2: a later pack whose inbox row carries `id` equal to its `documentId` is still written (so a pack
+     * change cannot silently stop every inbox row); an `id` that is not the row's id is refused.
+     */
+    @Test fun anInboxRowWithItsOwnIdFieldIsWrittenAndAnyOtherIdIsRefused() = runTest {
+        val sink = FakeSink()
+        val w = writer(sink)
+        val row = createDocumentOf(NOTIFICATION_CREATE_ANSWER)
+        val path = "organizations/ORG/notifications/N-1"
+        assertEquals(WriteResult.Saved, w.createDocument(path, row.withSet { put("id", JsonPrimitive("N-1")) }, "M-1", SyncWriteTrigger.USER_ACTION))
+        assertEquals("N-1", sink.sets.single().second["id"])
+        assertEquals(WriteResult.NotAllowed, w.createDocument(path, row.withSet { put("id", JsonPrimitive("N-2")) }, "M-1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(WriteResult.NotAllowed, w.createDocument(path, row.withSet { put("id", JsonNull) }, "M-1", SyncWriteTrigger.USER_ACTION))
         assertEquals(1, sink.sets.size)
     }
 

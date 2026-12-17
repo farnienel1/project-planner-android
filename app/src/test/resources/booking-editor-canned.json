@@ -571,5 +571,69 @@
   "23.625": "23.63",
   "23.75": "23.75",
   "23.875": "23.88"
+ },
+ "customFields": {
+  "07:30-12:00-false": {
+   "ok": true,
+   "fields": {
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "07:30",
+    "workEndTime": "12:00",
+    "isBreakRemoved": false
+   }
+  },
+  "07:30-16:00-true": {
+   "ok": true,
+   "fields": {
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "07:30",
+    "workEndTime": "16:00",
+    "isBreakRemoved": true
+   }
+  },
+  "07:30-16:30-false": {
+   "ok": true,
+   "fields": {
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "07:30",
+    "workEndTime": "16:30",
+    "isBreakRemoved": false
+   }
+  },
+  "07:30-17:00-true": {
+   "ok": true,
+   "fields": {
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "07:30",
+    "workEndTime": "17:00",
+    "isBreakRemoved": true
+   }
+  },
+  "08:00-16:30-false": {
+   "ok": true,
+   "fields": {
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "08:00",
+    "workEndTime": "16:30",
+    "isBreakRemoved": false
+   }
+  },
+  "08:00-16:30-true": {
+   "ok": true,
+   "fields": {
+    "timeSlot": "CUSTOM_HOURS",
+    "workStartTime": "08:00",
+    "workEndTime": "16:30",
+    "isBreakRemoved": true
+   }
+  },
+  "16:00-07:00-false": {
+   "ok": false,
+   "message": "Choose an end time after the start time."
+  },
+  "16:30-08:00-false": {
+   "ok": false,
+   "message": "Choose an end time after the start time."
+  }
  }
 }

@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 import us.projectplanner.android.data.SettingsHub
 import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.ui.nav.Routes
@@ -86,6 +87,7 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.signOut").assertTextEquals("Sign out")
         rule.onNodeWithTag("settings.signOut").assertHeightIsAtLeast(52.dp).performClick()
         assertTrue(!signedOut)
+        rule.waitForSignOutQuestion("settings")
         rule.onNodeWithTag("settings.signOutConfirm").performClick()
         assertTrue(signedOut)
     }
@@ -195,6 +197,7 @@ class SettingsContentTest {
             scrollTo("settings.signOut")
             rule.onNodeWithTag("settings.signOut").assertUsable().performClick()
             rule.textOf("settings.signOut").assertTextNotCut()
+            rule.waitForSignOutQuestion("settings")
             rule.onNodeWithTag("settings.signOutConfirm").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size

@@ -176,11 +176,11 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.breakCaption", useUnmergedTree = true).assertTextEquals("No unpaid break taken off")
     }
 
-    @Test fun theErrorAndTheGuardBannerShowTheirText() {
-        show(ready.copy(error = EditorMessage.EndAfterStart, banner = EditorMessage.StartAfterEnd))
+    @Test fun theRulebooksRefusalShowsItsText() {
+        // `customHoursBookingFields`' refusal (`CUSTOM_HOURS_ORDER_MESSAGE`, 1.125.0).
+        show(ready.copy(error = EditorMessage.Text("Choose an end time after the start time.")))
         rule.onNodeWithTag("bookingEditor.error").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Choose an end time after the start time.").assertIsDisplayed()
-        rule.onNodeWithText("The start time cannot be later than the end time.").assertIsDisplayed()
     }
 
     @Test fun aRefusalsOwnTextIsShown() {

@@ -9,6 +9,7 @@ import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingLeaveConflict
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.bookingAlreadyBookedLabel
 import us.projectplanner.android.rulebook.bookingConflictsHeading
 import us.projectplanner.android.rulebook.bookingIdsForPerson
 import us.projectplanner.android.rulebook.bookingLeaveConflicts
@@ -52,7 +53,7 @@ sealed interface LeaveCheck {
     data object Clear : LeaveCheck
 
     /** Ask first ("Check these days"): [heading] is `BOOKING_CONFLICTS_HEADING`. */
-    data class Ask(val heading: String, val rows: List<LeaveClashRow>) : LeaveCheck
+    data class Ask(val heading: String, val rows: List<LeaveClashRow>, val bookedLabel: String) : LeaveCheck
 
     /** The engine had no answer: nothing is saved ("Couldn't load the rules — try again"). */
     data object RulesUnavailable : LeaveCheck
@@ -116,13 +117,15 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
         val conflicts = engine.bookingLeaveConflicts(input) ?: return LeaveCheck.RulesUnavailable
         if (conflicts.isEmpty()) return LeaveCheck.Clear
         val heading = engine.bookingConflictsHeading() ?: return LeaveCheck.RulesUnavailable
+        // The legend's "Already booked" (`BOOKING_ALREADY_BOOKED_LABEL`, 1.125.0 P186).
+        val bookedLabel = engine.bookingAlreadyBookedLabel() ?: return LeaveCheck.RulesUnavailable
         val labels = HashMap<String, String>()
         val rows = conflicts.map { row ->
             val label = labels[row.dayKey] ?: (engine.timesheetChangeDayLabel(row.dayKey) ?: return LeaveCheck.RulesUnavailable)
                 .also { labels[row.dayKey] = it }
             clashRow(row, personName, label)
         }
-        return LeaveCheck.Ask(heading, rows)
+        return LeaveCheck.Ask(heading, rows, bookedLabel)
     }
 
     /**

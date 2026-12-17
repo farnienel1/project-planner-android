@@ -1,0 +1,213 @@
+package us.projectplanner.android.ui.people
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.AddUserContext
+import us.projectplanner.android.data.AddUserData
+import us.projectplanner.android.data.AddUserResult
+import us.projectplanner.android.data.LeaveDefaults
+import us.projectplanner.android.rulebook.DuplicateNameWords
+import us.projectplanner.android.rulebook.GhostWords
+import us.projectplanner.android.rulebook.LineManagerCandidate
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.SameNamePerson
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/**
+ * The Add user wizard (parity A57) for fixed states: each step, the ghost form, the duplicate-name warning and the
+ * success page, and that every control stays whole and usable at the largest text, in dark mode and on a small phone.
+ * The words and answers are canned stand-ins for the rulebook's; nothing here decides a rule.
+ */
+@RunWith(AndroidJUnit4::class)
+class AddUserContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val context = AddUserContext(
+        roster = emptyList(), claimedEmails = emptyList(), viewerIsAdmin = true, canManageOperatives = true, canCreateGhost = true,
+        ghostAccountsEnabled = true,
+        privatePay = false, canEnterTaxIds = true, canSetOperativePay = true, canSetOtherPay = true,
+        leaveDefaults = LeaveDefaults(25.0, 1, 12, false), sensitiveMax = 20,
+    )
+
+    private val ghostWords = GhostWords(
+        toggleLabel = "Ghost account", toggleHelp = "No app login; can be booked straight away.",
+        explanation = "A ghost is a person with no login.", rateRequired = "A ghost needs a day or hourly rate.",
+        lineManagerRequired = "Choose a line manager.", lineManagerInvalid = "Choose an active manager.", createRefused = "Only admins can add ghosts.",
+    )
+
+    private fun ui(
+        form: AddUserForm,
+        ghost: Boolean = false,
+        canProceed: Boolean = true,
+        online: Boolean = true,
+        operativeOnly: Boolean = false,
+        sameNameLines: List<String> = emptyList(),
+        maySetPay: Boolean = true,
+        invitesOn: Boolean = true,
+    ) = AddUserUi(
+        form = form, context = context, operativeOnly = operativeOnly, ghostToggleShown = true, ghostMode = ghost,
+        visible = if (ghost) emptySet() else setOf("accountType", "email", "mobileNumber", "permissions", "taxIds"),
+        ghostWords = ghostWords,
+        duplicateWords = DuplicateNameWords("Someone has this name", "Check it is not the same person.", "Add anyway", "Cancel"),
+        sameNameLines = sameNameLines,
+        permissionRows = listOf(
+            PermissionToggleRow("materials", "Materials", "Request materials for their jobs.", true, true, true, null),
+            PermissionToggleRow("siteAudit", "Site audit", "Complete site audits.", true, true, false, null),
+        ),
+        summary = listOf(AccessChip("Materials", true), AccessChip("Site audit", false)),
+        candidates = listOf(LineManagerCandidate("m1", "Mia Manager", "manager")),
+        lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "No line manager", noLineManagerHelp = "For directors."),
+        lineManagerLabel = "Mia Manager", mayChangeLineManager = true, lineManagerRequired = true, lineManagerMessage = null,
+        maySetPay = maySetPay, rateRequired = false, rateRequiredMessage = "", allowanceTitle = "Annual leave allowance",
+        allowanceDescription = "Turn off annual leave allowances using this toggle.", allowanceNote = "When off, this person can still book and see annual leave.",
+        canProceed = canProceed, onlineOnlyMessage = "You're offline. This needs an internet connection.",
+        disabledTitle = if (canProceed) null else "Fill in the required fields to continue", online = online,
+        invitesOn = invitesOn,
+    )
+
+    private val filled = AddUserForm(
+        step = 2, level = AddUserData.OPERATIVE, firstName = "Olly", surname = "Operative", email = "olly@x.test", mobile = "07700 900123",
+        lineManagerIds = listOf("m1"), operativeRate = "180", leaveDays = "25", seeded = true,
+    )
+
+    private class Recorder : AddUserActions by NoAddUserActions {
+        val calls = mutableListOf<String>()
+        override fun selectLevel(level: String) { calls += "level $level" }
+        override fun setGhost(on: Boolean) { calls += "ghost $on" }
+        override fun setToggle(field: String, on: Boolean) { calls += "toggle $field $on" }
+        override fun next() { calls += "next" }
+        override fun back() { calls += "back" }
+        override fun create(nameConfirmed: Boolean) { calls += "create $nameConfirmed" }
+        override fun dismissSameName() { calls += "dismiss" }
+    }
+
+    @Test fun stepOneChoosesTheTypeAndTheGhostToggle() {
+        val actions = Recorder()
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1))), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.stepTracker").assertUsable()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostToggle"))
+        rule.onNodeWithTag("addUser.ghostToggle").performClick()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.manager"))
+        rule.onNodeWithTag("addUser.accountType.manager").performClick()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
+        rule.onNodeWithTag("addUser.next").performClick()
+        assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
+    }
+
+    @Test fun anOperativeOnlyAddShowsTheOperativeTypeOnly() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1), operativeOnly = true)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.accountType.operative").assertUsable()
+        rule.onNodeWithTag("addUser.accountType.admin").assertDoesNotExist()
+        rule.onNodeWithTag("addUser.accountType.manager").assertDoesNotExist()
+    }
+
+    @Test fun nextIsGreyedOutUntilTheRulebookIsSatisfied() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(firstName = ""), canProceed = false)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
+        rule.onNodeWithTag("addUser.next").assertIsNotEnabled()
+        rule.onNodeWithText("Fill in the required fields to continue").assertUsable()
+    }
+
+    @Test fun theGhostFormAsksForARateAndHasNoEmail() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(ghost = true, email = ""), ghost = true)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.enterEmailAddress").assertDoesNotExist()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostPayBasis.hourly"))
+        rule.onNodeWithTag("addUser.ghostPayBasis.hourly").assertUsable()
+        rule.onNodeWithTag("addUser.tradeNote").assertUsable()
+    }
+
+    @Test fun reviewIsOnlineOnly() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 4), online = false)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.next"))
+        rule.onNodeWithTag("offlinePolicy.onlineOnlyMessage").assertUsable()
+        rule.onNodeWithTag("addUser.next").assertIsNotEnabled()
+    }
+
+    @Test fun theDuplicateNameWarningAddsAnywayOrGoesBack() {
+        val actions = Recorder()
+        val person = SameNamePerson("u9", "Olly Operative", "other@x.test", false, "active")
+        rule.setContent {
+            AddUserContent(PageState.Ready(ui(filled.copy(step = 4, sameName = listOf(person)), sameNameLines = listOf("Olly Operative · other@x.test"))), actions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.duplicateName.message").assertUsable()
+        rule.onNodeWithTag("addUser.duplicateName.confirm").performClick()
+        assertEquals(listOf("create true"), actions.calls)
+    }
+
+    @Test fun theSuccessPageSaysWhenTheEmailWasNotSent() {
+        var closed = false
+        rule.setContent {
+            AddUserContent(PageState.Ready(ui(filled.copy(step = 4, created = AddUserResult.Created("The email service did not answer")))), NoAddUserActions, onClose = { closed = true })
+        }
+        rule.onNodeWithTag("addUser.success.emailNotSent").assertUsable()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.done"))
+        rule.onNodeWithTag("addUser.done").performClick()
+        assertEquals(true, closed)
+    }
+
+    @Test fun theRateIsHiddenFromAnAdderWhoMayNotSetPay() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled, maySetPay = false)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.employmentType.paye").assertExists()
+        rule.onNodeWithTag("addUser.eG250").assertDoesNotExist()
+    }
+
+    @Test fun withInvitesOffTheGhostToggleCannotBeTurnedOff() {
+        val actions = Recorder()
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 1, ghost = true), ghost = true, invitesOn = false)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostToggle"))
+        rule.onNodeWithTag("addUser.ghostToggle").performClick()
+        assertEquals(emptyList<String>(), actions.calls)
+    }
+
+    @Test fun theSuccessPageSaysWhatWasNotSaved() {
+        rule.setContent {
+            AddUserContent(PageState.Ready(ui(filled.copy(step = 4, ghost = true, created = AddUserResult.Created(null, "Pay was not saved")), ghost = true)), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.success.notSaved").assertUsable()
+    }
+
+    /** Launch checklist 6.7: one Add user step at the largest text, in dark mode, on a small phone and all together. */
+    private fun stepStaysUsable(step: Int, tags: List<String>) {
+        rule.showUnderEachCondition(content = {
+            AddUserContent(PageState.Ready(ui(filled.copy(step = step))), NoAddUserActions, onClose = {})
+        }) { condition ->
+            rule.onNodeWithTag("addUser.cancel").assertUsable()
+            (tags + "addUser.back" + "addUser.next").forEach { tag ->
+                rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            if (condition.dark) {
+                rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.stepTitle"))
+                rule.textOf("addUser.stepTitle").assertStandsOutInDark()
+            }
+        }
+    }
+
+    @Test fun theTypeStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
+        stepStaysUsable(1, listOf("addUser.ghostToggle", "addUser.accountType.admin", "addUser.accountType.operative"))
+
+    @Test fun theDetailsStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
+        stepStaysUsable(2, listOf("addUser.enterFirstName", "addUser.enterEmailAddress", "addUser.employmentType.paye", "addUser.eG250", "addUser.chevronRight"))
+
+    @Test fun theAccessStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
+        stepStaysUsable(3, listOf("addUser.permission.materials", "addUser.permission.siteAudit", "addUser.annualLeaveAllowance", "addUser.leaveStart", "addUser.carriesOver"))
+
+    @Test fun theReviewStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
+        stepStaysUsable(4, listOf("addUser.reviewStats"))
+}
