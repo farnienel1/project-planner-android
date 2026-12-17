@@ -26,9 +26,12 @@ data class SiteJob(val id: String, val kind: String, val jobNumber: String, val 
          * this person's lists do not hold it (the page still shows; the header has no number then).
          */
         fun find(jobs: List<JsonObject>, id: String, kind: String): SiteJob {
-            val job = jobs.firstOrNull { it.text("id") == id }
+            val job = row(jobs, id)
             return SiteJob(id, kind, job?.text("jobNumber").orEmpty(), job?.text("siteName").orEmpty())
         }
+
+        /** The job's row among the organisation's jobs, as [find] looks it up; null while it is not loaded. */
+        fun row(jobs: List<JsonObject>, id: String): JsonObject? = jobs.firstOrNull { it.text("id") == id }
     }
 }
 

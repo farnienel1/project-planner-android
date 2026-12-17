@@ -183,11 +183,11 @@ internal fun JobSchedulingContent(
             else -> stateItems(state, "jobgrid") { r ->
                 item { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
                 item { DayHeader(r) }
-                item { SectionTitle(stringResource(R.string.jobgrid_people)) }
+                item { SectionTitle(stringResource(R.string.jobgrid_people), rounded = false) }
                 if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
                 for (row in r.people) item(key = "p-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 if (r.subcontractors.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.jobgrid_subcontractors)) }
+                    item { SectionTitle(stringResource(R.string.jobgrid_subcontractors), rounded = false) }
                     for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 }
                 item { Legend(r.legend) }
@@ -195,7 +195,7 @@ internal fun JobSchedulingContent(
                     Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
                 }
                 // The day list (A29; iOS `schedulingDayCard`): each day's bookings, a row opening its Edit booking.
-                if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList")) }
+                if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList"), rounded = false) }
                 for (day in r.days) item(key = "d-${day.dayKey}") {
                     JobDayCard(
                         day = day,

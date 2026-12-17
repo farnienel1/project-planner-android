@@ -107,7 +107,7 @@ internal fun PayrunSnapshotContent(
                 if (state.offline) item {
                     Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("payrunSnapshot.lastUpdated"))
                 }
-                item { SectionTitle(stringResource(R.string.payrun_period)) }
+                item { SectionTitle(stringResource(R.string.payrun_period), rounded = false) }
                 item {
                     PPCard(tag = "payrunSnapshot.periods") {
                         ui.options.forEachIndexed { i, option ->
@@ -127,7 +127,7 @@ internal fun PayrunSnapshotContent(
                     Text(ui.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).testTag("payrunSnapshot.periodLabel"))
                 }
                 if (ui.hasPeriod) {
-                    item { SectionTitle(ui.label) }
+                    item { SectionTitle(ui.label, rounded = false) }
                     if (ui.rows.isEmpty()) item {
                         Text(ui.emptyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).testTag("payrunSnapshot.empty"))
                     }

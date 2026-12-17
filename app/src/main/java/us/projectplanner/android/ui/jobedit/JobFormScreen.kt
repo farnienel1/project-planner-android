@@ -95,6 +95,7 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -319,9 +320,10 @@ private fun CreateHero(smallWorks: Boolean) {
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
+                // iOS `heroCard` (CreateProjectView.swift:250–252): `.headline` rounded, bold.
                 Text(
                     stringResource(if (smallWorks) R.string.job_form_hero_small_works else R.string.job_form_hero_project),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink,
                 )
                 Text(stringResource(R.string.job_form_hero_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
@@ -719,7 +721,8 @@ private fun EditHero(ui: JobFormUi.Ready) {
             IconTile(if (ui.smallWorks) Icons.Rounded.Handyman else Icons.Rounded.Folder, if (ui.smallWorks) PPFamily.Trade else PPFamily.Sites, size = 64.dp)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(ui.input.jobNumber, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                // iOS job number (EditProjectView.swift:289–291): `.title3` rounded, bold.
+                Text(ui.input.jobNumber, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                 if (ui.input.jobType.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
