@@ -62,6 +62,8 @@ sealed interface JobUi {
         val offline: Boolean,
         /** `canEditJob`: the bar's Edit button (A40). */
         val canEdit: Boolean = false,
+        /** `openMapsForProject`: the link the Location page's Maps buttons open; null hides them (P49, known issue #44). */
+        val mapsUrl: String? = null,
     ) : JobUi
 }
 
@@ -91,9 +93,12 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
 
         private fun number(job: JsonObject, name: String): Double? = (job[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
-        /** iOS `locationDisplayText`: the address, else the stored pin to 5 decimals. */
-        internal fun location(job: JsonObject): String? {
-            job.text("siteAddress")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        /**
+         * iOS `locationDisplayText`: the address as shown ([address], the rulebook's `tidyUkPostcodesInText` of the
+         * stored `siteAddress`), else the stored pin to 5 decimals.
+         */
+        internal fun location(job: JsonObject, address: String?): String? {
+            address?.takeIf { it.isNotBlank() }?.let { return it }
             val lat = number(job, "latitude") ?: return null
             val lng = number(job, "longitude") ?: return null
             return String.format(Locale.UK, "%.5f, %.5f", lat, lng)
@@ -130,9 +135,10 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                     managers = state.managerNames.joinToString(", ").ifBlank { null },
                     timeline = if (start != null && end != null) "$start – $end" else start ?: end,
                     description = job.text("description")?.takeIf { it.isNotBlank() },
-                    location = location(job),
+                    location = location(job, state.siteAddress),
                     offline = state.failedSources > 0,
                     canEdit = state.canEdit && JobEditFlags.ENABLED,
+                    mapsUrl = state.mapsUrl,
                 )
             }
         }

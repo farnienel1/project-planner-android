@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -398,9 +397,11 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
 }
 
 /**
- * The Site Location page (iOS `siteLocationSection`): the address (or the pin), and buttons that hand it to the phone's
- * maps app and to Google Maps (iOS "Apple Maps" / "Google Maps"). No map preview: iOS draws it from a pin-or-geocode
- * choice made in Swift (proposal P49) and Android has no maps SDK or key.
+ * The Site Location page (iOS `siteLocationSection`): the address (or the pin), and buttons that open the rulebook's
+ * map link (`openMapsForProject`, P49: the pin when the job uses one, else the address) in the phone's maps app and in
+ * Google Maps (iOS "Apple Maps" / "Google Maps"). With no link (nothing stored, or an address such as "TBC" that
+ * `isMappableSiteAddress` refuses) the buttons are hidden. No map preview: it needs a maps SDK and an API key the owner
+ * has not given (known issue #44).
  */
 @Composable
 internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
@@ -420,10 +421,11 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
                         color = if (job.location == null) PPInk.Ink2 else PPInk.Ink,
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (job.location == null) 16.dp else 10.dp).testTag("jobLocation.address"),
                     )
-                    job.location?.let { place ->
+                    if (job.location != null && job.mapsUrl == null) Spacer(Modifier.height(6.dp))
+                    job.mapsUrl?.let { url ->
                         Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MapsButton(stringResource(R.string.job_open_maps), Icons.Rounded.Map, filled = true, tag = "jobLocation.maps") { onOpenMaps(place, false) }
-                            MapsButton(stringResource(R.string.job_google_maps), Icons.Rounded.Public, filled = false, tag = "jobLocation.googleMaps") { onOpenMaps(place, true) }
+                            MapsButton(stringResource(R.string.job_open_maps), Icons.Rounded.Map, filled = true, tag = "jobLocation.maps") { onOpenMaps(url, false) }
+                            MapsButton(stringResource(R.string.job_google_maps), Icons.Rounded.Public, filled = false, tag = "jobLocation.googleMaps") { onOpenMaps(url, true) }
                         }
                     }
                 }
@@ -448,24 +450,27 @@ private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: S
 }
 
 /**
- * Hands [place] (the text the page shows) to a maps app: the phone's own (`geo:` search) or Google Maps on the web
- * (iOS's web fallback URL). Platform behaviour only; nothing is decided about the place.
+ * Opens [url], the rulebook's `openMapsForProject` link, exactly as it answered it (an https Google Maps link): "Maps"
+ * hands it to whichever app the phone opens it with, "Google Maps" asks the Google Maps app first and falls back to that.
+ * Platform behaviour only; the place and the link are the rulebook's.
  */
-internal fun openMaps(context: Context, place: String, google: Boolean) {
-    val web = Intent(Intent.ACTION_VIEW, "https://www.google.com/maps/search/?api=1&query=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val intent = if (google) web else Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val opened = runCatching { context.startActivity(intent) }.isSuccess ||
-        (!google && runCatching { context.startActivity(web) }.isSuccess)
+internal fun openMaps(context: Context, url: String, google: Boolean) {
+    val view = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = (google && runCatching { context.startActivity(Intent(view).setPackage(GOOGLE_MAPS_PACKAGE)) }.isSuccess) ||
+        runCatching { context.startActivity(view) }.isSuccess
     // Never a silent tap: say so when no app on the phone can open maps.
     if (!opened) Toast.makeText(context, R.string.job_maps_unavailable, Toast.LENGTH_SHORT).show()
 }
+
+/** The Google Maps app (iOS opens `comgooglemaps://` when it is installed). */
+private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
 @Composable
 fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel: JobDetailViewModel, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    JobLocationContent(ui, onBack) { place, google -> openMaps(context, place, google) }
+    JobLocationContent(ui, onBack) { url, google -> openMaps(context, url, google) }
 }
 
 /** A Manage section Android has not built yet: its name and a line saying so, never a blank. */
