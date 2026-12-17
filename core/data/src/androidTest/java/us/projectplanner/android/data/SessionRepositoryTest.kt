@@ -217,6 +217,10 @@ class SessionRepositoryTest {
         // Turned off in orgB only (`accountActive`): orgB stops at Deactivated, whatever the users document says.
         docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "manager", "accountActive" to false)
         assertEquals(SessionGate.Deactivated("orgB"), repo.open(alice, explicitOrganizationId = "orgB"))
+        // Role and toggles that disagree (manager with adminAccess): the profile and `permissionLevelOf` of the session
+        // document would give two levels, so nothing opens (review H1).
+        docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "manager", "permissions" to mapOf("adminAccess" to true))
+        assertEquals(SessionGate.RulesUnavailable, repo.open(alice, explicitOrganizationId = "orgB"))
         // A membership that can be read neither from the server nor from this phone: nothing is guessed.
         docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
         assertEquals(SessionGate.Unreadable, repo.open(alice, explicitOrganizationId = "orgB"))

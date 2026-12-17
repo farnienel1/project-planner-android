@@ -43,7 +43,25 @@ class OrganizationSessionUserTest {
             JsonPrimitive("organizations/${(a[0] as JsonPrimitive).content}/memberLineManagers/${(a[1] as JsonPrimitive).content}")
         },
         "organizationSessionProfile" to { a -> inputs += a[0].jsonObject; answer },
+        // Web `permissionLevelOf` and `taskViewerRole` for the fields used here.
+        "permissionLevelOf" to { a -> JsonPrimitive(level(a[0].jsonObject)) },
+        "taskViewerRole" to { a ->
+            val u = a[0].jsonObject
+            val admin = level(u) == "admin"
+            val superAdmin = admin && (u["organizationSuperAdmin"] == JsonPrimitive(true) ||
+                (u["organizationSuperAdmin"] != JsonPrimitive(false) && u["isSuperAdmin"] == JsonPrimitive(true)))
+            JsonObject(mapOf("isSuperAdmin" to JsonPrimitive(superAdmin), "isAdmin" to JsonPrimitive(admin)))
+        },
     )
+
+    private fun level(u: JsonObject): String {
+        val role = (u["role"] as? JsonPrimitive)?.content.orEmpty().lowercase()
+        return when {
+            u["isSuperAdmin"] == JsonPrimitive(true) || u["adminAccess"] == JsonPrimitive(true) || role == "admin" -> "admin"
+            u["operativeMode"] == JsonPrimitive(true) || role == "operative" -> "operative"
+            else -> "manager"
+        }
+    }
 
     private val docs = mutableMapOf<String, DocumentRead>()
     private val reader = object : DocumentReader {
@@ -123,9 +141,23 @@ class OrganizationSessionUserTest {
         assertEquals("the home company's rights are never used instead", 0, inputs.size)
     }
 
+    @Test fun aMembershipWhoseRoleAndTogglesDisagreeOpensNothing() = runTest {
+        // Review H1: role "manager" with `adminAccess` on. The profile says manager; `permissionLevelOf` of the session
+        // document says admin. Screens would disagree, so nothing opens.
+        answer = JsonObject(profile + mapOf("permissions" to JsonObject(mapOf("manager" to JsonPrimitive(true), "adminAccess" to JsonPrimitive(true)))))
+        assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user().load("u1", "orgB", home, orgB))
+        // A super admin the profile does not call one (or the other way round) is refused the same way.
+        answer = JsonObject(profile + mapOf("level" to JsonPrimitive("admin"), "isSuperAdmin" to JsonPrimitive(false)))
+        assertEquals(OrganizationSessionUser.Result.Ready::class, user().load("u1", "orgB", home, orgB)::class)
+        answer = JsonObject(profile + mapOf("isSuperAdmin" to JsonPrimitive(true)))
+        assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user().load("u1", "orgB", home, orgB))
+    }
+
     @Test fun withoutARulebookAnswerNothingOpens() = runTest {
         assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - "organizationSessionProfile")).load("u1", "orgB", home, orgB))
         assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - "memberLineManagerPath")).load("u1", "orgB", home, orgB))
+        assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - "permissionLevelOf")).load("u1", "orgB", home, orgB))
+        assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user(CannedEngine(rules - "taskViewerRole")).load("u1", "orgB", home, orgB))
         answer = JsonObject(profile - "level")
         assertEquals(OrganizationSessionUser.Result.RulesUnavailable, user().load("u1", "orgB", home, orgB))
     }

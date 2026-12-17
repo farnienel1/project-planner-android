@@ -4,10 +4,13 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.rulebook.OrganizationSessionProfile
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.memberLineManagerPath
 import us.projectplanner.android.rulebook.organizationSessionProfile
+import us.projectplanner.android.rulebook.permissionLevelOf
+import us.projectplanner.android.rulebook.taskViewerRole
 
 /**
  * The person as a company that is not their home one sees them (P46; iOS `loadDeviceSessionProfile`). Reads, as iOS
@@ -55,7 +58,16 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             creatorUserId = organization["creatorUserId"] as? String,
             lineManagerRecord = record,
         ) ?: return Result.RulesUnavailable
-        return Result.Ready(profile, sessionUserDocument(user, profile))
+        val document = sessionUserDocument(user, profile)
+        // The rest of the app reads the level and super-admin from this document (`permissionLevelOf`,
+        // `taskViewerRole`). When those rulebook answers disagree with the profile's (a membership whose role and
+        // toggles disagree, such as role "manager" with `adminAccess` on), nothing opens rather than give two screens
+        // two different levels (review H1; known issue #173, P264).
+        val level = engine.permissionLevelOf(document) ?: return Result.RulesUnavailable
+        val superAdmin = (engine.taskViewerRole(document)?.get("isSuperAdmin") as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.booleanOrNull ?: return Result.RulesUnavailable
+        if (level != profile.level || superAdmin != profile.isSuperAdmin) return Result.RulesUnavailable
+        return Result.Ready(profile, document)
     }
 }
 

@@ -256,8 +256,9 @@ class SessionRepository(
         }
         val person = engine.parseUserDocument(uid, sessionUserData, leaveDefaults, timeZone).orNoAnswer()
 
-        // 6. The gates, in iOS order. Deactivated comes first, even when the organisation couldn't be read (in another
-        // company, `isActive` is the profile's `accountActive`).
+        // 6. The gates, in iOS order. Deactivated comes first; in the home company even when the organisation couldn't
+        // be read. In another company an unreadable or missing organisation has already stopped above, and `isActive` is
+        // the profile's `accountActive`.
         if (person.flag("isActive") == false) return SessionGate.Deactivated(organizationId)
         when (organizationRead) {
             null -> return SessionGate.NoOrganization
