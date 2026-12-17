@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -81,7 +82,8 @@ fun <T> AccountLoad<T>.asPageState(): PageState<T> = when (this) {
  * largeTitle 34, title2 22, headline / body 17, subheadline 15, footnote 13, caption 12, caption2 11.
  */
 internal object SettingsText {
-    val LargeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+    /** iOS `PPNavyPageTitle`'s `.largeTitle` rounded bold (SettingsView.swift:243). */
+    val LargeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
     val Title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
     val Headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val Body = TextStyle(fontSize = 17.sp, lineHeight = 22.sp)
@@ -264,9 +266,9 @@ private suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatche
 
 /** Initials on the glow → brand gradient (iOS Settings profile avatar). */
 @Composable
-fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand))) {
+fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand)), rounded: Boolean = false) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(brush), contentAlignment = Alignment.Center) {
-        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
+        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
     }
 }

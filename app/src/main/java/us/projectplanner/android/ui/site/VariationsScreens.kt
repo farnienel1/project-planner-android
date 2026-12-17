@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -266,6 +267,7 @@ internal fun VariationsListContent(
     PPPage(
         title = stringResource(R.string.variations_title),
         tag = "variations",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
         actions = {
@@ -418,7 +420,8 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                 val colour = VariationColors.of(variation.status)
                 SitePill(statusTitle(variation.status), colour, colour.copy(alpha = 0.16f), tag = "variations.row.${variation.id}.status")
             }
-            Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            // iOS: `.headline` rounded (semibold) (VariationsListView.swift:283–285).
+            Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
             if (variation.previousNumbers.isNotEmpty()) {
                 Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
@@ -607,7 +610,8 @@ private fun DetailHeader(variation: VariationView) {
         }
     }
     if (variation.heading.isNotEmpty()) {
-        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(top = 14.dp))
+        // iOS: `.title2` rounded bold (VariationDetailView.swift:213–215).
+        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.padding(top = 14.dp))
     }
     if (variation.description.isNotEmpty()) {
         Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))

@@ -233,7 +233,7 @@ class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
 /** The Site audit hub: browse by Projects or Small works, and the person's own audits. New audits and drafts come later. */
 @Composable
 fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersonal: () -> Unit) {
-    PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
+    PPPage(title = stringResource(R.string.site_audit_hub_title), tag = "siteAudit", onBack = onBack, roundedTitle = true, subtitle = stringResource(R.string.site_audit_hub_subtitle)) {
         item { GroupTitle(stringResource(R.string.site_audit_browse)) }
         item {
             PPCard {
@@ -297,6 +297,7 @@ internal fun JobSiteAuditsContent(state: PageState<SiteAuditsPage>, onBack: () -
     PPPage(
         title = stringResource(R.string.site_audits_title),
         tag = "siteAudits",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
     ) {
@@ -379,6 +380,7 @@ internal fun SiteAuditDetailContent(
     PPPage(
         title = audit?.jobNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.site_audit_detail_title),
         tag = "siteAuditDetail",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = audit?.jobName?.takeIf { it.isNotEmpty() },
         header = { if (audit != null) Eyebrow(audit.type) },
@@ -567,7 +569,8 @@ internal fun PersonalSiteAuditContent(
             }
             // iOS `PersonalSiteAuditDetailView`: "Share PDF" ("Making PDF…" while it is drawn) above the items.
             item { SharePersonalPdfRow(share, onShare = { onShare(shown.audit) }, onRetry = onRetryShare) }
-            item { SectionTitle(stringResource(R.string.site_audit_summary)) }
+            // iOS `PersonalSiteAuditDetailView` draws its headers in the system font, not rounded.
+            item { SectionTitle(stringResource(R.string.site_audit_summary), rounded = false) }
             item {
                 PPCard(tag = "personalAudit.summary") {
                     InfoRow(stringResource(R.string.site_audit_author), shown.authorName)
@@ -575,7 +578,7 @@ internal fun PersonalSiteAuditContent(
                     InfoRow(stringResource(R.string.site_audit_date), shown.dayText)
                 }
             }
-            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString()) }
+            item { SectionTitle(stringResource(R.string.site_audit_items), detail = shown.items.size.toString(), rounded = false) }
             itemsIndexed(shown.items, key = { index, item -> "$index-${item.id}" }) { index, item ->
                 PPCard(tag = "personalAudit.item.${item.id}") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
