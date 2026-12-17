@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
+import us.projectplanner.android.rulebook.isPushTokenPlaceholderUserId
 import us.projectplanner.android.rulebook.syncWriteAllowed
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeMetadataFields
@@ -76,6 +77,12 @@ interface WriteSink {
      * only. Fakes keep the default marker.
      */
     fun arrayRemove(values: List<String>): Any = ArrayRemoveMarker(values)
+
+    /**
+     * Calls [onComplete] once every write this phone has handed to Firestore for the signed-in user has reached the
+     * server (Firestore `waitForPendingWrites`), or with the error when it cannot tell. Fakes answer at once.
+     */
+    fun waitForPendingWrites(onComplete: (Throwable?) -> Unit) = onComplete(null)
 }
 
 /** [WriteSink.arrayRemove]'s default: what a fake sink records in place of `FieldValue.arrayRemove`. */
@@ -242,6 +249,12 @@ class FirestoreWriter(
     private val waitMillis: Long = DEFAULT_WAIT_MILLIS,
     private val createGuard: CreateGuard = CreateGuard.App,
     private val serverAnswerMillis: Long = SERVER_ANSWER_LIMIT_MILLIS,
+    /**
+     * The Firebase Auth uid signed in on this phone now (the app passes `Firebase.auth.currentUser?.uid`). Only the
+     * device-owned writes read it: they go to that account's own users document and no other. Null (the default) means
+     * no device-owned write is allowed.
+     */
+    private val authUid: () -> String? = { null },
 ) {
     /** [WriteSink.timestamp]: the SDK Timestamp of [epochMs], for a caller's [tokens]. */
     fun timestamp(epochMs: Long): Any = sink.timestamp(epochMs)
@@ -457,10 +470,15 @@ class FirestoreWriter(
      * and the server `updatedAt` (RULEBOOK §1 "Writes carry metadata"). iOS twin: `FirebaseBackend.writePushTokens`
      * (`db.runTransaction`, merge-set of `pushTokens` and `pushTokenUpdatedAt`; iOS adds no metadata there).
      *
-     * [uid] is the Firebase Auth uid signed in on this phone; the caller checks it is not a placeholder id.
+     * [uid] must be the Firebase Auth uid signed in on this phone now ([authUid]) and never an invite placeholder id
+     * (`isPushTokenPlaceholderUserId`, RULEBOOK §13): otherwise [TransactionResult.NotAllowed], nothing written.
      */
     suspend fun <T> deviceOwnedTransaction(uid: String, body: suspend DeviceOwnedWrites.() -> T): TransactionResult<T> {
-        if (uid.isBlank() || '/' in uid) return TransactionResult.NotAllowed
+        when (deviceOwnedAccount(uid)) {
+            null -> return TransactionResult.RulesUnavailable
+            false -> return TransactionResult.NotAllowed
+            true -> Unit
+        }
         val path = "users/$uid"
         return runTransaction(uid) { DeviceOwnedWrites(this, path).body() }
     }
@@ -469,7 +487,9 @@ class FirestoreWriter(
      * Removes [values] from the device-owned array [field] of `users/{uid}` (Firestore `arrayRemove`, a partial update:
      * the document must exist). For sign-out: RULEBOOK §13 "signing out removes this device's token" with
      * `pushTokensToRemoveOnSignOut`. Allowed only for [DEVICE_OWNED_FIELDS] ([WriteResult.NotAllowed] otherwise, nothing
-     * written), with the write metadata as [deviceOwnedTransaction]. Waits for the server as [update] does. iOS twin:
+     * written), with the write metadata and the same account checks as [deviceOwnedTransaction]. Waits for the server
+     * at most [wait], then reports [WriteResult.PendingSync] but marks nothing in [pending]: the removal belongs to the
+     * account signing out, and no row of the next account should show "Pending sync" for it. iOS twin:
      * `FirebaseBackend.removePushToken` (`updateData(["pushTokens": FieldValue.arrayRemove(tokens)])`, no metadata).
      */
     suspend fun deviceOwnedArrayRemove(
@@ -478,15 +498,49 @@ class FirestoreWriter(
         values: List<String>,
         wait: Long? = waitMillis,
     ): WriteResult {
-        if (uid.isBlank() || '/' in uid || field !in DEVICE_OWNED_FIELDS) return WriteResult.NotAllowed
+        if (field !in DEVICE_OWNED_FIELDS) return WriteResult.NotAllowed
+        when (deviceOwnedAccount(uid)) {
+            null -> return WriteResult.RulesUnavailable
+            false -> return WriteResult.NotAllowed
+            true -> Unit
+        }
         if (values.isEmpty()) return WriteResult.NothingToWrite
         val path = "users/$uid"
         val fields = LinkedHashMap<String, Any?>()
         fields[field] = sink.arrayRemove(values)
         if (!addMetadata(fields, uid)) return WriteResult.RulesUnavailable
-        return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = null) { done ->
+        return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = null, holdOnTimeout = false) { done ->
             sink.update(path, fields, done)
         }
+    }
+
+    /**
+     * Waits until every write this phone handed to Firestore for the signed-in user has reached the server, at most
+     * [limitMillis]. True when they all did; false on the limit or an error (the caller goes on either way). For a push
+     * token registration after an offline sign-out of the same account: its queued removal must land before the
+     * registration reads the stored list, or the removal would land after it and take the token away again.
+     */
+    suspend fun awaitPendingWrites(limitMillis: Long): Boolean {
+        val done = CompletableDeferred<Throwable?>()
+        try {
+            sink.waitForPendingWrites { error -> done.complete(error) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return false
+        }
+        return withTimeoutOrNull(limitMillis) { done.await() == null } ?: false
+    }
+
+    /**
+     * True when [uid] is the account signed in now ([authUid]) and not an invite placeholder
+     * (`isPushTokenPlaceholderUserId`); false otherwise; null when the rulebook did not answer.
+     */
+    private suspend fun deviceOwnedAccount(uid: String): Boolean? {
+        val id = uid.trim()
+        if (id.isEmpty() || id != uid || '/' in id || id != authUid()?.trim()) return false
+        val placeholder = engine.isPushTokenPlaceholderUserId(id) ?: return null
+        return !placeholder
     }
 
     /** [transaction]'s run, once the trigger is allowed (or the write is device-owned). */
@@ -718,6 +772,8 @@ class FirestoreWriter(
         isCreate: Boolean,
         wait: Long?,
         onSettledAfterTimeout: ((Throwable?) -> Unit)?,
+        /** False: a write that runs out of time is left to Firestore without a Pending sync mark ([deviceOwnedArrayRemove]). */
+        holdOnTimeout: Boolean = true,
         start: ((Throwable?) -> Unit) -> Unit,
     ): WriteResult {
         val done = CompletableDeferred<Throwable?>()
@@ -731,11 +787,12 @@ class FirestoreWriter(
         } catch (e: CancellationException) {
             // The caller went away while waiting. Firestore still sends the write, so it still shows Pending sync. If
             // the server answered at that very moment, the caller's late-answer hook still hears it (known issue #128).
-            if (done.isCompleted) onSettledAfterTimeout?.invoke(answerOf(done)) else hold(paths, done, onSettledAfterTimeout)
+            if (done.isCompleted) onSettledAfterTimeout?.invoke(answerOf(done))
+            else if (holdOnTimeout) hold(paths, done, onSettledAfterTimeout)
             throw e
         }
         if (settled == null) {
-            hold(paths, done, onSettledAfterTimeout)
+            if (holdOnTimeout) hold(paths, done, onSettledAfterTimeout)
             return WriteResult.PendingSync
         }
         val error = settled.error ?: return WriteResult.Saved

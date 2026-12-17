@@ -77,6 +77,10 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
 
     override fun arrayRemove(values: List<String>): Any = FieldValue.arrayRemove(*values.toTypedArray())
 
+    override fun waitForPendingWrites(onComplete: (Throwable?) -> Unit) {
+        db.waitForPendingWrites().addOnCompleteListener { done -> onComplete(done.exception) }
+    }
+
     /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */
     override fun errorCode(error: Throwable): String? =
         (error as? FirebaseFirestoreException)?.code?.name?.lowercase()?.replace('_', '-')

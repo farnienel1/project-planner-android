@@ -123,7 +123,8 @@ class PushTokenRegistrar(
     /**
      * Saves [token] to the signed-in account's own `users/{uid}` (iOS `registerPushToken` + `writePushTokens`). Kept
      * before sign-in; never written to a placeholder id. One transaction: a server read of the document, then
-     * `nextStoredPushTokens(stored, token, pushTokensReplacedBy(token, lastWritten))`, written with
+     * `nextStoredPushTokens(stored, token, pushTokensReplacedBy(token, lastWritten))` (after this phone's queued writes
+     * reached the server, at most `WRITE_TIMINGS.signOutCleanupSeconds`), written with
      * `pushTokenUpdatedAt` only when it differs from the stored list. Then this phone remembers [token] as its last
      * written one for the account.
      */
@@ -168,7 +169,8 @@ class PushTokenRegistrar(
     /**
      * Before any sign-out (RULEBOOK §13 "Every iOS sign-out goes through one path", iOS `signOutRemovingPushToken` with
      * `SignOutSequence`): removes `pushTokensToRemoveOnSignOut(current, previous)` from `users/{uid}`, waiting at most
-     * `WRITE_TIMINGS.signOutCleanupSeconds`. Never throws and never stops the sign-out: a slow or failed removal (or no
+     * `WRITE_TIMINGS.signOutCleanupSeconds` (with no rulebook answer for it, nothing is removed: no guessed wait).
+     * Never throws and never stops the sign-out: a slow or failed removal (or no
      * rulebook answer) is left to the server's single-owner rule (`pushTokenSingleOwner`). Android only ever wrote the
      * token to the auth uid's document, so only that document is cleaned (iOS also cleans same-email copies older
      * builds wrote). Then the session's saved-token state is cleared.
@@ -177,7 +179,9 @@ class PushTokenRegistrar(
         try {
             val seconds = engine.signOutCleanupSeconds()
             if (seconds != null && seconds > 0) {
-                withTimeoutOrNull((seconds * 1000).toLong()) { remove(uid) }
+                // Under the registration lock, so a save still running cannot put the token back after it is removed;
+                // the limit covers the wait for the lock too, so the sign-out is never held longer.
+                withTimeoutOrNull((seconds * 1000).toLong()) { lock.withLock { remove(uid) } }
             }
         } catch (e: CancellationException) {
             throw e
@@ -210,6 +214,10 @@ class PushTokenRegistrar(
     private suspend fun write(uid: String, token: String): PushRegistration {
         val placeholder = engine.isPushTokenPlaceholderUserId(uid) ?: return PushRegistration.Failed(RULES_UNAVAILABLE)
         if (placeholder) return PushRegistration.PlaceholderRefused
+        // An earlier sign-out of this account may have left its token removal queued (offline, or past its wait). It
+        // must reach the server before the stored list is read, or it would land after this save and take the token
+        // away again. Waited for at most the sign-out clean-up time; past that the save goes on.
+        engine.signOutCleanupSeconds()?.takeIf { it > 0 }?.let { writer.awaitPendingWrites((it * 1000).toLong()) }
         val replaced = engine.pushTokensReplacedBy(token, memory.lastWrittenToken(uid))
             ?: return PushRegistration.Failed(RULES_UNAVAILABLE)
         val result = writer.deviceOwnedTransaction(uid) {

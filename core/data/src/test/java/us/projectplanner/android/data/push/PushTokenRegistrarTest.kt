@@ -1,6 +1,8 @@
 package us.projectplanner.android.data.push
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -71,7 +73,7 @@ class PushTokenRegistrarTest {
         val status = PushRegistrationStatus()
         val registrar = PushTokenRegistrar(
             engine = engine,
-            writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+            writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, authUid = { uid }),
             memory = memory,
             status = status,
             currentUid = { uid },
@@ -179,6 +181,48 @@ class PushTokenRegistrarTest {
         offline.sink.answerAtOnce = null // the server never answers
         offline.registrar.removeBeforeSignOut("authUid0000000000000000000a") // returns within the bounded wait
         assertEquals(1, offline.sink.written.size)
+    }
+
+    /**
+     * Review M1: the person signs out offline (the removal stays queued), then signs in again. The save waits for the
+     * queued removal to reach the server before it reads the list, so the token goes back on rather than being taken
+     * away after the save.
+     */
+    @Test fun aSignInAfterAnOfflineSignOutSavesAfterTheQueuedRemovalLands() = runTest {
+        val s = setup()
+        s.sink.docs[s.path] = stored("tokenNEW")
+        s.memory.tokens[s.uid!!] = "tokenNEW"
+        s.status.recordToken("tokenNEW")
+        s.sink.answerAtOnce = null // offline: the removal is handed over and held
+        s.registrar.removeBeforeSignOut(s.uid!!)
+        assertEquals(ArrayRemoveMarker(listOf("tokenNEW")), s.sink.written.single().second["pushTokens"])
+
+        s.sink.answerAtOnce = Result.success(Unit) // back online, signed in again
+        val save = async { s.registrar.reregisterIfAvailable() }
+        runCurrent()
+        assertTrue("the save waits for the queued removal", save.isActive)
+        assertEquals(0, s.sink.transactionRuns)
+        // The queued removal reaches the server.
+        s.sink.docs[s.path] = stored()
+        s.sink.deliverHeld()
+        assertEquals(PushRegistration.Saved, save.await())
+        assertEquals(listOf("tokenNEW"), s.sink.committedMerges.single().second["pushTokens"])
+    }
+
+    /** Review L4: a sign-out waits for a save in progress, so the save cannot put the token back after the removal. */
+    @Test fun signOutWaitsForASaveInProgress() = runTest {
+        val s = setup()
+        s.sink.docs[s.path] = stored()
+        s.sink.holdTransactions = true
+        val save = async { s.registrar.register("tokenNEW") }
+        runCurrent()
+        val signOut = async { s.registrar.removeBeforeSignOut(s.uid!!) }
+        runCurrent()
+        assertTrue("no removal before the save ends", s.sink.written.isEmpty())
+        s.sink.heldTransaction!!.invoke()
+        assertEquals(PushRegistration.Saved, save.await())
+        signOut.await()
+        assertEquals(ArrayRemoveMarker(listOf("tokenNEW")), s.sink.written.single().second["pushTokens"])
     }
 
     @Test fun signOutWithNoTokenOnThisPhoneWritesNothing() = runTest {

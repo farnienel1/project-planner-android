@@ -199,7 +199,8 @@ object DataModule {
 
     @Provides @Singleton
     fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
-        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending)
+        // The signed-in uid is read only by the device-owned writes (this phone's push token, RULEBOOK §1 / §13).
+        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending, authUid = { Firebase.auth.currentUser?.uid })
 
     /** The phone's connection (parity A16), one listener for the whole app. */
     @Provides @Singleton

@@ -56,7 +56,15 @@ class ProjectPlannerApp : Application() {
         }
         // ... and each time the app comes back to the foreground (iOS `willEnterForegroundNotification`, parity A81).
         registerActivityLifecycleCallbacks(
-            AppForegroundCallbacks(AppForegroundTracker(processStartedInForeground(), outboxSync::appForegrounded)),
+            AppForegroundCallbacks(
+                AppForegroundTracker(processStartedInForeground()) {
+                    outboxSync.appForegrounded()
+                    // Parity A15: save this phone's push token again (an Android addition, known issue #166 f): a token
+                    // removal queued by an offline sign-out may have landed after the last save. Writes nothing when
+                    // the stored list is already right; does nothing signed out.
+                    appScope.launch { pushTokens.reregisterIfAvailable() }
+                },
+            ),
         )
         // The channel pushes arrive on (wave 1 slice 6); creating it again changes nothing.
         PushChannel.ensure(this)
