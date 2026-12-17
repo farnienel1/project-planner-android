@@ -10,12 +10,8 @@
     <string name="switch_org_empty_body">If you were invited to another organisation, pull to refresh or sign out and sign in again.</string>
     <string name="switch_org_section">Your organisations</string>
     <string name="switch_org_web_note">New organisations are set up by your company administrator.</string>
-    <string name="switch_org_active">Active</string>
-    <!-- iOS SubscriptionLapsedCopy.phrase -->
-    <string name="switch_org_subscription_inactive">subscription is not active</string>
-    <string name="switch_org_role_admin">Admin</string>
-    <string name="switch_org_role_manager">Manager</string>
-    <string name="switch_org_role_member">Member</string>
+    <!-- The role, "Active", the Trial / Locked pills and "subscription is not active" are the rulebook's
+         (organizationSwitcherRows, ORGANIZATION_SWITCHER_TEXT, P47). -->
     <!-- iOS OrganizationSwitchError -->
     <string name="switch_org_not_found">That organisation could not be found.</string>
     <string name="switch_org_not_a_member">You are not a member of that organisation.</string>
