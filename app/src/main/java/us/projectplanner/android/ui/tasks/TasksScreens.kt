@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.theme.PPFont
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -247,7 +248,8 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
 private fun EmptyTasks(title: String, body: String, tag: String) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+            // iOS empty state: `.title3` rounded semibold (TasksDetailView.swift:398–400).
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
     }

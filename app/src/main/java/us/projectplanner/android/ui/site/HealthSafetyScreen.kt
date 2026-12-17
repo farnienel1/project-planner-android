@@ -153,6 +153,7 @@ internal fun HealthSafetyContent(
     PPPage(
         title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
         tag = "healthSafety",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = stringResource(R.string.hs_title),
         header = {
@@ -189,12 +190,12 @@ internal fun HealthSafetyContent(
         stateItems(state, "healthSafety") { ready ->
             when (shown) {
                 "tracking" -> {
-                    item { SectionTitle(stringResource(R.string.hs_issued_talks)) }
+                    item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
                     if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue) }
                 }
                 "rams" -> {
-                    item { SectionTitle(stringResource(R.string.hs_rams)) }
+                    item { SectionTitle(stringResource(R.string.hs_rams), rounded = false) }
                     if (ready.rams.isEmpty()) item { Empty(stringResource(R.string.hs_no_rams), stringResource(R.string.hs_no_rams_message), "healthSafety.rams.empty") }
                     else itemsIndexed(ready.rams, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
                         DocumentRow(
@@ -216,7 +217,7 @@ internal fun HealthSafetyContent(
                     }
                 }
                 else -> {
-                    item { SectionTitle(stringResource(R.string.hs_other_title)) }
+                    item { SectionTitle(stringResource(R.string.hs_other_title), rounded = false) }
                     if (ready.others.isEmpty()) item { Empty(stringResource(R.string.hs_no_documents), stringResource(R.string.hs_no_documents_message), "healthSafety.other.empty") }
                     else itemsIndexed(ready.others, key = { index, doc -> "$index-${doc.id}" }) { _, doc ->
                         DocumentRow(
