@@ -410,7 +410,7 @@ object DataModule {
 
     /**
      * A manager's leave decisions (parity A62, A63): Approve, Decline and Approve Cancellation through the rulebook
-     * (`canDecideLeave`, `leaveDecisionRequester`, `leaveDecisionQueue`, `holidayDecisionWriteFields`), online only.
+     * (`leaveDecisionQueue` with the reader's status, `holidayDecisionWriteFields`), online only.
      */
     @Provides @Singleton
     fun provideLeaveDecider(

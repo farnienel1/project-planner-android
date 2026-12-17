@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import us.projectplanner.android.R
+import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.ui.components.PPInk
 
 /** What the decision controls call ([LeaveDecisionsController]). */
@@ -57,15 +58,23 @@ internal data class LeaveDecisionActions(
 internal data class LeaveDecisionsBinding(val ui: LeaveDecisionsUi, val actions: LeaveDecisionActions)
 
 /**
- * The buttons under a "Waiting for you" card (iOS `teamRequestCard`): Decline (soft) and Approve (green) for a request;
- * Approve Cancellation for a cancellation request, with a line saying Keep Booking is not on Android yet (P275). Greyed
- * out offline with the rulebook's words under them (iOS `.onlineOnly`), or while a decision is on its way.
+ * The buttons under a "Waiting for you" card (iOS `teamRequestCard`), as the rulebook offers them for the record
+ * ([LeaveDecisionsUi.offers]: `leaveDecisionQueue` and the reader's status, never a Kotlin check of its fields): Decline
+ * (soft) and Approve (green) for a request; Approve Cancellation for a cancellation request, with a line saying Keep
+ * Booking is not on Android yet (P275). None until the rulebook has answered, or when it offers none; "Couldn't load
+ * the rules — try again" when it gave no answer. Greyed out offline with the rulebook's words under them (iOS
+ * `.onlineOnly`), or while a decision is on its way.
  */
 @Composable
 internal fun WaitingDecisionButtons(row: LeaveRow, tag: String, binding: LeaveDecisionsBinding) {
     val ui = binding.ui
     val actions = binding.actions
-    val cancellation = row.status == "cancellation"
+    if (row.id in ui.undecided) {
+        RulesUnavailableLine(tag, actions.onRetry)
+        return
+    }
+    val kind = ui.offers[row.id] ?: return
+    val cancellation = kind == LeaveDecisionKind.CANCELLATION
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!cancellation) {
@@ -93,11 +102,15 @@ private fun DecisionState(ui: LeaveDecisionsUi, tag: String, onRetry: () -> Unit
     ui.blocked?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.onlineOnly"))
     }
-    if (ui.rulesUnavailable) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.weight(1f).testTag("$tag.rulesUnavailable"))
-            TextButton(onClick = onRetry, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) }
-        }
+    if (ui.rulesUnavailable) RulesUnavailableLine(tag, onRetry)
+}
+
+/** "Couldn't load the rules — try again" with Try again. */
+@Composable
+private fun RulesUnavailableLine(tag: String, onRetry: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.weight(1f).testTag("$tag.rulesUnavailable"))
+        TextButton(onClick = onRetry, modifier = Modifier.testTag("$tag.retry")) { Text(stringResource(R.string.try_again)) }
     }
 }
 
@@ -214,8 +227,9 @@ data class PendingDayUi(val dayKey: String, val recordId: String, val text: Stri
 
 /**
  * iOS `requestPanel(for:)` under a Team person's calendar when a pending day is tapped: "Pending request", the day and
- * slot, then Approve (green) and Decline (red) when `canDecideLeave` allows, else "This request goes to the people who
- * approve this person's leave."; with no answer, "Couldn't load the rules — try again".
+ * slot, then Approve (green) and Decline (red) when the rulebook offers this viewer a request decision on the record
+ * ([LeaveDecisionsUi.offers]: `leaveDecisionQueue`, which asks `canDecideLeave`), else "This request goes to the people
+ * who approve this person's leave."; with no answer, "Couldn't load the rules — try again".
  */
 @Composable
 internal fun PendingDayPanel(day: PendingDayUi, binding: LeaveDecisionsBinding) {
@@ -228,7 +242,8 @@ internal fun PendingDayPanel(day: PendingDayUi, binding: LeaveDecisionsBinding) 
     ) {
         Text(stringResource(R.string.leave_pending_request), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink)
         Text(day.text, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.day"))
-        when (ui.decidable[day.recordId]) {
+        val answered = day.recordId in ui.offers
+        when (if (answered) ui.offers[day.recordId] == LeaveDecisionKind.REQUEST else null) {
             false -> Text(stringResource(R.string.leave_pending_goes_to_approvers), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.notYours"))
             true -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -243,9 +258,7 @@ internal fun PendingDayPanel(day: PendingDayUi, binding: LeaveDecisionsBinding) 
                 }
                 DecisionState(ui, tag, binding.actions.onRetry)
             }
-            null -> if (day.recordId in ui.undecided) {
-                Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"))
-            }
+            null -> if (day.recordId in ui.undecided) RulesUnavailableLine(tag, binding.actions.onRetry)
         }
     }
 }

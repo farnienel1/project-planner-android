@@ -6,35 +6,12 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-// A manager's leave decisions (RULEBOOK §9 "Who decides", §16; web `lib/canonical/leaveRequests.ts`,
-// `annualLeaveTeam.ts`). iOS: the `CanonicalBusinessEngine` wrappers of the same names (`Rulebook+AnnualLeave.swift`,
-// `Rulebook+AnnualLeaveTeam.swift`). Kotlin only passes inputs and returns answers.
+// A manager's leave decisions (RULEBOOK §9 "Who decides"; web `lib/canonical/leaveRequests.ts`). Who may decide is
+// `leaveDecisionQueue` (`LeaveRules.kt`, which asks `leaveDecisionRequester` and `canDecideLeave` itself); this is the
+// write. iOS: the `CanonicalBusinessEngine` wrapper of the same name (`Rulebook+AnnualLeave.swift`). Kotlin only passes
+// inputs and returns answers.
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
-
-/**
- * `leaveDecisionRequester(request, roster)` (1.40.0, owner decision 13 Nov, item 17): the person a decision on [request]
- * is judged on — the users document its `userId` (else `operativeId`) names, else `{ id }` of the first stored id —
- * never the person a catalogue row's email points at. `Answered(null)`: the record stores no person. Null: no answer.
- * iOS: `CanonicalBusinessEngine.leaveDecisionRequester(userId:operativeId:roster:)` (`Rulebook+AnnualLeaveTeam.swift`).
- */
-suspend fun RulebookEngine.leaveDecisionRequester(request: JsonObject, roster: List<JsonObject>): Answered<JsonObject>? =
-    when (val answer = call("leaveDecisionRequester", args(request, JsonArray(roster))).valueOrNull()) {
-        null -> null
-        JsonNull -> Answered(null)
-        is JsonObject -> Answered(answer)
-        else -> null
-    }
-
-/**
- * `canDecideLeave(viewer, requester, roster)`: may [viewer] (`{ id, role }`) approve or decline [requester]'s leave —
- * never their own under any of their ids; an admin outside operative mode any; anyone else only as one of the
- * requester's `leaveApproverIds`. Null without an answer. iOS: `CanonicalBusinessEngine.canDecideLeave(viewer:requester:roster:)`
- * (`Rulebook+AnnualLeave.swift`).
- */
-suspend fun RulebookEngine.canDecideLeave(viewer: JsonObject, requester: JsonObject, roster: List<JsonObject>): Boolean? =
-    (call("canDecideLeave", args(viewer, requester, JsonArray(roster))).valueOrNull() as? JsonPrimitive)
-        ?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
 
 /**
  * `holidayDecisionWriteFields({ status, approverUid, decisionNote })`: the partial update of a decision —

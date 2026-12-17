@@ -14,12 +14,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.ui.components.PageState
 
 /**
  * The decision buttons (parity A62 "Waiting for you", A63 pending-day panel) from plain UI state: what is drawn, what a
- * tap calls, and the buttons greyed out offline. Who may decide and what is written are tested elsewhere
- * (`LeaveDecisionRulesTest`, `LeaveDeciderTest`).
+ * tap calls, and the buttons greyed out offline. Which decisions a record offers (the rulebook's answer, given here
+ * as [LeaveDecisionsUi.offers]) and what is written are tested elsewhere (`LeaveDecisionRulesTest`, `LeaveDeciderTest`).
  */
 @RunWith(AndroidJUnit4::class)
 class LeaveDecisionsContentTest {
@@ -47,9 +48,11 @@ class LeaveDecisionsContentTest {
         onRetry = { calls += "retry" },
     )
 
-    private fun showTeam(row: LeaveRow, ui: LeaveDecisionsUi = LeaveDecisionsUi()) =
+    private val request = mapOf("h2" to LeaveDecisionKind.REQUEST)
+
+    private fun showTeam(row: LeaveRow, ui: LeaveDecisionsUi = LeaveDecisionsUi(offers = request), scrollTo: String = "leave.waiting.h2.approve") =
         rule.setContent { AnnualLeaveContent(team(row), onPage = {}, onMonth = {}, decisions = LeaveDecisionsBinding(ui, actions)) }
-            .also { rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag("leave.waiting.h2.approve")) }
+            .also { rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(scrollTo)) }
 
     @Test fun aRequestHasDeclineAndApprove() {
         showTeam(waiting)
@@ -60,7 +63,8 @@ class LeaveDecisionsContentTest {
     }
 
     @Test fun aCancellationRequestHasApproveCancellationOnly() {
-        showTeam(waiting.copy(status = "cancellation"))
+        // The rulebook's answer draws the buttons, whatever the row's own status says.
+        showTeam(waiting, LeaveDecisionsUi(offers = mapOf("h2" to LeaveDecisionKind.CANCELLATION)))
         rule.onNodeWithTag("leave.waiting.h2.approve").assertTextEquals("Approve Cancellation").performClick()
         rule.onNodeWithTag("leave.waiting.h2.decline").assertDoesNotExist()
         rule.onNodeWithTag("leave.waiting.h2.keepBookingMissing").assertIsDisplayed()
@@ -68,15 +72,29 @@ class LeaveDecisionsContentTest {
     }
 
     @Test fun offlineTheButtonsDoNothingAndSaySo() {
-        showTeam(waiting, LeaveDecisionsUi(blocked = "Connect to the internet to change this"))
+        showTeam(waiting, LeaveDecisionsUi(offers = request, blocked = "Connect to the internet to change this"))
         rule.onNodeWithTag("leave.waiting.h2.approve").performClick()
         rule.onNodeWithTag("leave.waiting.h2.onlineOnly").assertTextEquals("Connect to the internet to change this")
         assertTrue(calls.isEmpty())
     }
 
     @Test fun withoutTheRulesTheButtonsOfferTryAgain() {
-        showTeam(waiting, LeaveDecisionsUi(rulesUnavailable = true))
+        showTeam(waiting, LeaveDecisionsUi(offers = request, rulesUnavailable = true))
         rule.onNodeWithTag("leave.waiting.h2.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("leave.waiting.h2.retry").performClick()
+        assertEquals(listOf("retry"), calls)
+    }
+
+    @Test fun noButtonsUntilTheRulebookOffersThem() {
+        // Not answered yet, or no decision offered: the card has no buttons.
+        showTeam(waiting, LeaveDecisionsUi(), scrollTo = "leave.waiting.h2.dates")
+        rule.onNodeWithTag("leave.waiting.h2.approve").assertDoesNotExist()
+        rule.onNodeWithTag("leave.waiting.h2.decline").assertDoesNotExist()
+    }
+
+    @Test fun noAnswerForTheRecordSaysSoWithTryAgain() {
+        showTeam(waiting, LeaveDecisionsUi(undecided = setOf("h2")), scrollTo = "leave.waiting.h2.retry")
+        rule.onNodeWithTag("leave.waiting.h2.approve").assertDoesNotExist()
         rule.onNodeWithTag("leave.waiting.h2.retry").performClick()
         assertEquals(listOf("retry"), calls)
     }
@@ -95,7 +113,7 @@ class LeaveDecisionsContentTest {
     }
 
     @Test fun aPendingDayOpensItsPanelForSomeoneWhoDecides() {
-        person(LeaveDecisionsUi(decidable = mapOf("h2" to true)))
+        person(LeaveDecisionsUi(offers = request))
         openPendingDay()
         rule.onNodeWithTag("personLeave.pending.day").assertTextEquals("18 Dec 2026 · AM")
         rule.onNodeWithTag("personLeave.pending.approve").performClick()
@@ -104,7 +122,7 @@ class LeaveDecisionsContentTest {
     }
 
     @Test fun aPendingDaySomeoneElseDecidesSaysSo() {
-        person(LeaveDecisionsUi(decidable = mapOf("h2" to false)))
+        person(LeaveDecisionsUi(offers = mapOf("h2" to null)))
         openPendingDay()
         rule.onNodeWithTag("personLeave.pending.notYours").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.pending.approve").assertDoesNotExist()

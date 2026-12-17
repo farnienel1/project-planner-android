@@ -49,7 +49,7 @@ sealed interface PersonLeavePage {
          * the pending-day panel (iOS `requestPanel`). Display only: which record a day belongs to is the rulebook's.
          */
         val pendingDays: Map<String, PendingDayUi> = emptyMap(),
-        /** The pending days' records (id → the reader's record), for `canDecideLeave` ([LeaveDecisionsController.check]). */
+        /** The pending days' records (id → the reader's record), for the decisions they offer ([LeaveDecisionsController.check]). */
         val pendingRecords: Map<String, JsonObject> = emptyMap(),
     ) : PersonLeavePage
 }

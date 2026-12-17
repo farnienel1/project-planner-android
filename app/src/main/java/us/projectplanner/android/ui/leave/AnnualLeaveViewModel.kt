@@ -247,6 +247,8 @@ sealed interface LeaveUi {
         val book: BookTimeOffUi? = null,
         /** Book time off's rules had no answer: "Couldn't load the rules — try again" under the calendar. */
         val bookUnavailable: Boolean = false,
+        /** The reader's records behind [waiting] (id → record), for the decisions they offer (`LeaveDecider.offers`). */
+        val waitingRecords: Map<String, JsonObject> = emptyMap(),
     ) : LeaveUi
 }
 
@@ -429,6 +431,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
                 mine = state.mine.map { row(it.record, null, it.days, it.note) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
+                waitingRecords = state.waiting.associateBy { it.text("id").orEmpty() },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
                 teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),

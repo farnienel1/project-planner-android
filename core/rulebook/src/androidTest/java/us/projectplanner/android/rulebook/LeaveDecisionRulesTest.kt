@@ -5,14 +5,15 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
  * A manager's leave decisions against the real packed script (parity A62, A63; RULEBOOK §9 "Who decides"):
- * `leaveDecisionRequester`, `canDecideLeave` and `holidayDecisionWriteFields`. iOS: the `CanonicalBusinessEngine`
- * wrappers of the same names.
+ * `parseHolidayDocuments` + `leaveDecisionQueue` (who decides which record) and `holidayDecisionWriteFields`. iOS: the
+ * `CanonicalBusinessEngine` wrappers of the same names.
  */
 @RunWith(AndroidJUnit4::class)
 class LeaveDecisionRulesTest {
@@ -31,27 +32,29 @@ class LeaveDecisionRulesTest {
 
     private fun viewer(id: String, level: String) = objOf("""{"id":"$id","role":${role(level)}}""")
 
-    @Test fun theRequesterIsTheUsersDocumentTheRecordNames() = runTest {
-        // Its `userId` row on the roster, matched without case.
-        assertEquals(Answered(roster[2]), engine.leaveDecisionRequester(objOf("""{"userId":"U1"}"""), roster))
-        // An id with no row: `{ id }` of the first stored id (an `operatives` row only: admins decide it).
-        assertEquals(Answered(objOf("""{"id":"op7"}""")), engine.leaveDecisionRequester(objOf("""{"operativeId":"op7"}"""), roster))
-        // No person stored: nobody.
-        assertEquals(Answered<JsonObject>(null), engine.leaveDecisionRequester(objOf("""{"status":"pending"}"""), roster))
+    private val stored = listOf(
+        StoredDocument("p", objOf("""{"userId":"u1","startDate":"2026-12-21","endDate":"2026-12-21","status":"pending"}""")),
+        StoredDocument("c", objOf("""{"userId":"u1","startDate":"2026-12-22","endDate":"2026-12-22","status":"approved","cancellationRequestedAt":"2026-12-01T10:00:00Z","cancellationRequestedByUserId":"u1"}""")),
+        StoredDocument("a", objOf("""{"userId":"u1","startDate":"2026-12-23","endDate":"2026-12-23","status":"approved"}""")),
+        StoredDocument("r", objOf("""{"userId":"u1","startDate":"2026-12-24","endDate":"2026-12-24","status":"rejected"}""")),
+    )
+
+    private suspend fun waiting(id: String, level: String): List<String> {
+        val records = engine.parseHolidays(stored, "Europe/London")!!
+        return engine.leaveDecisionQueue(viewer(id, level), records, roster)!!.map { "${it["id"]!!.jsonPrimitive.content}:${it["status"]!!.jsonPrimitive.content}" }
     }
 
-    @Test fun theLineManagerOrAnAdminDecidesNeverTheRequester() = runTest {
-        val sam = roster[2]
-        assertEquals(true, engine.canDecideLeave(viewer("boss", "manager"), sam, roster))
-        assertEquals(false, engine.canDecideLeave(viewer("other", "manager"), sam, roster))
-        assertEquals(true, engine.canDecideLeave(viewer("ad", "admin"), sam, roster))
-        // Never their own, admins included.
-        assertEquals(false, engine.canDecideLeave(viewer("ad", "admin"), roster[3], roster))
-        assertEquals(false, engine.canDecideLeave(viewer("u1", "operative"), sam, roster))
-        // An operatives-row-only record: admins only.
-        val row = objOf("""{"id":"op7"}""")
-        assertEquals(true, engine.canDecideLeave(viewer("ad", "admin"), row, roster))
-        assertEquals(false, engine.canDecideLeave(viewer("boss", "manager"), row, roster))
+    /**
+     * What `LeaveDecider.offers` reads: the queue keeps a pending request and approved leave asked to be cancelled, for
+     * the requester's line manager or an admin only (`leaveDecisionRequester` + `canDecideLeave` inside it), and the
+     * reader's status says which of the two each is.
+     */
+    @Test fun theQueueKeepsRequestsAndCancellationsForTheirDecidersOnly() = runTest {
+        assertEquals(listOf("p:pending", "c:approved"), waiting("boss", "manager"))
+        assertEquals(listOf("p:pending", "c:approved"), waiting("ad", "admin"))
+        // Another manager, and the requester themself: nothing.
+        assertEquals(emptyList<String>(), waiting("other", "manager"))
+        assertEquals(emptyList<String>(), waiting("u1", "operative"))
     }
 
     @Test fun aDecisionIsTheStatusTheApproverAndTheTrimmedNote() = runTest {

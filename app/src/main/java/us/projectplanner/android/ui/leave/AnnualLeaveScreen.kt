@@ -169,6 +169,9 @@ fun AnnualLeaveScreen(
     LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
     val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    // Which decisions each waiting record offers (`leaveDecisionQueue` and the reader's status), asked when they change.
+    val waitingRecords = (ui as? LeaveUi.Ready)?.waitingRecords
+    LaunchedEffect(decisions, waitingRecords) { if (decisions != null && waitingRecords != null) decisions.check(waitingRecords) }
     val nav = LocalNavigator.current
     // iOS `HolidayView` `.refreshable`: the leave, operatives and inbox are live listeners here and are kept (known issue
     // #85); a pull sends what is waiting (online only) and asks again for bank holidays that could not be had

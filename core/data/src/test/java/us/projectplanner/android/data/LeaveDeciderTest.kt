@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -55,17 +56,16 @@ class LeaveDeciderTest {
         (cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
             "offlineAvailability" to { _: JsonArray -> JsonPrimitive(availability) },
             "OFFLINE_ONLINE_ONLY_MESSAGE" to { _: JsonArray -> JsonPrimitive("Connect to the internet to change this") },
-            // The reader: the stored document's own fields with its id (the stored `cancellationRequested` flag kept).
+            // The reader: the stored document's own fields with its id.
             "parseHolidayDocuments" to { a: JsonArray ->
                 JsonArray(a[0].jsonArray.map { doc ->
                     val d = doc.jsonObject
                     JsonObject(d["data"]!!.jsonObject + ("id" to d["id"]!!))
                 })
             },
+            // The queue (canned): every record it is given waits, or none. Who and which are its answer, not the decider's.
             "leaveDecisionQueue" to { a: JsonArray -> if (waiting) a[1] else JsonArray(emptyList()) },
             "holidayDecisionWriteFields" to { a: JsonArray -> decisionFields(a[0].jsonObject) },
-            "leaveDecisionRequester" to { a: JsonArray -> JsonObject(mapOf("id" to a[0].jsonObject["userId"]!!)) },
-            "canDecideLeave" to { a: JsonArray -> JsonPrimitive(a[1].jsonObject["id"]!!.jsonPrimitive.content == "u1") },
         )).filterKeys { it !in silent },
     )
 
@@ -73,7 +73,6 @@ class LeaveDeciderTest {
         docs[path] = JsonObject(mapOf(
             "userId" to JsonPrimitive("u1"),
             "status" to JsonPrimitive(if (cancellation) "approved" else "pending"),
-            "cancellationRequested" to JsonPrimitive(cancellation),
         ))
     }
 
@@ -148,10 +147,17 @@ class LeaveDeciderTest {
         }
     }
 
-    @Test fun whoMayDecideIsTheRequesterThenCanDecideLeave() = runTest {
+    private fun record(status: String) = JsonObject(mapOf("id" to JsonPrimitive("h1"), "userId" to JsonPrimitive("u1"), "status" to JsonPrimitive(status)))
+
+    @Test fun theQueueAndTheReadersStatusSayWhichDecisionsARecordOffers() = runTest {
         val d = decider(engine(), sink())
-        assertEquals(true, d.canDecide(basis, JsonObject(mapOf("userId" to JsonPrimitive("u1")))))
-        assertEquals(false, d.canDecide(basis, JsonObject(mapOf("userId" to JsonPrimitive("kim")))))
-        assertEquals(null, decider(engine(silent = setOf("canDecideLeave")), sink()).canDecide(basis, JsonObject(mapOf("userId" to JsonPrimitive("u1")))))
+        // Kept by the queue: pending is a request; approved (kept only with a cancellation request) is a cancellation.
+        assertEquals(Answered(LeaveDecisionKind.REQUEST), d.offers(basis, record("pending")))
+        assertEquals(Answered(LeaveDecisionKind.CANCELLATION), d.offers(basis, record("approved")))
+        // Any other status the queue might keep offers nothing; nor does a record it leaves out.
+        assertEquals(Answered<LeaveDecisionKind>(null), d.offers(basis, record("rejected")))
+        assertEquals(Answered<LeaveDecisionKind>(null), decider(engine(waiting = false), sink()).offers(basis, record("pending")))
+        // No answer: no buttons, never a guess.
+        assertEquals(null, decider(engine(silent = setOf("leaveDecisionQueue")), sink()).offers(basis, record("pending")))
     }
 }

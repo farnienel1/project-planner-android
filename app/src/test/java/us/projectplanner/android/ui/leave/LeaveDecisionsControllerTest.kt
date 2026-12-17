@@ -14,10 +14,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.LeaveDecision
 import us.projectplanner.android.data.LeaveDecisionBasis
+import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.data.LeaveDecisionResult
 import us.projectplanner.android.data.LeaveDeciding
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.Answered
 
 /**
  * The decision buttons (parity A62, A63). The writes are a fake [LeaveDeciding] answering each outcome, so these tests
@@ -30,10 +32,14 @@ class LeaveDecisionsControllerTest {
         var blockedAnswer: LeaveDecisionResult? = null
         var answer: LeaveDecisionResult = LeaveDecisionResult.Saved
         val decided = mutableListOf<Pair<String, LeaveDecision>>()
-        var mayDecide: (JsonObject) -> Boolean? = { true }
+        var offer: (JsonObject) -> Answered<LeaveDecisionKind>? = { Answered(LeaveDecisionKind.REQUEST) }
+        var asked = 0
         override suspend fun blocked(): LeaveDecisionResult? = blockedAnswer
         override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = null
-        override suspend fun canDecide(basis: LeaveDecisionBasis, record: JsonObject): Boolean? = mayDecide(record)
+        override suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>? {
+            asked++
+            return offer(record)
+        }
         override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
             decided += recordId to decision
             return answer
@@ -116,13 +122,31 @@ class LeaveDecisionsControllerTest {
         assertEquals(LeaveDecisionAlert.RulesUnavailable, c.alert.value)
     }
 
-    @Test fun whoMayDecideIsAskedOncePerRecord() = runTest(UnconfinedTestDispatcher()) {
-        val deciding = FakeDeciding().apply { mayDecide = { r -> if ((r["userId"] as JsonPrimitive).content == "kim") false else if ((r["userId"] as JsonPrimitive).content == "x") null else true } }
+    @Test fun theDecisionsEachRecordOffersAreTheDecidersAnswerAskedOnce() = runTest(UnconfinedTestDispatcher()) {
+        fun user(r: JsonObject) = (r["userId"] as JsonPrimitive).content
+        val deciding = FakeDeciding().apply {
+            offer = { r ->
+                when (user(r)) {
+                    "u1" -> Answered(LeaveDecisionKind.REQUEST)
+                    "u2" -> Answered(LeaveDecisionKind.CANCELLATION)
+                    "kim" -> Answered(null)
+                    else -> null
+                }
+            }
+        }
         val c = controller(deciding)
         fun rec(user: String) = JsonObject(mapOf("userId" to JsonPrimitive(user)))
-        c.check(mapOf("h1" to rec("u1"), "h2" to rec("kim"), "h3" to rec("x")))
-        assertEquals(mapOf("h1" to true, "h2" to false), c.ui.value.decidable)
-        assertEquals(setOf("h3"), c.ui.value.undecided)
+        val records = mapOf("h1" to rec("u1"), "h2" to rec("u2"), "h3" to rec("kim"), "h4" to rec("x"))
+        c.check(records)
+        assertEquals(mapOf("h1" to LeaveDecisionKind.REQUEST, "h2" to LeaveDecisionKind.CANCELLATION, "h3" to null), c.ui.value.offers)
+        assertEquals(setOf("h4"), c.ui.value.undecided)
+        assertEquals(4, deciding.asked)
+        // The same records again: only the one with no answer is asked again.
+        c.check(records)
+        assertEquals(5, deciding.asked)
+        // A record that changed is asked again.
+        c.check(records + ("h1" to rec("u2")))
+        assertEquals(LeaveDecisionKind.CANCELLATION, c.ui.value.offers["h1"])
     }
 
     @Test fun theFeedbackFollowsIos() {

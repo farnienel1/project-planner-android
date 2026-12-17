@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.LeaveDecision
 import us.projectplanner.android.data.LeaveDecisionBasis
+import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.data.LeaveDecisionResult
 import us.projectplanner.android.data.LeaveDeciding
 import us.projectplanner.android.data.Session
@@ -34,9 +35,12 @@ data class LeaveDecisionsUi(
     val busyId: String? = null,
     val blocked: String? = null,
     val rulesUnavailable: Boolean = false,
-    /** `canDecideLeave` per record id for the pending-day panel; a record with no answer is missing (asked again). */
-    val decidable: Map<String, Boolean> = emptyMap(),
-    /** Record ids `canDecideLeave` gave no answer for: the panel says "Couldn't load the rules — try again". */
+    /**
+     * Which decisions each record offers this viewer ([LeaveDeciding.offers]: `leaveDecisionQueue` and the reader's
+     * status); a null value offers none. A record not answered yet is missing, and draws no buttons.
+     */
+    val offers: Map<String, LeaveDecisionKind?> = emptyMap(),
+    /** Record ids the rulebook gave no answer for: "Couldn't load the rules — try again", asked again on Try again. */
     val undecided: Set<String> = emptySet(),
 ) {
     /** A decision may be made now. */
@@ -102,25 +106,33 @@ class LeaveDecisionsController(
         }
     }
 
-    /** Try again on "Couldn't load the rules — try again" under the buttons. */
+    /** The records last passed to [check], asked again by [retry]. */
+    private var records: Map<String, JsonObject> = emptyMap()
+
+    /** Try again on "Couldn't load the rules — try again": whether a decision may be made now, and unanswered records. */
     fun retry() {
         scope.launch { refreshBlocked() }
+        check(records)
     }
 
     /**
-     * `canDecideLeave` for each of [records] (id → parsed record) not answered yet (iOS `canDecide(booking)` on the
-     * pending-day panel). Asked once per record; one with no answer is asked again on the next call.
+     * Which decisions each of [records] (id → the reader's record) offers ([LeaveDeciding.offers]), for the "Waiting for
+     * you" cards and the pending-day panel (iOS `canDecide(booking)`). Asked once per record; one with no answer is
+     * asked again on the next call. A record that changed is asked again (its stored answer is for the old copy).
      */
     fun check(records: Map<String, JsonObject>) {
-        val known = _ui.value.decidable.keys
+        val changed = this.records.filter { (id, record) -> records[id] != null && records[id] != record }.keys
+        this.records = records
+        if (changed.isNotEmpty()) _ui.update { it.copy(offers = it.offers - changed) }
+        val known = _ui.value.offers.keys
         val asks = records.filterKeys { it !in known }
         if (asks.isEmpty()) return
         scope.launch {
             val b = basis()
-            val answers = asks.mapValues { (_, record) -> b?.let { deciding.canDecide(it, record) } }
+            val answers = asks.mapValues { (_, record) -> b?.let { deciding.offers(it, record) } }
             _ui.update { ui ->
                 ui.copy(
-                    decidable = ui.decidable + answers.mapNotNull { (id, a) -> a?.let { id to it } },
+                    offers = ui.offers + answers.mapNotNull { (id, a) -> a?.let { id to it.value } },
                     undecided = ui.undecided - answers.keys + answers.filterValues { it == null }.keys,
                 )
             }
