@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.push.PushRegistrationStatus
+import us.projectplanner.android.data.push.PushTestResult
+import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
@@ -96,22 +98,47 @@ class MyNotificationsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val writer: OwnAccountWriter,
     private val pushTokens: PushTokenRegistrar,
+    private val pushTest: PushTestSender,
 ) : ViewModel() {
     private val pushChecking = MutableStateFlow(false)
     private val pushSaved = MutableStateFlow<Boolean?>(null)
+    private val pushSending = MutableStateFlow(false)
+    private val pushTestResult = MutableStateFlow<PushTestResult?>(null)
 
     /**
      * The Notifications check's push rows (iOS `NotificationsCheckCard` with `PushRegistrationStatus`): this phone's
-     * token, whether it is on the account (read from the server), and whether a check is running.
+     * token, whether it is on the account (read from the server), whether a check or a test is running, and the last
+     * test's result.
      */
-    val pushCheck: StateFlow<PushCheckUi> = combine(pushTokens.status.state, pushSaved, pushChecking) { status, saved, checking ->
+    val pushCheck: StateFlow<PushCheckUi> = combine(
+        pushTokens.status.state, pushSaved, pushChecking, pushSending, pushTestResult,
+    ) { status, saved, checking, sending, result ->
         PushCheckUi(
             tokenSuffix = status.latestToken?.let(PushRegistrationStatus::tokenSuffix),
             savedOnAccount = saved,
             saveError = status.lastSaveError,
             checking = checking,
+            sending = sending,
+            testResult = result,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PushCheckUi())
+
+    /**
+     * iOS `NotificationsCheckCard.sendTest`: one `push_test` row to the signed-in user ([PushTestSender]), then reads
+     * again whether this phone's token is on the account. One at a time.
+     */
+    fun sendPushTest() {
+        if (!pushSending.compareAndSet(expect = false, update = true)) return
+        val s = session
+        viewModelScope.launch {
+            try {
+                pushTestResult.value = pushTest.send(s?.organizationId, s?.uid)
+                pushSaved.value = pushTokens.savedOnOwnAccount()
+            } finally {
+                pushSending.value = false
+            }
+        }
+    }
 
     /**
      * iOS `NotificationsCheckCard.refresh(forceToken:)`: saves this phone's token again ([force]: asks Firebase for it
@@ -164,6 +191,8 @@ class MyNotificationsViewModel @Inject constructor(
         if (this.visit == visit) return
         if (this.visit != null) discard()
         this.visit = visit
+        // iOS keeps the test's result in the card's own state: a new visit starts without one.
+        pushTestResult.value = null
     }
 
     /** Continue on "Unsaved changes" (iOS `settingsUnsavedLeave`): the flipped switches and the notes go. */
@@ -256,6 +285,7 @@ fun MyNotificationsScreen(
             onOpenSettings = { openNotificationSettings(context) },
             push = push,
             onCheckAgain = { viewModel.checkPush(force = true) },
+            onSendTest = viewModel::sendPushTest,
         ),
         feedback = feedbackUi to feedback.actions,
     )
