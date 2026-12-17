@@ -3,15 +3,14 @@ package us.projectplanner.android.ui.leave
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.LeaveChangeResult
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 
 /**
  * Your own leave changes' display choices (web P57): which day tap opens the slot editor (iOS `dayCell`:
- * `.approvedHalf(b)` / `.pendingHalf(b)` → `halfDayBookingEditor = b`), which row offers "Request cancellation" (iOS
- * `leaveRowAction(for:)`), and what an outcome shows and plays.
+ * `.approvedHalf(b)` / `.pendingHalf(b)` → `halfDayBookingEditor = b`), that no row offers "Request cancellation" until
+ * P272, and what an outcome shows and plays.
  */
 class OwnLeaveChangesPresentTest {
     private fun cell(kind: String, recordId: String? = "H1", isWeekend: Boolean = false, bankHoliday: String? = null, isLocked: Boolean = false) =
@@ -32,14 +31,9 @@ class OwnLeaveChangesPresentTest {
         assertNull(AnnualLeaveViewModel.editsTheSlot(cell("approvedHalf", bankHoliday = "Boxing Day")))
     }
 
-    private fun row(status: String) = LeaveRow("H1", null, "21 Dec 2026", "AM", status, 0.5)
-
-    @Test fun onlyApprovedLeaveOfAPersonWhoRequestsOffersCancellation() {
-        assertTrue(AnnualLeaveViewModel.offersCancellation(row("approved"), selfBooks = false))
-        assertFalse(AnnualLeaveViewModel.offersCancellation(row("approved"), selfBooks = true))
-        assertFalse(AnnualLeaveViewModel.offersCancellation(row("cancellation"), selfBooks = false))
-        assertFalse(AnnualLeaveViewModel.offersCancellation(row("pending"), selfBooks = false))
-        assertFalse(AnnualLeaveViewModel.offersCancellation(row("rejected"), selfBooks = false))
+    /** Until P272 no row offers "Request cancellation": Kotlin never decides who may ask (known issue #182). */
+    @Test fun noRowOffersCancellationUntilTheRulebookSays() {
+        assertFalse(LeaveRow("H1", null, "21 Dec 2026", "AM", "approved", 0.5).canRequestCancellation)
     }
 
     @Test fun anOutcomesAlertCarriesTheRulebooksOrTheServersWords() {

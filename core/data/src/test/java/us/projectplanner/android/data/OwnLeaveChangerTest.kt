@@ -73,8 +73,11 @@ class OwnLeaveChangerTest {
         }
     }
 
+    private var lateRefusals = 0
+
     private fun TestScope.changer() = OwnLeaveChanger(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope, now = { 1_797_811_200_000L },
+        lateRefused = { lateRefusals++ },
     )
 
     private val record = JsonObject(mapOf(
@@ -148,6 +151,31 @@ class OwnLeaveChangerTest {
         sink.finish!!(null)
         testScheduler.runCurrent()
         assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:true", "settled:H1:o1:true"), told)
+    }
+
+    @Test fun aLateRefusalDropsTheHeldNoticeAndRaisesTheAppAlert() = runTest {
+        sink.answerAtOnce = null
+        val r = changer()
+        val save = async { r.requestCancellation(basis(), record) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals(1, lateRefusals)
+        assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:true", "settled:H1:o1:false"), told)
+    }
+
+    @Test fun aLateRefusedSlotChangeRaisesTheAppAlert() = runTest {
+        sink.answerAtOnce = null
+        val r = changer()
+        val save = async { r.changeSlot(basis(), record, "PM") }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals(1, lateRefusals)
     }
 
     @Test fun aSlotChangeWritesTheSlotOnlyAndTellsNobody() = runTest {

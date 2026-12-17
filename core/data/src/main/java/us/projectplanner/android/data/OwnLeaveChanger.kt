@@ -71,6 +71,11 @@ class OwnLeaveChanger(
     /** Where a late confirmation is passed on; it outlives the screen. */
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * A change the server refused after its wait ran out (it already said Pending sync): the app-wide "Change not saved"
+     * alert ([LateRefusals.refused], as booking writes; iOS `SDKPendingWrites.lateRefusalNotification`).
+     */
+    private val lateRefused: () -> Unit = {},
 ) {
     /**
      * Asks to cancel [record] (the person's own leave, as `parseHolidayDocument` read it): iOS
@@ -87,6 +92,7 @@ class OwnLeaveChanger(
         val handedOver = CompletableDeferred<Unit>()
         val result = try {
             val written = write(basis, path, fields) { error ->
+                if (error != null) lateRefused()
                 scope.launch {
                     handedOver.await()
                     notices.settled(id, org, confirmed = error == null)
@@ -116,7 +122,7 @@ class OwnLeaveChanger(
         check.value?.let { return LeaveChangeResult.Refused(it) }
         val answer = engine.holidaySlotChangeWriteFields(newTimeSlot, record.text("timeSlot")) ?: return LeaveChangeResult.RulesUnavailable
         val fields = answer.value ?: return LeaveChangeResult.NothingToChange
-        return outcome(write(basis, path, fields, onLate = null))
+        return outcome(write(basis, path, fields) { error -> if (error != null) lateRefused() })
     }
 
     /** Null when the action may go ahead now; else why not (iOS `.onlineOnly(isOnline:)`). */

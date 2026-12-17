@@ -16,14 +16,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * My leave's own changes (web P57): "Request cancellation" under an approved record (iOS `HolidayRowView`), the slot
+ * My leave's own changes (web P57): no "Request cancellation" until P272 (iOS `HolidayRowView`), the slot
  * editor a half day opens (iOS `HalfDayHolidayBookingEditorSheet`), and their alert and toast.
  */
 @RunWith(AndroidJUnit4::class)
 class OwnLeaveChangeContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val approved = LeaveRow("h1", null, "21 Dec 2026", "AM", "approved", 0.5, canRequestCancellation = true)
+    private val approved = LeaveRow("h1", null, "21 Dec 2026", "AM", "approved", 0.5)
 
     private fun ready(mine: List<LeaveRow> = listOf(approved)) = LeaveUi.Ready(
         page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1,
@@ -50,17 +50,12 @@ class OwnLeaveChangeContentTest {
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
 
-    @Test fun anApprovedRecordOffersRequestCancellation() {
+    /** Built but off until P272 (known issue #182): an approved record shows no "Request cancellation". */
+    @Test fun anApprovedRecordShowsNoCancellationButtonUntilTheRulebookSays() {
         show(ready())
-        scrollTo("leave.mine.h1.requestCancellation")
-        rule.onNodeWithText("Request cancellation").assertIsDisplayed().performClick()
-        assertEquals(listOf("cancel:h1"), asked)
-    }
-
-    @Test fun aRecordThatDoesNotOfferItShowsNoButton() {
-        show(ready(listOf(approved.copy(status = "cancellation", canRequestCancellation = false))))
         scrollTo("leave.mine.h1")
         rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertDoesNotExist()
+        rule.onNodeWithText("Request cancellation").assertDoesNotExist()
     }
 
     @Test fun theSlotEditorShowsTheIPhonesWordsAndPicks() {

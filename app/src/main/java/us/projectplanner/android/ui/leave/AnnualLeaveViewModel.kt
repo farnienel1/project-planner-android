@@ -137,9 +137,9 @@ data class LeaveRow(
     val status: String,
     val days: Double?,
     /**
-     * "Request cancellation" is offered (iOS `HolidayRowView`'s action, `leaveRowAction(for:)`): on My leave, a record
-     * the rulebook's reader calls approved with no cancellation asked, for a person whose leave is a request
-     * (`canSelfBookAnnualLeave` false; a self-booker's "Remove" is not built, known issue #182). Display routing only.
+     * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action). Always false until the rulebook
+     * says which row offers it (web proposal P272 `ownLeaveRowAction`; iOS decides it in Swift, `leaveRowAction(for:)`),
+     * so Kotlin never decides who may ask to cancel (known issue #182). The button and [OwnLeaveChanger] are built.
      */
     val canRequestCancellation: Boolean = false,
     /**
@@ -409,12 +409,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
                 ui.copy(
-                    mine = ui.mine.zip(ready.mine) { row, record ->
-                        row.copy(
-                            pendingSync = marks.labelFor(row.id, queued = record.pendingSync),
-                            canRequestCancellation = request != null && offersCancellation(row, request.selfBooks),
-                        )
-                    },
+                    // `canRequestCancellation` stays false until P272 (known issue #182).
+                    mine = ui.mine.zip(ready.mine) { row, record -> row.copy(pendingSync = marks.labelFor(row.id, queued = record.pendingSync)) },
                     days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },
                     book = request?.let { basis ->
                         BookTimeOffUi(
@@ -478,7 +474,6 @@ class AnnualLeaveViewModel @Inject constructor(
         private const val KIND_NONE = "none"
         /** `leaveDayKind`'s half-day kinds (RULEBOOK §9 "The leave calendar"). */
         private val HALF_DAY_KINDS = setOf("approvedHalf", "pendingHalf")
-        private const val STATUS_APPROVED = "approved"
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
 
         /**
@@ -503,13 +498,6 @@ class AnnualLeaveViewModel @Inject constructor(
          */
         internal fun editsTheSlot(cell: LeaveDayCell): String? =
             cell.recordId?.takeIf { tap(cell) == null && cell.kind in HALF_DAY_KINDS }
-
-        /**
-         * Whether a My leave row offers "Request cancellation" (iOS `leaveRowAction(for:)`: `status == .approved`,
-         * no `cancellationRequestedAt`, and not a self-booker, who gets "Remove"). [LeaveRow.status] is the reader's
-         * status, `cancellation` once one was asked. No rulebook export says it yet: web proposal P272.
-         */
-        internal fun offersCancellation(row: LeaveRow, selfBooks: Boolean): Boolean = !selfBooks && row.status == STATUS_APPROVED
 
         /**
          * The picks after a save (iOS `clearSelection()` on success): every pick clears once it is saved; when only part
