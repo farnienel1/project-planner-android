@@ -192,7 +192,9 @@ class PersonLeaveViewModel @Inject constructor(
             if (b != null) emit(adjuster.preview(b, d)?.let { AdjustPreview.Answer(it) } ?: AdjustPreview.NoAnswer)
         }
 
-    private val availability: Flow<AdjustAvailability> = adjuster.maySave
+    /** Asked again as the connection or the engine's state changes, and each time the form opens. */
+    private val availability: Flow<AdjustAvailability> = draft.map { it.open }.distinctUntilChanged()
+        .flatMapLatest { adjuster.maySave }
         .map { may -> AdjustAvailability(loaded = true, maySave = may, onlineOnlyMessage = if (may == false) adjuster.onlineOnlyMessage() else null) }
         .onStart { emit(AdjustAvailability()) }
 
