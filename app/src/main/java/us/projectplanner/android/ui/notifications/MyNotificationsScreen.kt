@@ -30,10 +30,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
+import us.projectplanner.android.data.push.PushRegistrationStatus
+import us.projectplanner.android.data.push.PushTokenRegistrar
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
 import us.projectplanner.android.ui.feedback.FeedbackSettingsCard
@@ -92,7 +95,40 @@ import javax.inject.Inject
 class MyNotificationsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val writer: OwnAccountWriter,
+    private val pushTokens: PushTokenRegistrar,
 ) : ViewModel() {
+    private val pushChecking = MutableStateFlow(false)
+    private val pushSaved = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * The Notifications check's push rows (iOS `NotificationsCheckCard` with `PushRegistrationStatus`): this phone's
+     * token, whether it is on the account (read from the server), and whether a check is running.
+     */
+    val pushCheck: StateFlow<PushCheckUi> = combine(pushTokens.status.state, pushSaved, pushChecking) { status, saved, checking ->
+        PushCheckUi(
+            tokenSuffix = status.latestToken?.let(PushRegistrationStatus::tokenSuffix),
+            savedOnAccount = saved,
+            saveError = status.lastSaveError,
+            checking = checking,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PushCheckUi())
+
+    /**
+     * iOS `NotificationsCheckCard.refresh(forceToken:)`: saves this phone's token again ([force]: asks Firebase for it
+     * afresh first, "Check again"), then reads whether it is on the account. One at a time.
+     */
+    fun checkPush(force: Boolean) {
+        if (!pushChecking.compareAndSet(expect = false, update = true)) return
+        viewModelScope.launch {
+            try {
+                if (force) pushTokens.refreshAndRegister() else pushTokens.reregisterIfAvailable()
+                pushSaved.value = pushTokens.savedOnOwnAccount()
+            } finally {
+                pushChecking.value = false
+            }
+        }
+    }
+
     private val data = MutableStateFlow<AccountData?>(null)
     private var session: Session? = null
     private var engine: RulebookEngine? = null
@@ -208,12 +244,19 @@ fun MyNotificationsScreen(
         permission = readNotificationPermission(context)
         onPauseOrDispose { }
     }
+    LaunchedEffect(Unit) { viewModel.checkPush(force = false) }
+    val push by viewModel.pushCheck.collectAsStateWithLifecycle()
     val feedbackUi by feedback.ui.collectAsStateWithLifecycle()
     // Continue on "Unsaved changes" (and a clean Back) throws the drafts away before leaving.
     MyNotificationsContent(
         toggles, { viewModel.discard(); onBack() }, edit,
         NotificationActions(onFlip = viewModel::flip, onSave = viewModel::save, onDismissAlert = viewModel::dismissAlert),
-        check = NotificationsCheckUi(permission) { openNotificationSettings(context) },
+        check = NotificationsCheckUi(
+            permission,
+            onOpenSettings = { openNotificationSettings(context) },
+            push = push,
+            onCheckAgain = { viewModel.checkPush(force = true) },
+        ),
         feedback = feedbackUi to feedback.actions,
     )
 }

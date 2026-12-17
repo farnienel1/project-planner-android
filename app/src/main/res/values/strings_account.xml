@@ -70,6 +70,18 @@
     <string name="notifications_check_turned_off">Turned off in phone settings</string>
     <string name="notifications_check_checking">Checking…</string>
     <string name="notifications_check_open_settings">Open notification settings</string>
+    <!-- Parity A15: the push rows (iOS NotificationsCheckCard). -->
+    <string name="notifications_check_phone_token">Phone token</string>
+    <string name="notifications_check_token_present">Present %1$s</string>
+    <string name="notifications_check_token_missing">Missing</string>
+    <string name="notifications_check_saved">Saved to your account</string>
+    <string name="notifications_check_saved_yes">Yes</string>
+    <string name="notifications_check_saved_no">No</string>
+    <string name="notifications_check_saved_no_error">No: %1$s</string>
+    <string name="notifications_check_no_token_yet">No phone token yet</string>
+    <string name="notifications_check_cant_check_offline">Can\'t check while offline</string>
+    <string name="notifications_check_again">Check again</string>
+    <string name="notifications_check_later_test">Last saved and Send test notification arrive in a later update.</string>
     <string name="notifications_check_later">The phone token, its save to your account and Send test notification arrive in a later update.</string>
 
     <!-- Notifications inbox (iOS NotificationsView) -->

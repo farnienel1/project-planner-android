@@ -13,6 +13,10 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.push.PushRegistrationStatus
+import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
+import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.FirebaseIdTokenSource
@@ -123,8 +127,39 @@ private const val AFTERWARDS_LOG_TAG = "ProjectPlanner"
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
+    /**
+     * The one sign-out path (RULEBOOK §13): this phone's push token is removed from the signed-in account first
+     * ([PushTokenRegistrar.removeBeforeSignOut], bounded by `WRITE_TIMINGS.signOutCleanupSeconds`).
+     */
     @Provides @Singleton
-    fun provideAuthRepository(): AuthRepository = AuthRepository(Firebase.auth)
+    fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
+        AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+
+    /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
+    @Provides @Singleton
+    fun providePushRegistrationStatus(): PushRegistrationStatus = PushRegistrationStatus()
+
+    /**
+     * Saves this phone's FCM token to the signed-in Firebase Auth account and removes it on sign-out (parity A15,
+     * RULEBOOK §13 / P41; iOS `FirebaseBackend.registerPushToken`). The uid is read from Firebase Auth directly, so the
+     * sign-out path above can depend on this without a cycle.
+     */
+    @Provides @Singleton
+    fun providePushTokenRegistrar(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        status: PushRegistrationStatus,
+        reader: DocumentReader,
+    ): PushTokenRegistrar = PushTokenRegistrar(
+        engine = engine,
+        writer = writer,
+        memory = SharedPreferencesPushTokenMemory(context),
+        status = status,
+        currentUid = { Firebase.auth.currentUser?.uid },
+        deviceToken = { firebaseMessagingToken() },
+        reader = reader,
+    )
 
     @Provides @Singleton
     fun provideDocumentReader(): DocumentReader = FirestoreDocumentReader(Firebase.firestore)
@@ -169,7 +204,8 @@ object DataModule {
 
     @Provides @Singleton
     fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
-        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending)
+        // The signed-in uid is read only by the device-owned writes (this phone's push token, RULEBOOK §1 / §13).
+        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending, authUid = { Firebase.auth.currentUser?.uid })
 
     /** The phone's connection (parity A16), one listener for the whole app. */
     @Provides @Singleton

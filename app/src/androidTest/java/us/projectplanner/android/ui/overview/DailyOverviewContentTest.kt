@@ -209,6 +209,47 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.hours").assertDoesNotExist()
     }
 
+    private fun bookLabourView(canBookLabour: Boolean) = view(isToday = false).copy(
+        leaveCover = listOf(LeaveCoverRow("lc-1", "Bea Bee", "AM annual leave", "Not booked: 13:00–16:00")),
+        canBookLabour = canBookLabour,
+    )
+
+    /** S7: "Book labour" on the Unbooked labour and Half-day unbooked cards opens Book labour on the day shown. */
+    @Test fun bookLabourShowsWhenTheViewModelAllowsIt() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            DailyOverviewContent(
+                OverviewUi.Ready(bookLabourView(canBookLabour = true)),
+                onClose = {}, onToday = {}, onBack = {}, onNext = {}, onBookLabour = { opened += it },
+            )
+        }
+        rule.onNodeWithTag("dailyOverview.bookLabour").performScrollTo().assertUsable().performClick()
+        rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").performScrollTo().assertUsable().performClick()
+        assertEquals(listOf("2026-12-08", "2026-12-08"), opened)
+    }
+
+    /** No `canScheduleOperatives`, a job-scoped viewer or no answer (known issue #144): no capsule on either card. */
+    @Test fun bookLabourIsHiddenWithoutIt() {
+        show(OverviewUi.Ready(bookLabourView(canBookLabour = false)))
+        rule.onNodeWithTag("dailyOverview.unbooked").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.bookLabour").assertDoesNotExist()
+        rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").assertDoesNotExist()
+    }
+
+    @Test fun bookLabourStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            DailyOverviewContent(
+                OverviewUi.Ready(bookLabourView(canBookLabour = true)),
+                onClose = {}, onToday = {}, onBack = {}, onNext = {},
+            )
+        }) { _ ->
+            rule.onNodeWithTag("dailyOverview.bookLabour").assertUsable()
+            rule.textOf("dailyOverview.bookLabour").assertTextNotCut()
+            rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").assertUsable()
+            rule.textOf("dailyOverview.leaveCover.bookLabour").assertTextNotCut()
+        }
+    }
+
     /**
      * Launch checklist 6.7: at the largest text, in dark mode, on a small phone and all together, the top buttons
      * (close, Today, previous and next day) can be seen and pressed, and the figures and a job's people can be

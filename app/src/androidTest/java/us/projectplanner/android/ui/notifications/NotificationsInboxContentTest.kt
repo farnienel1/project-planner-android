@@ -98,7 +98,7 @@ class NotificationsInboxContentTest {
     @Test fun notificationsTurnedOffOfferTheSettings() {
         var opened = 0
         rule.setContent {
-            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, check = NotificationsCheckUi(NotificationPermission.TurnedOff) { opened++ })
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, check = NotificationsCheckUi(NotificationPermission.TurnedOff, onOpenSettings = { opened++ }))
         }
         rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("notificationsCheck.openSettings"))
         rule.onNodeWithTag("notificationsCheck.permission.value", useUnmergedTree = true).assertTextEquals("Turned off in phone settings")
