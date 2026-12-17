@@ -165,7 +165,7 @@ private fun EmptyState(onRefresh: () -> Unit) {
 }
 
 /** iOS `ProjectWorksRevampColors.upcomingAmber` (the Trial pill), light and dark. */
-private val TrialAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4C460))
+internal val TrialAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4C460))
 
 /**
  * iOS `membershipRow`. Name, role, Trial / Locked pills, the note, Active and access are the rulebook's

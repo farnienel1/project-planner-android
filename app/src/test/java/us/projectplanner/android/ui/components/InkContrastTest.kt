@@ -10,6 +10,7 @@ import org.junit.Test
 import us.projectplanner.android.ui.booking.LeaveTones
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.settings.ThemeChoice
+import us.projectplanner.android.ui.switchorg.TrialAmber
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.DarkColors
 import us.projectplanner.android.ui.theme.LightColors
@@ -332,6 +333,19 @@ class InkContrastTest {
      * The Warnings chosen filter chip: white words on [WarningsChosenChipFill] reach 4.5:1 in both modes. iOS's dark
      * `PPColor.brand` (#5A8BFF) gives only about 3.2:1, so dark mode uses [PPInk.BrandFill]; the readability rule wins.
      */
+    /**
+     * Switch organisation's Trial and Locked pills (iOS `SwitchOrganisationView`): [PPInk.Ink2] words on the amber 18 %
+     * and the danger 12 % tints over a card, in light and dark.
+     */
+    @Test fun switchOrganisationPillsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            for ((name, tint) in listOf("Trial" to TrialAmber.copy(alpha = 0.18f), "Locked" to PPColor.Danger.copy(alpha = 0.12f))) {
+                val ratio = contrast(PPInk.Ink2, over(tint, PPInk.Card))
+                assertTrue("$name pill words in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+    }
+
     @Test fun warningsChosenChipReachesFourAndAHalfToOne() {
         for (mode in modes) inMode(mode) {
             val ratio = contrast(Color.White, WarningsChosenChipFill)
