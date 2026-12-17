@@ -173,6 +173,7 @@ fun AnnualLeaveScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val tooltip by viewModel.tooltip.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val changes by viewModel.changes.ui.collectAsStateWithLifecycle()
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
@@ -187,6 +188,14 @@ fun AnnualLeaveScreen(
         onTooltipClosed = viewModel::tooltipShown,
         message = message,
         onMessageShown = viewModel::messageShown,
+        changes = changes,
+        changeActions = LeaveChangeActions(
+            onRequestCancellation = viewModel.changes::requestCancellation,
+            onSlot = viewModel.changes::pickSlot,
+            onSave = viewModel.changes::saveSlot,
+            onCloseEditor = viewModel.changes::closeEditor,
+            onMessageShown = viewModel.changes::messageShown,
+        ),
     )
 }
 
@@ -212,6 +221,8 @@ internal fun AnnualLeaveContent(
     onTooltipClosed: () -> Unit = {},
     message: BookMessage? = null,
     onMessageShown: () -> Unit = {},
+    changes: LeaveChangesUi = LeaveChangesUi(),
+    changeActions: LeaveChangeActions = LeaveChangeActions(),
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -233,13 +244,14 @@ internal fun AnnualLeaveContent(
                         if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
-                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book)
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }
             }
         }
         (message as? BookMessage.Done)?.let { done -> DoneToast(done, onMessageShown, Modifier.align(Alignment.BottomCenter)) }
+        OwnLeaveChangeOverlays(changes, changeActions, Modifier.align(Alignment.BottomCenter))
     }
     tooltip?.let { DayTooltipSheet(it, onTooltipClosed) }
     (message as? BookMessage.Error)?.let { error ->
@@ -335,7 +347,13 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit, actions: BookActions) {
+private fun androidx.compose.foundation.lazy.LazyListScope.mine(
+    ui: LeaveUi.Ready,
+    onMonth: (Int) -> Unit,
+    actions: BookActions,
+    changing: Boolean = false,
+    changeActions: LeaveChangeActions = LeaveChangeActions(),
+) {
     balanceItems(ui.balance, BalanceWording.Own, tag = "leave")
     val book = ui.book
     // iOS: "Book time off" with its intro (and the no-line-manager notice) heads the calendar.
@@ -353,7 +371,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     if (ui.mine.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_yours_empty), "leave.mine.empty") }
     } else {
-        items(ui.mine, key = { "mine." + it.id }) { LeaveCard(it, "leave.mine.${it.id}") }
+        items(ui.mine, key = { "mine." + it.id }) { row ->
+            LeaveCard(
+                row, "leave.mine.${row.id}",
+                onRequestCancellation = if (row.canRequestCancellation) ({ changeActions.onRequestCancellation(row.id) }) else null,
+                actionEnabled = !changing,
+            )
+        }
     }
 }
 
@@ -865,7 +889,13 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
 }
 
 @Composable
-internal fun LeaveCard(row: LeaveRow, tag: String) {
+internal fun LeaveCard(
+    row: LeaveRow,
+    tag: String,
+    /** iOS `HolidayRowView`'s "Request cancellation" button; null shows none. */
+    onRequestCancellation: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
+) {
     // iOS `HolidayRowView`: dates, the slot, the status in its colour. The stripe keeps the tone; the words take its text
     // variant ([PPInk.textFor]): in light mode amber, green and red words on the card were 3.10, 3.01 and 4.54:1.
     val (label, colour) = when (row.status) {
@@ -897,6 +927,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                     modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
                 )
             }
+            onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
         }
     }
 }
