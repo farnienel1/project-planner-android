@@ -88,7 +88,7 @@
     <string name="notifications_check_test_pending">%1$s — check your phone in a minute.</string>
     <string name="notifications_check_test_no_org">Not sent: no organisation is open.</string>
     <string name="notifications_check_test_not_signed_in">Not sent: you are not signed in.</string>
-    <string name="notifications_check_test_mismatch">Account mismatch: you are signed in as %1$s but the app loaded profile %2$s. The phone's token is saved on %1$s. Send this screen to your administrator.</string>
+    <string name="notifications_check_test_mismatch">Account mismatch: you are signed in as %1$s but the app loaded profile %2$s. The phone\'s token is saved on %1$s. Send this screen to your administrator.</string>
     <string name="notifications_check_test_failed">Not sent: %1$s</string>
     <string name="notifications_check_test_failed_plain">Not sent — try again.</string>
     <string name="notifications_check_footer">The test notification also appears in your notification centre. If it shows there but not on your phone, send this screen to your administrator.</string>
