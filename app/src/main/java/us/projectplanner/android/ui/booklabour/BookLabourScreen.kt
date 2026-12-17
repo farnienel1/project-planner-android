@@ -1,0 +1,742 @@
+package us.projectplanner.android.ui.booklabour
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Construction
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.UUID
+import us.projectplanner.android.R
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.booking.BlockUi
+import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
+import us.projectplanner.android.ui.booking.CheckDaysSheet
+import us.projectplanner.android.ui.booking.CheckDaysUi
+import us.projectplanner.android.ui.booking.MultiPersonBlocks
+import us.projectplanner.android.ui.booking.TextThenControls
+import us.projectplanner.android.ui.components.Avatar
+import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
+import us.projectplanner.android.ui.schedulewizard.WizardSlot
+import us.projectplanner.android.ui.schedulewizard.conflictRowUi
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPColor
+
+/*
+ * Book labour (slice S7): iOS BookLabourFlowView.swift, opened from Daily Overview's "Book labour" capsules. The words,
+ * order and states are the iPhone's; what is shown is [BookLabourModel]'s, every answer the rulebook's.
+ */
+
+/** What the screen's controls do (one bundle, so the content can be hosted in tests). */
+data class BookLabourActions(
+    val onBack: () -> Unit = {},
+    val onPerson: (String) -> Unit = {},
+    val onMultiSelect: () -> Unit = {},
+    val onSelectAll: () -> Unit = {},
+    val onUntick: (String) -> Unit = {},
+    val onContinue: () -> Unit = {},
+    val onOther: () -> Unit = {},
+    val onJobs: (smallWorks: Boolean) -> Unit = {},
+    val onSearch: (String) -> Unit = {},
+    val onLocation: (String) -> Unit = {},
+    val onJob: (String) -> Unit = {},
+    val onSlot: (String) -> Unit = {},
+    val onCustom: () -> Unit = {},
+)
+
+@Composable
+fun BookLabourScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: BookLabourViewModel,
+    dayKey: String,
+    onClose: () -> Unit,
+) {
+    val visit = rememberSaveable { UUID.randomUUID().toString() }
+    LaunchedEffect(session, dayKey, visit) { viewModel.open(session, shared, dayKey, visit) }
+    val shown by viewModel.visit.collectAsStateWithLifecycle()
+    val model by viewModel.model.collectAsStateWithLifecycle()
+    val closed by viewModel.closed.collectAsStateWithLifecycle()
+    viewModel.asking.collectAsStateWithLifecycle()
+    LaunchedEffect(closed) {
+        if (closed == null) return@LaunchedEffect
+        viewModel.closeHandled()
+        onClose()
+    }
+    val m = model.takeIf { shown == visit }
+    if (m == null) {
+        BookLabourContent(BookLabourUi.Loading, BookLabourActions(onBack = onClose))
+        return
+    }
+    val ui by m.ui.collectAsStateWithLifecycle()
+    val check by m.check.collectAsStateWithLifecycle()
+    val alert by m.alert.collectAsStateWithLifecycle()
+    val sheet by m.sheet.collectAsStateWithLifecycle()
+    BackHandler(onBack = m::back)
+    Box(Modifier.fillMaxSize()) {
+        BookLabourContent(
+            ui,
+            BookLabourActions(
+                onBack = m::back,
+                onPerson = m::tapPerson,
+                onMultiSelect = m::toggleMultiSelect,
+                onSelectAll = m::selectAll,
+                onUntick = m::untick,
+                onContinue = m::continueWithSelected,
+                onOther = m::openOther,
+                onJobs = m::openJobs,
+                onSearch = m::search,
+                onLocation = m::pickLocation,
+                onJob = m::pickJob,
+                onSlot = m::pickSlot,
+                onCustom = m::openCustom,
+            ),
+        )
+        // The Hours sheet over the screen (iOS `pickCustomManager`).
+        sheet?.let { WizardHoursSheetHost(it) }
+    }
+    check?.let { c ->
+        CheckDaysSheet(
+            CheckDaysUi(
+                heading = c.heading,
+                rows = c.rows.map { conflictRowUi(it) },
+                decisions = c.decisions,
+                canBook = c.canBook,
+                replaceEnabled = c.replaceEnabled,
+                replaceLabel = c.replaceLabel,
+                replaceHelp = c.replaceHelp,
+                replaceChosenText = c.replaceChosenText,
+                bookedLegend = c.bookedLegend,
+            ),
+            onDecide = m::decide,
+            onBook = m::bookChecked,
+            onCancel = m::cancelCheck,
+        )
+    }
+    BookLabourAlertHost(alert, onDone = m::alertDone)
+}
+
+/** The alerts over the screen, one at a time (iOS "Could not book" and the save's outcome). */
+@Composable
+internal fun BookLabourAlertHost(alert: BookLabourAlert?, onDone: (Boolean) -> Unit) {
+    if (alert == null || LocalAppLockCovering.current) return
+    if (alert is BookLabourAlert.Outcome) return BookingSaveOutcomeAlert(alert.report.outcome) { closes -> onDone(closes) }
+    val couldNot = stringResource(R.string.book_labour_could_not_book)
+    val (title, message) = when (alert) {
+        is BookLabourAlert.NoOperative -> couldNot to stringResource(if (alert.one) R.string.book_labour_no_operative_one else R.string.book_labour_no_operative_some)
+        is BookLabourAlert.Blocked -> couldNot to stringResource(R.string.book_labour_blocked, alert.names.joinToString(", "), alert.message)
+        BookLabourAlert.BlocksUnavailable -> couldNot to stringResource(R.string.book_labour_blocks_unavailable)
+        BookLabourAlert.StillLoading -> couldNot to stringResource(R.string.book_labour_still_loading)
+        is BookLabourAlert.ReplaceWarning -> stringResource(R.string.booking_deleted) to alert.message
+        BookLabourAlert.RulesUnavailable -> couldNot to stringResource(R.string.engine_failed)
+        is BookLabourAlert.Outcome -> return
+    }
+    AlertDialog(
+        onDismissRequest = { onDone(false) },
+        title = { Text(title) },
+        text = { Text(message, modifier = Modifier.testTag("bookLabourFlow.alertMessage")) },
+        confirmButton = { TextButton(onClick = { onDone(false) }, modifier = Modifier.testTag("bookLabourFlow.ok")) { Text(stringResource(R.string.ok)) } },
+        modifier = Modifier.testTag("bookLabourFlow.alert"),
+    )
+}
+
+@Composable
+internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions) {
+    val state: PageState<BookLabourUi.Ready> = when (ui) {
+        is BookLabourUi.Ready -> PageState.Ready(ui, ui.offline)
+        BookLabourUi.RulesUnavailable -> PageState.RulesUnavailable
+        BookLabourUi.Loading, BookLabourUi.NotAllowed, BookLabourUi.NotBuilt -> PageState.Loading
+    }
+    val ready = ui as? BookLabourUi.Ready
+    Column(Modifier.fillMaxSize().background(PPInk.Page)) {
+        Box(Modifier.weight(1f)) {
+            PPPage(
+                title = stringResource(R.string.book_labour_title),
+                tag = "bookLabourFlow",
+                onBack = actions.onBack,
+                header = { ready?.let { Band(it) } },
+            ) {
+                if (ui == BookLabourUi.NotAllowed) {
+                    item { StateCard(stringResource(R.string.jobgrid_locked_title), stringResource(R.string.jobgrid_locked), "bookLabourFlow.notAllowed") }
+                } else if (ui == BookLabourUi.NotBuilt) {
+                    item {
+                        Text(
+                            stringResource(R.string.coming_later),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = PPInk.Ink2,
+                            modifier = Modifier.padding(20.dp).testTag("bookLabourFlow.comingLater"),
+                        )
+                    }
+                } else stateItems(state, "bookLabourFlow") { r ->
+                    when (val step = r.step) {
+                        BookLabourStep.People -> peopleItems(r, actions)
+                        BookLabourStep.Destination -> {
+                            item { PartyCard(r) }
+                            item { BookTo(r, selected = null, actions) }
+                            item { OtherNoteText(r) }
+                        }
+                        BookLabourStep.Other -> {
+                            if (r.locations.isEmpty()) {
+                                item { StateCard(stringResource(R.string.book_labour_no_locations_title), stringResource(R.string.book_labour_no_locations_message), "bookLabourFlow.noLocations") }
+                            } else {
+                                item { PartyCard(r) }
+                                item { BookTo(r, selected = BookToColumn.OTHER, actions) }
+                                item { GroupTitle(stringResource(R.string.book_labour_select_location)) }
+                                item { LocationList(r, actions) }
+                            }
+                        }
+                        is BookLabourStep.Jobs -> jobItems(r, step.smallWorks, actions)
+                        is BookLabourStep.Slot -> {
+                            item { PartyCard(r) }
+                            item { SlotCard(r, actions) }
+                        }
+                    }
+                    item { Spacer(Modifier.padding(bottom = 24.dp)) }
+                }
+            }
+        }
+        if (ready != null && ready.step == BookLabourStep.People && ready.multiSelect && ready.list == BookLabourList.LIST) {
+            ContinueBar(ready, actions)
+        }
+    }
+}
+
+// MARK: - Band
+
+@Composable
+private fun Band(r: BookLabourUi.Ready) {
+    if (r.step != BookLabourStep.People || r.list != BookLabourList.LIST) return
+    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        BandStat(r.people.size + r.unlisted.size, stringResource(R.string.book_labour_stat_unbooked), PPColor.Danger, "bookLabourFlow.stat.unbooked")
+        if (r.coverCount > 0) BandStat(r.coverCount, stringResource(R.string.book_labour_stat_half_day), PPInk.Amber, "bookLabourFlow.stat.halfDay")
+    }
+}
+
+@Composable
+private fun BandStat(value: Int, label: String, tint: Color, tag: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag(tag)) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(tint))
+        Text(" $value ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+    }
+}
+
+// MARK: - Step 1
+
+private fun androidx.compose.foundation.lazy.LazyListScope.peopleItems(r: BookLabourUi.Ready, actions: BookLabourActions) {
+    when (r.list) {
+        BookLabourList.EMPTY -> item {
+            StateCard(stringResource(R.string.book_labour_empty_title), stringResource(R.string.book_labour_empty_message), "bookLabourFlow.empty")
+        }
+        BookLabourList.LIST -> {
+            item { PeopleCard(r, actions) }
+            item {
+                Text(
+                    stringResource(if (r.multiSelect) R.string.book_labour_hint_multi else R.string.book_labour_hint_single),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PPInk.Ink2,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+            if (r.unlisted.isNotEmpty()) item { UnlistedCard(r.unlisted) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeopleCard(r: BookLabourUi.Ready, actions: BookLabourActions) {
+    PPCard(tag = "bookLabourFlow.people") {
+        // Beside the title as iOS, or under it when large text leaves no room (look only).
+        TextThenControls(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+            centred = false,
+            text = {
+                Column {
+                    Text(stringResource(if (r.multiSelect) R.string.book_labour_select_people else R.string.book_labour_select_person), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(stringResource(R.string.book_labour_day_count, r.dayLine, r.people.size + r.unlisted.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                }
+            },
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (r.multiSelect && r.people.isNotEmpty()) {
+                    Capsule(stringResource(if (r.allSelected) R.string.book_labour_clear else R.string.book_labour_select_all), on = false, tag = "bookLabourFlow.selectAll", onClick = actions.onSelectAll)
+                }
+                if (r.people.isNotEmpty()) {
+                    Capsule(
+                        stringResource(if (r.multiSelect) R.string.book_labour_multi_on else R.string.book_labour_multi),
+                        on = r.multiSelect,
+                        tag = "bookLabourFlow.button",
+                        icon = if (r.multiSelect) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        description = stringResource(if (r.multiSelect) R.string.book_labour_multi_off_label else R.string.book_labour_multi),
+                        onClick = actions.onMultiSelect,
+                    )
+                }
+            }
+        }
+        r.people.forEachIndexed { i, person ->
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
+            PersonRow(person, r.multiSelect, actions)
+        }
+    }
+}
+
+@Composable
+private fun Capsule(text: String, on: Boolean, tag: String, icon: ImageVector? = null, description: String? = null, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clip(CircleShape)
+            .background(if (on) PPColor.Brand else PPColor.Brand.copy(alpha = 0.12f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .testTag(tag),
+    ) {
+        if (icon != null) Icon(icon, null, tint = if (on) Color.White else PPInk.Blue, modifier = Modifier.size(16.dp).padding(end = 2.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else PPInk.BlueText)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions: BookLabourActions) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+            .clickable(role = if (multiSelect) Role.Checkbox else Role.Button) { actions.onPerson(person.userId) }
+            .semantics { if (multiSelect) selected = person.ticked }
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("bookLabourFlow.row.${person.userId}"),
+    ) {
+        if (multiSelect) {
+            Icon(
+                if (person.ticked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                null,
+                tint = if (person.ticked) PPColor.Brand else PPInk.Ink3,
+                modifier = Modifier.padding(end = 10.dp).size(24.dp),
+            )
+        }
+        PersonAvatar(person.name, person.labour)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SmallChip(person.role, PPInk.BlueTint, PPInk.BlueText)
+                person.trade?.let { SmallChip(it, PPInk.VioletTint, PPInk.VioletText) }
+                // The status chip sits with the others (not at the row's end), so the name keeps the row's width
+                // under large text on a small phone.
+                val cover = person.leaveCover != null
+                SmallChip(
+                    stringResource(if (cover) R.string.book_labour_chip_half_day else R.string.book_labour_chip_unbooked),
+                    if (cover) PPInk.AmberTint else PPInk.RedTint,
+                    if (cover) PPInk.AmberText else PPInk.RedText,
+                )
+            }
+            person.leaveCover?.message?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.testTag("bookLabourFlow.cover.${person.userId}"))
+            }
+        }
+        if (!multiSelect) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+    }
+}
+
+/** iOS `bookLabourAvatar`: blue for people booked onto jobs as operatives, purple otherwise. */
+@Composable
+private fun PersonAvatar(name: String, labour: Boolean) {
+    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet)
+}
+
+@Composable
+private fun SmallChip(text: String, background: Color, ink: Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = ink,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(background).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/** The people the rulebook names but does not identify yet (known issue #144, web proposal P214): not bookable here. */
+@Composable
+private fun UnlistedCard(names: List<String>) {
+    PPCard(tag = "bookLabourFlow.unlisted") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.book_labour_unlisted_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            names.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) }
+            Text(stringResource(R.string.book_labour_unlisted_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        }
+    }
+}
+
+@Composable
+private fun ContinueBar(r: BookLabourUi.Ready, actions: BookLabourActions) {
+    Column(
+        Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).testTag("bookLabourFlow.continueBar"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            if (r.selectedCount == 0) stringResource(R.string.book_labour_none_selected) else stringResource(R.string.book_labour_selected_count, r.selectedCount),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = PPInk.Ink2,
+        )
+        val blocks = r.continueBlocks
+        if (blocks == null) {
+            Text(stringResource(R.string.book_labour_blocks_unavailable), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText, modifier = Modifier.testTag("bookLabourFlow.blocksUnavailable"))
+        } else if (blocks.isNotEmpty()) {
+            MultiPersonBlocks(blocks.map { BlockUi(it.personKey, it.name, "", it.message) }, r.removeLabel, actions.onUntick)
+        }
+        Button(
+            onClick = actions.onContinue,
+            enabled = r.continueEnabled,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("bookLabourFlow.continue"),
+        ) {
+            Text(
+                if (r.selectedCount == 0) stringResource(R.string.book_labour_continue) else stringResource(R.string.book_labour_continue_count, r.selectedCount),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+// MARK: - Party and Book to
+
+@Composable
+private fun PartyCard(r: BookLabourUi.Ready) {
+    val people = r.party
+    val title: String
+    val subtitle: String
+    when {
+        people.size <= 1 -> {
+            title = people.firstOrNull()?.name.orEmpty()
+            subtitle = r.dayLine
+        }
+        people.size <= 3 -> {
+            title = people.joinToString(", ") { it.name }
+            subtitle = stringResource(R.string.book_labour_party_some, people.size, r.dayLine)
+        }
+        else -> {
+            title = stringResource(R.string.book_labour_party_many_title, people.size)
+            subtitle = stringResource(R.string.book_labour_party_many, people.take(2).joinToString(", ") { it.name }, people.size - 2, r.dayLine)
+        }
+    }
+    PPCard(tag = "bookLabourFlow.party") {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            PersonAvatar(people.firstOrNull()?.name.orEmpty(), people.firstOrNull()?.labour == true)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 2)
+            }
+        }
+    }
+}
+
+private enum class BookToColumn { OTHER, PROJECTS, SMALL_WORKS }
+
+@Composable
+private fun BookTo(r: BookLabourUi.Ready, selected: BookToColumn?, actions: BookLabourActions) {
+    PPCard(tag = "bookLabourFlow.bookTo") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.book_labour_book_to), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            TilesOrStack(gap = 8.dp) {
+                BookToCell(BookToColumn.OTHER, selected, r.otherEnabled, Modifier) { if (selected != BookToColumn.OTHER) actions.onOther() }
+                BookToCell(BookToColumn.PROJECTS, selected, true, Modifier) { actions.onJobs(false) }
+                BookToCell(BookToColumn.SMALL_WORKS, selected, true, Modifier) { actions.onJobs(true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookToCell(column: BookToColumn, selected: BookToColumn?, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val (icon, label, accent, tint) = when (column) {
+        BookToColumn.OTHER -> Quad(Icons.Rounded.MoreHoriz, stringResource(R.string.book_labour_other), PPInk.Blue, PPInk.BlueTint)
+        BookToColumn.PROJECTS -> Quad(Icons.Rounded.Folder, stringResource(R.string.book_labour_projects), PPInk.Green, PPInk.GreenTint)
+        BookToColumn.SMALL_WORKS -> Quad(Icons.Rounded.Construction, stringResource(R.string.book_labour_small_works), PPInk.Amber, PPInk.AmberTint)
+    }
+    val on = selected == column
+    val ink = if (on) accent else PPInk.Ink
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (on) tint else PPInk.SlateTint)
+            .border(if (on) 1.5.dp else 0.5.dp, if (on) accent else PPInk.Line, RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = on }
+            .alpha(if (enabled) 1f else 0.45f)
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+            .testTag("bookLabourFlow.${column.name.lowercase()}"),
+    ) {
+        Icon(icon, null, tint = ink, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * The tiles side by side in equal widths (iOS's three columns) when each tile's longest word fits its share; otherwise
+ * (large text on a small phone) stacked full width, so a word is never split. As [TextThenControls]. Look only, no rule.
+ */
+@Composable
+private fun TilesOrStack(gap: Dp, content: @Composable () -> Unit) {
+    Layout(content) { tiles, constraints ->
+        val width = constraints.maxWidth
+        val gapPx = gap.roundToPx()
+        val share = (width - gapPx * (tiles.size - 1)) / tiles.size
+        val sideBySide = share > 0 && tiles.all { it.minIntrinsicWidth(Constraints.Infinity) <= share }
+        if (sideBySide) {
+            val height = tiles.maxOf { it.minIntrinsicHeight(share) }
+            val placed = tiles.map { it.measure(Constraints.fixed(share, height)) }
+            layout(width, height) { placed.forEachIndexed { i, tile -> tile.placeRelative(i * (share + gapPx), 0) } }
+        } else {
+            val placed = tiles.map { it.measure(Constraints(minWidth = width, maxWidth = width)) }
+            layout(width, placed.sumOf { it.height } + gapPx * (placed.size - 1)) {
+                var y = 0
+                placed.forEach { tile -> tile.placeRelative(0, y); y += tile.height + gapPx }
+            }
+        }
+    }
+}
+
+private data class Quad(val icon: ImageVector, val label: String, val accent: Color, val tint: Color)
+
+@Composable
+private fun OtherNoteText(r: BookLabourUi.Ready) {
+    val note = when (r.otherNote) {
+        OtherNote.NO_LOCATIONS -> R.string.book_labour_other_no_locations
+        OtherNote.NOT_ALLOWED -> R.string.book_labour_other_not_allowed
+        null -> return
+    }
+    Text(stringResource(note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("bookLabourFlow.otherNote"))
+}
+
+// MARK: - Other
+
+@Composable
+private fun LocationList(r: BookLabourUi.Ready, actions: BookLabourActions) {
+    PPCard(tag = "bookLabourFlow.locations") {
+        r.locations.forEachIndexed { i, location ->
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
+            // iOS `scheduleLocationPickVisuals`.
+            val (icon, tint, background) = when (location.locationType) {
+                "office" -> Triple(Icons.Rounded.Business, PPInk.Blue, PPInk.BlueTint)
+                "working_from_home" -> Triple(Icons.Rounded.Home, PPInk.Green, PPInk.GreenTint)
+                "site_survey" -> Triple(Icons.Rounded.LocationOn, PPInk.RedText, PPInk.RedTint)
+                else -> Triple(Icons.Rounded.Place, PPInk.Amber, PPInk.AmberTint)
+            }
+            ListRow(
+                tag = "bookLabourFlow.row.$i.pickOtherLocation",
+                onClick = { actions.onLocation(location.id) },
+                leading = { IconTile(icon, tint, background, size = 32.dp) },
+            ) {
+                Text(location.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListRow(tag: String, onClick: () -> Unit, leading: @Composable () -> Unit, content: @Composable () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+    ) {
+        leading()
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { content() }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+    }
+}
+
+// MARK: - Jobs
+
+private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabourUi.Ready, smallWorks: Boolean, actions: BookLabourActions) {
+    if (r.jobsTotal == 0) {
+        item {
+            StateCard(
+                stringResource(if (smallWorks) R.string.book_labour_no_live_small_works else R.string.book_labour_no_live_projects),
+                stringResource(R.string.book_labour_create_work),
+                "bookLabourFlow.noJobs",
+            )
+        }
+        return
+    }
+    item { PartyCard(r) }
+    item { BookTo(r, selected = if (smallWorks) BookToColumn.SMALL_WORKS else BookToColumn.PROJECTS, actions) }
+    item {
+        OutlinedTextField(
+            value = r.search,
+            onValueChange = actions.onSearch,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            placeholder = { Text(stringResource(if (smallWorks) R.string.book_labour_search_small_works else R.string.book_labour_search_projects)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("bookLabourFlow.search"),
+        )
+    }
+    item { GroupTitle(stringResource(if (smallWorks) R.string.book_labour_active_small_works else R.string.book_labour_active_projects, r.jobs.size)) }
+    item {
+        PPCard(tag = "bookLabourFlow.jobs") {
+            if (r.jobs.isEmpty()) {
+                Text(
+                    stringResource(R.string.book_labour_no_matches),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = PPInk.Ink2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp).testTag("bookLabourFlow.noMatches"),
+                )
+            }
+            r.jobs.forEachIndexed { i, job ->
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
+                ListRow(
+                    tag = "bookLabourFlow.job.${job.id}",
+                    onClick = { actions.onJob(job.id) },
+                    leading = {
+                        if (smallWorks) IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp)
+                        else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
+                    },
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText)
+                        Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                    }
+                    job.locality?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Slot
+
+@Composable
+private fun SlotCard(r: BookLabourUi.Ready, actions: BookLabourActions) {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        r.placeTitle?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("bookLabourFlow.place")) }
+        Text(r.dayLine, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        r.weekendNotes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(top = 4.dp).testTag("bookLabourFlow.weekendNote")) }
+    }
+    PPCard(tag = "bookLabourFlow.slots") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.book_labour_select_slot), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            if (r.slots.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    r.slots.forEach { slot ->
+                        SlotButton(slotLabel(slot.value), enabled = slot.enabled && !r.saving, tag = "bookLabourFlow.row.${slot.value}.pickSlotManager", modifier = Modifier.weight(1f)) { actions.onSlot(slot.value) }
+                    }
+                }
+            }
+            SlotButton(stringResource(R.string.book_labour_custom), enabled = !r.saving, tag = "bookLabourFlow.custom", modifier = Modifier.fillMaxWidth(), onClick = actions.onCustom)
+        }
+    }
+}
+
+/** iOS `ManagerTimeSlot.displayName`: "FULL DAY", "AM", "PM"; anything else as the rulebook words it. */
+@Composable
+private fun slotLabel(value: String): String = when (value) {
+    WizardSlot.FULL_DAY -> stringResource(R.string.book_labour_slot_full_day)
+    "AM" -> stringResource(R.string.book_labour_slot_am)
+    "PM" -> stringResource(R.string.book_labour_slot_pm)
+    else -> value
+}
+
+@Composable
+private fun SlotButton(text: String, enabled: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        color = PPInk.BlueText,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(PPInk.BlueTint)
+            .border(0.5.dp, PPInk.Blue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.5f)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 12.dp, horizontal = 4.dp)
+            .testTag(tag),
+    )
+}
+
+// MARK: - States
+
+@Composable
+private fun StateCard(title: String, message: String, tag: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+    }
+}
