@@ -2,6 +2,8 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -10,7 +12,8 @@ import org.junit.runner.RunWith
 
 /**
  * Delete my account's rules (AccountDeletionRules.kt, parity A22) answer from the real packed rulebook: RULEBOOK §11
- * "Delete my account" (`accountDeletionPath`) and §20 (`organizationDeleteConfirmationError`, the constants).
+ * "Delete my account" (`accountDeletionPath`), §20 (`organizationDeleteConfirmationError`, the constants) and §36
+ * (`accountDeletionOutcome`, the `ACCOUNT_DELETION_*_MESSAGE` constants).
  */
 @RunWith(AndroidJUnit4::class)
 class AccountDeletionRulesTest {
@@ -82,5 +85,77 @@ class AccountDeletionRulesTest {
     @Test fun deletingTheAccountIsOnlineOnly() = runTest {
         // `account.delete` is not listed in OFFLINE_ACTIONS: an unknown id is online only (proposal P77 lists it).
         assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("account.delete"))
+    }
+
+    // MARK: accountDeletionOutcome (§36, P48)
+
+    private suspend fun outcome(status: Int, body: String?, local: Boolean = true, token: Boolean = true) =
+        engine.accountDeletionOutcome(status, body?.let { Json.parseToJsonElement(it) } ?: JsonNull, local, token)
+
+    private val generic = "The account could not be deleted."
+
+    @Test fun okTrueIsDeletedAndAnythingElseIsAnError() = runTest {
+        assertEquals(AccountDeletionAnswer.Deleted, outcome(200, """{"ok":true}"""))
+        assertEquals(AccountDeletionAnswer.Error(generic, true), outcome(200, """{"ok":false}"""))
+        assertEquals(AccountDeletionAnswer.Error(generic, true), outcome(200, null))
+    }
+
+    @Test fun theHandoverAnswerKeepsTheServersWordsAndOrganisation() = runTest {
+        assertEquals(
+            AccountDeletionAnswer.HandoverRequired("Server words.", "o1", "Acme"),
+            outcome(409, """{"error":"Server words.","code":"handover_required","orgId":"o1","orgName":"Acme"}"""),
+        )
+        assertEquals(
+            AccountDeletionAnswer.HandoverRequired(
+                "You are the super admin. Make another admin the super admin before you delete your account.", null, null,
+            ),
+            outcome(409, """{"code":"handover_required"}"""),
+        )
+    }
+
+    @Test fun theCompanyAnswerListsOnlyOrganisationsWithAnId() = runTest {
+        assertEquals(
+            AccountDeletionAnswer.CompanyNamesRequired(
+                "You are the only member of this organisation. Deleting your account also deletes the organisation. Type the company name and DELETE to confirm.",
+                listOf(AccountDeletionOrganization("o1", "Acme")),
+            ),
+            outcome(409, """{"code":"company_delete_required","orgs":[{"orgId":"o1","orgName":"Acme"},{"orgName":"no id"}]}"""),
+        )
+    }
+
+    @Test fun a401AfterTheLocalPasswordCheckIsTheGenericSentence() = runTest {
+        assertEquals(AccountDeletionAnswer.Error(generic, true), outcome(401, """{"error":"Password is incorrect."}"""))
+        assertEquals(AccountDeletionAnswer.Error(generic, true), outcome(401, """{"error":"Sign in required"}"""))
+        // Without the local check or the token, iOS's own sentences.
+        assertEquals(
+            AccountDeletionAnswer.Error("That password was not accepted.", true),
+            outcome(401, """{"error":"Password is incorrect."}""", local = false),
+        )
+        assertEquals(
+            AccountDeletionAnswer.Error("You need to sign in again.", false),
+            outcome(401, """{"error":"Sign in required"}""", local = false, token = false),
+        )
+    }
+
+    @Test fun otherStatusesUseTheServersSentenceOrTheRulebooks() = runTest {
+        assertEquals(AccountDeletionAnswer.Error("The owner account cannot be deleted.", false), outcome(403, """{"error":"The owner account cannot be deleted."}"""))
+        assertEquals(AccountDeletionAnswer.Error("Try again later.", false), outcome(429, """{"error":"Too many."}"""))
+        assertEquals(AccountDeletionAnswer.Error("The delete could not be completed.", false), outcome(501, null))
+        assertEquals(AccountDeletionAnswer.Error(generic, true), outcome(502, null))
+        assertEquals(AccountDeletionAnswer.Error("That request was not accepted.", false), outcome(400, "{}"))
+        assertEquals(AccountDeletionAnswer.Error("Other.", false), outcome(409, """{"error":"Other.","code":"sole_admin"}"""))
+    }
+
+    @Test fun theClientSentencesAreTheRulebooks() = runTest {
+        assertEquals(
+            AccountDeletionMessages(
+                confirm = "Type DELETE and enter your current password.",
+                passwordRejected = "That password was not accepted.",
+                signInAgain = "You need to sign in again.",
+                generic = generic,
+                timeout = "The delete timed out. Try again.",
+            ),
+            engine.accountDeletionMessages(),
+        )
     }
 }
