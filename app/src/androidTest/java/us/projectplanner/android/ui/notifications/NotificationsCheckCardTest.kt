@@ -37,6 +37,28 @@ class NotificationsCheckCardTest {
         if (largeFont) SmallPhoneLargeFont(card) else card()
     }
 
+    @Test fun checkAgainAndOpenSettingsEachDoTheirOwnThing() {
+        var again = 0
+        rule.setContent {
+            Column {
+                NotificationsCheckCard(
+                    NotificationsCheckUi(
+                        NotificationPermission.TurnedOff,
+                        onOpenSettings = { opened++ },
+                        push = PushCheckUi(tokenSuffix = "abcd", savedOnAccount = true),
+                        onCheckAgain = { again++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("notificationsCheck.refresh").performClick()
+        assertEquals("Check again", 1, again)
+        assertEquals("Check again must not open the settings", 0, opened)
+        rule.onNodeWithTag("notificationsCheck.openSettings").performClick()
+        assertEquals("Open notification settings", 1, opened)
+        assertEquals("Open notification settings must not check again", 1, again)
+    }
+
     @Test fun whileItIsReadItSaysChecking() {
         show(null)
         rule.onNodeWithText("NOTIFICATIONS CHECK").assertIsDisplayed()
