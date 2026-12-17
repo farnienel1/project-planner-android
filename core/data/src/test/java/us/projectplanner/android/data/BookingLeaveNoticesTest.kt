@@ -115,6 +115,7 @@ class BookingLeaveNoticesTest {
                 i["actorUserId"]?.let { set["actorUserId"] = it }
                 i["dayKey"]?.let { set["dayKey"] = it }
                 i["catalogue"]?.let { set["catalogue"] = it }
+                i["detail"]?.let { set["detail"] = it }
                 JsonObject(mapOf(
                     "ok" to JsonPrimitive(true),
                     "documentId" to i["id"]!!,
@@ -126,6 +127,21 @@ class BookingLeaveNoticesTest {
             }
         },
         "HOLIDAY_REQUEST_SUBMITTED_TYPE" to { _ -> JsonPrimitive("holiday_request_submitted") },
+        // annualLeaveAdjustments.ts / notificationRecipients.ts for the cases here: every roster row but the actor.
+        "annualLeaveAdjustedRecipients" to { a ->
+            JsonArray(a[1].jsonArray.mapNotNull { text(it.jsonObject["id"]) }.filter { it != text(a[0].jsonObject["id"]) }.map(::JsonPrimitive))
+        },
+        "ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE" to { _ -> JsonPrimitive("annual_leave_adjusted") },
+        "annualLeaveAdjustedNoticeText" to { a ->
+            val i = a[0].jsonObject
+            JsonObject(mapOf(
+                "title" to JsonPrimitive("Annual leave adjusted"),
+                "message" to JsonPrimitive("${text(i["actorName"])} adjusted ${text(i["personName"])}'s annual leave by +2 days this leave year."),
+                "detail" to JsonPrimitive("Reason: ${text(i["reason"])}"),
+            ))
+        },
+        "notificationRelatedId" to { a -> a[1].jsonObject["userId"] ?: JsonNull },
+        "notificationDocumentId" to { a -> JsonPrimitive("ID(${text(a[0])})") },
     )
 
     private var engine = CannedEngine(cannedWriteRules + noticeRules)
@@ -458,6 +474,37 @@ class BookingLeaveNoticesTest {
         signedIn = "uid-bob"
         n.settled("H-1", "o1", confirmed = true)
         testScheduler.runCurrent()
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - Annual leave adjusted
+
+    @Test fun anAdjustmentTellsEveryAdminButTheActorWithTheReasonInTheInboxOnly() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"), person("uid-admin2"))
+        val report = notices().annualLeaveAdjusted(AnnualLeaveAdjustedNotice(
+            organizationId = "o1", actorUid = "uid-lee", actor = person("uid-lee"), adjustmentId = "ADJ-1", personUserId = "uid-sam",
+            personName = "Sam Lee", actorName = "Lee Manager", days = 2.0, reason = "Long service",
+        ))
+        assertEquals(NoticeReport(written = 2), report)
+        // iOS's row ids: the rulebook's id of `annualLeaveAdjusted|{adjustment}|{recipient}`.
+        assertEquals(
+            listOf("organizations/o1/notifications/ID(annualLeaveAdjusted|ADJ-1|uid-admin)", "organizations/o1/notifications/ID(annualLeaveAdjusted|ADJ-1|uid-admin2)"),
+            sink.sets.map { it.first },
+        )
+        val fields = sink.sets.first().second
+        assertEquals("annual_leave_adjusted", fields["type"])
+        assertEquals("Lee Manager adjusted Sam Lee's annual leave by +2 days this leave year.", fields["message"])
+        assertEquals("Reason: Long service", fields["detail"])
+        assertEquals("uid-sam", fields["relatedId"])
+        assertEquals("uid-lee", fields["actorUserId"])
+    }
+
+    @Test fun anAdjustmentWithNoRosterTellsNobody() = runTest {
+        val report = notices().annualLeaveAdjusted(AnnualLeaveAdjustedNotice(
+            organizationId = "o-none", actorUid = "uid-lee", actor = person("uid-lee"), adjustmentId = "ADJ-1", personUserId = "uid-sam",
+            personName = "Sam Lee", actorName = "Lee Manager", days = 2.0, reason = "x",
+        ))
+        assertEquals(NoticeReport(notWritten = 1), report)
         assertTrue(sink.written.isEmpty())
     }
 }

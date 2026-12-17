@@ -24,6 +24,7 @@ import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
@@ -299,6 +300,26 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * The manager's annual leave adjustment (parity A63; iOS `addAnnualLeaveAdjustment` + `notifyAnnualLeaveAdjusted`):
+     * online through the writer when the rulebook allows it, the admins told through [BookingLeaveNotices].
+     */
+    @Provides @Singleton
+    fun provideAnnualLeaveAdjuster(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
+    ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        notices = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        lateRefusal = lateRefusals::refused,
+    )
 
     /**
      * Your own leave changes (web P57, rulebook 1.124.0; iOS `HolidayView.requestCancellation`,

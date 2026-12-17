@@ -367,9 +367,16 @@ class PersonLeaveDataTest {
         val cards = rulebook.trips.filter { trip -> "annualLeaveAdjustmentsCard" in trip }
         assertTrue("no card asked", cards.isNotEmpty())
         assertTrue("the card shares a trip: $cards", cards.all { it == listOf("annualLeaveAdjustmentsCard") })
-        for (old in listOf("annualLeaveAdjustmentAuthorName", "annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear")) {
+        for (old in listOf("annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear")) {
             assertTrue("$old still asked", rulebook.argsOf(old).isEmpty())
         }
+        // `annualLeaveAdjustmentAuthorName` is no longer asked for any row: the card's names are in its one answer. The
+        // adjustment form (A63) still asks it once for the signed-in manager's own name (the admins' notice), with only
+        // `{createdBy: viewer}`, never a stored row (whose `days`, `yearKey`, `reason` would be there). Mia is also a
+        // row's author, so the check is on the whole argument, not on `createdBy` alone.
+        val formOnly = JsonObject(mapOf("createdBy" to JsonPrimitive("mia")))
+        val authorCalls = rulebook.argsOf("annualLeaveAdjustmentAuthorName")
+        assertTrue("annualLeaveAdjustmentAuthorName still asked for a card row: $authorCalls", authorCalls.all { it.firstOrNull() == formOnly })
     }
 
     /**
@@ -415,6 +422,24 @@ class PersonLeaveDataTest {
             assertEquals(25.0, b.n("allowanceBeforeAdjustments"), 0.0)
             assertEquals(null, b.notes.text("noAllowance"))
         }
+    }
+
+    /**
+     * The adjustment form (parity A63, iOS `canAdjustLeave && summary.hasAllowance`): Ollie's line manager and an admin
+     * may adjust a PAYE person's leave for the year shown (`canAdjustAnnualLeave`); with no paid allowance there is no
+     * form. The writer's name is the roster's (`annualLeaveAdjustmentAuthorName`).
+     */
+    @Test fun theAdjustmentFormIsOfferedAsTheRulebookSays() = runTest(timeout = 120.seconds) {
+        for (viewer in listOf("mia", "ada")) {
+            val form = ready(person(viewer, "ollie", withOllie("employmentType" to "paye"))).adjust
+            assertTrue("$viewer got no form", form != null)
+            assertEquals("ollie", form!!.subjectUserId)
+            assertEquals("2026-01-01", form.yearKey)
+            assertEquals(viewer, form.uid)
+            assertEquals(if (viewer == "mia") "Mia Manager" else "Ada Admin", form.actorName)
+        }
+        // Self-employed: no allowance, no form.
+        assertEquals(null, ready(person("ada", "ollie")).adjust)
     }
 
     /** While `privatePay` is on, the employment type is the pay profile's (`annualLeaveEmploymentInput`), as iOS reads it. */

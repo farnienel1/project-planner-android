@@ -5,12 +5,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.LeaveAdjustBasis
+import us.projectplanner.android.data.LeaveAdjustPreview
+import us.projectplanner.android.data.LeaveAdjustResult
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.SaveFeedback
 
 /** A Team person's leave page from [PersonLeaveData]'s answer: the bank holidays reach the calendar (known issue #95). */
 class PersonLeavePresentTest {
@@ -113,5 +118,121 @@ class PersonLeavePresentTest {
         assertEquals(PageState.Loading, PersonLeaveViewModel.present(PersonLeaveState.Loading))
         assertEquals(PageState.RulesUnavailable, PersonLeaveViewModel.present(PersonLeaveState.RulesUnavailable))
         assertEquals(PageState.Ready(PersonLeavePage.NotOnTeam), PersonLeaveViewModel.present(PersonLeaveState.NotOnTeam))
+    }
+
+    private val heroAnswer = JsonObject(mapOf(
+        "hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(1.5), "usedThisYear" to JsonPrimitive(3),
+        "shownTaken" to JsonPrimitive(3), "shownPending" to JsonPrimitive(0), "adjustmentDays" to JsonPrimitive(0),
+        "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+        "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
+    ))
+
+    private val basis = LeaveAdjustBasis("org", "lee", "ollie", "2026-01-01", obj("id" to "lee"), "Lee Manager", "The rulebook's note.", obj())
+
+    private fun withForm(
+        state: PersonLeaveState,
+        draft: AdjustDraft = AdjustDraft(),
+        preview: AdjustPreview = AdjustPreview.Loading,
+        availability: AdjustAvailability = AdjustAvailability(loaded = true, maySave = true),
+    ) = (PersonLeaveViewModel.withForm(PersonLeaveViewModel.present(state), state, draft, preview, availability) as PageState.Ready).value as PersonLeavePage.Shown
+
+    /** The form shows only when the data layer offers it (`canAdjustAnnualLeave`, a paid allowance) and the hero is shown. */
+    @Test fun theFormFollowsTheRulebooksBasis() {
+        val withBalance = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null))
+        assertEquals(null, withForm(withBalance).adjust)
+        val offered = withBalance.copy(adjust = basis)
+        val form = withForm(offered).adjust!!
+        assertEquals("Ollie Op", form.personName)
+        assertEquals("The rulebook's note.", form.note)
+        assertEquals(false, form.open)
+        // No hero (the balance could not be counted): no form, as iOS shows it under the hero only.
+        assertEquals(null, withForm(offered.copy(balance = LeaveBalance.HolidaysMissing)).adjust)
+    }
+
+    /** The label and "Remaining becomes" are the preview's (the rulebook's); below zero is flagged; offline is the rulebook's. */
+    @Test fun thePreviewAndOfflineStateReachTheForm() {
+        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val draft = AdjustDraft(open = true, adds = false, halfDays = 4)
+        val form = withForm(offered, draft, AdjustPreview.Answer(LeaveAdjustPreview("\u22122 days", -0.5))).adjust!!
+        assertEquals(true, form.open)
+        assertEquals("\u22122 days", form.label)
+        assertEquals(false, form.previewMissing)
+        assertEquals("-0.5", form.remaining)
+        assertEquals(true, form.belowZero)
+        assertEquals(-2.0, draft.signedDays, 0.0)
+        val offline = withForm(offered, availability = AdjustAvailability(true, false, "Connect to the internet to change this")).adjust!!
+        assertEquals(false, offline.maySave)
+        assertEquals(false, offline.availabilityMissing)
+        assertEquals("Connect to the internet to change this", offline.onlineOnlyMessage)
+        assertEquals(null, offline.remaining)
+        // One step is the least (iOS `in: 0.5...`).
+        assertEquals(false, withForm(offered, AdjustDraft(halfDays = 1)).adjust!!.canStepDown)
+    }
+
+    /** Errors: the rulebook's words, "Couldn't load the rules" without an answer, iOS's "could not be saved". */
+    @Test fun saveErrorsAreShownAsIos() {
+        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        assertEquals("Add a reason for this change.", withForm(offered, AdjustDraft(open = true, error = AdjustError.Text("Add a reason for this change."))).adjust!!.error)
+        assertEquals(true, withForm(offered, AdjustDraft(open = true, error = AdjustError.RulesUnavailable)).adjust!!.rulesUnavailable)
+        assertEquals(true, withForm(offered, AdjustDraft(open = true, error = AdjustError.NotSaved)).adjust!!.notSaved)
+    }
+
+    /**
+     * Review M2: while the rulebook is asked nothing stands for its label (never the unsigned amount); with no answer the
+     * form says "Couldn't load the rules"; no `offlineAvailability` answer after the first one is the same, never a
+     * silent disabled button. Before the first answer it is only loading.
+     */
+    @Test fun aMissingAnswerIsSaidNeverGuessed() {
+        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val loading = withForm(offered, AdjustDraft(open = true), AdjustPreview.Loading).adjust!!
+        assertEquals(null, loading.label)
+        assertEquals(null, loading.remaining)
+        assertEquals(false, loading.previewMissing)
+        val none = withForm(offered, AdjustDraft(open = true), AdjustPreview.NoAnswer).adjust!!
+        assertEquals(null, none.label)
+        assertEquals(true, none.previewMissing)
+        assertEquals(false, withForm(offered, availability = AdjustAvailability()).adjust!!.availabilityMissing)
+        assertEquals(true, withForm(offered, availability = AdjustAvailability(loaded = true, maySave = null)).adjust!!.availabilityMissing)
+        // Offline with no online-only words: the rules' failure too.
+        assertEquals(true, withForm(offered, availability = AdjustAvailability(loaded = true, maySave = false)).adjust!!.availabilityMissing)
+    }
+
+    private val saving = AdjustDraft(open = true, adds = false, halfDays = 3, saving = true)
+
+    /** Review L9: a confirmed save resets and closes the form and says "Annual leave adjusted for {name}.", with the success haptic. */
+    @Test fun aSaveResetsTheFormAndSaysSuccess() {
+        val result = LeaveAdjustResult.Saved(pendingSync = false)
+        assertEquals(AdjustDraft() to AdjustDone.Adjusted("Ollie Op"), PersonLeaveViewModel.afterSave(result, saving, "Ollie Op"))
+        assertEquals(SaveFeedback.SavedHaptic, PersonLeaveViewModel.feedbackFor(result))
+    }
+
+    /** Review M1 / L9: a save held for sync shows the rulebook's `PENDING_SYNC_MESSAGE` in place of "Success". */
+    @Test fun aHeldSaveShowsThePendingMessage() {
+        val result = LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = "Saved on this phone. Pending sync")
+        assertEquals(AdjustDraft() to AdjustDone.PendingSync("Saved on this phone. Pending sync"), PersonLeaveViewModel.afterSave(result, saving, "Ollie Op"))
+        assertEquals(SaveFeedback.Event(FeedbackEvent.SAVED_OFFLINE), PersonLeaveViewModel.feedbackFor(result))
+    }
+
+    /** Review L5 / L9: a validation refusal keeps the form with the rulebook's words and plays nothing, as iOS. */
+    @Test fun aRefusalShowsItsWordsWithNoFeedback() {
+        val result = LeaveAdjustResult.Refused("Add a reason for this change.")
+        val (draft, done) = PersonLeaveViewModel.afterSave(result, saving, "Ollie Op")
+        assertEquals(saving.copy(saving = false, error = AdjustError.Text("Add a reason for this change.")), draft)
+        assertEquals(null, done)
+        assertEquals(null, PersonLeaveViewModel.feedbackFor(result))
+    }
+
+    /** Review L2 / L9: a failure with no words is "That adjustment could not be saved.", never the rules' failure. */
+    @Test fun aWordlessFailureIsNotSaved() {
+        val result = LeaveAdjustResult.Failed(null)
+        val (draft, done) = PersonLeaveViewModel.afterSave(result, saving, "Ollie Op")
+        assertEquals(AdjustError.NotSaved, draft.error)
+        assertEquals(null, done)
+        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val form = withForm(offered, draft).adjust!!
+        assertEquals(true, form.notSaved)
+        assertEquals(false, form.rulesUnavailable)
+        assertEquals(SaveFeedback.Event(FeedbackEvent.ACTION_REFUSED), PersonLeaveViewModel.feedbackFor(result))
+        assertEquals(AdjustError.Text("permission-denied"), PersonLeaveViewModel.afterSave(LeaveAdjustResult.Failed("permission-denied"), saving, "Ollie Op").first.error)
     }
 }
