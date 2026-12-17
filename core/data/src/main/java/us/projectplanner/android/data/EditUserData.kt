@@ -1,0 +1,278 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.LineManagerCandidate
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
+import us.projectplanner.android.rulebook.accountTypeSyncState
+import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
+import us.projectplanner.android.rulebook.canChangeLineManager
+import us.projectplanner.android.rulebook.canViewSensitiveProfile
+import us.projectplanner.android.rulebook.canWriteMemberName
+import us.projectplanner.android.rulebook.hasAnnualLeaveAllowance
+import us.projectplanner.android.rulebook.isSuperAdminAccount
+import us.projectplanner.android.rulebook.lineManagerCandidates
+import us.projectplanner.android.rulebook.lineManagerOptions
+import us.projectplanner.android.rulebook.lineManagerSelectedIds
+import us.projectplanner.android.rulebook.maskSensitiveValue
+import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
+import us.projectplanner.android.rulebook.permissionLevelOf
+import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.rulebook.resolveSensitiveProfile
+import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.sensitiveValueMax
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
+
+/** The VAT and UTR rows of Edit user (iOS `SensitiveFieldRow` / `HeldByAdmin`). */
+sealed interface SensitiveFields {
+    /** `canViewSensitiveProfile` is false: each row reads [copy] (`SENSITIVE_HELD_BY_ADMIN_COPY`). */
+    data class HeldByAdmin(val copy: String) : SensitiveFields
+
+    /**
+     * The stored values (`resolveSensitiveProfile`), each with its `maskSensitiveValue` text ("" when none), and the
+     * field limit `SENSITIVE_VALUE_MAX`.
+     */
+    data class Shown(val vat: String, val utr: String, val vatMasked: String, val utrMasked: String, val maxLength: Int) : SensitiveFields
+}
+
+/** `ANNUAL_LEAVE_ALLOWANCE_COPY`'s toggle words and the stored switch (`hasAnnualLeaveAllowance`). */
+data class AllowanceToggle(val title: String, val description: String, val note: String, val on: Boolean)
+
+/** One person's Edit user page (parity A56). */
+sealed interface EditUserState {
+    data object Loading : EditUserState
+    data object RulesUnavailable : EditUserState
+    data class NotFound(val offline: Boolean) : EditUserState
+
+    data class Ready(
+        /** The profile summary's answers (level label, ghost badge, segment, line manager, pay). */
+        val summary: PersonState.Ready,
+        /** The users document as stored, with its `id`: the builders' `before`. */
+        val stored: JsonObject,
+        /** The person as `parseUserDocument` reads them. */
+        val person: JsonObject,
+        /** Every parsed users document of the organisation. */
+        val roster: List<JsonObject>,
+        /** Every stored users document of the organisation, each with its `id` (`accountTypeChangeWrites`, `userActiveWrites`). */
+        val storedRoster: List<JsonObject>,
+        /** The organisation's `members` map, null when its document has none or was not read. */
+        val members: JsonObject?,
+        /** `permissionLevelOf(stored)`: "admin", "manager" or "operative". */
+        val level: String,
+        val isSelf: Boolean,
+        /** The viewer's `permissionLevelOf` is "admin" (iOS `canUseAdminAccountTools`: Change user type, Active). */
+        val viewerIsAdmin: Boolean,
+        /** `parseUserDocument`'s `ghost`: no login, so no permissions, tax ids or contact rows (RULEBOOK §11). */
+        val ghost: Boolean,
+        /** `isSuperAdminAccount(stored)`. */
+        val superAdmin: Boolean,
+        /**
+         * The viewer may edit this person (known issue #150, web proposal P226): the Super Admin only by themself;
+         * otherwise an admin (`permissionLevelOf` of the viewer), or an Operatives manager for an operative
+         * (`memberNameWriterManagesOperative`). False: the page is "View only".
+         */
+        val canEdit: Boolean,
+        /** `canChangeLineManager(viewer, person, { isCreate: false })`. */
+        val canChangeLineManager: Boolean,
+        /** `canWriteMemberName` (the name note). */
+        val canWriteName: Boolean,
+        /** `permissionToggleRows(level, stored, "edit", isSelf)`. */
+        val permissionRows: List<PermissionToggleRow>,
+        val candidates: List<LineManagerCandidate>,
+        /** `lineManagerSelectedIds(person, roster)`. */
+        val selectedLineManagerIds: List<String>,
+        val hasNoLineManager: Boolean,
+        val lineManagerOptions: LineManagerOptions,
+        /** `ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE` when `accountTypeSyncState` says this person is out of sync (admins only); else null. */
+        val outOfSyncMessage: String?,
+        /** `accountTypeSyncState(...).repair`: the level Save re-applies with `accountTypeChangeWrites`. */
+        val repairLevel: String?,
+        val allowance: AllowanceToggle,
+        val sensitive: SensitiveFields,
+        val active: Boolean,
+        /** `LINE_MANAGER_LOCKED_MESSAGE`, `ADMIN_LOCKED_PERMISSION_MESSAGE`, `MEMBER_NAME_REFUSED_MESSAGE`. */
+        val lineManagerLockedMessage: String,
+        val adminLockedMessage: String,
+        val nameRefusedMessage: String,
+        /** `OFFLINE_ONLINE_ONLY_MESSAGE` (every Manage Users change is online only, RULEBOOK §2) and `OFFLINE_PENDING_SYNC_LABEL`. */
+        val onlineOnlyMessage: String,
+        val pendingSyncLabel: String,
+        val offline: Boolean,
+    ) : EditUserState
+}
+
+/**
+ * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
+ * what the edit screen asks the rulebook: `permissionLevelOf`, `isSuperAdminAccount`, `permissionToggleRows`,
+ * `lineManagerCandidates`, `lineManagerSelectedIds`, `lineManagerOptions`, `canChangeLineManager`, `canWriteMemberName`,
+ * `memberNameWriterManagesOperative`, `accountTypeSyncState`, `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`,
+ * `canViewSensitiveProfile`, `resolveSensitiveProfile`, `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides
+ * nothing of its own except the "may edit" gate ([EditUserState.Ready.canEdit], P226).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditUserData(
+    private val engine: RulebookEngine,
+    private val listener: PlannedListener,
+    private val session: Session,
+    private val people: PeopleData,
+    private val org: OrganizationData,
+) {
+    fun state(id: String): Flow<EditUserState> {
+        val stored: Flow<List<JsonObject>?> = listener.listenUsers(session.organizationId)
+            .map<PlannedRows, List<JsonObject>?> { rows -> rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) } }
+            .onStart { emit(null) }
+            .distinctUntilChanged()
+        val organization: Flow<Live> = listener.listenOrganization(session.organizationId)
+            .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
+        val sensitiveDoc: Flow<SensitiveRead> = flow { emit(engine.sensitiveProfileDocPath(id)) }
+            .flatMapLatest { path ->
+                if (path == null) flowOf(SensitiveRead.RulesUnavailable)
+                else listener.listenDocument(path).map<PlannedRows, SensitiveRead> { SensitiveRead.Read(it.documents.firstOrNull()?.data) }
+                    .onStart { emit(SensitiveRead.Unread) }
+            }
+        return combine(people.person(id), stored, org.users, organization, sensitiveDoc) { summary, docs, users, orgDoc, sensitive ->
+            Inputs(summary, docs, users, orgDoc, sensitive)
+        }
+            .mapLatest { build(id, it) }
+            .distinctUntilChanged()
+    }
+
+    private sealed interface SensitiveRead {
+        data object Unread : SensitiveRead
+        data object RulesUnavailable : SensitiveRead
+        data class Read(val data: JsonObject?) : SensitiveRead
+    }
+
+    private data class Inputs(val summary: PersonState, val stored: List<JsonObject>?, val users: Live, val organization: Live, val sensitive: SensitiveRead)
+
+    private suspend fun build(id: String, inputs: Inputs): EditUserState {
+        val unavailable = EditUserState.RulesUnavailable
+        val summary = when (val s = inputs.summary) {
+            PersonState.Loading -> return EditUserState.Loading
+            PersonState.RulesUnavailable -> return unavailable
+            is PersonState.NotFound -> return EditUserState.NotFound(s.offline)
+            is PersonState.Ready -> s
+        }
+        if (inputs.users is Live.RulesUnavailable) return unavailable
+        val roster = (inputs.users as Live.Rows).items
+        val storedRoster = inputs.stored ?: return EditUserState.Loading
+        val stored = storedRoster.firstOrNull { it.text("id") == id } ?: return EditUserState.NotFound(summary.offline)
+        val person = summary.person
+        val viewer = session.userDocument + ("id" to JsonPrimitive(session.uid))
+        val viewerRow = JsonObject(viewer)
+
+        val level = engine.permissionLevelOf(stored) ?: return unavailable
+        val superAdmin = engine.isSuperAdminAccount(stored) ?: return unavailable
+        val isSelf = id == session.uid
+        val managesOperative = engine.memberNameWriterManagesOperative(viewerRow, stored) ?: return unavailable
+        val viewerIsAdmin = session.permissionLevel == ADMIN_LEVEL
+        // Known issue #150, web proposal P226: iOS `UserStore.canOpenEditProfile` / `canEditTargetUserPermissions` is
+        // Swift. Until the rulebook has one export for it, the gate is built only from rulebook answers.
+        val canEdit = if (superAdmin) isSelf else viewerIsAdmin || managesOperative
+
+        val rows = engine.permissionToggleRows(level, stored, "edit", isSelf) ?: return unavailable
+        val candidates = engine.lineManagerCandidates(person, roster) ?: return unavailable
+        val selected = engine.lineManagerSelectedIds(person, roster) ?: return unavailable
+        val options = engine.lineManagerOptions(person) ?: return unavailable
+        val changeLineManager = engine.canChangeLineManager(viewerRow, stored, isCreate = false) ?: return unavailable
+        val canWriteName = engine.canWriteMemberName(session.uid, id, viewerIsAdmin, managesOperative) ?: return unavailable
+
+        val orgDoc = (inputs.organization as? Live.Rows)?.let { if (it.failedSources > 0) null else it.items.firstOrNull() }
+        val members = AccountTypeSyncInput.members(orgDoc)
+        var outOfSync: String? = null
+        var repair: String? = null
+        if (viewerIsAdmin && members != null) {
+            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person), session.organizationId, members) ?: return unavailable
+            if (!state.inSync) {
+                outOfSync = engine.accountTypeOutOfSyncMessage() ?: return unavailable
+                repair = state.repair
+            }
+        }
+
+        val copy = engine.annualLeaveAllowanceCopy() ?: return unavailable
+        // The reader's `annualLeaveEnabled` (iOS `AppUser.annualLeaveEnabled`), read as on or off by the rulebook.
+        val enabled = person.flag("annualLeaveEnabled")
+        val allowance = AllowanceToggle(
+            title = copy.text("toggleTitle") ?: return unavailable,
+            description = copy.text("toggleDescription") ?: return unavailable,
+            note = copy.text("toggleNote") ?: return unavailable,
+            on = engine.hasAnnualLeaveAllowance(enabled) ?: return unavailable,
+        )
+
+        val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
+        val sensitive = if (engine.canViewSensitiveProfile(session.uid, id, role) ?: return unavailable) {
+            val doc = when (val s = inputs.sensitive) {
+                SensitiveRead.Unread -> return EditUserState.Loading
+                SensitiveRead.RulesUnavailable -> return unavailable
+                is SensitiveRead.Read -> s.data
+            }
+            val resolved = engine.resolveSensitiveProfile(doc, stored) ?: return unavailable
+            val vat = resolved.text("vatNumber").orEmpty()
+            val utr = resolved.text("utrNumber").orEmpty()
+            SensitiveFields.Shown(
+                vat = vat,
+                utr = utr,
+                vatMasked = if (vat.isEmpty()) "" else engine.maskSensitiveValue(vat) ?: return unavailable,
+                utrMasked = if (utr.isEmpty()) "" else engine.maskSensitiveValue(utr) ?: return unavailable,
+                maxLength = engine.sensitiveValueMax() ?: return unavailable,
+            )
+        } else {
+            SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
+        }
+
+        return EditUserState.Ready(
+            summary = summary,
+            stored = stored,
+            person = person,
+            roster = roster,
+            storedRoster = storedRoster,
+            members = orgDoc?.get("members") as? JsonObject,
+            level = level,
+            isSelf = isSelf,
+            viewerIsAdmin = viewerIsAdmin,
+            ghost = person.flag("ghost") == true,
+            superAdmin = superAdmin,
+            canEdit = canEdit,
+            canChangeLineManager = changeLineManager,
+            canWriteName = canWriteName,
+            permissionRows = rows,
+            candidates = candidates,
+            selectedLineManagerIds = selected,
+            hasNoLineManager = person.flag("hasNoLineManager") == true,
+            lineManagerOptions = options,
+            outOfSyncMessage = outOfSync,
+            repairLevel = repair,
+            allowance = allowance,
+            sensitive = sensitive,
+            active = person.flag("isActive") ?: return unavailable,
+            lineManagerLockedMessage = engine.textConstant("LINE_MANAGER_LOCKED_MESSAGE") ?: return unavailable,
+            adminLockedMessage = engine.textConstant("ADMIN_LOCKED_PERMISSION_MESSAGE") ?: return unavailable,
+            nameRefusedMessage = engine.textConstant("MEMBER_NAME_REFUSED_MESSAGE") ?: return unavailable,
+            onlineOnlyMessage = engine.textConstant("OFFLINE_ONLINE_ONLY_MESSAGE") ?: return unavailable,
+            pendingSyncLabel = engine.textConstant("OFFLINE_PENDING_SYNC_LABEL") ?: return unavailable,
+            offline = summary.offline,
+        )
+    }
+
+    private fun JsonObject.flag(name: String): Boolean? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+    private companion object {
+        const val ADMIN_LEVEL = "admin"
+    }
+}
