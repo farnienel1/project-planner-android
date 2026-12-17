@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.OrganizationSwitcherText
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SwitcherOrganization
-import us.projectplanner.android.rulebook.isHomeOrganization
 import us.projectplanner.android.rulebook.organizationIdFromValue
 import us.projectplanner.android.rulebook.organizationIdsMatch
 import us.projectplanner.android.rulebook.organizationSwitcherRows
@@ -17,7 +16,7 @@ import us.projectplanner.android.rulebook.sessionMembershipIds
 
 /**
  * One company on the Switch organisation list (iOS `OrgMembershipSummary`): a row of the rulebook's
- * `organizationSwitcherRows` (P47), plus whether Android can open it.
+ * `organizationSwitcherRows` (P47). Any company the rulebook lets in opens on Android, the home one or another (P46).
  */
 data class MembershipRow(
     val id: String,
@@ -28,13 +27,6 @@ data class MembershipRow(
     val subscriptionHasAccess: Boolean,
     /** The rulebook's `canEnter`: the trial is not blocked and the subscription is open (iOS `canEnter`). */
     val canEnter: Boolean,
-    /**
-     * `isHomeOrganization(users/{uid}, id)`: the person's rights here are their users document's, so Android can open
-     * it. Null when the users document couldn't be read. False for another company: Android doesn't open it until
-     * `organizationSessionProfile` (P46) is wired into the session (known issues #40, #170;
-     * [SessionGate.OrganizationNotOnAndroid]), whatever [canEnter] says.
-     */
-    val opensOnAndroid: Boolean?,
     /** The open company (the rulebook's `current`): iOS's "Active" row. */
     val isOpen: Boolean = false,
     /** The "Trial" pill (iOS `isTrial`). */
@@ -107,7 +99,7 @@ class OrganizationMemberships(
             discoveryIncomplete = true,
         ).orNoAnswer()
         val inputs = ids.map { id -> previous.matching(id) ?: unknownCompany(id, openOrganizationId, openOrganizationName) }
-        MembershipList.Ready(rows(uid, openOrganizationId, inputs, user), text(), complete = false)
+        MembershipList.Ready(rows(uid, openOrganizationId, inputs), text(), complete = false)
     } catch (_: NoAnswer) {
         MembershipList.RulesUnavailable
     }
@@ -168,7 +160,7 @@ class OrganizationMemberships(
                     else -> previous.matching(id) ?: unknownCompany(id, openOrganizationId, openOrganizationName)
                 }
             }
-            val rows = rows(uid, openOrganizationId, inputs, user)
+            val rows = rows(uid, openOrganizationId, inputs)
             val text = text()
             listed = uid to inputs
             MembershipList.Ready(rows, text, complete = !incomplete)
@@ -178,12 +170,11 @@ class OrganizationMemberships(
     }
 
     /**
-     * Whether [list] has a company other than [organizationId] that Android can open (`opensOnAndroid` not false), so
-     * a gate offers Switch organisation (iOS `hasAnotherOrganisation`). Companies that would all say "Not available on
-     * Android yet" offer nothing.
+     * Whether [list] has a company other than [organizationId], so a gate offers Switch organisation (iOS
+     * `hasAnotherOrganisation`).
      */
     suspend fun hasAnotherToOpen(list: MembershipList.Ready, organizationId: String?): Boolean =
-        list.rows.any { it.opensOnAndroid != false && !sameOrganization(it.id, organizationId) }
+        list.rows.any { !sameOrganization(it.id, organizationId) }
 
     /** `organizationIdsMatch(a, b)`; false without an answer. */
     suspend fun sameOrganization(a: String?, b: String?): Boolean = engine.organizationIdsMatch(a, b) == true
@@ -193,8 +184,8 @@ class OrganizationMemberships(
     private suspend fun List<SwitcherOrganization>.matching(id: String): SwitcherOrganization? =
         firstOrNull { engine.organizationIdsMatch(it.organizationId, id).orNoAnswer() }
 
-    /** `organizationSwitcherRows` over [inputs], each marked with whether Android can open it (`isHomeOrganization`). */
-    private suspend fun rows(uid: String, openId: String?, inputs: List<SwitcherOrganization>, user: JsonObject?): List<MembershipRow> =
+    /** `organizationSwitcherRows` over [inputs]. */
+    private suspend fun rows(uid: String, openId: String?, inputs: List<SwitcherOrganization>): List<MembershipRow> =
         engine.organizationSwitcherRows(uid, openId, inputs, clock()).orNoAnswer().map { row ->
             MembershipRow(
                 id = row.organizationId,
@@ -202,7 +193,6 @@ class OrganizationMemberships(
                 role = row.role,
                 subscriptionHasAccess = row.subscriptionHasAccess,
                 canEnter = row.canEnter,
-                opensOnAndroid = opensOnAndroid(user, row.organizationId),
                 isOpen = row.current,
                 isTrial = row.isTrial,
                 trialAccessBlocked = row.trialAccessBlocked,
@@ -220,9 +210,6 @@ class OrganizationMemberships(
 
     private suspend fun documentOrganizationId(user: JsonObject): String? =
         engine.organizationIdFromValue(user["organizationId"] ?: JsonNull).orNoAnswer().ifEmpty { null }
-
-    private suspend fun opensOnAndroid(user: JsonObject?, id: String): Boolean? =
-        user?.let { engine.isHomeOrganization(it, id).orNoAnswer() }
 
     /**
      * A company known only by its id (iOS: the name the phone knows for the open one, else none). Only the name the

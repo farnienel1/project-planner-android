@@ -205,22 +205,6 @@ fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: ((
 }
 
 /**
- * Android only ([us.projectplanner.android.data.SessionGate.OrganizationNotOnAndroid]): a company that isn't the
- * person's home one can't be opened here yet. Switch organisation (back to their own) and Sign Out.
- */
-@Composable
-fun OrganizationNotOnAndroidGate(name: String, onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
-    GateLayout(
-        icon = Icons.Outlined.Business,
-        title = name,
-        titleTag = "organizationNotOnAndroid.title",
-        body = stringResource(R.string.switch_org_not_on_android_message),
-        bodyTag = "organizationNotOnAndroid.body",
-        bottom = { GateAccountActions("organizationNotOnAndroid", onSwitch = onSwitch, onSignOut = onSignOut, onDelete = onDelete) },
-    )
-}
-
-/**
  * iOS `GateAccountActions`: "Switch organisation" (15 semibold) when [onSwitch] is given, "Sign Out" in red (it asks
  * first), and "Delete my account" (14 medium, red at 85%) when [onDelete] is given (parity A22; never on the
  * deleted-organisation screen, iOS `showsDeleteAccount: false`).

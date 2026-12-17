@@ -15,8 +15,7 @@ import javax.inject.Inject
 /**
  * Whether the person belongs to a company other than the gate's (iOS `AccountDeactivatedView.reloadOtherOrganisations`,
  * `OrganizationDeletedView` `hasAnotherOrganisation`): decides whether the gate offers Switch organisation. Null while
- * loading; false without a rulebook answer (the gate still offers Sign Out). Only companies Android can open count
- * (`isHomeOrganization` not false): a list of companies that all say "Not available on Android yet" offers nothing.
+ * loading; false without a rulebook answer (the gate still offers Sign Out).
  */
 @HiltViewModel
 class OtherOrganisationsViewModel @Inject constructor(

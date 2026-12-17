@@ -13,8 +13,7 @@ import us.projectplanner.android.data.write.CannedEngine
 
 /**
  * The Switch organisation list with a stand-in engine. The stand-ins follow web `lib/canonical` (`sessionMembershipIds`,
- * `organizationIdsMatch`, `isHomeOrganization`,
- * `organizationIdFromValue`, `organizationSwitcherRows`, `ORGANIZATION_SWITCHER_TEXT`) for the cases used; the real
+ * `organizationIdsMatch`, `organizationIdFromValue`, `organizationSwitcherRows`, `ORGANIZATION_SWITCHER_TEXT`) for the cases used; the real
  * rulebook is tested on the emulator (core/rulebook OrganizationSwitchRulesTest and OrganizationSwitcherRulesTest,
  * core/data SessionRepositoryTest).
  */
@@ -32,7 +31,6 @@ class OrganizationMembershipsTest {
             JsonArray(out.map(::JsonPrimitive))
         },
         "organizationIdFromValue" to { a -> JsonPrimitive(text(a[0]).substringAfterLast('/')) },
-        "isHomeOrganization" to { a -> JsonPrimitive(text(a[0].jsonObject["organizationId"]).equals(text(a[1]), true) && text(a[1]).isNotEmpty()) },
         // Web `organizationSwitcherRows` for these cases: role, trial, lock, access by "canceled", open first then by name.
         "organizationSwitcherRows" to { a ->
             val i = a[0].jsonObject
@@ -108,7 +106,13 @@ class OrganizationMembershipsTest {
         assertEquals(listOf(true, false, true), rows.map { it.canEnter })
         assertEquals(listOf(null, "subscription is not active", null), rows.map { it.note })
         assertEquals("the rulebook's words come with the list", "Trial", result.text.trialPill)
-        assertEquals("only the home company opens on Android", listOf(true, false, false), rows.map { it.opensOnAndroid })
+    }
+
+    @Test fun everyCompanyCanBeChosenNotOnlyTheHomeOne() = runTest {
+        // P46: no home-company test decides the rows; any company the rulebook lets in opens on Android.
+        val engine = CannedEngine(rules)
+        list(engine).load("u1", "orgA", "Zed Build")
+        assertEquals(false, "isHomeOrganization" in engine.calls)
     }
 
     @Test fun rowsAreInTheRulebooksOrder() = runTest {
@@ -136,8 +140,6 @@ class OrganizationMembershipsTest {
         assertEquals(true, rows.getValue("orgT").canEnter)
         assertEquals(true, rows.getValue("orgL").trialAccessBlocked)
         assertEquals(false, rows.getValue("orgL").canEnter)
-        // The rulebook would let orgT in, but it is not the home company: Android still can't open it (P46, #170).
-        assertEquals(false, rows.getValue("orgT").opensOnAndroid)
     }
 
     @Test fun aFailedReadMarksTheListIncomplete() = runTest {
@@ -167,17 +169,19 @@ class OrganizationMembershipsTest {
         assertEquals(listOf("orgA", "orgB", "orgC"), result.rows.map { it.id })
     }
 
-    @Test fun aGateOffersASwitchOnlyToACompanyAndroidCanOpen() = runTest {
+    @Test fun aGateOffersASwitchToAnyOtherCompany() = runTest {
         val source = list()
         val all = source.load("u1", "orgB", null) as MembershipList.Ready
-        // On orgB's gate: orgA is the home company, so it can be opened.
+        // On orgB's gate: orgA (the home company) and orgC.
         assertEquals(true, source.hasAnotherToOpen(all, "orgB"))
-        // On orgA's gate: orgB and orgC are other companies, which Android can't open yet (P46).
-        assertEquals(false, source.hasAnotherToOpen(all, "ORGA"))
-        // An unreadable account leaves opening undecided: such a row still counts (the switch check decides).
-        docs["users/u1"] = DocumentRead.Failed(IllegalStateException("offline"))
-        val undecided = source.load("u1", "orgA", null) as MembershipList.Ready
-        assertEquals(true, source.hasAnotherToOpen(undecided, "orgA"))
+        // On orgA's gate: orgB and orgC are other companies, which now open on Android too (P46).
+        assertEquals(true, source.hasAnotherToOpen(all, "ORGA"))
+        // A list of the gate's company alone offers nothing.
+        listed = QueryRead.Found(listOf("orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin"))))
+        created = QueryRead.Found(emptyList())
+        memberships = QueryRead.Found(emptyList())
+        val alone = source.load("u1", "orgA", null) as MembershipList.Ready
+        assertEquals(false, source.hasAnotherToOpen(alone, "orgA"))
     }
 
     @Test fun aFailedScanKeepsTheCompaniesThePhoneKnows() = runTest {
@@ -190,10 +194,10 @@ class OrganizationMembershipsTest {
         assertEquals("Zed Build", rows.first { it.id == "orgA" }.name)
     }
 
-    @Test fun anUnreadableAccountLeavesOpeningUndecided() = runTest {
+    @Test fun anUnreadableAccountStillListsTheCompanies() = runTest {
         docs["users/u1"] = DocumentRead.Failed(IllegalStateException("offline"))
         val rows = (list().load("u1", "orgA", "Zed Build") as MembershipList.Ready).rows
-        assertEquals(listOf<Boolean?>(null, null, null), rows.map { it.opensOnAndroid })
+        assertEquals(listOf("orgA", "orgB", "orgC"), rows.map { it.id })
     }
 
     @Test fun theKnownCompaniesPaintWithoutTheScan() = runTest {

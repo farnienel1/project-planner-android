@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accessProbeFromReadError
 import us.projectplanner.android.rulebook.chooseSessionOrganization
-import us.projectplanner.android.rulebook.displayOrganizationName
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.isHomeOrganization
 import us.projectplanner.android.rulebook.isVerifiedPlatformOwner
@@ -39,7 +38,11 @@ data class Session(
     val permissionLevel: String,
     /** The person as `parseUserDocument` reads them. */
     val user: JsonObject,
-    /** The raw `users/{uid}` document, for rules that read the stored flags (`taskViewerRole`, `effectivePermissions`). */
+    /**
+     * The raw `users/{uid}` document, for rules that read the stored flags (`taskViewerRole`, `effectivePermissions`).
+     * In a company that is not the person's home one, the stored document with the fields `organizationSessionProfile`
+     * answers in their place (P46, [sessionUserDocument]), as iOS's `deviceSessionProfile`.
+     */
     val userDocument: JsonObject,
     /**
      * The organisation document's top-level `annualLeaveDefaults` map as the session read it (known issue #119), for
@@ -69,16 +72,6 @@ sealed interface SessionGate {
     /** `subscriptionAccess(...)` is not "open". iOS shows admins the same block (no billing screen). */
     data class SubscriptionLapsed(val message: String, val organizationId: String = "") : SessionGate
 
-    /**
-     * The chosen organisation is not the person's home organisation (`isHomeOrganization` false). Their rights there
-     * come from their membership, which iOS turns into a session profile in Swift (`loadDeviceSessionProfile`) with no
-     * rulebook function, so Android doesn't open it rather than use the home company's rights there (AGENTS.md rule 3;
-     * web proposal in parity A8). Reachable through a remembered switch (the switcher never starts one), and for every
-     * company when `users/{uid}` has no organisation id (known issue #40). Checked before every other gate: they read
-     * the person from the users document, which is not this organisation's.
-     */
-    data class OrganizationNotOnAndroid(val organizationName: String, val organizationId: String) : SessionGate
-
     /** No organisation chose itself. */
     data object NoOrganization : SessionGate
 
@@ -105,8 +98,10 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
- *  5. the gates: not the home organisation (`isHomeOrganization`), deactivated, deleted (`organizationDeletionState`),
- *     lapsed (`subscriptionAccess`), no organisation, then the customer terms (`legalPackNeedsAcceptance`).
+ *  5. in a company that is not the person's home one (`isHomeOrganization` false), the person as that company sees
+ *     them (`organizationSessionProfile`, P46, [OrganizationSessionUser]);
+ *  6. the gates: deactivated, deleted (`organizationDeletionState`), lapsed (`subscriptionAccess`), no organisation,
+ *     then the customer terms (`legalPackNeedsAcceptance`).
  *
  * Every decision is a rulebook answer. A missing answer is [SessionGate.RulesUnavailable], never a guess.
  */
@@ -121,6 +116,8 @@ class SessionRepository(
     private class NoAnswer : Exception()
 
     private fun <T> T?.orNoAnswer(): T = this ?: throw NoAnswer()
+
+    private val otherCompany = OrganizationSessionUser(engine, reader)
 
     /**
      * The session for [user]. [explicitOrganizationId] is a switch the person asked for (iOS
@@ -143,9 +140,6 @@ class SessionRepository(
         /** iOS `OrganizationSwitchError.notAMember`: the rulebook would not open it for this person. */
         data object NotAMember : SwitchCheck
 
-        /** Not the person's home organisation: see [SessionGate.OrganizationNotOnAndroid]. */
-        data object NotOnAndroid : SwitchCheck
-
         /** The account or the organisation couldn't be read from the server. */
         data object Unreadable : SwitchCheck
 
@@ -154,8 +148,8 @@ class SessionRepository(
 
     /**
      * Before a switch, as iOS `switchActiveOrganization`: the organisation must exist, the rulebook's
-     * `chooseSessionOrganization` must choose it with this person's probe (`orgAccessProbeFromReads`), and Android must be
-     * able to open it (`isHomeOrganization`). Reads only; nothing is remembered until the session opens.
+     * `chooseSessionOrganization` must choose it with this person's probe (`orgAccessProbeFromReads`). Any of their
+     * companies opens, the home one or another (P46). Reads only; nothing is remembered until the session opens.
      */
     suspend fun switchCheck(uid: String, organizationId: String): SwitchCheck = try {
         checkSwitch(uid, organizationId)
@@ -185,7 +179,6 @@ class SessionRepository(
             probes = mapOf(id to probe(uid, id, organizationRead)),
         ).orNoAnswer()
         if (!engine.organizationIdsMatch(choice.organizationId, id).orNoAnswer()) return SwitchCheck.NotAMember
-        if (!engine.isHomeOrganization(userData, id).orNoAnswer()) return SwitchCheck.NotOnAndroid
         return SwitchCheck.Allowed(id)
     }
 
@@ -235,19 +228,36 @@ class SessionRepository(
         // The organisation's leave defaults, as iOS `OrganizationRulebookContext.annualLeaveDefaults` (none without the
         // organisation: the rulebook's default year, as iOS before its organisation loads). Known issue #119.
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
-        val person = engine.parseUserDocument(uid, userData, leaveDefaults, timeZone).orNoAnswer()
 
-        // 5. The gates. First, whether the users document is this organisation's at all (§14): every gate below reads
-        // the person from it (`isActive`, the permission level), so for another company it would judge them by their
-        // home company's document. An account whose users document has no organisation id has no home company, so
-        // every company stops here (known issue #40).
-        if (organizationId.isNotEmpty() && !engine.isHomeOrganization(userData, organizationId).orNoAnswer()) {
-            val stored = organization?.let { engine.parseOrganizationName(it).orNoAnswer() }
-            // The stored name when the organisation was read, else the rulebook's placeholder.
-            val name = engine.displayOrganizationName(stored).orNoAnswer()
-            return SessionGate.OrganizationNotOnAndroid(name, organizationId)
+        // 5. Whether the users document is this organisation's (§14). Every gate below reads the person (`isActive`,
+        // the level), so in another company they are read as that company sees them (iOS `loadDeviceSessionProfile`):
+        // the rulebook's `organizationSessionProfile`, which needs the company's document (its `members` entry and
+        // creator). An account whose users document has no organisation id has no home company: every company is
+        // opened this way (known issue #40).
+        val home = organizationId.isEmpty() || engine.isHomeOrganization(userData, organizationId).orNoAnswer()
+        var profileLevel: String? = null
+        val sessionUserData: JsonObject = if (home) {
+            userData
+        } else {
+            when (organizationRead) {
+                DocumentRead.Missing -> return SessionGate.OrganizationNotFound
+                is DocumentRead.Failed, null -> return SessionGate.Unreadable
+                is DocumentRead.Found -> Unit
+            }
+            if (organizationData == null) return SessionGate.Unreadable
+            when (val other = otherCompany.load(uid, organizationId, userData, organizationData)) {
+                is OrganizationSessionUser.Result.Ready -> {
+                    profileLevel = other.profile.level
+                    other.userDocument
+                }
+                OrganizationSessionUser.Result.Unreadable -> return SessionGate.Unreadable
+                OrganizationSessionUser.Result.RulesUnavailable -> throw NoAnswer()
+            }
         }
-        // Then iOS order. Deactivated comes first, even when the organisation couldn't be read.
+        val person = engine.parseUserDocument(uid, sessionUserData, leaveDefaults, timeZone).orNoAnswer()
+
+        // 6. The gates, in iOS order. Deactivated comes first, even when the organisation couldn't be read (in another
+        // company, `isActive` is the profile's `accountActive`).
         if (person.flag("isActive") == false) return SessionGate.Deactivated(organizationId)
         when (organizationRead) {
             null -> return SessionGate.NoOrganization
@@ -267,7 +277,8 @@ class SessionRepository(
             return SessionGate.OrganizationDeleted(name, message, organizationId)
         }
 
-        val level = engine.permissionLevelOf(userData).orNoAnswer()
+        // In another company the profile's level (`organizationLevelFor`), as iOS's `userRole = profile.role`.
+        val level = profileLevel ?: engine.permissionLevelOf(userData).orNoAnswer()
         val access = engine.subscriptionAccess(
             billing = FirestoreJson.organizationMap(organizationData["billing"]),
             viewerIsAdmin = level == "admin",
@@ -284,7 +295,7 @@ class SessionRepository(
             timeZone = timeZone,
             permissionLevel = level,
             user = person,
-            userDocument = userData,
+            userDocument = sessionUserData,
             annualLeaveDefaults = leaveDefaults,
         )
         val needsTerms = engine.legalPackNeedsAcceptance(

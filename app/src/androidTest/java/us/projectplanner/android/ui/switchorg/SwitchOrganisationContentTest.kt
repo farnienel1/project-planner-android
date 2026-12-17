@@ -30,12 +30,12 @@ class SwitchOrganisationContentTest {
         newOrganizationsNote = "New organisations are set up by your company administrator.", loading = "Loading organisations…",
         trialPill = "Trial", lockedPill = "Locked", current = "Active", subscriptionInactive = "subscription is not active",
     )
-    private val home = MembershipRow("orgA", "Acme Build", "Admin", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = true, isOpen = true)
-    private val other = MembershipRow("orgB", "Bob's Co", "Operative", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = false)
-    private val lapsed = MembershipRow("orgC", "Closed Ltd", "Member", subscriptionHasAccess = false, canEnter = false, opensOnAndroid = true, note = "subscription is not active")
-    private val homeElsewhere = MembershipRow("orgD", "Dee Homes", "Manager", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = true)
-    private val trial = MembershipRow("orgE", "Eve Trial", "Member", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = true, isTrial = true)
-    private val locked = MembershipRow("orgF", "Fay Trial", "Member", subscriptionHasAccess = true, canEnter = false, opensOnAndroid = true, isTrial = true, trialAccessBlocked = true)
+    private val home = MembershipRow("orgA", "Acme Build", "Admin", subscriptionHasAccess = true, canEnter = true, isOpen = true)
+    private val other = MembershipRow("orgB", "Bob's Co", "Operative", subscriptionHasAccess = true, canEnter = true)
+    private val lapsed = MembershipRow("orgC", "Closed Ltd", "Member", subscriptionHasAccess = false, canEnter = false, note = "subscription is not active")
+    private val homeElsewhere = MembershipRow("orgD", "Dee Homes", "Manager", subscriptionHasAccess = true, canEnter = true)
+    private val trial = MembershipRow("orgE", "Eve Trial", "Member", subscriptionHasAccess = true, canEnter = true, isTrial = true)
+    private val locked = MembershipRow("orgF", "Fay Trial", "Member", subscriptionHasAccess = true, canEnter = false, isTrial = true, trialAccessBlocked = true)
 
     private val chosen = mutableListOf<String>()
     private var closed = false
@@ -53,20 +53,22 @@ class SwitchOrganisationContentTest {
         rule.onNodeWithText(text(R.string.switch_org_intro_title)).assertIsDisplayed()
         scrollTo("switchOrganisation.list")
         rule.onNodeWithTag("switchOrganisation.row.orgA.active", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithTag("switchOrganisation.row.orgB.notOnAndroid", useUnmergedTree = true).assertIsDisplayed()
+        // Another company the rulebook lets in opens on Android too (P46): no "Not available on Android yet", no lock.
+        rule.onNodeWithTag("switchOrganisation.row.orgB.notOnAndroid", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("switchOrganisation.row.orgB.lock", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("switchOrganisation.row.orgC.lapsed", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Operative", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    @Test fun onlyACompanyAndroidCanOpenIsChosen() {
+    @Test fun everyCompanyTheRulebookLetsInIsChosen() {
         show(SwitchOrganisationUi(rows = listOf(home, other, lapsed, homeElsewhere, trial, locked), text = words))
         scrollTo("switchOrganisation.list")
         for (id in listOf("orgA", "orgB", "orgC", "orgD", "orgE", "orgF")) {
             scrollTo("switchOrganisation.row.$id")
             rule.onNodeWithTag("switchOrganisation.row.$id").performClick()
         }
-        // orgB: the rulebook lets them in, but it isn't the home company, so Android refuses (P46, #170). orgF: Locked.
-        assertEquals(listOf("orgD", "orgE"), chosen)
+        // orgA: already open. orgC: subscription not active. orgF: Locked. orgB, not the home company, opens (P46).
+        assertEquals(listOf("orgB", "orgD", "orgE"), chosen)
     }
 
     @Test fun offlineNothingIsChosenAndTheRulebookSaysWhy() {

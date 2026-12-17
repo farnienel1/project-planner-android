@@ -146,7 +146,6 @@ class SwitchOrganisationViewModel @Inject constructor(
             is SwitchCheck.Allowed -> null
             SwitchCheck.NotFound -> R.string.switch_org_not_found
             SwitchCheck.NotAMember -> R.string.switch_org_not_a_member
-            SwitchCheck.NotOnAndroid -> R.string.switch_org_not_on_android_message
             SwitchCheck.Unreadable -> R.string.account_unreadable
             SwitchCheck.RulesUnavailable -> R.string.engine_failed
         }
@@ -154,9 +153,7 @@ class SwitchOrganisationViewModel @Inject constructor(
 }
 
 /**
- * iOS `canEnter` and `!isCurrent`: not the open company, the rulebook's `canEnter` (`organizationSwitcherRows`: the
- * trial is not blocked and `hasAccess`), and Android can open it (`isHomeOrganization`; unknown is left to the switch
- * check). A company the rulebook lets in that is not the home one still can't be opened on Android (P46, known issues
- * #40 and #170).
+ * iOS `canEnter` and `!isCurrent`: not the open company, and the rulebook's `canEnter` (`organizationSwitcherRows`: the
+ * trial is not blocked and `hasAccess`). Another company opens with the rights `organizationSessionProfile` gives (P46).
  */
-fun MembershipRow.canBeChosen(): Boolean = !isOpen && canEnter && opensOnAndroid != false
+fun MembershipRow.canBeChosen(): Boolean = !isOpen && canEnter

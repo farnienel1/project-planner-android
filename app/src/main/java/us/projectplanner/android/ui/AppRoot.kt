@@ -43,7 +43,6 @@ import us.projectplanner.android.ui.gates.AccountDeactivatedGate
 import us.projectplanner.android.ui.gates.AccountUnreadableScreen
 import us.projectplanner.android.ui.gates.NoOrganisationGate
 import us.projectplanner.android.ui.gates.OrganizationDeletedGate
-import us.projectplanner.android.ui.gates.OrganizationNotOnAndroidGate
 import us.projectplanner.android.ui.gates.SubscriptionLapsedGate
 import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
@@ -186,10 +185,6 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
             SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
                 NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
             }
-            is SessionGate.OrganizationNotOnAndroid ->
-                GateWithSwitch(s.user, gate, gate.organizationId, activeName = gate.organizationName) { switch, delete ->
-                    OrganizationNotOnAndroidGate(gate.organizationName, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
-                }
             is SessionGate.LegalTerms -> GateWithDelete(s.user, gate) { delete ->
                 LegalTermsScreen(
                     session = gate.session,
@@ -213,7 +208,6 @@ private fun gateScopeKey(uid: String, gate: SessionGate): String? = when (gate) 
     is SessionGate.OrganizationDeleted -> "deleted/${gate.organizationId}"
     is SessionGate.SubscriptionLapsed -> "lapsed/${gate.organizationId}"
     SessionGate.NoOrganization -> "noOrganisation/"
-    is SessionGate.OrganizationNotOnAndroid -> "notOnAndroid/${gate.organizationId}"
     is SessionGate.LegalTerms -> "legalTerms/${gate.session.organizationId}"
     else -> null
 }?.let { "gate/$uid/$it" }
