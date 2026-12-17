@@ -3,7 +3,6 @@ package us.projectplanner.android.ui.gates
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.or
 
 /**
  * Waits until the sign-out question opened from [tag] is drawn. Its words are the rulebook's (`signOutConfirmationText`,
