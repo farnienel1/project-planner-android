@@ -1,0 +1,512 @@
+package us.projectplanner.android.ui.tasks
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import us.projectplanner.android.R
+import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.ui.components.LocalOnNavy
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.theme.PPColor
+
+// The task writes on screen (parity A42): iOS `AddProjectTaskView`, `EditProjectTaskView`, `TaskCompletionPopupView` and
+// the task page's actions. Every word is the rulebook's `TASK_COPY` where it has one, else the iPhone's.
+
+/** The form's word for [key] in `TASK_COPY.form`. */
+private fun TaskFormUi.word(key: String): String = copy[key].orEmpty()
+
+/**
+ * New task / Edit task as a page over the job's tasks (iOS sheet): Cancel and Create task / Save changes in the bar, then
+ * the fields in `TASK_FORM_ORDER` (title, details, the job, assignees, due date, priority, checklist, and Edit's status).
+ * Each `taskFormErrors` message shows in red under its field. Attachments are not offered (known issue #154).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TaskFormContent(
+    ui: TaskFormUi,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onChange: (TaskDraft) -> Unit,
+    onTogglePerson: (manager: Boolean, id: String) -> Unit,
+    onAddItem: () -> Unit,
+    onChangeItem: (id: String, title: String) -> Unit,
+    onRemoveItem: (String) -> Unit,
+    onPickDue: (String) -> Unit,
+    onDiscard: () -> Unit = {},
+    onKeepEditing: () -> Unit = {},
+) {
+    val draft = ui.draft
+    var picking by rememberSaveable { mutableStateOf(false) }
+    PPPage(
+        plainBar = true,
+        title = ui.word(if (ui.editingId == null) "titleNew" else "titleEdit"),
+        tag = "taskForm",
+        onBack = null,
+        inlineTitle = true,
+        actions = {
+            TextButton(onClick = onCancel, enabled = !ui.busy, modifier = Modifier.testTag("taskForm.cancel")) {
+                Text(ui.word("cancel"), color = Color.White)
+            }
+            TextButton(onClick = onSave, enabled = !ui.busy, modifier = Modifier.testTag("taskForm.save")) {
+                Text(
+                    if (ui.busy) stringResource(R.string.task_edit_saving) else ui.word(if (ui.editingId == null) "create" else "save"),
+                    color = if (!ui.busy) Color.White else PPColor.OnNavySecondary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+    ) {
+        item { SectionTitle(ui.word("titleLabel")) }
+        item { Column {
+            PPCard {
+                FormField(draft.title, ui.word("titlePlaceholder"), ui.limits["titleMax"], "taskForm.name", singleLine = true) { onChange(draft.copy(title = it)) }
+            }
+            ErrorText(ui.errors["title"], "taskForm.error.title")
+        } }
+        item { SectionTitle(ui.word("descriptionLabel")) }
+        item {
+            PPCard {
+                FormField(draft.details, ui.word("descriptionPlaceholder"), ui.limits["descriptionMax"], "taskForm.details", singleLine = false) { onChange(draft.copy(details = it)) }
+            }
+        }
+        item { SectionTitle(ui.word("locationLabel")) }
+        item { Column {
+            PPCard(tag = "taskForm.location") {
+                Text(ui.jobLine, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.padding(16.dp))
+            }
+            ErrorText(ui.errors["location"], "taskForm.error.location")
+        } }
+        item { SectionTitle(ui.word("assigneesLabel")) }
+        item { Column {
+            PPCard(tag = "taskForm.assignees") {
+                PeopleGroup(stringResource(R.string.task_edit_managers), ui.managers, draft.managerIds, "taskForm.manager") { onTogglePerson(true, it) }
+                RowDivider(start = 14.dp)
+                PeopleGroup(stringResource(R.string.task_edit_operatives), ui.operatives, draft.operativeIds, "taskForm.operative") { onTogglePerson(false, it) }
+            }
+            ErrorText(ui.errors["assignees"], "taskForm.error.assignees")
+        } }
+        item { SectionTitle(ui.word("dueDateLabel")) }
+        item { Column {
+            PPCard(tag = "taskForm.due", onClick = { picking = true }) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        ui.dueText ?: stringResource(R.string.task_edit_choose_day),
+                        color = if (ui.dueText != null) PPInk.Ink else PPInk.Ink2,
+                        modifier = Modifier.weight(1f).testTag("taskForm.due.value"),
+                    )
+                }
+            }
+            ErrorText(ui.errors["dueDate"], "taskForm.error.dueDate")
+        } }
+        item { SectionTitle(ui.word("priorityLabel")) }
+        item {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ui.priorities.forEach { (token, label) ->
+                    Choice(label, selected = draft.priority == token, tag = "taskForm.priority.$token") { onChange(draft.copy(priority = token)) }
+                }
+            }
+        }
+        item { SectionTitle(ui.word("checklistLabel")) }
+        item { Column {
+            PPCard(tag = "taskForm.checklist") {
+                draft.items.forEachIndexed { index, line ->
+                    if (index > 0) RowDivider(start = 14.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            FormField(line.title, stringResource(R.string.task_edit_item_placeholder), ui.limits["itemMax"], "taskForm.item.$index", singleLine = true) { onChangeItem(line.id, it) }
+                        }
+                        IconButton(onClick = { onRemoveItem(line.id) }, modifier = Modifier.testTag("taskForm.item.$index.remove")) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.task_edit_remove_item), tint = PPInk.Ink2)
+                        }
+                    }
+                }
+                if (draft.items.isNotEmpty()) RowDivider(start = 14.dp)
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAddItem).padding(16.dp).testTag("taskForm.addItem"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.task_edit_add_item), color = PPInk.BlueText, fontWeight = FontWeight.Medium)
+                }
+            }
+            HelperText(ui.word(if (ui.editingId == null) "checklistHelper" else "checklistEditHelper"))
+            ErrorText(ui.errors["checklist"], "taskForm.error.checklist")
+        } }
+        if (ui.statuses.isNotEmpty()) {
+            item { SectionTitle(ui.word("statusLabel")) }
+            item { Column {
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ui.statuses.forEach { status ->
+                        Choice(status, selected = draft.status == status, tag = "taskForm.status.$status") { onChange(draft.copy(status = status)) }
+                    }
+                }
+                HelperText(ui.word("statusCompletedHint"))
+            } }
+        }
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+    if (picking) {
+        OrganizationDayPickerDialog(
+            initialKey = draft.dueDayKey,
+            okText = stringResource(R.string.task_edit_ok),
+            cancelText = ui.word("cancel"),
+            onDismiss = { picking = false },
+            onPicked = { picking = false; onPickDue(it) },
+            okTag = "taskForm.due.ok",
+            cancelTag = "taskForm.due.cancel",
+            tag = "taskForm.due.picker",
+        )
+    }
+    if (ui.confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = onKeepEditing,
+            title = { Text(ui.word("unsavedTitle"), modifier = Modifier.testTag("taskForm.discard.title")) },
+            text = { Text(ui.word("unsavedBody")) },
+            confirmButton = {
+                TextButton(onClick = onDiscard, modifier = Modifier.testTag("taskForm.discard.discard")) { Text(ui.word("discard"), color = PPInk.RedText) }
+            },
+            dismissButton = {
+                TextButton(onClick = onKeepEditing, modifier = Modifier.testTag("taskForm.discard.keep")) { Text(ui.word("keepEditing")) }
+            },
+        )
+    }
+}
+
+/**
+ * The complete step as a page (iOS `TaskCompletionPopupView`): the checklist to tick, the hint while items are left,
+ * notes for the manager, then Save progress and Complete task (each greyed out as `taskCompleteStep` says). Proof of
+ * work photos are not offered (known issue #154).
+ */
+@Composable
+internal fun TaskCompleteContent(
+    ui: TaskCompleteUi,
+    onBack: () -> Unit,
+    onToggle: (String) -> Unit,
+    onNotes: (String) -> Unit,
+    onSaveProgress: () -> Unit,
+    onComplete: () -> Unit,
+) {
+    val word = { key: String -> ui.copy[key].orEmpty() }
+    PPPage(plainBar = true, title = word("title"), tag = "taskComplete", onBack = if (ui.busy) null else onBack, inlineTitle = true) {
+        if (ui.step.showChecklist) {
+            item { SectionTitle(stringResource(R.string.task_edit_checklist_done, ui.step.done, ui.step.total)) }
+            item {
+                PPCard(tag = "taskComplete.checklist") {
+                    ui.items.forEachIndexed { index, line ->
+                        if (index > 0) RowDivider(start = 44.dp)
+                        val ticked = ui.ticks.any { it.equals(line.id, ignoreCase = true) }
+                        Row(
+                            Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.Checkbox) { onToggle(line.id) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp).testTag("taskComplete.item.$index"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                if (ticked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (ticked) PPInk.Green else PPInk.Ink3,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(line.title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                        }
+                    }
+                }
+            }
+        }
+        ui.step.hint?.let { hint -> item { HelperText(hint, "taskComplete.hint") } }
+        item { SectionTitle(word("notesLabel")) }
+        item {
+            PPCard {
+                FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, onChange = onNotes)
+            }
+        }
+        item {
+            // One button per line, so neither label is squeezed at the largest text on a small phone.
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onSaveProgress,
+                    enabled = !ui.busy && ui.step.saveProgressEnabled,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().testTag("taskComplete.saveProgress"),
+                ) { Text(word("saveProgress")) }
+                Button(
+                    onClick = onComplete,
+                    enabled = !ui.busy && ui.step.completeEnabled,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.Green),
+                    modifier = Modifier.fillMaxWidth().testTag("taskComplete.confirm"),
+                ) { Text(word("confirm"), fontWeight = FontWeight.SemiBold) }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/**
+ * The task page's buttons: the rulebook's actions (Start, Complete, Reopen; the primary one filled), then Edit and
+ * Delete task where `taskAccess` allows. Offline every button is greyed out with the rulebook's online-only words.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TaskActionBar(
+    ui: TaskActionsUi,
+    busy: Boolean,
+    onAction: (String) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val enabled = ui.blocked == null && !busy
+    if (ui.actions.isEmpty() && !ui.canEdit && !ui.canDelete) return
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("task.actions")) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ui.actions.forEach { (action, label) ->
+                if (action == ui.primary) {
+                    Button(onClick = { onAction(action) }, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.action.$action")) {
+                        Text(label, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    OutlinedButton(onClick = { onAction(action) }, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.action.$action")) {
+                        Text(label)
+                    }
+                }
+            }
+            if (ui.canEdit) {
+                OutlinedButton(onClick = onEdit, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.edit")) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(ui.editLabel)
+                }
+            }
+            if (ui.canDelete) {
+                OutlinedButton(onClick = onDelete, enabled = enabled, shape = CircleShape, modifier = Modifier.testTag("task.delete")) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = if (enabled) PPInk.Red else PPInk.Ink3, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(ui.deleteLabel, color = if (enabled) PPInk.RedText else PPInk.Ink2)
+                }
+            }
+        }
+        ui.blocked?.let { Text(it, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.padding(top = 6.dp).testTag("task.actions.offline")) }
+    }
+}
+
+/** "New task" in a job's Tasks bar (iOS `ProjectDetailView` "+"), shown only where `taskAccess.canCreate`. */
+@Composable
+internal fun NewTaskButton(label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag("jobTasks.newTask")) {
+        // On the navy, white; under the system bar (the job's Tasks page, as iOS), the app's tint like the back chevron.
+        Icon(Icons.Rounded.Add, contentDescription = label, tint = if (LocalOnNavy.current) Color.White else PPColor.Tint)
+    }
+}
+
+/** A task write that did not go through: its words with OK, or "Couldn't load the rules — try again". */
+@Composable
+internal fun TaskAlertDialog(alert: TaskAlert, onDismiss: () -> Unit, onRetry: () -> Unit) {
+    when (alert) {
+        is TaskAlert.RulesUnavailable -> AlertDialog(
+            onDismissRequest = onDismiss,
+            text = { Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("task.alert.rulesUnavailable")) },
+            confirmButton = { TextButton(onClick = onRetry, modifier = Modifier.testTag("task.alert.retry")) { Text(stringResource(R.string.try_again)) } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.task_edit_ok)) } },
+        )
+        is TaskAlert.Failed -> AlertDialog(
+            onDismissRequest = onDismiss,
+            text = { Text(alert.message, modifier = Modifier.testTag("task.alert.message")) },
+            confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("task.alert.ok")) { Text(stringResource(R.string.task_edit_ok)) } },
+        )
+    }
+}
+
+/** iOS delete confirmation in `TASK_COPY.delete` words. */
+@Composable
+internal fun TaskDeleteDialog(confirm: TaskDeleteConfirm, onDelete: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(confirm.title, modifier = Modifier.testTag("task.deleteConfirm.title")) },
+        text = { Text(confirm.body) },
+        confirmButton = {
+            TextButton(onClick = onDelete, modifier = Modifier.testTag("task.deleteConfirm.delete")) { Text(confirm.confirm, color = PPInk.RedText) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("task.deleteConfirm.cancel")) { Text(confirm.cancel) }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeopleGroup(title: String, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+        val count = people.count { p -> picked.any { it.equals(p.id, ignoreCase = true) } }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            Text(
+                if (count == 0) stringResource(R.string.task_edit_tap_to_select) else stringResource(R.string.task_edit_selected, count),
+                fontSize = 12.sp, color = PPInk.Ink2,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            people.forEachIndexed { index, person ->
+                val on = picked.any { it.equals(person.id, ignoreCase = true) }
+                Choice(person.name, selected = on, tag = "$tag.$index", role = Role.Checkbox) { onToggle(person.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Choice(text: String, selected: Boolean, tag: String, role: Role = Role.RadioButton, onClick: () -> Unit) {
+    // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
+    // down until it fits whole (`WholeWordsAutoSize`), never split mid-word.
+    Text(
+        text,
+        fontSize = 13.sp,
+        autoSize = WholeWordsAutoSize(13.sp, minScale = 0.8f, lines = 2),
+        fontWeight = FontWeight.Medium,
+        color = if (selected) PPInk.BlueText else PPInk.Ink,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            .background(if (selected) PPInk.BlueTint else PPInk.Card)
+            .border(if (selected) 1.5.dp else 0.5.dp, if (selected) PPInk.Blue else PPInk.Line, RoundedCornerShape(12.dp))
+            .clickable(role = role, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(tag),
+    )
+}
+
+@Composable
+private fun FormField(value: String, placeholder: String, max: Int?, tag: String, singleLine: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(if (max != null) it.take(max) else it) },
+        placeholder = { Text(placeholder) },
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else 3,
+        shape = RoundedCornerShape(10.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+    )
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun HelperText(text: String, tag: String? = null) {
+    if (text.isBlank()) return
+    Text(text, fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).let { if (tag != null) it.testTag(tag) else it })
+}
+
+@Composable
+private fun ErrorText(text: String?, tag: String) {
+    if (text == null) return
+    Text(text, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag(tag))
+}
+
+/** The New / Edit task page for [ui], wired to [c]. */
+@Composable
+internal fun TaskFormHost(c: TaskEditController, ui: TaskFormUi) {
+    TaskFormContent(
+        ui,
+        onCancel = c::cancelForm,
+        onSave = c::saveForm,
+        onChange = c::change,
+        onTogglePerson = c::togglePerson,
+        onAddItem = c::addItem,
+        onChangeItem = c::changeItem,
+        onRemoveItem = c::removeItem,
+        onPickDue = c::pickDue,
+        onDiscard = c::discard,
+        onKeepEditing = c::keepEditing,
+    )
+}
+
+/** [c]'s alert, when one is showing. */
+@Composable
+internal fun TaskAlertHost(c: TaskEditController) {
+    val alert by c.alert.collectAsStateWithLifecycle()
+    alert?.let { TaskAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
+}
+
+/** [content] with [c]'s `TASK_COPY.toasts` word shown at the bottom once a write went through (iOS toast). */
+@Composable
+internal fun TaskToastHost(c: TaskEditController?, content: @Composable () -> Unit) {
+    val snackbar = remember { SnackbarHostState() }
+    val toast = c?.toast?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            c?.consumeToast()
+            snackbar.showSnackbar(toast)
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        content()
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp).testTag("task.toast"))
+    }
+}

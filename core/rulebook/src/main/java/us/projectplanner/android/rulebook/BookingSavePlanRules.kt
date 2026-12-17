@@ -88,6 +88,8 @@ data class PlannedBookingReplace(val requestId: String, val replacedIds: List<St
  * @property skipSame the request ids that repeat an existing booking exactly (`isSameBookingRequest`): not booked again.
  * @property bookedBy what every new booking stores as `bookedBy` (`bookingBookedByText`).
  * @property bookingGroupId the `bookingGroupId` every booking of the save carries, or null.
+ * @property everyClashingDayDropped nothing is sent because every clashing day was dropped (1.125.0, P187): passed to
+ *   `bookingSaveOutcome`.
  */
 data class BookingSavePlan(
     val canBook: Boolean,
@@ -100,6 +102,7 @@ data class BookingSavePlan(
     val replace: List<PlannedBookingReplace>,
     val bookedBy: String,
     val bookingGroupId: String?,
+    val everyClashingDayDropped: Boolean,
 ) {
     /** The `requestId` of each [create] request, in order. */
     val createRequestIds: List<String> get() = create.mapNotNull { it["requestId"].asText() }
@@ -169,12 +172,15 @@ internal fun readBookingSavePlan(answer: JsonElement?): BookingSavePlan? {
         },
         bookedBy = o["bookedBy"].asText() ?: return null,
         bookingGroupId = groupId,
+        everyClashingDayDropped = o["everyClashingDayDropped"].asBool() ?: return null,
     )
 }
 
 /**
  * `bookingSavePlan({ requests, existing, decisions, booker, holidays, roster, timeZone, day, editingGroupId,
- * keptGroupCount, newGroupId })` (RULEBOOK §5, 1.123.0): what one booking save writes. [input] is built by the caller
+ * keptGroupCount, newGroupId })` (RULEBOOK §5, 1.123.0; 1.125.0 P185 adds `otMultiplierOverride` and `notes` to each
+ * request and `otMultiplierOverride` to each existing booking, and the answer's `everyClashingDayDropped`): what one
+ * booking save writes. [input] is built by the caller
  * (core/data `BookingSaver`): each request one person on one organisation day, the people's existing bookings around
  * those days, the decision per row, the booker, the leave and roster, the organisation's IANA zone and working hours,
  * and a new upper-case group id. Null when the engine had no answer. iOS twin: not yet (iOS hand-off v1.123.0).

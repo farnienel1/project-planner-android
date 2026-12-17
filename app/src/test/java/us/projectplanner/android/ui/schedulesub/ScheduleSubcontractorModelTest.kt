@@ -21,6 +21,7 @@ import org.junit.Test
 import us.projectplanner.android.data.BankHoliday
 import us.projectplanner.android.data.BankHolidayYears
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.ScheduleSubcontractorSnapshot
 import us.projectplanner.android.data.ScheduleSubcontractorSource
@@ -90,11 +91,11 @@ class ScheduleSubcontractorModelTest {
         override fun state(): Flow<ScheduleSubcontractorState> = state
     }
 
-    private class Saver(var outcome: BookingSaveOutcome = BookingSaveOutcome.Confirmed) : SubcontractorBookingSaving {
+    private class Saver(var outcome: BookingSaveOutcome = CONFIRMED) : SubcontractorBookingSaving {
         val requests = mutableListOf<SubcontractorBookingRequest>()
         override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
             requests += request
-            val kept = if (outcome is BookingSaveOutcome.NotSaved) emptyList() else request.days.map { it.dayKey }
+            val kept = if (outcome.kind == BookingSaveOutcomeText.NOT_SAVED) emptyList() else request.days.map { it.dayKey }
             return SubcontractorSaveReport(outcome, kept)
         }
     }
@@ -271,7 +272,7 @@ class ScheduleSubcontractorModelTest {
     @Test
     fun aRefusedSaveKeepsTheScreenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
         // RULEBOOK §37 P187: a save that kept nothing neither closes the screen nor clears the picks (iOS closes).
-        val refused = BookingSaveOutcome.NotSaved("Missing or insufficient permissions.")
+        val refused = finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Missing or insufficient permissions.", clears = false)
         val h = backgroundScope.harness(saver = Saver(refused))
         h.model.ready()
         h.model.selectFirm("F1")
@@ -305,7 +306,7 @@ class ScheduleSubcontractorModelTest {
 
     @Test
     fun aPendingSaveSaysSoThenCloses() = runTest(UnconfinedTestDispatcher()) {
-        val pending = BookingSaveOutcome.PendingSync("Saved on this phone. Pending sync — the server has not confirmed it yet.")
+        val pending = finished(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone. Pending sync — the server has not confirmed it yet.", clears = true)
         val h = backgroundScope.harness(saver = Saver(pending))
         h.model.ready()
         h.model.selectFirm("F1")
@@ -369,5 +370,11 @@ class ScheduleSubcontractorModelTest {
             """offlineAvailability ["booking.create_subcontractor"]""" to """"onlineOnly"""",
             """#OFFLINE_ONLINE_ONLY_MESSAGE []""" to """"Connect to the internet to change this"""",
         )
+
+        /** `bookingSaveOutcome`'s answer (1.125.0 pack) as the saver hands it on. */
+        fun finished(kind: String, title: String, message: String, clears: Boolean) =
+            BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, title, message, clearsSelection = clears, closesScreen = clears))
+
+        val CONFIRMED = finished(BookingSaveOutcomeText.CONFIRMED, "Booking Confirmed", "Operatives have been successfully booked.", clears = true)
     }
 }

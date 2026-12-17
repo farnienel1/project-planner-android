@@ -77,7 +77,7 @@ class ScheduleBookingContentTest {
         personKey = "ann@x.test",
         personName = "Ann Ay",
         dayLabel = "Mon 14 Dec",
-        clashLines = listOf("08:00–12:00" to "C2 Two"),
+        clashDetail = "Already booked · 08:00–12:00 · C2 Two",
         leave = null,
         replaceOffered = true,
         resolved = false,
@@ -126,6 +126,12 @@ class ScheduleBookingContentTest {
                 ?: ScheduleDayHours(it, 8.0, "8 hours", "07:30", "16:30", "30m unpaid break")
         },
         perDay = if (days.isEmpty() || mixed) null else "8",
+        perDayText = when {
+            days.isEmpty() -> "–"
+            mixed -> "Mixed / custom"
+            else -> "8"
+        },
+        bookedLegend = "Already booked",
         people = people,
         blocks = emptyList(),
         removeLabel = "Remove",
@@ -342,6 +348,7 @@ class ScheduleBookingContentTest {
         replaceLabel = "Replace",
         replaceHelp = "Replace the existing booking with this one",
         replaceChosenText = "replaces the existing booking",
+        bookedLegend = "Already booked",
     )
 
     @Test fun selectPeopleTicksAndShowsTheClash() {
