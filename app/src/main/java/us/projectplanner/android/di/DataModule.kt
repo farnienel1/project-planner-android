@@ -74,6 +74,7 @@ import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
@@ -393,6 +394,18 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through the rulebook's reader,
+     * `mergeStoredRows`, `wholesalerWriteFields` and the writer.
+     */
+    @Provides @Singleton
+    fun provideWholesalerEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,

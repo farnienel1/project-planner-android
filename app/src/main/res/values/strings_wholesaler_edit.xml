@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The wholesaler editor (parity A51; iOS WholesalerEditorSheet, words as iOS). Cancel, Save, OK and Optional are the catalogue editor's. -->
+    <string name="wholesaler_add">Add wholesaler</string>
+    <string name="wholesaler_add_title">Add Wholesaler</string>
+    <string name="wholesaler_edit_title">Edit Wholesaler</string>
+    <string name="wholesaler_editor_details">WHOLESALER DETAILS</string>
+    <string name="wholesaler_field_name">Name</string>
+    <string name="wholesaler_field_trade">Trade / category</string>
+    <string name="wholesaler_field_address">Address · optional</string>
+    <string name="wholesaler_field_account">Account number · optional</string>
+    <string name="wholesaler_required">Required</string>
+    <string name="wholesaler_editor_contacts">STAFF / CONTACTS · %1$d</string>
+    <string name="wholesaler_editor_need_contact">Add at least one contact with name and email.</string>
+    <string name="wholesaler_contact_name">Name</string>
+    <string name="wholesaler_contact_email">Email</string>
+    <string name="wholesaler_contact_mobile">Mobile · WhatsApp (optional)</string>
+    <string name="wholesaler_primary_note">PRIMARY · order &amp; quote emails go here</string>
+    <string name="wholesaler_make_primary">Make primary</string>
+    <string name="wholesaler_contact_more">Contact options</string>
+    <string name="wholesaler_contact_remove">Remove</string>
+    <string name="wholesaler_add_contact">Add contact</string>
+    <string name="wholesaler_delete">Delete Wholesaler</string>
+    <string name="wholesaler_delete_button">Delete</string>
+    <string name="wholesaler_delete_message">Are you sure you want to delete %1$s? This cannot be undone.</string>
+    <!-- Android's alert words (iOS only plays the refusal sound), as the catalogue editor's. -->
+    <string name="wholesaler_could_not_save">Could not save wholesaler</string>
+    <string name="wholesaler_could_not_delete">Could not delete wholesaler</string>
+</resources>
