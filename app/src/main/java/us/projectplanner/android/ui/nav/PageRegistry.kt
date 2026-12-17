@@ -55,6 +55,8 @@ import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.people.AddUserScreen
+import us.projectplanner.android.ui.people.AddUserViewModel
 import us.projectplanner.android.ui.people.EditUserScreen
 import us.projectplanner.android.ui.people.EditUserViewModel
 import us.projectplanner.android.ui.people.ManageUsersScreen
@@ -130,16 +132,30 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.MANAGERS, Routes.OPERATIVES -> {
             val vm: RosterViewModel = hiltViewModel(key = page.encode())
             val kind = if (page.route == Routes.MANAGERS) "managers" else "operatives"
-            RosterScreen(session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+            RosterScreen(
+                session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                onAdd = { nav.open(Routes.ADD_USER, "mode" to "operative") },
+            )
         }
         Routes.MANAGE_USERS -> {
             val vm: ManageUsersViewModel = hiltViewModel(key = page.encode())
-            ManageUsersScreen(session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+            ManageUsersScreen(
+                session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                onAdd = { nav.open(Routes.ADD_USER) },
+            )
         }
         Routes.PERSON -> {
             val vm: PersonViewModel = hiltViewModel(key = page.encode())
             val id = page.arg("id").orEmpty()
             PersonScreen(session, shared, vm, id, onBack = nav::back, onEdit = { nav.open(Routes.EDIT_USER, "id" to id) })
+        }
+        // Add user (A57): the menu and Manage Users open it as the admin wizard; Operatives' "+" opens it for an
+        // operative only ("mode" = "operative", iOS `managerAddingOperative`). AddUserController also keeps a non-admin to
+        // operatives (the session's level as the rulebook reads it). While invites are off (`UserAdder.INVITES_ON`, web
+        // P229) it is the ghost form, and the "Add" and "+" entries show only when `ghostToggleVisible` (`addEntryAvailable`).
+        Routes.ADD_USER -> {
+            val vm: AddUserViewModel = hiltViewModel(key = page.encode())
+            AddUserScreen(session, shared, vm, operativeOnly = page.arg("mode") == "operative", startAsGhost = page.arg("ghost") == "true", onClose = nav::back)
         }
         // Off until web P226 (`PeopleFeatures.editUser`, known issue #150): the page is built but not opened.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {

@@ -1,0 +1,298 @@
+package us.projectplanner.android.ui.people
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.AddUserContext
+import us.projectplanner.android.data.AddUserContextState
+import us.projectplanner.android.data.AddUserResult
+import us.projectplanner.android.data.LeaveDefaults
+import us.projectplanner.android.data.NewGhost
+import us.projectplanner.android.data.NewInvite
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserAdder
+import us.projectplanner.android.data.UserAdding
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SameNamePerson
+import us.projectplanner.android.ui.components.PageState
+
+/**
+ * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
+ * running the packed `canonical-business.js` 1.124.0 with node for exactly the calls these tests make (the fake engine
+ * answers only a call whose arguments match). The tests check that the page shows what the rulebook answers and hands
+ * the adder what was typed; the writes themselves are `UserAdderTest`'s.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AddUserControllerTest {
+    private val canned: JsonArray = Json.parseToJsonElement(javaClass.getResource("/add-user-ui-canned.json")!!.readText()).jsonArray
+
+    private class Canned(private val calls: List<JsonObject>) : RulebookEngine {
+        val missed = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args, false)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args, it.constant) }
+        private fun answer(function: String, args: JsonArray, constant: Boolean): RuleAnswer {
+            val hit = calls.firstOrNull {
+                it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
+            }
+            if (hit == null) {
+                missed += "$function $args"
+                return RuleAnswer.NoAnswer("not canned: $function")
+            }
+            return hit["answer"]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no answer")
+        }
+    }
+
+    private class Adding(var result: AddUserResult = AddUserResult.Created(null)) : UserAdding {
+        override val connection = MutableStateFlow(true)
+        val invites = mutableListOf<Pair<NewInvite, Boolean>>()
+        val ghosts = mutableListOf<NewGhost>()
+        override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
+            invites += invite to nameConfirmed
+            return result
+        }
+        override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
+            ghosts += ghost
+            return result
+        }
+    }
+
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val admin = json("""{"id":"a1","email":"a@x.test","firstName":"Ada","surname":"Admin","organizationId":"org1","role":"admin","adminAccess":true,"isActive":true,"passwordSet":true}""")
+    private val manager = json("""{"id":"m1","email":"m1@x.test","firstName":"Mia","surname":"Manager","organizationId":"org1","role":"manager","manager":true,"isActive":true,"passwordSet":true}""")
+    private val roster = listOf(admin, manager)
+
+    private fun session(user: JsonObject = admin, level: String = "admin") = Session(
+        uid = user["id"]!!.jsonPrimitive.content, email = "a@x.test", organizationId = "org1", organizationName = "Org",
+        timeZone = "Europe/London", permissionLevel = level, user = user, userDocument = user,
+    )
+
+    private fun context(ghosts: Boolean = false, admin: Boolean = true, people: List<JsonObject> = roster) = AddUserContext(
+        roster = people, claimedEmails = emptyList(), viewerIsAdmin = admin, canManageOperatives = true, canCreateGhost = true,
+        ghostAccountsEnabled = ghosts,
+        privatePay = false, canEnterTaxIds = admin, canSetOperativePay = true, canSetOtherPay = admin,
+        leaveDefaults = LeaveDefaults(25.0, 4, 3, false), sensitiveMax = 20,
+    )
+
+    private class Setup(val engine: Canned, val adding: Adding, val controller: AddUserController)
+
+    private fun TestScope.setup(
+        context: AddUserContext = context(),
+        operativeOnly: Boolean = false,
+        startAsGhost: Boolean = false,
+        session: Session = session(),
+        invitesOn: Boolean = true,
+    ): Setup {
+        val engine = Canned(canned.map { it.jsonObject })
+        val adding = Adding()
+        val controller = AddUserController(
+            backgroundScope, session, engine, adding, MutableStateFlow(AddUserContextState.Ready(context)), operativeOnly, startAsGhost,
+            invitesOn = invitesOn,
+        )
+        runCurrent()
+        return Setup(engine, adding, controller)
+    }
+
+    private fun Setup.ui(): AddUserUi {
+        val page = controller.ui.value
+        return (page as? PageState.Ready)?.value ?: throw AssertionError("not ready: $page; missed ${engine.missed}")
+    }
+
+    @Test
+    fun itOpensOnTheTypeStepWithTheLevelsDefaultsAndTheLeaveYear() = runTest {
+        val s = setup()
+        val ui = s.ui()
+        assertEquals(1, ui.step)
+        assertEquals("manager", ui.form.level)
+        assertEquals(true, ui.form.toggles["manager"])
+        assertEquals("25", ui.form.leaveDays)
+        assertEquals(4, ui.form.leaveStart)
+        assertEquals(3, ui.form.leaveEnd)
+        assertFalse("the switch is off", ui.ghostToggleShown)
+        assertTrue(ui.permissionRows.isNotEmpty())
+    }
+
+    @Test
+    fun fromOperativesItAddsAnOperativeWithTheAdderAsLineManager() = runTest {
+        val s = setup(operativeOnly = true)
+        val ui = s.ui()
+        assertTrue(ui.operativeOnly)
+        assertEquals("operative", ui.form.level)
+        assertEquals(listOf("a1"), ui.form.lineManagerIds)
+        s.controller.selectLevel("admin")
+        runCurrent()
+        assertEquals("operative", s.ui().form.level)
+    }
+
+    @Test
+    fun theDetailsStepNeedsNamesAValidEmailAndALineManager() = runTest {
+        val s = setup()
+        s.controller.selectLevel("operative")
+        runCurrent()
+        s.controller.next()
+        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test") }
+        runCurrent()
+        val blocked = s.ui()
+        assertEquals(2, blocked.step)
+        assertFalse(blocked.canProceed)
+        assertNotNull(blocked.lineManagerMessage)
+        assertEquals(blocked.lineManagerMessage, blocked.disabledTitle)
+        assertTrue(blocked.lineManagerRequired)
+        assertEquals(listOf("a1", "m1"), blocked.candidates.map { it.id })
+        s.controller.setLineManagers(listOf("m1"), none = false)
+        runCurrent()
+        assertTrue(s.ui().canProceed)
+        s.controller.update { it.copy(email = "not an email") }
+        runCurrent()
+        assertFalse(s.ui().canProceed)
+        assertEquals(AddUserController.FILL_IN, s.ui().disabledTitle)
+    }
+
+    @Test
+    fun theGhostFormHidesTheEmailAndNeedsARateAndALineManager() = runTest {
+        val s = setup(context = context(ghosts = true))
+        assertTrue(s.ui().ghostToggleShown)
+        s.controller.setGhost(true)
+        runCurrent()
+        val ui = s.ui()
+        assertTrue(ui.ghostMode)
+        assertEquals("operative", ui.form.level)
+        assertFalse("email" in ui.visible)
+        assertFalse("accountType" in ui.visible)
+        s.controller.next()
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost") }
+        runCurrent()
+        assertFalse(s.ui().canProceed)
+        assertEquals(s.ui().ghostWords.rateRequired, s.ui().disabledTitle)
+        s.controller.update { it.copy(operativeRate = "180") }
+        s.controller.setLineManagers(listOf("m1"), none = false)
+        runCurrent()
+        assertTrue(s.ui().canProceed)
+        s.controller.next()
+        s.controller.next()
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertEquals(listOf(NewGhost("Gus", "Ghost", "day", 180.0, listOf("m1"), s.adding.ghosts.single().leave)), s.adding.ghosts)
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+    }
+
+    @Test
+    fun theSameNameWarnsAndAddAnywaySendsTheConfirmation() = runTest {
+        val s = setup()
+        s.controller.selectLevel("operative")
+        runCurrent()
+        s.controller.update { it.copy(firstName = "Mia", surname = "Manager", email = "mia2@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.adding.result = AddUserResult.SameName(listOf(SameNamePerson("m1", "Mia Manager", "m1@x.test", ghost = false, segment = "active")))
+        s.controller.create()
+        runCurrent()
+        assertEquals(listOf("Mia Manager · m1@x.test"), s.ui().sameNameLines)
+        s.adding.result = AddUserResult.Created("the email service answered 500")
+        s.controller.create(nameConfirmed = true)
+        runCurrent()
+        assertEquals(listOf(false, true), s.adding.invites.map { it.second })
+        val invite = s.adding.invites.last().first
+        assertEquals("operative", invite.level)
+        assertEquals(150.0, invite.dayRate!!, 0.0)
+        assertEquals(listOf("m1"), invite.lineManagerIds)
+        assertEquals(25.0, invite.leave.daysPerYear!!, 0.0)
+        assertEquals(AddUserResult.Created("the email service answered 500"), s.ui().form.created)
+    }
+
+    @Test
+    fun aSameNamePersonWhoIsNotActiveShowsTheRulebooksStatusWord() = runTest {
+        val gone = json("""{"id":"m2","email":"m2@x.test","firstName":"Mia","surname":"Manager","organizationId":"org1","role":"manager","manager":true,"isActive":false,"passwordSet":true}""")
+        val s = setup(context = context(people = roster + gone))
+        s.controller.update { it.copy(firstName = "Mia", surname = "Manager", email = "mia2@x.test", managerRate = "150") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.adding.result = AddUserResult.SameName(listOf(SameNamePerson("m2", "Mia Manager", "m2@x.test", ghost = false, segment = "inactive")))
+        s.controller.create()
+        runCurrent()
+        assertEquals(listOf("Mia Manager · m2@x.test · Inactive"), s.ui().sameNameLines)
+    }
+
+    @Test
+    fun withInvitesOffItIsTheGhostFormAndStaysSo() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        val ui = s.ui()
+        assertTrue(ui.ghostMode)
+        assertFalse(ui.invitesOn)
+        assertEquals("operative", ui.form.level)
+        s.controller.setGhost(false)
+        runCurrent()
+        assertTrue(s.ui().ghostMode)
+    }
+
+    @Test
+    fun withInvitesOffAndNoGhostsNothingCanBeAdded() = runTest {
+        val s = setup(context = context(ghosts = false), invitesOn = false)
+        val ui = s.ui()
+        assertFalse(ui.ghostMode)
+        assertFalse(ui.canProceed)
+        assertEquals(UserAdder.INVITES_OFF_MESSAGE, ui.disabledTitle)
+    }
+
+    @Test
+    fun aGhostSendsOnlyTheTypedLeaveFigure() = runTest {
+        val s = setup(context = context(ghosts = true), invitesOn = false)
+        s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertNull(s.adding.ghosts.single().leave.daysPerYear)
+    }
+
+    @Test
+    fun aRefusedRateShowsUnderTheRateField() = runTest {
+        val s = setup()
+        s.adding.result = AddUserResult.Refused("Set a day rate", rateField = true)
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertEquals("Set a day rate", s.ui().form.rateFieldError)
+        assertEquals("Set a day rate", s.ui().form.errorMessage)
+        s.controller.update { it.copy(managerRate = "200") }
+        runCurrent()
+        assertNull(s.ui().form.rateFieldError)
+    }
+
+    @Test
+    fun aNewLevelGetsItsOwnDefaultsAndLeaveYear() = runTest {
+        val s = setup()
+        s.controller.setToggle("weeklyReports", true)
+        s.controller.update { it.copy(leaveDays = "30") }
+        runCurrent()
+        s.controller.selectLevel("admin")
+        runCurrent()
+        val ui = s.ui()
+        assertEquals("admin", ui.form.level)
+        assertEquals(true, ui.form.toggles["adminAccess"])
+        assertEquals("25", ui.form.leaveDays)
+        assertTrue(ui.summary.isNotEmpty())
+    }
+}
