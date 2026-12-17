@@ -23,6 +23,8 @@ data class LeaveGateUi(
     /** `BOOKING_CONFLICTS_HEADING`. */
     val heading: String,
     val rows: List<LeaveClashRow>,
+    /** The legend's `BOOKING_ALREADY_BOOKED_LABEL` ("Already booked"). */
+    val bookedLabel: String,
     val decisions: Map<String, LeaveDecision> = emptyMap(),
 ) {
     /** "Book" is enabled once every row is ticked or dropped (iOS / web `conflictsResolved`). */
@@ -78,8 +80,8 @@ class BookingLeaveGate {
      * Asks [rows] under [heading]; [book] runs once if the person presses "Book" with every row ticked. False (nothing
      * asked, [book] never runs) when a question is already up.
      */
-    fun ask(heading: String, rows: List<LeaveClashRow>, book: () -> Unit): Boolean {
-        val next = LeaveGateUi(ids.incrementAndGet(), heading, rows)
+    fun ask(heading: String, rows: List<LeaveClashRow>, bookedLabel: String, book: () -> Unit): Boolean {
+        val next = LeaveGateUi(ids.incrementAndGet(), heading, rows, bookedLabel)
         onBook[next.id] = book
         if (!_ui.compareAndSet(null, next)) {
             onBook.remove(next.id)
@@ -167,7 +169,7 @@ class BookingLeaveGate {
             LeaveCheck.RulesUnavailable -> rulesUnavailable()
             // Defensive: a question already up would mean a second save got past the hosts' open guards ([isOpen]).
             // Nothing is saved unasked.
-            is LeaveCheck.Ask -> if (!ask(answer.heading, answer.rows, save)) rulesUnavailable()
+            is LeaveCheck.Ask -> if (!ask(answer.heading, answer.rows, answer.bookedLabel, save)) rulesUnavailable()
         }
     }
 

@@ -25,6 +25,8 @@ import us.projectplanner.android.rulebook.bookingBreakText
 import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
 import us.projectplanner.android.rulebook.bookingHoursCountText
 import us.projectplanner.android.rulebook.bookingHoursTiles
+import us.projectplanner.android.rulebook.CustomHoursFields
+import us.projectplanner.android.rulebook.customHoursBookingFields
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.isWeekendDayKey
@@ -480,7 +482,7 @@ class WizardHoursSheet(
     /** "Go back and change the hours". */
     fun goBack() = inputs.update { it.copy(warning = null) }
 
-    /** Save (iOS `validateAndSave` without its Swift end-after-start check, P206). */
+    /** Save (iOS `validateAndSave`; its end-after-start check is the rulebook's `customHoursBookingFields`, P196). */
     fun save(breakWarningConfirmed: Boolean = false) {
         if (inputs.value.busy || done) return
         inputs.update { it.copy(busy = true, error = null) }
@@ -502,8 +504,15 @@ class WizardHoursSheet(
     private suspend fun saved(breakWarningConfirmed: Boolean): ScheduleHoursChoice? {
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
-        val start = clock(i.start)
-        val end = clock(i.end)
+        // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): the booking's fields, or the rulebook's refusal (a time
+        // missing, a finish not after the start, a rate of its own that cannot be booked), before anything else is asked.
+        val fields = when (val answer = engine.customHoursBookingFields(clock(i.start), clock(i.end), !i.breakOn, i.rate, f.organizationRate)) {
+            null -> return fail(EditorMessage.RulesUnavailable)
+            is CustomHoursFields.Refused -> return fail(EditorMessage.Text(answer.message))
+            is CustomHoursFields.Ok -> answer
+        }
+        val start = fields.workStartTime ?: return fail(EditorMessage.RulesUnavailable)
+        val end = fields.workEndTime ?: return fail(EditorMessage.RulesUnavailable)
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed) {
             val custom = JsonObject(mapOf(
@@ -527,7 +536,7 @@ class WizardHoursSheet(
             val invalid = engine.overtimeMultiplierValidationError(i.rate) ?: return fail(EditorMessage.RulesUnavailable)
             invalid.value?.let { return fail(EditorMessage.Text(it)) }
         }
-        return ScheduleHoursChoice(input.customWord, start, end, breakRemoved = !i.breakOn, rate = i.rate)
+        return ScheduleHoursChoice(input.customWord, start, end, breakRemoved = fields.isBreakRemoved, rate = fields.otMultiplierOverride)
     }
 
     private suspend fun breakWarning(f: Fixed, i: Inputs, message: String): BreakWarning? {

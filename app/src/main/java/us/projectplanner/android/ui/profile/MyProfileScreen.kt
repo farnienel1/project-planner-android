@@ -513,7 +513,7 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
  * removed" with Undo, and a field that replaces it ("Saved: •••• 1234 — type to replace").
  */
 @Composable
-private fun SensitiveEditor(
+internal fun SensitiveEditor(
     label: String,
     placeholder: String,
     saved: String,
