@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.feedback
 
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.write.WriteResult
@@ -104,16 +105,20 @@ object FeedbackDecision {
     }
 
     /**
-     * A booking save ([BookingSaveOutcome], iOS `Feedback.play(outcome, success: .bookingSaved)`): confirmed →
-     * [success]; Pending sync → `SAVED_OFFLINE`; some or all not saved, online only or no rules → `ACTION_REFUSED`;
-     * nothing to save, or not ready (the sheet is still asking) → nothing.
+     * A booking save ([BookingSaveOutcome], iOS `Feedback.play(outcome, success: .bookingSaved)`), by the kind the
+     * rulebook's `bookingSaveOutcome` gave: confirmed → [success]; Pending sync → `SAVED_OFFLINE`; some or all not
+     * saved (online only included) or no rules → `ACTION_REFUSED`; nothing to save, not ready (the sheet is still asking) or no
+     * words for the outcome → nothing.
      */
     fun bookingSave(outcome: BookingSaveOutcome, success: FeedbackEvent = FeedbackEvent.BOOKING_SAVED): FeedbackEvent? = when (outcome) {
-        BookingSaveOutcome.Confirmed -> success
-        is BookingSaveOutcome.PendingSync -> FeedbackEvent.SAVED_OFFLINE
-        is BookingSaveOutcome.SavedWithProblem, is BookingSaveOutcome.NotSaved, is BookingSaveOutcome.OnlineOnly,
+        is BookingSaveOutcome.Finished -> when (outcome.text.kind) {
+            BookingSaveOutcomeText.CONFIRMED -> success
+            BookingSaveOutcomeText.PENDING_SYNC -> FeedbackEvent.SAVED_OFFLINE
+            BookingSaveOutcomeText.SAVED_WITH_PROBLEM, BookingSaveOutcomeText.NOT_SAVED -> FeedbackEvent.ACTION_REFUSED
+            else -> null
+        }
         BookingSaveOutcome.RulesUnavailable -> FeedbackEvent.ACTION_REFUSED
-        is BookingSaveOutcome.NothingToSave, is BookingSaveOutcome.NotReady -> null
+        is BookingSaveOutcome.NotReady, BookingSaveOutcome.Unworded -> null
     }
 
     /** iOS `warningResolved(remainingActiveCount:)`: the person's own list now empty → `ALL_WARNINGS_CLEAR`. */

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The task writes (parity A42). The form, complete step and delete words are the rulebook's TASK_COPY; these are the
+     iPhone's own words where TASK_COPY has none (iOS AddProjectTaskView / EditProjectTaskView / TaskCompletionPopupView). -->
+<resources>
+    <string name="task_edit_new_task">New task</string>
+    <string name="task_edit_saving">Saving…</string>
+    <string name="task_edit_managers">Managers</string>
+    <string name="task_edit_operatives">Operatives</string>
+    <string name="task_edit_tap_to_select">Tap to select</string>
+    <string name="task_edit_selected">%1$d selected</string>
+    <string name="task_edit_choose_day">Choose a day</string>
+    <string name="task_edit_ok">OK</string>
+    <string name="task_edit_add_item">Add checklist item</string>
+    <string name="task_edit_item_placeholder">Checklist item</string>
+    <string name="task_edit_remove_item">Remove</string>
+    <string name="task_edit_checklist_done">Checklist · %1$d of %2$d done</string>
+</resources>
