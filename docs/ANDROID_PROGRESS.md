@@ -26,8 +26,8 @@ whole iPhone screen matches.
 | P222–P225 | editing a job | `JobEditFlags.ENABLED` |
 | P68, P71, P255, P256 | the wholesaler editor | `WholesalerEditFlags.ENABLED` |
 
-P1, P264 and P265 went to web separately (brief `docs/reports/WEB_BRIEFS_P1_P8_P10.md`). **No web prompt in this
-repo carries P272, so check it has been sent.** Other gaps waiting on web are listed per row in
+P1, P264 and P265 went to web separately (brief `docs/reports/WEB_BRIEFS_P1_P8_P10.md`). P272, P274, P275, P280 and P281 are in
+`docs/reports/WEB_PROMPT_LEAVE_P272_P281.md`, ready to paste into a web session. Other gaps waiting on web are listed per row in
 `docs/ANDROID_PARITY_CHECKLIST.md` and in `docs/reports/WEB_PROMPT_PRIORITY_17DEC.md`, for example the decision
 notices to the person who asked for leave (P274).
 
