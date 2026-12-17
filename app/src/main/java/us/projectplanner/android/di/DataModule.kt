@@ -14,6 +14,7 @@ import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.push.PushRegistrationStatus
+import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
 import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
@@ -162,6 +163,24 @@ object DataModule {
         currentUid = { Firebase.auth.currentUser?.uid },
         deviceToken = { firebaseMessagingToken() },
         reader = reader,
+    )
+
+    /**
+     * "Send test notification" on the Notifications check (parity A19, RULEBOOK §13 `push_test`; iOS
+     * `NotificationService.sendTemporaryPushDiagnosticToCurrentUser`).
+     */
+    @Provides @Singleton
+    fun providePushTestSender(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        registrar: PushTokenRegistrar,
+        connectivity: Connectivity,
+    ): PushTestSender = PushTestSender(
+        engine = engine,
+        writer = writer,
+        registrar = registrar,
+        online = connectivity.isOnline,
+        currentUid = { Firebase.auth.currentUser?.uid },
     )
 
     @Provides @Singleton
