@@ -12,45 +12,38 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
-import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.bookingLoadStart
-import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.canDeleteBooking
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
-import us.projectplanner.android.rulebook.isBookablePeople
-import us.projectplanner.android.rulebook.labourBookingKinds
-import us.projectplanner.android.rulebook.listedCurrentLabourPeople
+import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.overtimeMultiplierCreateFields
 import us.projectplanner.android.rulebook.overtimeRateCreateControl
-import us.projectplanner.android.rulebook.personDedupeKeys
-import us.projectplanner.android.rulebook.personIdSet
-import us.projectplanner.android.rulebook.personSignUpPendingEach
-import us.projectplanner.android.rulebook.taskViewerRoles
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.rulebook.userLevelLabel
 import us.projectplanner.android.rulebook.weekendBookingNotes
 
 /**
- * One person the Schedule booking wizard offers (iOS `ScheduleBookablePerson`).
+ * One person the Schedule booking wizard offers: one `schedulablePeople` entry (RULEBOOK §37, 1.125.0, P193; iOS
+ * `ScheduleBookablePerson`).
  *
- * @property key `personDedupeKey`: one row per email, else per id (RULEBOOK §11).
- * @property personId the id the request is filed under before `bookingPersonIdForWrite` (the catalogue row's id, or the
- *   account's id for a person with no catalogue row).
- * @property personIds every id their bookings may be stored under (`bookingIdsForAccount` plus [personId]).
- * @property role `userLevelLabel` of their account ("Admin", "Manager", "Operative"); "Operative" with no account (iOS).
- * @property trade the catalogue row's trade as stored (display only), or null.
- * @property onJob they have a booking on this job that holds its day (the "On this job" filter).
+ * @property key the entry's `id`, the screen's key for the person (request ids are `key|day`).
+ * @property personId the id to book (`id`: their Operatives row, else their account), filed with `bookingPersonIdForWrite`.
+ * @property personIds every id their bookings may be filed under (`bookingIds`).
+ * @property role the badge beside the name (`badge`: "Admin", "Manager", "Operative").
+ * @property trade `staffTradeLabel` as the rulebook gave it.
+ * @property onJob they already have a booking on this job (`hasBookingOnJob`, the "On this job" filter).
+ * @property kind "operative" or "manager" (`kind`).
+ * @property ghostBadge "No app login" for a ghost operative (`ghostBadge`), else null.
  */
 data class SchedulablePerson(
     val key: String,
@@ -61,7 +54,25 @@ data class SchedulablePerson(
     val role: String,
     val trade: String?,
     val onJob: Boolean,
-)
+    val kind: String = "operative",
+    val ghostBadge: String? = null,
+) {
+    companion object {
+        /** The wizard's person for one `schedulablePeople` entry: its fields as given. */
+        fun of(row: SchedulablePersonRow) = SchedulablePerson(
+            key = row.id,
+            personId = row.id,
+            personIds = row.bookingIds,
+            name = row.name,
+            email = row.email.ifEmpty { null },
+            role = row.badge,
+            trade = row.trade,
+            onJob = row.hasBookingOnJob,
+            kind = row.kind,
+            ghostBadge = row.ghostBadge,
+        )
+    }
+}
 
 /** Everything the wizard reads, as last loaded. */
 data class ScheduleBookingSnapshot(
@@ -210,12 +221,9 @@ interface ScheduleBookingSource {
  * The Schedule booking wizard's data (slice S5; iOS `ScheduleOperativeView` and `SelectOperativesView` with their stores):
  * the job, the organisation's people, their bookings and leave, and the request the save plan is asked about.
  *
- * Every rule is the rulebook's: who is offered (`listedCurrentLabourPeople`, `isBookablePerson`, `personSignUpPending`,
- * `personDedupeKey`, `permissionLevelOf`, `userLevelLabel`, `bookingIdsForAccount`), the days a stored booking falls on
- * (`ScheduleSources.onDays`, `dayKeyInOrganizationZone`), who may replace it (`canDeleteBooking`), the hours
- * (`payrollHoursResult` through `ScheduleSources.price`). The order of the list is iOS's
- * (`ScheduleBookablePersonBuilder.build`: active catalogue rows by name, then managers); a packed `schedulablePeople`
- * rule is web proposal (S5 PR), web `buildSchedulablePeople` being app code too.
+ * Every rule is the rulebook's: who is offered and in what order (`schedulablePeople`, 1.125.0 P193), the days a stored
+ * booking falls on (`ScheduleSources.onDays`, `dayKeyInOrganizationZone`), who may replace it (`canDeleteBooking`), the
+ * hours (`payrollHoursResult` through `ScheduleSources.price`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScheduleBookingData(
@@ -225,9 +233,9 @@ class ScheduleBookingData(
     private val jobId: String,
     /** `projects` or `smallWorks`. */
     private val jobCollection: String,
-    /** The stored `users` documents (`PlannedListener.listenUsers`). */
-    private val storedUsers: Flow<List<StoredDocument>> =
-        sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged(),
+    /** The stored `users` documents (`PlannedListener.listenUsers`), with whether the listener failed. */
+    private val storedUsers: Flow<PlannedRows> =
+        sources.listener.listenUsers(sources.session.organizationId).distinctUntilChanged(),
 ) : ScheduleBookingSource {
     private val org = sources.org
     private val zone get() = sources.zone
@@ -253,7 +261,8 @@ class ScheduleBookingData(
         val now = values[8] as Long
         val years = values[9] as BankHolidayYears
         val viewer = (values[10] as? ViewerState.Ready)?.viewer?.viewer
-        val stored = values[11] as List<StoredDocument>
+        val storedRows = values[11] as PlannedRows
+        val stored = storedRows.documents
         val downloadUnanswered = values[12] as Boolean
         val unavailable = ScheduleBookingState.RulesUnavailable
         if (lists.any { it is Live.RulesUnavailable } || years.rulesUnavailable) return unavailable
@@ -267,9 +276,9 @@ class ScheduleBookingData(
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable
         holidayYears.update { it + setOf(year, year + 1) }
-        val key = listOf<Any>(users.items, operatives.items, labour.items, jobId)
+        val key = listOf<Any>(stored, storedRows.failedSources > 0, operatives.stored, labour.items, jobId)
         val people = peopleCache?.takeIf { it.first == key }?.second
-            ?: (engine.schedulablePeople(users.items, operatives.items, labour.items, jobId) ?: return unavailable).also { peopleCache = key to it }
+            ?: (schedulablePeopleOf(engine, storedRows, operatives.stored, labour.items, jobId) ?: return unavailable).also { peopleCache = key to it }
         return ScheduleBookingState.Ready(ScheduleBookingSnapshot(
             job = job,
             jobCollection = jobCollection,
@@ -288,8 +297,8 @@ class ScheduleBookingData(
             viewer = viewer,
             bankHolidays = years,
             people = people,
-            fromCache = rows.any { it.fromCache },
-            failedSources = rows.sumOf { it.failedSources },
+            fromCache = rows.any { it.fromCache } || storedRows.fromCache,
+            failedSources = rows.sumOf { it.failedSources } + storedRows.failedSources,
             holidayStatus = years.status(setOf(year, year + 1)),
             downloadUnanswered = downloadUnanswered,
         ))
@@ -411,145 +420,31 @@ class ScheduleBookingData(
     }
 
     companion object {
-        /** iOS's role for a catalogue row with no account (`ScheduleBookablePersonBuilder`). Display only. */
-        const val OPERATIVE = "Operative"
-
         /** The request id of [personKey] on [dayKey]: the plan returns it unchanged. */
         fun requestId(personKey: String, dayKey: String) = "$personKey|$dayKey"
-    }
-}
 
-/**
- * STOPGAP pending web proposal `schedulablePeople`; owner decision required.
- *
- * Who Schedule booking offers. Web builds this list in app code (`buildSchedulablePeople`) and the rulebook packs no
- * rule for it, so Android copies iOS `ScheduleBookablePersonBuilder.operativesForScheduling` and `.build`
- * (ScheduleBookingConflictSupport.swift) step by step, and every decision in it is a packed rule call:
- * `listedCurrentLabourPeople`, `personSignUpPending`, `isBookablePerson`, `labourBookingKind`, `personDedupeKey`
- * (also the email key: the rule's own reading of an email), `bookingIdsForAccount`, `personIdSet` (the same-email
- * ids), `userLevelLabel`, `bookingOccupiesDay` and `normalizeDocumentId`. What is Kotlin is iOS's plumbing: the
- * order, the "seen" sets, and the inputs built as iOS builds them. It goes when web packs `schedulablePeople`.
- *
- * 1. Catalogue rows the list shows, less those on a pending-only email (a pending invite no signed-up account shares).
- * 2. Bookable accounts whose `labourBookingKind` is "operative", on an email no row has, added under their account
- *    id when `bookingIdsForAccount` counts it (else skipped), each id once.
- * 3. Those rows that are active, by name (case ignored), each with the signed-up account on its email, else the
- *    account whose id is the row's id; role from that account (`userLevelLabel`), else "Operative".
- * 4. Then bookable signed-up accounts whose kind is "manager", unless their key is already listed: under the row on
- *    their email, else under their account id when `bookingIdsForAccount` counts it, else skipped.
- *
- * One row per `personDedupeKey`. "On this job": a booking here that holds its day under any of the person's ids.
- */
-internal suspend fun RulebookEngine.schedulablePeople(users: List<JsonObject>, operatives: List<JsonObject>, labour: List<JsonObject>, jobId: String): List<SchedulablePerson>? {
-    val engine = this
-    val operativesJson = JsonArray(operatives.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) })
-    val usersJson = JsonArray(users)
-    suspend fun emailKeys(rows: List<JsonObject>): List<String>? {
-        val keys = engine.personDedupeKeys(rows.map { JsonObject(mapOf("email" to (it["email"] ?: JsonNull))) }) ?: return null
-        return keys
+        /**
+         * `schedulablePeople` (RULEBOOK §37, 1.125.0, P193) over the organisation's `operatives` and `users` documents
+         * as stored (each with its id) and the loaded labour bookings (`operativeId`, `projectId`, `status`, for
+         * `hasBookingOnJob`). When the `users` listener failed with nothing read, the rule is not run on an empty roster:
+         * nobody is listed, and the failure shows as the screen's offline state (as the organisation's `users` list).
+         * Null: no answer.
+         */
+        internal suspend fun schedulablePeopleOf(
+            engine: RulebookEngine,
+            users: PlannedRows,
+            operatives: List<StoredDocument>,
+            labour: List<JsonObject>,
+            jobId: String,
+        ): List<SchedulablePerson>? {
+            if (users.documents.isEmpty() && users.failedSources > 0) return emptyList()
+            fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+            val bookings = labour.map { b ->
+                JsonObject(mapOf("operativeId" to (b["operativeId"] ?: JsonNull), "projectId" to (b["projectId"] ?: JsonNull), "status" to (b["status"] ?: JsonNull)))
+            }
+            return engine.schedulablePeople(withIds(operatives), withIds(users.documents), jobId, bookings)?.map(SchedulablePerson::of)
+        }
     }
-    suspend fun account(user: JsonObject): JsonObject? = JsonObject(mapOf(
-        "id" to (user["id"] ?: JsonNull),
-        "email" to (user["email"] ?: JsonNull),
-        "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
-        "aliasIds" to JsonArray((engine.personIdSet(user, usersJson) ?: return null).map(::JsonPrimitive)),
-    ))
-    // iOS `AccountLabourBooking.bookingOperativeId`: the account id, only when `bookingIdsForAccount` counts it.
-    // Outer null: no answer; inner null: not bookable under the account.
-    suspend fun bookingId(user: JsonObject): Answered<String>? {
-        val id = user.text("id")?.trim().orEmpty()
-        if (id.isEmpty()) return Answered(null)
-        val counted = engine.bookingIdsForAccount(account(user) ?: return null, operativesJson) ?: return null
-        for (c in counted) if (engine.sameDocument(c, id)) return Answered(id)
-        return Answered(null)
-    }
-    // 1. `operativesForScheduling`.
-    val allPending = engine.personSignUpPendingEach(users) ?: return null
-    val allEmails = emailKeys(users) ?: return null
-    val acceptedEmails = users.indices.filter { !allPending[it] && allEmails[it].isNotEmpty() }.map { allEmails[it] }.toSet()
-    val pendingOnly = users.indices.filter { allPending[it] && allEmails[it].isNotEmpty() }.map { allEmails[it] }.toSet() - acceptedEmails
-    val listedOps = engine.listedCurrentLabourPeople(operatives) ?: return null
-    val listedOpEmails = emailKeys(listedOps) ?: return null
-    val listedUsers = engine.listedCurrentLabourPeople(users) ?: return null
-    val listedUserEmails = emailKeys(listedUsers) ?: return null
-    val bookable = engine.isBookablePeople(listedUsers) ?: return null
-    val pending = engine.personSignUpPendingEach(listedUsers) ?: return null
-    // iOS `labourKind` builds the input from the account's toggles in Swift; the rulebook's only builder of that role is
-    // `taskViewerRole` (from `permissionLevelOf`, proposal P15), so Android asks it, with `isActive` from
-    // `isBookablePerson` (only bookable accounts are asked their kind). iOS and the rulebook differ for an operative-level
-    // account with the manager toggle: iOS books it as a manager, the rulebook level as an operative (PR #208).
-    val roles = engine.taskViewerRoles(listedUsers) ?: return null
-    val kinds = engine.labourBookingKinds(roles.mapIndexed { j, role -> JsonObject(role + ("isActive" to JsonPrimitive(bookable[j]))) }) ?: return null
-
-    /** A row of the scheduling list: a catalogue row, or an account under its id (iOS `operativeRecord`). */
-    class Row(val id: String, val name: String, val email: String?, val emailKey: String, val active: Boolean, val trade: String?)
-    fun catalogue(op: JsonObject, emailKey: String) = op.text("id")?.let { id ->
-        Row(id, op.text("name").orEmpty(), op.text("email"), emailKey, (op["isActive"] as? JsonPrimitive)?.booleanOrNull != false,
-            op.text("tradeTypeCustom")?.ifBlank { null } ?: op.text("tradeTypePreset")?.ifBlank { null })
-    }
-    fun record(user: JsonObject, id: String, emailKey: String) = Row(
-        // iOS `operativeRecord`: `Operative(firstName: user.firstName, lastName: user.surname)`, shown as its
-        // `fullName` ("first last"); the stored displayName is not used.
-        id, "${user.text("firstName").orEmpty()} ${user.text("surname").orEmpty()}",
-        user.text("email"), emailKey, (user["isActive"] as? JsonPrimitive)?.booleanOrNull != false,
-        user.text("tradeTypeCustom")?.ifBlank { null } ?: user.text("tradeTypePreset")?.ifBlank { null },
-    )
-
-    val rows = ArrayList<Row>()
-    listedOps.forEachIndexed { i, op -> if (listedOpEmails[i] !in pendingOnly) catalogue(op, listedOpEmails[i])?.let(rows::add) }
-    val seenEmails = rows.map { it.emailKey }.filter { it.isNotEmpty() }.toMutableSet()
-    val seenIds = rows.map { engine.normalizeDocumentId(it.id) ?: return null }.toMutableSet()
-    for (j in listedUsers.indices) {
-        if (!bookable[j] || kinds[j] != "operative") continue
-        val email = listedUserEmails[j]
-        if (email.isNotEmpty() && email in seenEmails) continue
-        val id = (bookingId(listedUsers[j]) ?: return null).value ?: continue
-        if (!seenIds.add(engine.normalizeDocumentId(id) ?: return null)) continue
-        rows += record(listedUsers[j], id, email)
-        if (email.isNotEmpty()) seenEmails += email
-    }
-
-    // 2. `build`.
-    val accepted = listedUsers.indices.filter { !pending[it] }
-    val jobKey = engine.normalizeDocumentId(jobId) ?: return null
-    val onJobIds = HashSet<String>()
-    for (b in labour) {
-        val project = b.text("projectId") ?: continue
-        if (engine.normalizeDocumentId(project) != jobKey) continue
-        if (engine.bookingOccupiesDay(b["status"]) != true) continue
-        b.text("operativeId")?.let { id -> engine.normalizeDocumentId(id)?.let(onJobIds::add) }
-    }
-    val out = ArrayList<SchedulablePerson>()
-    val seenKeys = HashSet<String>()
-    suspend fun append(row: Row, user: JsonObject?, role: String): Boolean {
-        val key = engine.personDedupeKeys(listOf(JsonObject(mapOf("id" to JsonPrimitive(row.id), "email" to (row.email?.let(::JsonPrimitive) ?: JsonNull)))))?.single() ?: return false
-        if (key.isEmpty() || !seenKeys.add(key)) return true
-        val ids = LinkedHashSet<String>()
-        if (user != null) ids += engine.bookingIdsForAccount(account(user) ?: return false, operativesJson) ?: return false
-        ids += row.id
-        val normalized = ids.map { engine.normalizeDocumentId(it) ?: return false }
-        out += SchedulablePerson(key, row.id, ids.toList(), row.name.ifEmpty { row.email.orEmpty() }, row.email, role, row.trade, normalized.any { it in onJobIds })
-        return true
-    }
-    for (row in rows.filter { it.active }.sortedBy { it.name.lowercase() }) {
-        val j = accepted.firstOrNull { row.emailKey.isNotEmpty() && listedUserEmails[it] == row.emailKey }
-            ?: accepted.firstOrNull { engine.sameDocument(listedUsers[it].text("id"), row.id) }
-        val user = j?.let { listedUsers[it] }
-        val role = if (user == null) ScheduleBookingData.OPERATIVE else engine.userLevelLabel(user) ?: return null
-        if (!append(row, user, role)) return null
-    }
-    for (j in accepted) {
-        if (!bookable[j] || kinds[j] != "manager") continue
-        val user = listedUsers[j]
-        val key = engine.personDedupeKeys(listOf(user))?.single() ?: return null
-        if (key in seenKeys) continue
-        val email = listedUserEmails[j]
-        val row = rows.firstOrNull { email.isNotEmpty() && it.emailKey == email }
-            ?: (bookingId(user) ?: return null).value?.let { record(user, it, email) }
-            ?: continue
-        if (!append(row, user, engine.userLevelLabel(user) ?: return null)) return null
-    }
-    return out
 }
 
 /** A stored booking of the chosen people near the chosen days, before the plan's reader reads it. */
@@ -648,11 +543,4 @@ internal suspend fun bookingsCover(engine: RulebookEngine, windows: List<Downloa
         if (start.reload) return if (downloadUnanswered) null else false
     }
     return true
-}
-
-/** Both ids name the same document (`normalizeDocumentId`); false when either is blank or there is no answer. */
-private suspend fun RulebookEngine.sameDocument(a: String?, b: String?): Boolean {
-    if (a.isNullOrBlank() || b.isNullOrBlank()) return false
-    val left = normalizeDocumentId(a) ?: return false
-    return left.isNotEmpty() && left == normalizeDocumentId(b)
 }

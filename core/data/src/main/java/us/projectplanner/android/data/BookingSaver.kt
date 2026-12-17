@@ -29,6 +29,10 @@ import us.projectplanner.android.data.offline.BookingReplay
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
+import us.projectplanner.android.rulebook.BookingRefusalWords
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.BookingSaveResultInput
+import us.projectplanner.android.rulebook.BookingSaveResultStatus
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
@@ -45,7 +49,9 @@ import us.projectplanner.android.rulebook.bookingCreateDocument
 import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
 import us.projectplanner.android.rulebook.bookingPersonIdForWrite
+import us.projectplanner.android.rulebook.bookingRefusalWords
 import us.projectplanner.android.rulebook.bookingReplaceWrites
+import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.bookingSavePlan
 import us.projectplanner.android.rulebook.bookingWriteTimings
 import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
@@ -74,8 +80,8 @@ import java.util.UUID
  * @property locationType manager schedule bookings only (`project`, `small_work`, `office`, `custom`, …).
  * @property locationId the job id (labour `projectId`, manager `locationId`).
  * @property otMultiplierOverride the stored rate the screen already decided (`overtimeMultiplierCreateFields`), or null.
- *   Not part of the plan's request (P185): passed to the create builder only.
- * @property notes a labour booking's notes, or null.
+ *   In the plan's request since 1.125.0 (P185): a booking whose rate differs is not "already booked".
+ * @property notes a labour booking's notes, or null (carried to the create by the plan, never compared).
  * @property jobCollection `projects` or `smallWorks` when [locationId] names a job.
  * @property summary the booking as "Not synced" shows it, if a queued save is refused.
  */
@@ -112,6 +118,8 @@ data class BookingSaveRequest(
         "locationType" to locationType?.let(::JsonPrimitive),
         "locationId" to locationId?.let(::JsonPrimitive),
         "customLocationName" to customLocationName?.let(::JsonPrimitive),
+        "otMultiplierOverride" to otMultiplierOverride?.let(::JsonPrimitive),
+        "notes" to notes?.let(::JsonPrimitive),
     )
 }
 
@@ -122,6 +130,7 @@ data class BookingSaveRequest(
  * @property mayDelete `canDeleteBooking` for the booker on this booking (Replace is withheld when any clashing booking
  *   may not be deleted).
  * @property stored the document as stored (rulebook JSON), for an offline Replace's `bookingDeleteFingerprint`.
+ * @property otMultiplierOverride the rate the booking stored, or null (1.125.0, P185: compared with the request's).
  */
 data class BookingSaveExisting(
     val id: String,
@@ -138,6 +147,7 @@ data class BookingSaveExisting(
     val customLocationName: String? = null,
     val mayDelete: Boolean = false,
     val stored: JsonObject? = null,
+    val otMultiplierOverride: Double? = null,
 ) {
     internal fun planJson(): JsonObject = obj(
         "id" to JsonPrimitive(id),
@@ -153,6 +163,7 @@ data class BookingSaveExisting(
         "locationId" to locationId?.let(::JsonPrimitive),
         "customLocationName" to customLocationName?.let(::JsonPrimitive),
         "mayDelete" to JsonPrimitive(mayDelete),
+        "otMultiplierOverride" to otMultiplierOverride?.let(::JsonPrimitive),
     )
 }
 
@@ -226,30 +237,6 @@ fun interface BookingReplaceFollowUps {
     }
 }
 
-/**
- * What an online Replace that saved nothing tells the person: iOS `BookingReplaceMessages`, the same words as web
- * `lib/bookings/bookingReplaceWrite.ts`. App words, not in the rulebook yet (web proposal P189); copied, never decided
- * here: which one applies comes from `offlineReplaceReplayDecision` and `offlineReplaceRefusalDecision`.
- */
-object BookingReplaceMessages {
-    const val CHANGED = "Changed on another device — not replaced."
-    const val REFUSED = "Not replaced — you can no longer remove the existing booking."
-    const val NOT_CONFIRMED =
-        "Not saved — check connection. If the connection comes back, the schedule shows whether the change went through."
-    const val NOT_SAVED = "This booking could not replace the existing one. Nothing was saved."
-    const val NOT_ON_THIS_PHONE = "The existing booking is no longer on this phone — refresh and try again. Nothing was saved."
-}
-
-/** A save's own refusals: iOS app words (web proposal P189), copied. */
-object BookingSaveMessages {
-    /** iOS `BookingStore.organizationChangedMessage`: the open company changed between Save and a write. */
-    const val ORGANIZATION_CHANGED = "You switched company while saving. Nothing was saved — open the booking again."
-
-    /** iOS `BookingPersonResolution.unresolvedMessage`: a labour booking with no person to file it under. */
-    const val UNRESOLVED_PERSON =
-        "This booking could not be saved: the app could not tell who it is for. Close the screen, let the people list load, and try again."
-}
-
 /** What one request of a save came to (iOS `BookingSaveResult`). */
 sealed interface BookingRequestResult {
     /** The server confirmed it. */
@@ -257,7 +244,8 @@ sealed interface BookingRequestResult {
 
     /**
      * Kept on this phone: queued offline, or a write the server did not confirm in time. [message] is the rulebook's
-     * `WRITE_TIMED_OUT_MESSAGE` for a timed-out write; null for a queued one (the screen's pending-sync text).
+     * `WRITE_TIMED_OUT_MESSAGE` for a timed-out write; null for a queued one (`bookingSaveOutcome` then says
+     * `PENDING_SYNC_MESSAGE`, P188).
      */
     data class Pending(val message: String?) : BookingRequestResult
 
@@ -265,65 +253,69 @@ sealed interface BookingRequestResult {
     data class NotSaved(val message: String?, val rulesUnavailable: Boolean = false) : BookingRequestResult
 }
 
-/** The whole save's outcome (iOS `ScheduleBookingSaveOutcome`); the screen words it (P187). */
+/**
+ * The whole save's outcome. Once the save has run it is the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0,
+ * P187: the kind, title, message, whether the choices clear and whether the screen closes), from each booking's own
+ * result and the plan's `everyClashingDayDropped`. iOS: `ScheduleBookingSaveOutcome` until it syncs 1.125.0.
+ */
 sealed interface BookingSaveOutcome {
-    /** Every booking confirmed by the server: the "Booking Confirmed" sheet. */
-    data object Confirmed : BookingSaveOutcome
-
-    /** Every booking kept, at least one Pending sync. [message] null: the screen's pending-sync text. */
-    data class PendingSync(val message: String?) : BookingSaveOutcome
-
-    /** Some kept, some not. [message] the first refusal's; null for the screen's "could not be saved" text. */
-    data class SavedWithProblem(val message: String?, val rulesUnavailable: Boolean = false) : BookingSaveOutcome
-
-    /** Nothing kept. The screen keeps the choices so the booker can try again. */
-    data class NotSaved(val message: String?, val rulesUnavailable: Boolean = false) : BookingSaveOutcome
-
     /**
-     * Nothing to write: every request repeats an existing booking, or [everyDayDropped] (every clashing day was ✕'d
-     * and nothing else was asked for).
+     * The save ran (or the plan had nothing to write): [text] is `bookingSaveOutcome`'s answer. [rulesUnavailable]: the
+     * refusal the message is taken from had no words because the rulebook did not answer, so the screen says "Couldn't
+     * load the rules — try again" for the message.
      */
-    data class NothingToSave(val everyDayDropped: Boolean) : BookingSaveOutcome
+    data class Finished(val text: BookingSaveOutcomeText, val rulesUnavailable: Boolean = false) : BookingSaveOutcome
 
     /** The plan cannot book yet: a row has no decision or someone is blocked ([plan] says which). Nothing written. */
     data class NotReady(val plan: BookingSavePlan) : BookingSaveOutcome
 
-    /** Offline and the rulebook keeps this save online only. [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. */
-    data class OnlineOnly(val message: String) : BookingSaveOutcome
-
     /** No rulebook answer before anything was written: "Couldn't load the rules — try again". */
     data object RulesUnavailable : BookingSaveOutcome
 
-    /** Whether the screen's choices are cleared (iOS `clearsSelection`): kept only when nothing saved or nothing ran. */
+    /**
+     * The save ran but the rulebook gave no words for its outcome: the screen says "Couldn't load the rules — try
+     * again" and keeps the choices (a second Confirm finds what was saved already booked, so nothing is booked twice).
+     */
+    data object Unworded : BookingSaveOutcome
+
+    /** Whether the screen's choices are cleared: the rulebook's for a finished save; kept when nothing ran. */
     val clearsSelection: Boolean
-        get() = when (this) {
-            Confirmed, is PendingSync, is SavedWithProblem, is NothingToSave -> true
-            is NotSaved, is NotReady, is OnlineOnly, RulesUnavailable -> false
-        }
+        get() = (this as? Finished)?.text?.clearsSelection ?: false
 
-    /** Whether closing the outcome closes the screen (iOS `closesScreen`). */
-    val closesScreen: Boolean get() = clearsSelection
+    /** Whether closing the outcome closes the screen: the rulebook's for a finished save. */
+    val closesScreen: Boolean
+        get() = (this as? Finished)?.text?.closesScreen ?: false
 
-    companion object {
-        /**
-         * iOS `ScheduleBookingSaveOutcome.decide(results:)`: none → nothing to save; nothing kept → not saved with the
-         * first refusal; a refusal → saved with a problem; a pending one → Pending sync; else confirmed.
-         */
-        fun decide(results: List<BookingRequestResult>): BookingSaveOutcome {
-            if (results.isEmpty()) return NothingToSave(everyDayDropped = false)
-            val refusal = results.filterIsInstance<BookingRequestResult.NotSaved>().firstOrNull()
-            val pending = results.filterIsInstance<BookingRequestResult.Pending>().firstOrNull()
-            val kept = results.count { it !is BookingRequestResult.NotSaved }
-            val message = refusal?.message?.trim()?.ifEmpty { null }
-            val noRules = refusal != null && message == null && results.any { it is BookingRequestResult.NotSaved && it.rulesUnavailable }
-            return when {
-                kept == 0 -> NotSaved(message, noRules)
-                refusal != null -> SavedWithProblem(message, noRules)
-                pending != null -> PendingSync(pending.message?.trim()?.ifEmpty { null })
-                else -> Confirmed
-            }
+    /** The rulebook's kind of a finished save (`BookingSaveOutcomeText.CONFIRMED` …), else null. */
+    val kind: String?
+        get() = (this as? Finished)?.text?.kind
+}
+
+/**
+ * `bookingSaveOutcome` (1.125.0, P187) for [results], in the order they ran, with the plan's [everyClashingDayDropped]
+ * (false where there is no plan, as for a firm booking): saved, queued (Pending sync, with the timed-out words when the
+ * server did not answer) or refused with its own words. No words: [BookingSaveOutcome.Unworded] when something ran,
+ * else [BookingSaveOutcome.RulesUnavailable]. Used by [BookingSaver] and [SubcontractorBookingSaver]; iOS
+ * `ScheduleBookingSaveOutcome.decide` until it syncs 1.125.0.
+ */
+internal suspend fun bookingSaveOutcomeOf(
+    engine: RulebookEngine,
+    results: Collection<BookingRequestResult>,
+    everyClashingDayDropped: Boolean,
+): BookingSaveOutcome {
+    val inputs = results.map { r ->
+        when (r) {
+            BookingRequestResult.Saved -> BookingSaveResultInput(BookingSaveResultStatus.SAVED)
+            is BookingRequestResult.Pending -> BookingSaveResultInput(BookingSaveResultStatus.QUEUED, r.message)
+            is BookingRequestResult.NotSaved -> BookingSaveResultInput(BookingSaveResultStatus.REFUSED, r.message)
         }
     }
+    val text = engine.bookingSaveOutcome(inputs, everyClashingDayDropped)?.value
+        ?: return if (results.isEmpty()) BookingSaveOutcome.RulesUnavailable else BookingSaveOutcome.Unworded
+    // The refusal the rule takes its words from is the first; with none of its own because the rulebook did not
+    // answer, the screen says so rather than a generic "could not be saved".
+    val first = results.filterIsInstance<BookingRequestResult.NotSaved>().firstOrNull()
+    return BookingSaveOutcome.Finished(text, rulesUnavailable = first != null && first.message.isNullOrBlank() && first.rulesUnavailable)
 }
 
 /** What a booking screen asks of [BookingSaver] (a fake in the screens' tests). */
@@ -378,6 +370,10 @@ data class BookingSaveReport(
  *   after the outcome is known, as iOS sends them on their own task. A refused booking tells nobody.
  *
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
+ *
+ * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
+ *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read
+ *   before anything is written.
  *
  * iOS: `ScheduleOperativeView.proceedWithBooking` (:1967–2156), `BookingStore.addBookingsReportingProblem`,
  * `BookingStore.addBookingReplacing`, `ScheduleBookingSaveOutcome`.
@@ -443,6 +439,7 @@ class BookingSaver(
             customLocationName = row.text("customLocationName"),
             mayDelete = mayDelete,
             stored = stored,
+            otMultiplierOverride = row.number("otMultiplierOverride"),
         ))
     }
 
@@ -452,12 +449,9 @@ class BookingSaver(
         val zone = session.timeZone
         val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         if (plan.unresolvedRequestIds.isNotEmpty() || plan.blocks.isNotEmpty()) return BookingSaveReport(BookingSaveOutcome.NotReady(plan))
-        if (!plan.canBook) {
-            // A declared stopgap (P187): iOS decides "every clashing day was dropped" in its clash panel, when nobody is
-            // left to book (ScheduleOperativeView `onConfirmBooking`); the plan has no such field yet.
-            val everyDayDropped = plan.droppedDays.isNotEmpty() && plan.skipSame.isEmpty()
-            return BookingSaveReport(BookingSaveOutcome.NothingToSave(everyDayDropped))
-        }
+        // Nothing to write (every request repeats a booking, or every clashing day was dropped): the rulebook words it.
+        if (!plan.canBook) return BookingSaveReport(outcome(emptyList(), plan))
+        val words = engine.bookingRefusalWords() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         val byId = input.requests.associateBy { it.requestId }
         val existingByRef = input.existing.associateBy { refKey(it.collection, it.id) }
 
@@ -469,7 +463,8 @@ class BookingSaver(
         val replaceQueueable = replaceAvailability == null || replaceAvailability == OfflineAvailability.ALLOWED_OFFLINE
         if (!online.value && (!createQueueable || !replaceQueueable)) {
             val message = engine.offlineOnlineOnlyMessage() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-            return BookingSaveReport(BookingSaveOutcome.OnlineOnly(message))
+            // Nothing written: the one refusal is `OFFLINE_ONLINE_ONLY_MESSAGE`, worded as any refused save.
+            return BookingSaveReport(outcome(listOf(BookingRequestResult.NotSaved(message)), plan))
         }
 
         // Every document is built before anything is written: a missing rule answer stops the save with nothing written.
@@ -478,7 +473,7 @@ class BookingSaver(
         val ordered = plan.createRequestIds + plan.replace.sortedBy { byId[it.requestId]?.dayKey.orEmpty() }.map { it.requestId }
         for (requestId in ordered) {
             val request = byId[requestId] ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-            documents[requestId] = when (val built = build(session, request, plan, createdAtMs, input.personContext)) {
+            documents[requestId] = when (val built = build(session, request, plan, createdAtMs, input.personContext, words)) {
                 is Build.Ready -> built.built
                 Build.NoAnswer -> return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
                 is Build.Refused -> Built(request, null, built.message)
@@ -486,7 +481,7 @@ class BookingSaver(
         }
 
         val timings = engine.bookingWriteTimings() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        val run = SaveRun(input, WaitBudget(timings.bookingFirstWaitSeconds, startedAt), timings.ackSeconds)
+        val run = SaveRun(input, WaitBudget(timings.bookingFirstWaitSeconds, startedAt), timings.ackSeconds, words)
         val results = LinkedHashMap<String, BookingRequestResult>()
 
         // Replace first, in day order (iOS): a booking replaced on an earlier day is not replaced again.
@@ -501,7 +496,7 @@ class BookingSaver(
             }
             val result = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
-                organizationChanged(session) -> BookingRequestResult.NotSaved(BookingSaveMessages.ORGANIZATION_CHANGED)
+                organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
                 else -> replace(session, built, refs, existingByRef, replaceQueueable, run)
             }
             results[entry.requestId] = result
@@ -511,14 +506,16 @@ class BookingSaver(
             val built = documents.getValue(requestId)
             results[requestId] = when {
                 built.document == null -> BookingRequestResult.NotSaved(built.refusal)
-                organizationChanged(session) -> BookingRequestResult.NotSaved(BookingSaveMessages.ORGANIZATION_CHANGED)
+                organizationChanged(session) -> BookingRequestResult.NotSaved(words.organizationChanged)
                 else -> create(session, built, run.wait, createQueueable)
             }
         }
 
-        val outcome = BookingSaveOutcome.decide(results.values.toList())
-        return BookingSaveReport(outcome, results, tellBooked(session, input, results, byId), run.warning)
+        return BookingSaveReport(outcome(results.values, plan), results, tellBooked(session, input, results, byId), run.warning)
     }
+
+    private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =
+        bookingSaveOutcomeOf(engine, results, plan.everyClashingDayDropped)
 
     // MARK: - Build
 
@@ -531,7 +528,7 @@ class BookingSaver(
     }
 
     /** One save's shared state: its waits, the online Replace's bound and the first signed-timesheet warning. */
-    private class SaveRun(val input: BookingSaveInput, val wait: WaitBudget, val ackSeconds: Double) {
+    private class SaveRun(val input: BookingSaveInput, val wait: WaitBudget, val ackSeconds: Double, val words: BookingRefusalWords) {
         var warning: String? = null
     }
 
@@ -551,10 +548,12 @@ class BookingSaver(
         plan: BookingSavePlan,
         createdAtMs: Long,
         personContext: JsonObject?,
+        words: BookingRefusalWords,
     ): Build {
-        // iOS `BookingPersonResolution.refusal`: no person to file it under, nothing written or queued.
+        // `BOOKING_PERSON_UNRESOLVED_MESSAGE` (iOS `BookingPersonResolution.refusal`): no person to file it under,
+        // nothing written or queued.
         val personId = filedPersonId(request, personContext)
-        if (personId.isBlank()) return Build.Refused(BookingSaveMessages.UNRESOLVED_PERSON)
+        if (personId.isBlank()) return Build.Refused(words.personUnresolved)
         val dateMs = engine.organizationDayStartMs(request.dayKey, session.timeZone) ?: return Build.NoAnswer
         val id = newId()
         val answer = when (request.collection) {
@@ -660,10 +659,10 @@ class BookingSaver(
     }
 
     /** iOS `BookingReplaceTarget.resolve`: each replaced booking from what the phone holds, with its fingerprint. */
-    private suspend fun targets(session: Session, refs: List<BookingRef>, existing: Map<String, BookingSaveExisting>): Targets =
+    private suspend fun targets(session: Session, refs: List<BookingRef>, existing: Map<String, BookingSaveExisting>, words: BookingRefusalWords): Targets =
         Targets.Ready(refs.map { ref ->
             val row = existing[refKey(ref.collection, ref.bookingId)]
-            val stored = row?.stored ?: return Targets.Stop(BookingRequestResult.NotSaved(BookingReplaceMessages.NOT_ON_THIS_PHONE))
+            val stored = row?.stored ?: return Targets.Stop(BookingRequestResult.NotSaved(words.replaceNotShown))
             val withCollection = JsonObject(stored + ("collection" to JsonPrimitive(ref.collection)))
             val fingerprint = engine.bookingDeleteFingerprint(withCollection, session.timeZone)
                 ?: return Targets.Stop(BookingRequestResult.NotSaved(null, rulesUnavailable = true))
@@ -678,7 +677,7 @@ class BookingSaver(
         queueable: Boolean,
         run: SaveRun,
     ): BookingRequestResult {
-        val targets = when (val t = targets(session, refs, existing)) {
+        val targets = when (val t = targets(session, refs, existing, run.words)) {
             is Targets.Ready -> t.targets
             is Targets.Stop -> return t.result
         }
@@ -710,7 +709,8 @@ class BookingSaver(
         val answer = engine.bookingReplaceWrites(
             session.organizationId, newRef, targets.map { BookingRef(it.row.collection, it.row.id) }, session.uid,
         ) ?: return BookingRequestResult.NotSaved(null, rulesUnavailable = true)
-        val writes = answer.value ?: return BookingRequestResult.NotSaved(BookingReplaceMessages.NOT_SAVED)
+        val words = run.words
+        val writes = answer.value ?: return BookingRequestResult.NotSaved(words.replaceNotSaved)
         val queued = targets.map { QueuedReplaceTarget(it.row.collection, it.row.id, it.fingerprint) }
         val transaction = scope.async {
             var outcome: ReplaceOnline = ReplaceOnline.Done(TransactionResult.RulesUnavailable)
@@ -754,26 +754,29 @@ class BookingSaver(
         val result = withTimeoutOrNull((run.ackSeconds * 1000).toLong()) { transaction.await() }
         if (result == null) {
             scope.launch { followUps(session, targets, transaction.await()) }
-            return BookingRequestResult.NotSaved(BookingReplaceMessages.NOT_CONFIRMED)
+            return BookingRequestResult.NotSaved(words.replaceNotConfirmed)
         }
         followUps(session, targets, result)
         return when (result) {
             is ReplaceOnline.Done -> when (val r = result.result) {
                 is TransactionResult.Committed -> when (r.value.decision) {
                     OfflineReplaceDecision.APPLY, OfflineReplaceDecision.CREATE_ONLY, OfflineReplaceDecision.ALREADY_APPLIED -> BookingRequestResult.Saved
-                    OfflineReplaceDecision.REFUSE_CHANGED -> BookingRequestResult.NotSaved(BookingReplaceMessages.CHANGED)
-                    OfflineReplaceDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(BookingReplaceMessages.REFUSED)
-                    else -> BookingRequestResult.NotSaved(BookingReplaceMessages.NOT_SAVED)
+                    OfflineReplaceDecision.REFUSE_CHANGED -> BookingRequestResult.NotSaved(words.replaceChanged)
+                    OfflineReplaceDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(words.replaceRefused)
+                    else -> BookingRequestResult.NotSaved(words.replaceNotSaved)
                 }
                 TransactionResult.RulesUnavailable -> BookingRequestResult.NotSaved(null, rulesUnavailable = true)
                 TransactionResult.NotAllowed -> BookingRequestResult.NotSaved(null)
-                is TransactionResult.Failed -> BookingRequestResult.NotSaved(BookingReplaceMessages.NOT_CONFIRMED)
+                is TransactionResult.Failed -> BookingRequestResult.NotSaved(words.replaceNotConfirmed)
             }
-            // A second permission-denied is final ("refused"); anything else is "not confirmed" (never queued).
+            // A second permission-denied is final ("refused"), a second not-found "already gone"; anything else is "not
+            // confirmed" (never queued).
             is ReplaceOnline.Refused -> when (result.refusal) {
                 null -> BookingRequestResult.NotSaved(null, rulesUnavailable = true)
-                OfflineRefusalDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(BookingReplaceMessages.REFUSED)
-                else -> BookingRequestResult.NotSaved(BookingReplaceMessages.NOT_CONFIRMED)
+                OfflineRefusalDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(words.replaceRefused)
+                // Read again and still gone (`BOOKING_REPLACE_ALREADY_GONE_MESSAGE`).
+                OfflineRefusalDecision.ALREADY_GONE -> BookingRequestResult.NotSaved(words.replaceAlreadyGone)
+                else -> BookingRequestResult.NotSaved(words.replaceNotConfirmed)
             }
         }
     }
