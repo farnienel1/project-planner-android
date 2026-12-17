@@ -150,7 +150,7 @@ internal data class PersonBalanceAccess(
  * person the viewer may not open.
  *
  * The adjustments card (iOS `AnnualLeaveAdjustmentsCard`, read only): this leave year's adjustments with who made each,
- * when `canViewAnnualLeaveAdjustments` allows ([LeaveBalanceInputs.adjustmentRows]).
+ * when `canViewAnnualLeaveAdjustments` allows ([LeaveBalanceInputs.adjustmentsCard]).
  *
  * Not here: the adjustment form, the day panel's book / change / approve / remove (writes), and iOS's
  * Swift-only status split and "Upcoming" filter (proposal P20).

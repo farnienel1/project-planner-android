@@ -29,7 +29,10 @@ import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.payeCustomRange
 import us.projectplanner.android.ui.pay.claims.AuditCopyPdf
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimReportPdf
@@ -117,6 +120,15 @@ class PayViewModel @Inject constructor(
                 fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
             )
         }.also { it.claims = claims }
+
+    /**
+     * Custom date range's two days in order (`payeCustomRange(start, end)`, G71; iOS `CanonicalBusinessEngine.payeCustomRange`).
+     * Null when the engine had no answer; a null value when the rulebook refused the days.
+     */
+    suspend fun customRange(start: String, end: String): Answered<Pair<String, String>>? = engine?.payeCustomRange(start, end)
+
+    /** A day of Custom date range in the rulebook's words, "17 Dec 2026" (`englishDayKeyText` `dayShortMonthYear`); null with no answer. */
+    suspend fun dayText(dayKey: String): String? = engine?.englishDayKeyText(dayKey, "dayShortMonthYear")?.takeIf(String::isNotBlank)
 
     /** The rulebook's claim words for [kind]; null when the engine had no answer. */
     suspend fun claimWords(kind: String): ClaimWords? = engine?.let { ClaimWords.load(it, kind) }

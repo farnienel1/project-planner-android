@@ -510,9 +510,9 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
 }
 
 /**
- * iOS `AnnualLeaveAdjustmentsCard`, read only: "Adjustments this leave year", the note while there is no paid allowance,
- * then each adjustment's reason, its day (and who made it, on a Team person's page) and the amount, red when it takes
- * days off. Tags `<tag>.adjustments`, `<tag>.adjustment.<id>`.
+ * iOS `AnnualLeaveAdjustmentsCard`, read only, every word `annualLeaveAdjustmentsCard`'s (P50): the title, the note while
+ * there is no paid allowance, then each adjustment's reason, caption (its day, and who made it on a Team person's page)
+ * and the amount, red when the rule says `negative`. Tags `<tag>.adjustments`, `<tag>.adjustment.<id>`.
  */
 @Composable
 private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
@@ -521,21 +521,19 @@ private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
             .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("$tag.adjustments"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(stringResource(R.string.leave_adjustments_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
-        if (card.notCounted) {
-            Text(stringResource(R.string.leave_adjustments_not_counted), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.adjustments.notCounted"))
+        Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        card.notCountedNote?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.adjustments.notCounted"))
         }
         card.rows.forEach { row ->
-            val date = row.date ?: stringResource(R.string.leave_adjustment_saving)
-            val caption = row.author?.let { stringResource(R.string.leave_adjustment_caption_by, date, it) } ?: date
             Row(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("$tag.adjustment.${row.id}"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(row.reason ?: stringResource(R.string.leave_adjustment_no_reason), style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink)
-                    Text(caption, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
+                    Text(row.reason, style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink)
+                    Text(row.caption, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
                 }
                 Text(
                     row.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
