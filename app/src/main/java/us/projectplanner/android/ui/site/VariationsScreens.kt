@@ -191,7 +191,7 @@ internal object VariationColors {
 }
 
 @Composable
-private fun statusTitle(status: String) = stringResource(
+internal fun statusTitle(status: String) = stringResource(
     when (status) {
         "submitted" -> R.string.variations_status_submitted
         "closed" -> R.string.variations_status_closed
@@ -211,7 +211,16 @@ private fun statusDefinition(status: String) = stringResource(
 // MARK: - List (iOS VariationsListView)
 
 @Composable
-fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun VariationsListScreen(
+    viewModel: VariationsViewModel,
+    session: Session,
+    shared: SessionDataViewModel,
+    jobId: String,
+    kind: String,
+    onBack: () -> Unit,
+    onTracker: () -> Unit = {},
+    onOpen: (String) -> Unit,
+) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val exportUi by viewModel.exportUi.collectAsStateWithLifecycle()
@@ -226,6 +235,7 @@ fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, share
         onOpen = onOpen,
         export = exportUi,
         onExport = { viewModel.exportWorkbook(session, it) },
+        onTracker = onTracker,
     )
     // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
     LaunchedEffect(exportUi.share) {
@@ -249,6 +259,7 @@ internal fun VariationsListContent(
     onOpen: (String) -> Unit,
     export: VariationsExportUi = VariationsExportUi(),
     onExport: (VariationsPage) -> Unit = {},
+    onTracker: () -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
     // "Open" is the rulebook's `openVariationCount`; the other segments group each variation's own (rulebook) status.
@@ -262,6 +273,12 @@ internal fun VariationsListContent(
         actions = {
             // iOS toolbar "square.and.arrow.up" ("Export variations to Excel"), greyed with no variations shown.
             if (page != null && page.allowed) ExportButton(export, enabled = page.variations.isNotEmpty()) { onExport(page) }
+            // iOS toolbar "Tracker" (`VariationsListView`), while the tracker is on.
+            if (page != null && page.allowed && page.trackerEnabled) {
+                TextButton(onClick = onTracker, modifier = Modifier.testTag("variations.tracker")) {
+                    Text(stringResource(R.string.variation_tracker_button), color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
         },
         header = {
             Text(stringResource(R.string.variations_subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))
