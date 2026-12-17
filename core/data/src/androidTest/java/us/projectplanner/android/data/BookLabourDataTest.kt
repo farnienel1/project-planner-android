@@ -37,7 +37,7 @@ import kotlin.time.Duration.Companion.seconds
  * - Ann, an operative with an Operatives catalogue row (same email): booked under the catalogue row;
  * - Ollie, an operative with no catalogue row: booked under the account;
  * - Mia, a manager: a manager schedule booking;
- * - Pat, whose account is pending: never offered (`isBookablePerson`).
+ * - Pat, whose account is pending: never offered (`schedulablePeople` leaves them out).
  */
 @RunWith(AndroidJUnit4::class)
 class BookLabourDataTest {
@@ -115,13 +115,13 @@ class BookLabourDataTest {
         val session = adminSession()
         val (data, snap) = ready(session)
         val byId = snap.candidates.associateBy { it.userId }
-        // Pat's account is pending: never offered.
+        // Pat's account is pending: `schedulablePeople` leaves them out, so never offered.
         assertEquals(setOf("ann-uid", "ollie-uid", "mia-uid"), byId.keys)
 
         val ann = byId.getValue("ann-uid")
         assertTrue(ann.labour)
         assertEquals("OP-ANN", ann.labourPersonId)
-        // No trade on the account: the catalogue row's (`staffTradeLabel`).
+        // `schedulablePeople`' trade: the Operatives row's (`staffTradeLabel`).
         assertEquals("Electrician", ann.trade)
         assertNotNull(ann.leaveCover)
 

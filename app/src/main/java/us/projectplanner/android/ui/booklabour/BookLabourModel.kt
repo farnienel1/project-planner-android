@@ -604,12 +604,10 @@ class BookLabourModel(
             return
         }
         if (outcome.clearsSelection) booked = true
-        // iOS `BookLabourFlowView` save: the screen closes unless a person's save gave an error, Pending sync included.
-        // "Nothing to save" keeps its message (iOS "That booking already exists."). The kind and whether it closes the
-        // screen are the rulebook's (`bookingSaveOutcome`): only a confirmed or Pending sync save closes at once; a
-        // refusal (`savedWithProblem`, `notSaved`) and `nothingToSave` show their words first.
-        val closesAtOnce = outcome.kind == BookingSaveOutcomeText.CONFIRMED || outcome.kind == BookingSaveOutcomeText.PENDING_SYNC
-        if (outcome.closesScreen && closesAtOnce && report.replaceWarning == null) {
+        // The rulebook's outcome (`bookingSaveOutcome`, owner ruling 16 Dec: the rulebook before the iPhone): only a
+        // confirmed save closes at once (no "Booking Confirmed" message, as iOS Book labour). Every other kind (Pending
+        // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so.
+        if (outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED && report.replaceWarning == null) {
             return onClose(true)
         }
         post(BookLabourAlert.Outcome(report))

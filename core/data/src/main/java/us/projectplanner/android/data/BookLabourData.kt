@@ -15,25 +15,20 @@ import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookableJobs
-import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.canBookOtherLocationsFor
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.enabledScheduleLocations
 import us.projectplanner.android.rulebook.englishDayKeyText
-import us.projectplanner.android.rulebook.isBookablePeople
-import us.projectplanner.android.rulebook.labourBookingKinds
 import us.projectplanner.android.rulebook.leaveCoverBookingWindow
 import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
-import us.projectplanner.android.rulebook.staffTradeLabel
-import us.projectplanner.android.rulebook.staffTradeLabels
-import us.projectplanner.android.rulebook.taskViewerRoles
+import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.rulebook.userLevelLabel
 import us.projectplanner.android.rulebook.warningScopeFor
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.rulebook.worksListMembership
@@ -44,15 +39,13 @@ import us.projectplanner.android.rulebook.worksListSearch
  *
  * @property userId the person's `users` account: the list's key and, for a manager schedule booking, the person booked.
  * @property name the rulebook row's `personName`.
- * @property role `userLevelLabel` of the account ("Admin", "Manager", "Operative"): the row's chip.
- * @property trade `staffTradeLabel` of the account, else of the catalogue row the rulebook row names; null when both are
- *   "—" (iOS `tradeDisplayString` shows nothing then).
- * @property labour `labourBookingKind` is "operative": booked onto a job through `bookings` (iOS
+ * @property role `schedulablePeople`' `badge` ("Admin", "Manager", "Operative"): the row's chip.
+ * @property trade `schedulablePeople`' `trade`; null when it is "—" (iOS `tradeDisplayString` shows nothing then).
+ * @property labour `schedulablePeople`' `kind` is "operative": booked onto a job through `bookings` (iOS
  *   `usesOperativeProjectBookings`); else through `managerSiteBookings`.
- * @property labourPersonId the id a labour booking is asked under (iOS `bookingOperative`): the catalogue row the rulebook
- *   row names, else the account itself when `bookingIdsForAccount` counts it; null when neither ("No operative profile
- *   is linked to this user."). `bookingPersonIdForWrite` files it at save.
- * @property personIds every id their bookings may be stored under (`bookingIdsForAccount` plus [labourPersonId]).
+ * @property labourPersonId for labour, `schedulablePeople`' `id` (their Operatives row, else their account); else null
+ *   ("No operative profile is linked to this user."). `bookingPersonIdForWrite` files it at save.
+ * @property personIds every id their bookings may be stored under (`schedulablePeople`' `bookingIds`).
  * @property leaveCover set when the person is listed for "Half-day unbooked".
  */
 data class BookLabourCandidate(
@@ -183,12 +176,12 @@ interface BookLabourSource {
  *
  * - **who may open it**: `canScheduleOperatives` (iOS `canOpenJobScheduling`).
  * - **who is listed**: the day's "Half-day unbooked" rows of `dailyOverviewDay` (`leaveCoverRows`, the same rule as
- *   iOS `leaveCoverRowsOnDay`), each matched to its `users` account by the ids the row names (`userId`, then
- *   `personKey`, `normalizeDocumentId`) and kept when `isBookablePerson`. The people with nothing booked are only
+ *   iOS `leaveCoverRowsOnDay`), each matched to its `schedulablePeople` person (1.125.0, P193) by the ids the row names
+ *   (`userId`, `personKey`, `operativeId`) among the person's `bookingIds` (`normalizeDocumentId`). The people with
+ *   nothing booked are only
  *   named by the rulebook (`unbookedNames`), not identified, so they are [BookLabourSnapshot.unlisted] until web packs
  *   them (proposal P214). iOS builds both lists in Swift (`WarningsComputation.unbookedLabourRowsOnDay`, P166).
- * - **how each is booked**: `labourBookingKind` (from `taskViewerRole`, as Schedule booking asks it), the catalogue row
- *   named by the row, else the account when `bookingIdsForAccount` counts it.
+ * - **how each is booked**: `schedulablePeople`' `kind`, `id` and `bookingIds`, as Schedule booking books them.
  * - **who may see the list**: `warningScopeFor`; a job-scoped viewer gets [BookLabourState.NotBuilt] ([bookLabourJobScoped]).
  * - **where**: `enabledScheduleLocations` (organisation `settings.myScheduleOptions`), `canBookOtherLocationsFor`,
  *   `worksListMembership` + `bookableJobs`, `worksListSearch`, `projectLocalityText`.
@@ -244,7 +237,7 @@ class BookLabourData(
         val settings = sources.settings(organization, listOf(dayKey), now)?.get(dayKey) ?: return unavailable
         val dayLine = engine.englishDayKeyText(dayKey, DAY_LINE) ?: return unavailable
 
-        val candidates = candidates(day, settings) ?: return unavailable
+        val candidates = candidates(day, settings, stored, operatives.stored) ?: return unavailable
         val unlisted = (day.day["unbookedNames"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return unavailable }
             ?: return unavailable
 
@@ -299,61 +292,50 @@ class BookLabourData(
 
     /**
      * The "Half-day unbooked" rows of the day as people to book (iOS `buildCandidates`' second loop), in the order
-     * `dailyOverviewDay` gives them. Null: no answer.
+     * `dailyOverviewDay` gives them. Who each row is comes from the rulebook's `schedulablePeople` (1.125.0, P193) over
+     * the stored `users` and `operatives` documents: the person whose `bookingIds` hold the row's `userId`, `personKey`
+     * or `operativeId` (`normalizeDocumentId`). Their `kind`, `id`, `bookingIds`, `badge` and `trade` are used as given;
+     * a person with no account (`userId`) cannot be booked from here (iOS skips them too). Null: no answer.
      */
-    private suspend fun candidates(day: DailyOverviewState.Ready, settings: JsonObject): List<BookLabourCandidate>? {
+    private suspend fun candidates(
+        day: DailyOverviewState.Ready,
+        settings: JsonObject,
+        storedUsers: List<StoredDocument>,
+        storedOperatives: List<StoredDocument>,
+    ): List<BookLabourCandidate>? {
         val rows = (day.day["leaveCoverRows"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
         if (rows.isEmpty()) return emptyList()
-        val usersJson = JsonArray(day.users)
-        val operativesJson = JsonArray(day.operatives.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) })
-        val bookable = engine.isBookablePeople(day.users) ?: return null
-        val roles = engine.taskViewerRoles(day.users) ?: return null
-        val kinds = engine.labourBookingKinds(roles.mapIndexed { i, role -> JsonObject(role + ("isActive" to JsonPrimitive(bookable[i]))) }) ?: return null
-        val trades = engine.staffTradeLabels(day.users) ?: return null
+        fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val people = engine.schedulablePeople(withIds(storedOperatives), withIds(storedUsers), null, emptyList()) ?: return null
         val policy: JsonElement = settings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: settings["payrollPolicy"] ?: JsonNull
         val out = ArrayList<BookLabourCandidate>()
         val seen = HashSet<String>()
         for (row in rows) {
-            val ids = listOfNotNull(row.text("userId"), row.text("personKey")).filter(String::isNotBlank)
-            var index = -1
-            for (id in ids) {
-                index = day.users.indexOfFirst { sources.sameId(it.text("id"), id) ?: return null }
-                if (index >= 0) break
+            val ids = listOfNotNull(row.text("userId"), row.text("personKey"), row.text("operativeId")).filter(String::isNotBlank)
+            var person: SchedulablePersonRow? = null
+            search@ for (candidate in people) {
+                for (id in ids) for (known in candidate.bookingIds) {
+                    if (sources.sameId(known, id) ?: return null) { person = candidate; break@search }
+                }
             }
-            // A row with no `users` account cannot be booked from here (iOS skips it too); never a pending account.
-            if (index < 0 || !bookable[index]) continue
-            val user = day.users[index]
-            val userId = user.text("id") ?: continue
-            if (!seen.add(userId)) continue
-            val labour = kinds[index] == OPERATIVE_KIND
-            val catalogue = row.text("operativeId")?.let { op -> day.operatives.firstOrNull { sources.sameId(it.text("id"), op) ?: return null } }
-            val counted = engine.bookingIdsForAccount(engine.bookingAccount(user, usersJson) ?: return null, operativesJson) ?: return null
-            val accountCounted = counted.any { sources.sameId(it, userId) ?: return null }
-            val labourPersonId = catalogue?.text("id") ?: userId.takeIf { labour && accountCounted }
+            person ?: continue
+            val userId = person.userId ?: continue
+            if (!seen.add(person.id)) continue
+            val labour = person.kind == OPERATIVE_KIND
             val window = (engine.leaveCoverBookingWindow(row, policy) ?: return null).value
             out += BookLabourCandidate(
                 userId = userId,
                 name = row.text("personName").orEmpty(),
-                role = engine.userLevelLabel(user) ?: return null,
-                trade = (trade(trades[index], catalogue) ?: return null).ifEmpty { null },
+                role = person.badge,
+                // "—" is `staffTradeLabel`'s word for no trade: the row shows nothing then (iOS `tradeDisplayString`).
+                trade = person.trade.takeUnless { it == NO_TRADE || it.isBlank() },
                 labour = labour,
-                labourPersonId = labourPersonId,
-                personIds = (counted + listOfNotNull(labourPersonId)).distinct(),
+                labourPersonId = person.id.takeIf { labour },
+                personIds = person.bookingIds,
                 leaveCover = BookLabourLeaveCover(row.text("message").orEmpty(), window?.text("start"), window?.text("end")),
             )
         }
         return out
-    }
-
-    /**
-     * iOS `tradeDisplayString`: the account's `staffTradeLabel`, else the catalogue row's; "" when both are "—" (shown as
-     * nothing). Null: no answer.
-     */
-    private suspend fun trade(account: String, catalogue: JsonObject?): String? {
-        if (account != NO_TRADE) return account
-        if (catalogue == null) return ""
-        val label = engine.staffTradeLabel(catalogue.text("tradeTypePreset"), catalogue.text("tradeTypeCustom")) ?: return null
-        return if (label == NO_TRADE) "" else label
     }
 
     override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>): Boolean? =

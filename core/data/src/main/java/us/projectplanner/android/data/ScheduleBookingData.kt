@@ -29,7 +29,6 @@ import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.overtimeMultiplierCreateFields
 import us.projectplanner.android.rulebook.overtimeRateCreateControl
-import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendBookingNotes
 
@@ -417,17 +416,6 @@ class ScheduleBookingData(
         }
     }
 }
-
-/**
- * A `users` document as `bookingIdsForAccount` takes it (iOS `AccountLabourBooking`): its id, email, former ids and the
- * same-email ids `personIdSet` finds in [users]. Null: no answer.
- */
-internal suspend fun RulebookEngine.bookingAccount(user: JsonObject, users: JsonArray): JsonObject? = JsonObject(mapOf(
-    "id" to (user["id"] ?: JsonNull),
-    "email" to (user["email"] ?: JsonNull),
-    "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
-    "aliasIds" to JsonArray((personIdSet(user, users) ?: return null).map(::JsonPrimitive)),
-))
 
 /**
  * The `otMultiplierOverride` a new booking with the rate [rate] stores on [dayKey] (iOS `createOtMultiplierOverride(chosen:on:)`):

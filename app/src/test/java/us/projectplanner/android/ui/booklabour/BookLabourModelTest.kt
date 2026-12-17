@@ -510,11 +510,14 @@ class BookLabourModelTest {
     }
 
     @Test
-    fun pendingSyncClosesTheScreenAsIos() = runTest(UnconfinedTestDispatcher()) {
+    fun pendingSyncShowsItsWordsAndItsOkCloses() = runTest(UnconfinedTestDispatcher()) {
         val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone. Pending sync — the server has not confirmed it yet."), mapOf(BookLabourModel.requestId(max.userId, DAY) to BookingRequestResult.Pending(null))) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
         bookMaxToTheOffice(h)
-        assertEquals(null, h.model.alert.value)
+        val alert = h.model.alert.value as BookLabourAlert.Outcome
+        assertEquals(BookingSaveOutcomeText.PENDING_SYNC, alert.report.outcome.kind)
+        assertEquals(emptyList<Boolean>(), h.closed)
+        h.model.alertDone(closes = alert.report.outcome.closesScreen)
         assertEquals(listOf(true), h.closed)
     }
 
