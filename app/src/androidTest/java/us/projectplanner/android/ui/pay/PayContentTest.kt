@@ -256,7 +256,8 @@ class PayContentTest {
     }
 
     /** iOS `disabled: current == nil && past.isEmpty`: with no payday, Past PAYE payruns does nothing; Custom date range still works. */
-    @Test fun withNoPaydayOnlyTheCustomRangeOpens() {
+    /** iOS: the greyed Past PAYE payruns tile still opens its page (it says why); only Current does nothing. */
+    @Test fun withNoPaydayCurrentDoesNothing() {
         val opened = mutableListOf<String>()
         val none = payeRanges.copy(current = null, past = emptyList())
         rule.setContent { PayRangesContent(PageState.Ready(none), "expense", onBack = {}, onRange = { _, _ -> opened += "range" }, onPast = { opened += "past" }, onCustom = { opened += "custom" }) }
@@ -264,7 +265,7 @@ class PayContentTest {
         rule.onNodeWithTag("overtime.range.current").performClick()
         rule.onNodeWithTag("overtime.range.past").performClick()
         rule.onNodeWithTag("overtime.range.custom").performClick()
-        assertEquals(listOf("custom"), opened)
+        assertEquals(listOf("past", "custom"), opened)
     }
 
     @Test fun pastPayrunsShowTheRulebooksDays() {

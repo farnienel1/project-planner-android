@@ -875,7 +875,7 @@ internal fun PayRangesContent(
                         stringResource(R.string.pay_past_paye_payruns),
                         Icons.Rounded.History,
                         "overtime.range.past",
-                        { if (!noPast) onPast() },
+                        onPast, // iOS: greyed (opacity 0.55) but still a NavigationLink (OvertimeViews.swift:435)
                         titleColor = if (noPast) PPInk.Ink2 else PPInk.Ink,
                         family = null,
                     )
