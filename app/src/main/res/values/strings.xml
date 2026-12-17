@@ -44,7 +44,6 @@
     <string name="sign_out">Sign Out</string>
     <!-- iOS SettingsView `settingsHubSignOut`: the card-style button's label (PPSignOutButtonStyle) -->
     <string name="sign_out_card">Sign out</string>
-    <string name="sign_out_confirm">Are you sure you want to sign out?</string>
     <string name="account_unreadable">Couldn\'t load your account — try again</string>
     <string name="loading_account">Opening your organisation…</string>
     <!-- iOS FirebaseBackend when organizations/{id} doesn't exist -->
@@ -154,15 +153,6 @@
     <string name="not_synced_done">Done</string>
     <string name="sync_refused_title">Change not saved</string>
     <string name="sync_refused_fallback">This change couldn\'t be sent.</string>
-    <!-- iOS SignOutConfirmation (Swift strings, proposal P38). -->
-    <string name="sign_out_waiting_title">Changes waiting to sync</string>
-    <plurals name="sign_out_waiting_message">
-        <item quantity="one">You have %d change waiting to sync. Signing out will discard it.</item>
-        <item quantity="other">You have %d changes waiting to sync. Signing out will discard them.</item>
-    </plurals>
-    <string name="sign_out_sync_now">Sync now</string>
-    <string name="sign_out_anyway">Sign out anyway</string>
-    <string name="sign_out_finishing_sync">Finishing sync…</string>
     <string name="overview_unbooked_title">Unbooked labour</string>
     <string name="overview_leave_cover_title">Annual leave cover</string>
     <string name="overview_annual_leave">Annual leave</string>

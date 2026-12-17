@@ -58,7 +58,6 @@ import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.res.pluralStringResource
 
 /**
  * A plain gate: a message, optional Try again, and Sign Out. Used for "Organization not found" (iOS shows it as its
@@ -351,39 +350,51 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             }
         }
     }
+    // The words are the rulebook's (`signOutConfirmationText`, `SIGN_OUT_FINISHING_SYNC_TEXT`, P38), asked for the
+    // count waiting; null until the engine answers. With no answer: "Couldn't load the rules — try again".
+    val words = rememberSignOutWords(waiting)
+    val question = words?.question
+    val noRules = stringResource(R.string.engine_failed)
     // The questions and "Finishing sync…" wait while the app lock is over the app ("ask again" can open one by itself).
     val covered = LocalAppLockCovering.current
-    if (covered) {
-        // Nothing over the lock; `asking` and the sync keep their state for afterwards.
+    if (covered || words == null) {
+        // Nothing over the lock (or before the words); `asking` and the sync keep their state for afterwards.
     } else if (asking && waiting > 0) {
+        // `buttons`: "Sync now", "Sign out anyway", "Cancel". Without the words only Cancel: nothing is discarded unread.
+        val buttons = question?.buttons?.takeIf { it.size == 3 }
         AlertDialog(
             onDismissRequest = { onAskingChange(false) },
-            title = { Text(stringResource(R.string.sign_out_waiting_title)) },
-            text = { Text(pluralStringResource(R.plurals.sign_out_waiting_message, waiting, waiting)) },
+            title = question?.let { { Text(it.title) } },
+            text = { Text(question?.message ?: noRules) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
-                        Text(stringResource(R.string.sign_out_sync_now))
-                    }
-                    TextButton(onClick = { onAskingChange(false); startedHere = true; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
-                        Text(stringResource(R.string.sign_out_anyway), color = PPInk.RedText)
+                    if (buttons != null) {
+                        TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
+                            Text(buttons[0])
+                        }
+                        TextButton(onClick = { onAskingChange(false); startedHere = true; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
+                            Text(buttons[1], color = PPInk.RedText)
+                        }
                     }
                     TextButton(onClick = { onAskingChange(false) }, modifier = Modifier.testTag("$tag.cancel")) {
-                        Text(stringResource(R.string.cancel))
+                        Text(buttons?.get(2) ?: stringResource(R.string.cancel))
                     }
                 }
             },
         )
     } else if (asking) {
+        // `buttons`: "Cancel", "Sign Out". Without the words the person can still sign out (nothing is waiting).
+        val buttons = question?.buttons?.takeIf { it.size == 2 }
         AlertDialog(
             onDismissRequest = { onAskingChange(false) },
-            text = { Text(stringResource(R.string.sign_out_confirm)) },
+            title = question?.let { { Text(it.title) } },
+            text = { Text(question?.message ?: noRules) },
             confirmButton = {
                 TextButton(onClick = { onAskingChange(false); onSignOut() }, modifier = Modifier.testTag("$tag.signOutConfirm")) {
-                    Text(stringResource(R.string.sign_out), color = PPInk.RedText)
+                    Text(buttons?.get(1) ?: stringResource(R.string.sign_out), color = PPInk.RedText)
                 }
             },
-            dismissButton = { TextButton(onClick = { onAskingChange(false) }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { onAskingChange(false) }) { Text(buttons?.get(0) ?: stringResource(R.string.cancel)) } },
         )
     }
     if (finishing && !covered && startedHere) {
@@ -393,7 +404,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
                 Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Text(
-                        stringResource(R.string.sign_out_finishing_sync),
+                        words?.finishing ?: noRules,
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(top = 10.dp),
                     )

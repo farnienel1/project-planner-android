@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
@@ -199,6 +200,7 @@ class OfflineSyncScreensTest {
         val queue = FakeQueue(count = 2)
         signOut(queue)
         rule.onNodeWithTag("settings.signOut").performClick()
+        rule.waitForSignOutQuestion("settings")
         rule.onNodeWithText("You have 2 changes waiting to sync. Signing out will discard them.").assertIsDisplayed()
         rule.onNodeWithTag("settings.syncNow").performClick()
         rule.waitUntil(5_000) { queue.synced }
@@ -208,6 +210,7 @@ class OfflineSyncScreensTest {
         val queue = FakeQueue(count = 1)
         signOut(queue)
         rule.onNodeWithTag("settings.signOut").performClick()
+        rule.waitForSignOutQuestion("settings")
         rule.onNodeWithText("You have 1 change waiting to sync. Signing out will discard it.").assertIsDisplayed()
         rule.onNodeWithTag("settings.signOutAnyway").performClick()
         rule.waitUntil(5_000) { queue.discarded }
@@ -216,6 +219,7 @@ class OfflineSyncScreensTest {
     @Test fun signOutWithNothingWaitingAsksAsBefore() {
         signOut(NoSignOutQueue)
         rule.onNodeWithTag("settings.signOut").performClick()
+        rule.waitForSignOutQuestion("settings")
         rule.onNodeWithText("Are you sure you want to sign out?").assertIsDisplayed()
         rule.onNodeWithTag("settings.signOutConfirm").performClick()
         assertTrue(signedOut)
