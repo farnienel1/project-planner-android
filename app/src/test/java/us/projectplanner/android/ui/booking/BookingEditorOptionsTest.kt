@@ -86,6 +86,12 @@ class BookingEditorOptionsTest {
                 "bookingHoursTiles" -> base["tiles"]!!
                 "bookingBreakDeductionText" -> base["deduction"]!!
                 "bookingHoursBreakdownDays" -> base["breakdown"]!!
+                // `customHoursBookingFields` (1.125.0, P196), per times asked (the canned `customFields`, node like the rest).
+                "customHoursBookingFields" -> {
+                    val b = args[0].jsonObject
+                    val key = "${text(b["startTime"])}-${text(b["endTime"])}-${text(b["isBreakRemoved"])}"
+                    byKey(base, "customFields", key)
+                }
                 "customHoursBreakWarning" -> {
                     val b = args[2].jsonObject
                     byKey(base, "warn", "${text(b["workStartTime"])}-${text(b["workEndTime"])}-${text(b["isBreakRemoved"])}")

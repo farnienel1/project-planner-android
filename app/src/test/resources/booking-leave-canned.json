@@ -3400,6 +3400,11 @@
    "answer": "Some selected days clash. Tick to confirm, or ✕ to drop that day."
   },
   {
+   "function": "BOOKING_ALREADY_BOOKED_LABEL",
+   "args": [],
+   "answer": "Already booked"
+  },
+  {
    "function": "timesheetChangeDayLabel",
    "args": [
     "2026-12-09"

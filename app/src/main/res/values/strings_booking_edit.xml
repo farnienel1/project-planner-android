@@ -28,8 +28,6 @@
     <string name="booking_edit_slot_custom">Custom</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>
-    <string name="booking_edit_start_after_end">The start time cannot be later than the end time.</string>
-    <string name="booking_edit_end_before_start">The end time cannot be earlier than the start time.</string>
     <string name="booking_edit_unpaid_break">Unpaid break</string>
     <string name="booking_edit_no_break_taken">No unpaid break taken off</string>
     <string name="booking_edit_break_removed">Removed · full hours in total</string>
@@ -45,7 +43,6 @@
     <string name="booking_edit_rate_none">–</string>
     <string name="booking_edit_rate_footnote">Only prices this booking\'s overtime. Signed timesheets keep their figures.</string>
     <string name="booking_edit_how_hours_add_up">HOW THE HOURS ADD UP</string>
-    <string name="booking_edit_end_after_start">Choose an end time after the start time.</string>
 
     <!-- More rates (iOS OvertimeRateSheet) -->
     <string name="booking_edit_rate_summary">This booking has %1$sh of overtime</string>
@@ -96,7 +93,6 @@
     <string name="leave_gate_title">Check these days</string>
     <string name="leave_gate_cancel">Cancel</string>
     <string name="leave_gate_book">Book</string>
-    <string name="leave_gate_legend_booked">Already booked</string>
     <string name="leave_gate_legend_leave">Annual leave</string>
     <!-- iOS / web `leaveConflictDetail`: the rulebook's FULL DAY slot as words (proposal P76: export it). -->
     <string name="leave_gate_full_day">Full day</string>

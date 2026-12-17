@@ -39,6 +39,7 @@ class AccountGatesContentTest {
         assertEquals(1, retries)
         rule.onNodeWithTag("accountUnreadable.signOut").assertIsDisplayed().assert(hasRole(Role.Button)).performClick()
         assertEquals(0, signOuts)
+        rule.waitForSignOutQuestion("accountUnreadable")
         rule.onNodeWithText("Are you sure you want to sign out?").assertIsDisplayed()
         rule.onNodeWithTag("accountUnreadable.signOutConfirm").performClick()
         assertEquals(1, signOuts)
@@ -56,6 +57,7 @@ class AccountGatesContentTest {
         rule.onNodeWithTag("organizationNotOnAndroid.deleteMyAccount").assert(hasRole(Role.Button)).performClick()
         assertEquals(1, deletes)
         rule.onNodeWithTag("organizationNotOnAndroid.signOut").assert(hasRole(Role.Button)).performClick()
+        rule.waitForSignOutQuestion("organizationNotOnAndroid")
         rule.onNodeWithTag("organizationNotOnAndroid.signOutConfirm").performClick()
         assertEquals(1, signOuts)
     }
