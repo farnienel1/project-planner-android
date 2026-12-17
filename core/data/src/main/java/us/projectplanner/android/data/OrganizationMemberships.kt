@@ -4,42 +4,55 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.OrganizationSwitcherText
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.coalesceOrganizationName
-import us.projectplanner.android.rulebook.displayOrganizationName
-import us.projectplanner.android.rulebook.hasAccess
+import us.projectplanner.android.rulebook.SwitcherOrganization
 import us.projectplanner.android.rulebook.isHomeOrganization
 import us.projectplanner.android.rulebook.organizationIdFromValue
 import us.projectplanner.android.rulebook.organizationIdsMatch
-import us.projectplanner.android.rulebook.parseOrganizationName
+import us.projectplanner.android.rulebook.organizationSwitcherRows
+import us.projectplanner.android.rulebook.organizationSwitcherText
 import us.projectplanner.android.rulebook.sessionMembershipIds
 
-/** One company on the Switch organisation list (iOS `OrgMembershipSummary`). */
+/**
+ * One company on the Switch organisation list (iOS `OrgMembershipSummary`): a row of the rulebook's
+ * `organizationSwitcherRows` (P47), plus whether Android can open it.
+ */
 data class MembershipRow(
     val id: String,
     val name: String,
-    /** The stored role there as read (`members.{uid}`, "admin" for the creator, the membership's `role`, else "member"). */
+    /** The role as shown, the rulebook's ("Admin", "Manager", "Member", else the stored word capitalised). */
     val role: String,
     /** `hasAccess(billing)` for this company (iOS `subscriptionHasAccess`). */
     val subscriptionHasAccess: Boolean,
+    /** The rulebook's `canEnter`: the trial is not blocked and the subscription is open (iOS `canEnter`). */
+    val canEnter: Boolean,
     /**
      * `isHomeOrganization(users/{uid}, id)`: the person's rights here are their users document's, so Android can open
-     * it. Null when the users document couldn't be read. False for another company: the person's rights there are
-     * built from their membership in Swift (iOS `loadDeviceSessionProfile`), with no rulebook function yet, so Android
-     * doesn't open it (web proposal; [SessionGate.OrganizationNotOnAndroid]).
+     * it. Null when the users document couldn't be read. False for another company: Android doesn't open it until
+     * `organizationSessionProfile` (P46) is wired into the session (known issues #40, #170;
+     * [SessionGate.OrganizationNotOnAndroid]), whatever [canEnter] says.
      */
     val opensOnAndroid: Boolean?,
-    /** The organisation open now (`organizationIdsMatch` with it): iOS's "Active" row. */
+    /** The open company (the rulebook's `current`): iOS's "Active" row. */
     val isOpen: Boolean = false,
+    /** The "Trial" pill (iOS `isTrial`). */
+    val isTrial: Boolean = false,
+    /** The "Locked" pill (iOS `trialAccessBlocked`). */
+    val trialAccessBlocked: Boolean = false,
+    /** The rulebook's line under the name ("subscription is not active"), or null. */
+    val note: String? = null,
 )
 
 /** The person's companies, or no rulebook answer. */
 sealed interface MembershipList {
     /**
-     * [rows] in the order `sessionMembershipIds` gives them. [complete] is false when any of the three server reads
+     * [rows] in the order `organizationSwitcherRows` gives them (the open company first, then by name); [text] the
+     * page's words (`ORGANIZATION_SWITCHER_TEXT`). [complete] is false when any of the three server reads
      * failed or took too long (or for [OrganizationMemberships.known], which reads none): a company may be missing.
      */
-    data class Ready(val rows: List<MembershipRow>, val complete: Boolean = true) : MembershipList
+    data class Ready(val rows: List<MembershipRow>, val text: OrganizationSwitcherText, val complete: Boolean = true) : MembershipList
     data object RulesUnavailable : MembershipList
 }
 
@@ -55,8 +68,9 @@ fun interface MembershipIdSource {
 /**
  * The companies a person belongs to, read as iOS `fetchOrganizationsForCurrentUser` reads them: the `members` query,
  * the creator query and the person's `orgMemberships`, joined by the rulebook's `sessionMembershipIds` with the
- * remembered, document and open companies (a failed or short scan never drops a company the phone knows). Names are
- * `parseOrganizationName` / `displayOrganizationName`, access is `hasAccess`. Nothing is written.
+ * remembered, document and open companies (a failed or short scan never drops a company the phone knows). The rows are
+ * the rulebook's `organizationSwitcherRows` (P47: name, role, order, trial, lock, access, note). Nothing is
+ * written.
  */
 class OrganizationMemberships(
     private val engine: RulebookEngine,
@@ -70,8 +84,8 @@ class OrganizationMemberships(
 
     private fun <T> T?.orNoAnswer(): T = this ?: throw NoAnswer()
 
-    /** The last list read (iOS `listedOrganizationMemberships`), so a short scan keeps what was known. */
-    @Volatile private var listed: Pair<String, List<MembershipRow>>? = null
+    /** What the last list was built from (iOS `listedOrganizationMemberships`), so a short scan keeps what was known. */
+    @Volatile private var listed: Pair<String, List<SwitcherOrganization>>? = null
 
     override suspend fun membershipIds(session: Session): MembershipIds? =
         (load(session.uid, session.organizationId, session.organizationName) as? MembershipList.Ready)
@@ -86,25 +100,21 @@ class OrganizationMemberships(
         val user = userDocument(uid)
         val ids = engine.sessionMembershipIds(
             discoveredIds = emptyList(),
-            previousIds = previous.map { it.id },
+            previousIds = previous.map { it.organizationId },
             rememberedOrganizationId = rememberedOrganizationId(),
             documentOrganizationId = user?.let { documentOrganizationId(it) },
             explicitOrganizationId = openOrganizationId,
             discoveryIncomplete = true,
         ).orNoAnswer()
-        val rows = ids.map { id -> previous.matching(id) ?: unknownRow(id, user, openOrganizationId, openOrganizationName) }
-        MembershipList.Ready(
-            rows.map { it.copy(isOpen = engine.organizationIdsMatch(it.id, openOrganizationId).orNoAnswer()) },
-            complete = false,
-        )
+        val inputs = ids.map { id -> previous.matching(id) ?: unknownCompany(id, openOrganizationId, openOrganizationName) }
+        MembershipList.Ready(rows(uid, openOrganizationId, inputs, user), text(), complete = false)
     } catch (_: NoAnswer) {
         MembershipList.RulesUnavailable
     }
 
     /**
      * iOS `fetchOrganizationsForCurrentUser`: the full read. The three server reads run together, each with its own
-     * limit. Rows are in the order `sessionMembershipIds` gives: iOS's "open company first, then by name" is Swift-only
-     * and waits on the rulebook (P47), so Android does not sort.
+     * limit. The rows, their order (the open company first, then by name) and their words are `organizationSwitcherRows`.
      */
     suspend fun load(uid: String, openOrganizationId: String?, openOrganizationName: String?): MembershipList = try {
         val previous = previous(uid)
@@ -115,31 +125,30 @@ class OrganizationMemberships(
             val memberships = async { queries.memberships(uid) }
             Triple(listedIn.await(), createdBy.await(), memberships.await())
         }
-        // id → (organisation document, role). A membership alone gives no document (iOS `([:], role)`).
-        val found = linkedMapOf<String, Pair<Map<String, Any?>, String>>()
+        // id → (organisation document, membership document). A membership alone gives no organisation document.
+        val documents = linkedMapOf<String, Map<String, Any?>>()
+        val memberships = linkedMapOf<String, Map<String, Any?>>()
         var incomplete = false
         when (val read = listedRead) {
             is QueryRead.Found -> for ((id, data) in read.documents) {
-                // iOS `listedMemberRole`: the `members` entry, trimmed; a blank entry is not a listing.
-                val role = ((data["members"] as? Map<*, *>)?.get(uid) as? String)?.trim()?.ifEmpty { null } ?: continue
-                found[id] = data to role
+                // iOS `listedMemberRole`: a blank `members` entry is not a listing.
+                if (((data["members"] as? Map<*, *>)?.get(uid) as? String)?.trim().isNullOrEmpty()) continue
+                documents[id] = data
             }
             is QueryRead.Failed -> incomplete = true
         }
         when (val read = createdRead) {
-            is QueryRead.Found -> for ((id, data) in read.documents) if (id !in found) found[id] = data to "admin"
+            is QueryRead.Found -> for ((id, data) in read.documents) if (id !in documents) documents[id] = data
             is QueryRead.Failed -> incomplete = true
         }
         when (val read = membershipsRead) {
-            is QueryRead.Found -> for ((id, data) in read.documents) {
-                val role = (data["role"] as? String)?.trim()?.ifEmpty { null } ?: "member"
-                if (id !in found) found[id] = emptyMap<String, Any?>() to role
-            }
+            is QueryRead.Found -> for ((id, data) in read.documents) memberships[id] = data
             is QueryRead.Failed -> incomplete = true
         }
+        val discovered = (documents.keys + memberships.keys).toList()
         val ids = engine.sessionMembershipIds(
-            discoveredIds = found.keys.toList(),
-            previousIds = previous.map { it.id },
+            discoveredIds = discovered,
+            previousIds = previous.map { it.organizationId },
             rememberedOrganizationId = rememberedOrganizationId(),
             documentOrganizationId = user?.let { documentOrganizationId(it) },
             explicitOrganizationId = openOrganizationId,
@@ -148,16 +157,21 @@ class OrganizationMemberships(
         if (ids == null) {
             MembershipList.RulesUnavailable
         } else {
-            val rows = ids.map { id ->
-                val match = found.entries.firstOrNull { engine.organizationIdsMatch(it.key, id).orNoAnswer() }
+            val inputs = ids.map { id ->
+                val match = discovered.firstOrNull { engine.organizationIdsMatch(it, id).orNoAnswer() }
                 when {
-                    match != null -> discoveredRow(match.key, match.value.first, match.value.second, user)
-                    else -> previous.matching(id) ?: unknownRow(id, user, openOrganizationId, openOrganizationName)
+                    match != null -> SwitcherOrganization(
+                        organizationId = match,
+                        data = documents[match]?.let(::organizationJson),
+                        membership = memberships[match]?.let { FirestoreJson.document(it) },
+                    )
+                    else -> previous.matching(id) ?: unknownCompany(id, openOrganizationId, openOrganizationName)
                 }
             }
-            val marked = rows.map { it.copy(isOpen = engine.organizationIdsMatch(it.id, openOrganizationId).orNoAnswer()) }
-            listed = uid to marked
-            MembershipList.Ready(marked, complete = !incomplete)
+            val rows = rows(uid, openOrganizationId, inputs, user)
+            val text = text()
+            listed = uid to inputs
+            MembershipList.Ready(rows, text, complete = !incomplete)
         }
     } catch (_: NoAnswer) {
         MembershipList.RulesUnavailable
@@ -174,10 +188,29 @@ class OrganizationMemberships(
     /** `organizationIdsMatch(a, b)`; false without an answer. */
     suspend fun sameOrganization(a: String?, b: String?): Boolean = engine.organizationIdsMatch(a, b) == true
 
-    private fun previous(uid: String): List<MembershipRow> = listed?.takeIf { it.first == uid }?.second.orEmpty()
+    private fun previous(uid: String): List<SwitcherOrganization> = listed?.takeIf { it.first == uid }?.second.orEmpty()
 
-    private suspend fun List<MembershipRow>.matching(id: String): MembershipRow? =
-        firstOrNull { engine.organizationIdsMatch(it.id, id).orNoAnswer() }
+    private suspend fun List<SwitcherOrganization>.matching(id: String): SwitcherOrganization? =
+        firstOrNull { engine.organizationIdsMatch(it.organizationId, id).orNoAnswer() }
+
+    /** `organizationSwitcherRows` over [inputs], each marked with whether Android can open it (`isHomeOrganization`). */
+    private suspend fun rows(uid: String, openId: String?, inputs: List<SwitcherOrganization>, user: JsonObject?): List<MembershipRow> =
+        engine.organizationSwitcherRows(uid, openId, inputs, clock()).orNoAnswer().map { row ->
+            MembershipRow(
+                id = row.organizationId,
+                name = row.name,
+                role = row.role,
+                subscriptionHasAccess = row.subscriptionHasAccess,
+                canEnter = row.canEnter,
+                opensOnAndroid = opensOnAndroid(user, row.organizationId),
+                isOpen = row.current,
+                isTrial = row.isTrial,
+                trialAccessBlocked = row.trialAccessBlocked,
+                note = row.note,
+            )
+        }
+
+    private suspend fun text(): OrganizationSwitcherText = engine.organizationSwitcherText().orNoAnswer()
 
     private suspend fun userDocument(uid: String): JsonObject? = when (val read = reader.serverThenCache("users/$uid")) {
         is DocumentRead.Found -> FirestoreJson.document(read.data)
@@ -191,28 +224,19 @@ class OrganizationMemberships(
     private suspend fun opensOnAndroid(user: JsonObject?, id: String): Boolean? =
         user?.let { engine.isHomeOrganization(it, id).orNoAnswer() }
 
-    /** iOS `OrganizationTrialPolicy.membershipSummary` (without its Swift-only trial flags: web proposal P13). */
-    private suspend fun discoveredRow(id: String, data: Map<String, Any?>, role: String, user: JsonObject?): MembershipRow {
-        val parsed = engine.parseOrganizationName(FirestoreJson.document(data)).orNoAnswer()
-        return MembershipRow(
-            id = id,
-            name = engine.displayOrganizationName(parsed).orNoAnswer(),
-            role = role,
-            subscriptionHasAccess = engine.hasAccess(FirestoreJson.organizationMap(data["billing"]), clock()).orNoAnswer(),
-            opensOnAndroid = opensOnAndroid(user, id),
-        )
+    /**
+     * A company known only by its id (iOS: the name the phone knows for the open one, else none). Only the name the
+     * phone already holds is passed; the rulebook gives the fallback name, the role ("Member") and access (open).
+     */
+    private suspend fun unknownCompany(id: String, openId: String?, openName: String?): SwitcherOrganization {
+        val known = openName?.takeIf { engine.organizationIdsMatch(id, openId).orNoAnswer() }
+        return SwitcherOrganization(id, known?.let { JsonObject(mapOf("name" to JsonPrimitive(it))) }, null)
     }
 
-    /** A company known only by its id (iOS: the name the phone knows, else "Organisation"; role "member"; open). */
-    private suspend fun unknownRow(id: String, user: JsonObject?, openId: String?, openName: String?): MembershipRow {
-        val known = if (engine.organizationIdsMatch(id, openId).orNoAnswer()) openName else null
-        val name = engine.coalesceOrganizationName(listOf(known)).orNoAnswer()
-        return MembershipRow(
-            id = id,
-            name = engine.displayOrganizationName(name).orNoAnswer(),
-            role = "member",
-            subscriptionHasAccess = true,
-            opensOnAndroid = opensOnAndroid(user, id),
-        )
+    /** The organisation document as JSON, its `billing` map as iOS `OrganizationBillingMap` sends it (as `hasAccess` read it). */
+    private fun organizationJson(data: Map<String, Any?>): JsonObject {
+        val document = FirestoreJson.document(data)
+        val billing = FirestoreJson.organizationMap(data["billing"])
+        return JsonObject(document - "billing" + (billing?.let { mapOf("billing" to it) } ?: emptyMap()))
     }
 }

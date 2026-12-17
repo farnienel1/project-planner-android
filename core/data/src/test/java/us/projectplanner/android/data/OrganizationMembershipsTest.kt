@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -12,9 +13,10 @@ import us.projectplanner.android.data.write.CannedEngine
 
 /**
  * The Switch organisation list with a stand-in engine. The stand-ins follow web `lib/canonical` (`sessionMembershipIds`,
- * `organizationIdsMatch`, `isHomeOrganization`, `parseOrganizationName`, `displayOrganizationName`,
- * `coalesceOrganizationName`, `hasAccess`, `organizationIdFromValue`) for the cases used; the real rulebook is tested on
- * the emulator (core/rulebook OrganizationSwitchRulesTest, core/data SessionRepositoryTest).
+ * `organizationIdsMatch`, `isHomeOrganization`,
+ * `organizationIdFromValue`, `organizationSwitcherRows`, `ORGANIZATION_SWITCHER_TEXT`) for the cases used; the real
+ * rulebook is tested on the emulator (core/rulebook OrganizationSwitchRulesTest and OrganizationSwitcherRulesTest,
+ * core/data SessionRepositoryTest).
  */
 class OrganizationMembershipsTest {
     private fun text(e: JsonElement?): String = (e as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty().trim()
@@ -31,10 +33,45 @@ class OrganizationMembershipsTest {
         },
         "organizationIdFromValue" to { a -> JsonPrimitive(text(a[0]).substringAfterLast('/')) },
         "isHomeOrganization" to { a -> JsonPrimitive(text(a[0].jsonObject["organizationId"]).equals(text(a[1]), true) && text(a[1]).isNotEmpty()) },
-        "parseOrganizationName" to { a -> JsonPrimitive(text(a[0].jsonObject["name"])) },
-        "displayOrganizationName" to { a -> JsonPrimitive(text(a[0]).ifEmpty { "Organisation" }) },
-        "coalesceOrganizationName" to { a -> JsonPrimitive(a.map(::text).firstOrNull { it.isNotEmpty() }.orEmpty()) },
-        "hasAccess" to { a -> JsonPrimitive((a[0] as? JsonObject)?.get("status")?.let(::text) != "canceled") },
+        // Web `organizationSwitcherRows` for these cases: role, trial, lock, access by "canceled", open first then by name.
+        "organizationSwitcherRows" to { a ->
+            val i = a[0].jsonObject
+            val uid = text(i["userId"])
+            val open = text(i["openOrganizationId"]).lowercase()
+            val rows = (i["organizations"] as JsonArray).map { it.jsonObject }.map { org ->
+                val id = text(org["organizationId"])
+                val data = org["data"] as? JsonObject ?: JsonObject(emptyMap())
+                val members = data["members"] as? JsonObject
+                val role = listOf(
+                    text(members?.get(uid)),
+                    if (uid.isNotEmpty() && text(data["creatorUserId"]) == uid) "admin" else "",
+                    text((org["membership"] as? JsonObject)?.get("role")),
+                ).firstOrNull { it.isNotEmpty() } ?: "member"
+                val access = text((data["billing"] as? JsonObject)?.get("status")) != "canceled"
+                val blocked = data["trialAccessBlocked"] == JsonPrimitive(true)
+                JsonObject(mapOf(
+                    "organizationId" to JsonPrimitive(id),
+                    "name" to JsonPrimitive(text(data["name"]).ifEmpty { "Organisation" }),
+                    "role" to JsonPrimitive(role.replaceFirstChar { it.uppercase() }),
+                    "current" to JsonPrimitive(id.lowercase() == open),
+                    "isTrial" to JsonPrimitive(data["isTrial"] == JsonPrimitive(true)),
+                    "trialAccessBlocked" to JsonPrimitive(blocked),
+                    "subscriptionHasAccess" to JsonPrimitive(access),
+                    "canEnter" to JsonPrimitive(access && !blocked),
+                    "note" to if (access) JsonNull else JsonPrimitive("subscription is not active"),
+                ))
+            }.sortedWith(compareBy<JsonObject>({ it["current"] != JsonPrimitive(true) }, { text(it["name"]).lowercase() }))
+            JsonArray(rows)
+        },
+        "ORGANIZATION_SWITCHER_TEXT" to { _ ->
+            JsonObject(listOf(
+                "title" to "Work across teams", "intro" to "Choose…", "sectionHeader" to "Your organisations",
+                "empty" to "No organisations found", "emptyHelp" to "If you were invited…",
+                "newOrganizationsNote" to "New organisations are set up by your company administrator.",
+                "loading" to "Loading organisations…", "trialPill" to "Trial", "lockedPill" to "Locked",
+                "current" to "Active", "subscriptionInactive" to "subscription is not active",
+            ).associate { (k, v) -> k to JsonPrimitive(v) })
+        },
     )
 
     private val docs = mutableMapOf<String, DocumentRead>("users/u1" to DocumentRead.Found(mapOf("organizationId" to "orgA"), false))
@@ -47,7 +84,8 @@ class OrganizationMembershipsTest {
         "orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin")),
         "orgB" to mapOf("name" to "Acme", "members" to mapOf("u1" to " "), "billing" to mapOf("status" to "canceled")),
     ))
-    private var created: QueryRead = QueryRead.Found(listOf("orgB" to mapOf("name" to "Acme", "billing" to mapOf("status" to "canceled"))))
+    // As the real `createdBy` query (where creatorUserId == uid), the documents carry `creatorUserId`: the rulebook reads the creator role from it.
+    private var created: QueryRead = QueryRead.Found(listOf("orgB" to mapOf("name" to "Acme", "creatorUserId" to "u1", "billing" to mapOf("status" to "canceled"))))
     private var memberships: QueryRead = QueryRead.Found(listOf("orgC" to mapOf("role" to "manager")))
     private val queries = object : MembershipQueries {
         override suspend fun listedIn(uid: String) = listed
@@ -64,22 +102,42 @@ class OrganizationMembershipsTest {
         val rows = result.rows
         assertEquals(listOf("orgA", "orgB", "orgC"), rows.map { it.id })
         assertEquals(listOf("Zed Build", "Acme", "Organisation"), rows.map { it.name })
-        // A blank `members` entry is not a listing: orgB comes from the creator query, as admin.
-        assertEquals(listOf("admin", "admin", "manager"), rows.map { it.role })
+        // A blank `members` entry is not a listing: orgB comes from the creator query, as admin. Roles are the rulebook's words.
+        assertEquals(listOf("Admin", "Admin", "Manager"), rows.map { it.role })
         assertEquals(listOf(true, false, true), rows.map { it.subscriptionHasAccess })
+        assertEquals(listOf(true, false, true), rows.map { it.canEnter })
+        assertEquals(listOf(null, "subscription is not active", null), rows.map { it.note })
+        assertEquals("the rulebook's words come with the list", "Trial", result.text.trialPill)
         assertEquals("only the home company opens on Android", listOf(true, false, false), rows.map { it.opensOnAndroid })
     }
 
-    @Test fun rowsKeepTheRulebooksOrder() = runTest {
-        // iOS sorts the open company first, then by name, in Swift; that order waits on the rulebook (P47), so Android
-        // shows `sessionMembershipIds`' order (here the stand-in's: discovered first, as found).
+    @Test fun rowsAreInTheRulebooksOrder() = runTest {
+        // `organizationSwitcherRows` (P47): the open company first, then by name, whatever order the reads found them in.
         listed = QueryRead.Found(listOf(
-            "orgB" to mapOf("name" to "Acme", "members" to mapOf("u1" to "member")),
+            "orgB" to mapOf("name" to "Zulu", "members" to mapOf("u1" to "member")),
             "orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin")),
         ))
+        memberships = QueryRead.Found(listOf("orgC" to mapOf("role" to "manager")))
+        created = QueryRead.Found(emptyList())
         val rows = (list().load("u1", "orgA", "Zed Build") as MembershipList.Ready).rows
-        assertEquals(listOf("orgB", "orgA", "orgC"), rows.map { it.id })
-        assertEquals(listOf(false, true, false), rows.map { it.isOpen })
+        assertEquals(listOf("orgA", "orgC", "orgB"), rows.map { it.id })
+        assertEquals(listOf(true, false, false), rows.map { it.isOpen })
+    }
+
+    @Test fun trialAndLockComeFromTheRulebook() = runTest {
+        listed = QueryRead.Found(listOf(
+            "orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin")),
+            "orgT" to mapOf("name" to "Trial Co", "members" to mapOf("u1" to "member"), "isTrial" to true),
+            "orgL" to mapOf("name" to "Locked Co", "members" to mapOf("u1" to "member"), "isTrial" to true, "trialAccessBlocked" to true),
+        ))
+        val rows = (list().load("u1", "orgA", "Zed Build") as MembershipList.Ready).rows.associateBy { it.id }
+        assertEquals(true, rows.getValue("orgT").isTrial)
+        assertEquals(false, rows.getValue("orgT").trialAccessBlocked)
+        assertEquals(true, rows.getValue("orgT").canEnter)
+        assertEquals(true, rows.getValue("orgL").trialAccessBlocked)
+        assertEquals(false, rows.getValue("orgL").canEnter)
+        // The rulebook would let orgT in, but it is not the home company: Android still can't open it (P46, #170).
+        assertEquals(false, rows.getValue("orgT").opensOnAndroid)
     }
 
     @Test fun aFailedReadMarksTheListIncomplete() = runTest {
@@ -163,7 +221,9 @@ class OrganizationMembershipsTest {
     }
 
     @Test fun withoutARulebookAnswerThereIsNoList() = runTest {
-        assertEquals(MembershipList.RulesUnavailable, list(CannedEngine(rules - "hasAccess")).load("u1", "orgA", "Zed Build"))
+        assertEquals(MembershipList.RulesUnavailable, list(CannedEngine(rules - "organizationSwitcherRows")).load("u1", "orgA", "Zed Build"))
+        assertEquals(MembershipList.RulesUnavailable, list(CannedEngine(rules - "ORGANIZATION_SWITCHER_TEXT")).load("u1", "orgA", "Zed Build"))
+        assertEquals(MembershipList.RulesUnavailable, list(CannedEngine(rules - "organizationSwitcherRows")).known("u1", "orgA", "Zed Build"))
         assertEquals(MembershipList.RulesUnavailable, list(CannedEngine(rules - "sessionMembershipIds")).load("u1", "orgA", null))
     }
 }
