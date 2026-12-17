@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.employmentLabels
@@ -105,8 +106,11 @@ class AccountDataTest {
         val admin = ready(account("ada").first.hub.first { it !is AccountLoad.Loading })
         assertEquals("Acme Build", admin.organizationName)
         assertEquals(true, admin.companyWide)
+        // P43: the header is `settingsHeaderText`'s answer for the session's person and level.
+        assertEquals(SettingsHeaderText("Ada Admin", "Acme Build", "Admin", "AA"), admin.header)
         val operative = ready(account("ollie").first.hub.first { it !is AccountLoad.Loading })
         assertEquals(false, operative.companyWide)
+        assertEquals(SettingsHeaderText("Ollie Op", "Acme Build", "Operative", "OO"), operative.header)
         assertEquals(null, operative.payeBanner)
     }
 

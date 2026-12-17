@@ -5,10 +5,6 @@
 <resources>
     <!-- Settings hub (iOS SettingsView) -->
     <string name="account_settings_title">Settings</string>
-    <string name="account_role_admin">Admin</string>
-    <string name="account_role_manager">Manager</string>
-    <string name="account_role_operative">Operative</string>
-    <string name="account_fallback_name">Account</string>
     <string name="account_section_personal">Personal</string>
     <string name="account_section_company_wide">Company-wide</string>
     <string name="account_section_data_health">Data health</string>

@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.ui.applock.AppPrivacyCover
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPAppearance
@@ -89,8 +90,8 @@ class DarkModeScreensTest {
     @Test fun theSignOutCardFollowsTheMode() {
         PPAppearance.choice = ThemeChoice.Dark
         val hub = SettingsHub(
-            displayName = "Ada Admin", email = "ada@example.test", organizationName = "Acme Build",
-            permissionLevel = "operative", photoUrl = null, companyWide = false,
+            header = SettingsHeaderText("Ada Admin", "Acme Build", "Operative", "AA"), organizationName = "Acme Build",
+            photoUrl = null, companyWide = false,
             payeBanner = null, dataHealth = false, projectDocuments = 2, smallWorksDocuments = 1,
         )
         rule.setContent {
