@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.rulebook.OrganizationSessionProfile
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.memberLineManagerPath
+import us.projectplanner.android.rulebook.memberLineManagerPathAnswer
 import us.projectplanner.android.rulebook.organizationSessionProfile
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -45,7 +45,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
             is DocumentRead.Failed -> return Result.Unreadable
         }
         // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
-        val path = engine.memberLineManagerPath(organizationId, uid) ?: return Result.RulesUnavailable
+        val path = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
         val record = path.value?.let { p ->
             (reader.serverThenCache(p) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
         }

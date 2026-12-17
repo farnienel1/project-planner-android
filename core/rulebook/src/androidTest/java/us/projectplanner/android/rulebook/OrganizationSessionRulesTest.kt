@@ -82,8 +82,8 @@ class OrganizationSessionRulesTest {
     }
 
     @Test fun theLineManagerRecordPath() = runTest {
-        assertEquals(Answered("organizations/orgB/memberLineManagers/u1"), engine.memberLineManagerPath("orgB", "u1"))
-        assertEquals(Answered<String>(null), engine.memberLineManagerPath("org/B", "u1"))
+        assertEquals(Answered("organizations/orgB/memberLineManagers/u1"), engine.memberLineManagerPathAnswer("orgB", "u1"))
+        assertEquals(Answered<String>(null), engine.memberLineManagerPathAnswer("org/B", "u1"))
     }
 
     private fun <T : Any> answered(value: T?): T = requireNotNull(value) { "the rulebook did not answer" }

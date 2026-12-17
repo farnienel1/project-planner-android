@@ -91,11 +91,11 @@ suspend fun RulebookEngine.organizationSessionProfile(
 }
 
 /**
- * `memberLineManagerPath(organizationId, userId)`: `organizations/{org}/memberLineManagers/{uid}`, or null for an id
+ * `memberLineManagerPath(organizationId, userId)` with its no-path answer kept apart from no answer (UserEditRules.kt has the plain one): `organizations/{org}/memberLineManagers/{uid}`, or null for an id
  * that can't be a path. Null return: no answer. iOS: `CanonicalBusinessEngine.memberLineManagersCollection` in
  * `readMemberLineManagerRecord`.
  */
-suspend fun RulebookEngine.memberLineManagerPath(organizationId: String, userId: String): Answered<String>? =
+suspend fun RulebookEngine.memberLineManagerPathAnswer(organizationId: String, userId: String): Answered<String>? =
     when (val v = call("memberLineManagerPath", args(JsonPrimitive(organizationId), JsonPrimitive(userId)), memo = true).valueOrNull()) {
         null -> null
         JsonNull -> Answered(null)
