@@ -45,6 +45,17 @@
     <string name="profile_section_image">Profile image</string>
     <string name="profile_photo">Profile photo</string>
     <string name="profile_photo_caption">Used across Home and Settings</string>
+    <!-- iOS SettingsProfileDetailView / SettingsProfileSheetsModifier: the photo's Change button, source dialog and alert. -->
+    <string name="profile_photo_change">Change</string>
+    <string name="profile_photo_take">Take Photo</string>
+    <string name="profile_photo_library">Photo Library</string>
+    <string name="profile_photo_cancel">Cancel</string>
+    <string name="profile_photo_ok">OK</string>
+    <string name="profile_photo_updated">Profile photo updated.</string>
+    <string name="profile_photo_upload_failed">Could not upload profile photo: %1$s</string>
+    <string name="profile_photo_upload_failed_plain">Could not upload profile photo.</string>
+    <string name="profile_photo_uploading">Uploading profile photo</string>
+    <string name="profile_photo_no_camera">No app on this phone can take photos.</string>
     <string name="profile_name">Name</string>
     <string name="profile_email">Email</string>
     <string name="profile_mobile">Mobile number</string>
