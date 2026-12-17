@@ -417,6 +417,24 @@ class PersonLeaveDataTest {
         }
     }
 
+    /**
+     * The adjustment form (parity A63, iOS `canAdjustLeave && summary.hasAllowance`): Ollie's line manager and an admin
+     * may adjust a PAYE person's leave for the year shown (`canAdjustAnnualLeave`); with no paid allowance there is no
+     * form. The writer's name is the roster's (`annualLeaveAdjustmentAuthorName`).
+     */
+    @Test fun theAdjustmentFormIsOfferedAsTheRulebookSays() = runTest(timeout = 120.seconds) {
+        for (viewer in listOf("mia", "ada")) {
+            val form = ready(person(viewer, "ollie", withOllie("employmentType" to "paye"))).adjust
+            assertTrue("$viewer got no form", form != null)
+            assertEquals("ollie", form!!.subjectUserId)
+            assertEquals("2026-01-01", form.yearKey)
+            assertEquals(viewer, form.uid)
+            assertEquals(if (viewer == "mia") "Mia Manager" else "Ada Admin", form.actorName)
+        }
+        // Self-employed: no allowance, no form.
+        assertEquals(null, ready(person("ada", "ollie")).adjust)
+    }
+
     /** While `privatePay` is on, the employment type is the pay profile's (`annualLeaveEmploymentInput`), as iOS reads it. */
     @Test fun privatePayTakesTheTypeFromThePayProfile() = runTest(timeout = 120.seconds) {
         val on = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))

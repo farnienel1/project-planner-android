@@ -257,15 +257,8 @@ internal object LeaveBalanceInputs {
         showsEmploymentType: Boolean,
         card: AdjustmentsCard,
     ): LeaveBalance.Shown? {
-        val bookings = records.map { record ->
-            JsonObject(listOf("startDayKey", "endDayKey", "timeSlot", "status").mapNotNull { key -> record[key]?.let { key to it } }.toMap())
-        }
-        val adjustmentRows = adjustments.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }
-        val answer = engine.annualLeaveBalance(JsonObject(base + mapOf(
-            "bookings" to JsonArray(bookings),
-            "nonWorkingDayKeys" to JsonArray(nonWorking.map(::JsonPrimitive)),
-            "adjustments" to JsonArray(adjustmentRows),
-        ))) ?: return null
+        val input = leaveBalanceInput(base, records, nonWorking, adjustments)
+        val answer = engine.annualLeaveBalance(input) ?: return null
         val notes = engine.annualLeaveBalanceNotes(answer, showsEmploymentType) ?: return null
         val adjusted = answer["adjustmentDays"]?.takeIf { (it as? JsonPrimitive)?.content?.toDoubleOrNull()?.let { d -> d != 0.0 } == true }
         val label = adjusted?.let { engine.annualLeaveAdjustmentLabel(it) ?: return null }
@@ -273,7 +266,7 @@ internal object LeaveBalanceInputs {
         val zone = (base["timeZone"] as? JsonPrimitive)?.content ?: return null
         val hasAllowance = (answer["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
         val adjustmentsCard = adjustmentsCard(engine, adjustments, yearKey, zone, hasAllowance, card) ?: return null
-        return LeaveBalance.Shown(answer, notes, label, adjustmentsCard.value)
+        return LeaveBalance.Shown(answer, notes, label, adjustmentsCard.value, input)
     }
 
     /**

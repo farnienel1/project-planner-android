@@ -19,7 +19,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentNote
+import us.projectplanner.android.rulebook.canAdjustAnnualLeave
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -76,6 +81,12 @@ sealed interface PersonLeaveState {
          * notes' wording follows `canViewPersonPay` ([PersonBalanceAccess.showsEmploymentType]).
          */
         val balance: LeaveBalance = LeaveBalance.Loading,
+        /**
+         * The adjustment form (iOS `AnnualLeaveAdjustmentForm`, parity A63): only for an account, when
+         * `canAdjustAnnualLeave(viewer, person, roster)` allows the viewer and the balance shown has a paid allowance
+         * (`annualLeaveBalance(...).hasAllowance`), as iOS `canAdjustLeave && summary.hasAllowance`. Null: no form.
+         */
+        val adjust: LeaveAdjustBasis? = null,
     ) : PersonLeaveState
 }
 
@@ -152,7 +163,9 @@ internal data class PersonBalanceAccess(
  * The adjustments card (iOS `AnnualLeaveAdjustmentsCard`, read only): this leave year's adjustments with who made each,
  * when `canViewAnnualLeaveAdjustments` allows ([LeaveBalanceInputs.adjustmentsCard]).
  *
- * Not here: the adjustment form, the day panel's book / change / approve / remove (writes), and iOS's
+ * The adjustment form (iOS `AnnualLeaveAdjustmentForm`): [PersonLeaveState.Ready.adjust], saved by [AnnualLeaveAdjuster].
+ *
+ * Not here: the day panel's book / change / approve / remove (writes), and iOS's
  * Swift-only status split and "Upcoming" filter (proposal P20).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -333,6 +346,8 @@ class PersonLeaveData(
             LeaveBalanceInputs.shown(engine, balanceBase!!, records, nonWorking, adjustmentRows, granted.showsEmploymentType, card)
         } ?: return unavailable
 
+        val adjust = adjustBasis(team.viewer, account, users.items, balance) ?: return unavailable
+
         val read = listOf(users, operatives, leave)
         return PersonLeaveState.Ready(
             person = person,
@@ -347,6 +362,27 @@ class PersonLeaveData(
             failedSources = read.sumOf { it.failedSources },
             weekendDayKeys = weekend,
             balance = balance,
+            adjust = adjust.value,
         )
+    }
+
+    /**
+     * The adjustment form's basis, or [Answered] null for no form: no account (a catalogue person), no balance figure
+     * yet, no paid allowance, or `canAdjustAnnualLeave` says no. Null when the engine had no answer.
+     */
+    private suspend fun adjustBasis(viewer: JsonObject, account: JsonObject?, users: List<JsonObject>, balance: LeaveBalance): Answered<LeaveAdjustBasis>? {
+        val none = Answered<LeaveAdjustBasis>(null)
+        val shown = balance as? LeaveBalance.Shown ?: return none
+        val input = shown.input ?: return none
+        if (account == null) return none
+        val hasAllowance = (shown.balance["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
+        if (!hasAllowance) return none
+        if (!(engine.canAdjustAnnualLeave(viewer, account, users) ?: return null)) return none
+        val subjectId = account.text("id") ?: return null
+        val yearKey = shown.balance.text("yearKey") ?: return null
+        // Who made it, by the same rule the adjustments card names them with (iOS `fullName`, else the email).
+        val actorName = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(session.uid))), users) ?: return null
+        val note = engine.annualLeaveAdjustmentNote() ?: return null
+        return Answered(LeaveAdjustBasis(session.organizationId, session.uid, subjectId, yearKey, viewer, actorName, note, input))
     }
 }

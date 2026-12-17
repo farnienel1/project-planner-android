@@ -1,0 +1,134 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.cannedWriteRules
+
+/**
+ * The manager's annual leave adjustment with a stand-in engine. The canned answers copy web
+ * lib/canonical/annualLeaveAdjustments.ts and offlinePolicy.ts for the cases used here; core/rulebook
+ * AnnualLeaveAdjustmentRulesTest runs the real pack on the emulator.
+ */
+class AnnualLeaveAdjusterTest {
+    private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private var validation: String? = null
+    private var createRefused = false
+    /** What `annualLeaveBalance` was last given as `adjustments`. */
+    private var balanceAdjustments: JsonArray? = null
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "annualLeaveAdjustmentValidationError" to { _ -> validation?.let(::JsonPrimitive) ?: JsonNull },
+        "annualLeaveAdjustmentCreateFields" to { a ->
+            val i = a[0].jsonObject
+            if (createRefused) JsonNull
+            else JsonObject(mapOf(
+                "userId" to i["userId"]!!, "days" to i["days"]!!, "reason" to JsonPrimitive(text(i["reason"])!!.trim()),
+                "yearKey" to i["yearKey"]!!, "createdBy" to i["createdBy"]!!,
+            ))
+        },
+        "ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION" to { _ -> JsonPrimitive("annualLeaveAdjustments") },
+        // Not listed in OFFLINE_ACTIONS: online only, as the rulebook answers an unknown id.
+        "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "annualLeaveAdjustmentLabel" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content.toDouble() < 0) "\u22121 day" else "+1 day") },
+        // 2 days left before any adjustment, plus each adjustment's days.
+        "annualLeaveBalance" to { a ->
+            val adjustments = a[0].jsonObject["adjustments"]!!.jsonArray
+            balanceAdjustments = adjustments
+            JsonObject(mapOf("remaining" to JsonPrimitive(2.0 + adjustments.sumOf { it.jsonObject["days"]!!.jsonPrimitive.content.toDouble() })))
+        },
+    )
+    private val engine = CannedEngine(rules)
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+    private val told = mutableListOf<AnnualLeaveAdjustedNotice>()
+    private val notices = AnnualLeaveAdjustedNotices { told += it; NoticeReport(written = 1) }
+
+    private fun TestScope.adjuster() = AnnualLeaveAdjuster(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope, newId = { "ADJ-1" },
+    )
+
+    private val basis = LeaveAdjustBasis(
+        organizationId = "o1",
+        uid = "lee",
+        subjectUserId = "sam",
+        yearKey = "2026-01-01",
+        actor = JsonObject(mapOf("id" to JsonPrimitive("lee"))),
+        actorName = "Lee Manager",
+        note = "note",
+        balanceInput = JsonObject(mapOf("adjustments" to JsonArray(listOf(JsonObject(mapOf("days" to JsonPrimitive(1), "yearKey" to JsonPrimitive("2026-01-01"))))))),
+    )
+
+    @Test fun aSaveWritesTheRulebooksFieldsAndTellsTheAdmins() = runTest {
+        assertEquals(LeaveAdjustResult.Saved(pendingSync = false), adjuster().save(basis, "Sam Lee", -1.0, " Sold back "))
+        val (path, fields, merge) = sink.sets.single()
+        assertEquals("organizations/o1/annualLeaveAdjustments/ADJ-1", path)
+        assertEquals(false, merge)
+        assertEquals("sam", fields["userId"])
+        assertEquals("Sold back", fields["reason"])
+        assertEquals("lee", fields["createdBy"])
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertEquals("lee", fields["updatedBy"])
+        assertEquals(listOf("ADJ-1"), told.map { it.adjustmentId })
+        assertEquals("Sam Lee", told.single().personName)
+        assertEquals("Lee Manager", told.single().actorName)
+    }
+
+    @Test fun aRefusedAmountOrReasonWritesNothing() = runTest {
+        validation = "Add a reason for this change."
+        assertEquals(LeaveAdjustResult.Refused("Add a reason for this change."), adjuster().save(basis, "Sam Lee", 1.0, ""))
+        validation = null
+        createRefused = true
+        assertEquals(LeaveAdjustResult.NotSaved, adjuster().save(basis, "Sam Lee", 1.0, "x"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun offlineItIsOnlineOnlyAsTheRulebookSays() = runTest {
+        online.value = false
+        assertEquals(false, adjuster().maySaveNow())
+        assertEquals(LeaveAdjustResult.OnlineOnly("Connect to the internet to change this"), adjuster().save(basis, "Sam Lee", 1.0, "x"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun withoutAnAnswerNothingIsWritten() = runTest {
+        val bare = CannedEngine(cannedWriteRules)
+        val adjuster = AnnualLeaveAdjuster(bare, FirestoreWriter(bare, sink, PendingWrites()), online, notices, backgroundScope)
+        assertEquals(LeaveAdjustResult.RulesUnavailable, adjuster.save(basis, "Sam Lee", 1.0, "x"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aHeldWriteTellsTheAdminsOnceTheServerConfirms() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(LeaveAdjustResult.Saved(pendingSync = true), adjuster().save(basis, "Sam Lee", 1.0, "x"))
+        assertTrue(told.isEmpty())
+        sink.finish!!.invoke(null)
+        advanceUntilIdle()
+        assertEquals(listOf("ADJ-1"), told.map { it.adjustmentId })
+    }
+
+    /** "Remaining becomes" is `annualLeaveBalance` with this adjustment added to the year's others. */
+    @Test fun thePreviewIsTheBalanceWithOneMoreAdjustment() = runTest {
+        assertEquals(LeaveAdjustPreview("\u22121 day", 2.0), adjuster().preview(basis, -1.0))
+        assertEquals(2, balanceAdjustments!!.size)
+        assertEquals("2026-01-01", text(balanceAdjustments!![1].jsonObject["yearKey"]))
+    }
+}

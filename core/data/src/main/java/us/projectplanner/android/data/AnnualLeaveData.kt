@@ -82,6 +82,12 @@ sealed interface LeaveBalance {
          * them (no card).
          */
         val adjustments: LeaveAdjustmentsCard? = null,
+        /**
+         * The whole `annualLeaveBalance` input [balance] answered ([leaveBalanceInput]), so the adjustment form's
+         * "Remaining becomes" is the same rule with one more adjustment ([AnnualLeaveAdjuster.preview]). Null in tests
+         * that build a balance by hand (no form).
+         */
+        val input: JsonObject? = null,
     ) : LeaveBalance
 
     /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */

@@ -23,6 +23,7 @@ import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
@@ -277,6 +278,18 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
+     * The manager's annual leave adjustment (parity A63; iOS `addAnnualLeaveAdjustment` + `notifyAnnualLeaveAdjusted`):
+     * online through the writer when the rulebook allows it, the admins told through [BookingLeaveNotices].
+     */
+    @Provides @Singleton
+    fun provideAnnualLeaveAdjuster(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+    ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton

@@ -5,6 +5,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.LeaveAdjustBasis
+import us.projectplanner.android.data.LeaveAdjustPreview
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.data.LeaveBalance
@@ -113,5 +115,57 @@ class PersonLeavePresentTest {
         assertEquals(PageState.Loading, PersonLeaveViewModel.present(PersonLeaveState.Loading))
         assertEquals(PageState.RulesUnavailable, PersonLeaveViewModel.present(PersonLeaveState.RulesUnavailable))
         assertEquals(PageState.Ready(PersonLeavePage.NotOnTeam), PersonLeaveViewModel.present(PersonLeaveState.NotOnTeam))
+    }
+
+    private val heroAnswer = JsonObject(mapOf(
+        "hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(1.5), "usedThisYear" to JsonPrimitive(3),
+        "shownTaken" to JsonPrimitive(3), "shownPending" to JsonPrimitive(0), "adjustmentDays" to JsonPrimitive(0),
+        "carriedForward" to JsonPrimitive(0), "allowanceBeforeAdjustments" to JsonPrimitive(25),
+        "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
+    ))
+
+    private val basis = LeaveAdjustBasis("org", "lee", "ollie", "2026-01-01", obj("id" to "lee"), "Lee Manager", "The rulebook's note.", obj())
+
+    private fun withForm(state: PersonLeaveState, draft: AdjustDraft = AdjustDraft(), preview: LeaveAdjustPreview? = null, maySave: Boolean? = true, offline: String? = null) =
+        (PersonLeaveViewModel.withForm(PersonLeaveViewModel.present(state), state, draft, preview, maySave, offline) as PageState.Ready).value as PersonLeavePage.Shown
+
+    /** The form shows only when the data layer offers it (`canAdjustAnnualLeave`, a paid allowance) and the hero is shown. */
+    @Test fun theFormFollowsTheRulebooksBasis() {
+        val withBalance = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null))
+        assertEquals(null, withForm(withBalance).adjust)
+        val offered = withBalance.copy(adjust = basis)
+        val form = withForm(offered).adjust!!
+        assertEquals("Ollie Op", form.personName)
+        assertEquals("The rulebook's note.", form.note)
+        assertEquals(false, form.open)
+        // No hero (the balance could not be counted): no form, as iOS shows it under the hero only.
+        assertEquals(null, withForm(offered.copy(balance = LeaveBalance.HolidaysMissing)).adjust)
+    }
+
+    /** The label and "Remaining becomes" are the preview's (the rulebook's); below zero is flagged; offline is the rulebook's. */
+    @Test fun thePreviewAndOfflineStateReachTheForm() {
+        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        val draft = AdjustDraft(open = true, adds = false, halfDays = 4)
+        val form = withForm(offered, draft, LeaveAdjustPreview("\u22122 days", -0.5)).adjust!!
+        assertEquals(true, form.open)
+        assertEquals("\u22122 days", form.label)
+        assertEquals("2", form.days)
+        assertEquals("-0.5", form.remaining)
+        assertEquals(true, form.belowZero)
+        assertEquals(-2.0, draft.signedDays, 0.0)
+        val offline = withForm(offered, preview = null, maySave = false, offline = "Connect to the internet to change this").adjust!!
+        assertEquals(false, offline.maySave)
+        assertEquals("Connect to the internet to change this", offline.onlineOnlyMessage)
+        assertEquals(null, offline.remaining)
+        // One step is the least (iOS `in: 0.5...`).
+        assertEquals(false, withForm(offered, AdjustDraft(halfDays = 1)).adjust!!.canStepDown)
+    }
+
+    /** Errors: the rulebook's words, "Couldn't load the rules" without an answer, iOS's "could not be saved". */
+    @Test fun saveErrorsAreShownAsIos() {
+        val offered = state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(heroAnswer, obj(), null), adjust = basis)
+        assertEquals("Add a reason for this change.", withForm(offered, AdjustDraft(open = true, error = AdjustError.Text("Add a reason for this change."))).adjust!!.error)
+        assertEquals(true, withForm(offered, AdjustDraft(open = true, error = AdjustError.RulesUnavailable)).adjust!!.rulesUnavailable)
+        assertEquals(true, withForm(offered, AdjustDraft(open = true, error = AdjustError.NotSaved)).adjust!!.notSaved)
     }
 }

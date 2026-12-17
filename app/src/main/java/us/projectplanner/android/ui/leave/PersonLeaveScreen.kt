@@ -21,6 +21,15 @@ import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,12 +67,46 @@ import us.projectplanner.android.ui.theme.PPFamily
 fun PersonLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonLeaveViewModel, personId: String, onBack: () -> Unit, onReport: (String) -> Unit) {
     LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    PersonLeaveContent(ui, onBack, onMonth = viewModel::moveMonth, onReport = onReport)
+    val done by viewModel.done.collectAsStateWithLifecycle()
+    PersonLeaveContent(
+        ui, onBack, onMonth = viewModel::moveMonth, onReport = onReport,
+        adjust = AdjustActions(
+            onOpen = viewModel::openAdjust,
+            onCancel = viewModel::cancelAdjust,
+            onAdds = viewModel::adjustAdds,
+            onStep = viewModel::stepAdjust,
+            onReason = viewModel::adjustReason,
+            onSave = viewModel::saveAdjust,
+        ),
+        done = done,
+        onDoneShown = viewModel::doneShown,
+    )
 }
 
-/** The page for one state, with no live data (tests). Read only: no booking, changing, approving or adjusting. */
+/** What the adjustment form's controls call (iOS `AnnualLeaveAdjustmentForm`). */
+internal data class AdjustActions(
+    val onOpen: () -> Unit = {},
+    val onCancel: () -> Unit = {},
+    val onAdds: (Boolean) -> Unit = {},
+    val onStep: (Int) -> Unit = {},
+    val onReason: (String) -> Unit = {},
+    val onSave: () -> Unit = {},
+)
+
+/**
+ * The page for one state, with no live data (tests). Read only apart from the adjustment form (iOS
+ * `AnnualLeaveAdjustmentForm`, shown when the rulebook lets the viewer adjust): no booking, changing or approving.
+ */
 @Composable
-internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Unit, onMonth: (Int) -> Unit, onReport: (String) -> Unit) {
+internal fun PersonLeaveContent(
+    ui: PageState<PersonLeavePage>,
+    onBack: () -> Unit,
+    onMonth: (Int) -> Unit,
+    onReport: (String) -> Unit,
+    adjust: AdjustActions = AdjustActions(),
+    done: AdjustDone? = null,
+    onDoneShown: () -> Unit = {},
+) {
     val shown = (ui as? PageState.Ready)?.value as? PersonLeavePage.Shown
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
@@ -77,7 +120,9 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                 PersonLeavePage.NotOnTeam -> item { EmptyCard(stringResource(R.string.person_leave_not_on_team), "personLeave.notOnTeam") }
                 is PersonLeavePage.Shown -> {
                     // iOS: the balance hero first, under the header (`OperativeAnnualLeaveCalendarView` body).
-                    balanceItems(page.balance, BalanceWording.Person, tag = "personLeave")
+                    balanceItems(page.balance, BalanceWording.Person, tag = "personLeave") {
+                        page.adjust?.let { form -> item { AdjustForm(form, adjust) } }
+                    }
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
@@ -112,6 +157,113 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                         }
                     }
                 }
+            }
+        }
+    }
+    done?.let { AdjustDoneAlert(it, onDoneShown) }
+}
+
+/** iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK. */
+@Composable
+private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onShown,
+        title = { Text(stringResource(R.string.person_leave_adjust_success_title)) },
+        text = { Text(stringResource(R.string.person_leave_adjust_success, done.personName), modifier = Modifier.testTag("personLeave.adjust.done.text")) },
+        confirmButton = { TextButton(onClick = onShown, modifier = Modifier.testTag("personLeave.adjust.done.ok")) { Text(stringResource(R.string.ok)) } },
+        modifier = Modifier.testTag("personLeave.adjust.done"),
+    )
+}
+
+/**
+ * iOS `AnnualLeaveAdjustmentForm`: closed, the "Adjust leave for this year" button (disabled offline, with
+ * `OFFLINE_ONLINE_ONLY_MESSAGE` under it); open, the title, the rulebook's note, Add days / Take off days, the days with
+ * − and + and the rulebook's label, the reason, "Remaining becomes …" (red below zero), the error, Cancel and Save.
+ * Tags `personLeave.adjust.*` (iOS `leaveAdjustment.*`).
+ */
+@Composable
+private fun AdjustForm(form: AdjustFormUi, actions: AdjustActions) {
+    val canSave = form.maySave == true
+    if (!form.open) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = actions.onOpen,
+                enabled = canSave,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.open"),
+            ) {
+                Text(stringResource(R.string.person_leave_adjust_open), fontWeight = FontWeight.SemiBold)
+            }
+            form.onlineOnlyMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personLeave.adjust.offline"))
+            }
+        }
+        return
+    }
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("personLeave.adjust.form"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.person_leave_adjust_title, form.personName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        Text(form.note, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("personLeave.adjust.note"))
+        PPSegmentedControl(
+            segments = listOf(PPSegment("personLeave.adjust.add"), PPSegment("personLeave.adjust.takeOff")),
+            selectedIndex = if (form.adds) 0 else 1,
+            onSelect = { actions.onAdds(it == 0) },
+            modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.direction"),
+        ) { index, selected ->
+            Text(
+                stringResource(if (index == 0) R.string.person_leave_adjust_add else R.string.person_leave_adjust_take_off),
+                style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = LeavePalette.Ink,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.days")) {
+            Text(
+                form.label ?: form.days,
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink,
+                modifier = Modifier.weight(1f).testTag("personLeave.adjust.label"),
+            )
+            OutlinedButton(
+                onClick = { actions.onStep(-1) }, enabled = form.canStepDown && !form.saving,
+                modifier = Modifier.testTag("personLeave.adjust.minus"),
+            ) { Text(stringResource(R.string.person_leave_adjust_minus)) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = { actions.onStep(1) }, enabled = !form.saving,
+                modifier = Modifier.testTag("personLeave.adjust.plus"),
+            ) { Text(stringResource(R.string.person_leave_adjust_plus)) }
+        }
+        OutlinedTextField(
+            value = form.reason,
+            onValueChange = actions.onReason,
+            placeholder = { Text(stringResource(R.string.person_leave_adjust_reason)) },
+            minLines = 2,
+            maxLines = 4,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.reason"),
+        )
+        form.remaining?.let { after ->
+            Text(
+                stringResource(if (form.belowZero) R.string.person_leave_adjust_remaining_below_zero else R.string.person_leave_adjust_remaining, after),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (form.belowZero) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (form.belowZero) PPInk.RedText else LeavePalette.Ink2,
+                modifier = Modifier.testTag("personLeave.adjust.remaining"),
+            )
+        }
+        val error = when {
+            form.notSaved -> stringResource(R.string.person_leave_adjust_not_saved)
+            form.rulesUnavailable -> stringResource(R.string.engine_failed)
+            else -> form.error
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error")) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = actions.onCancel, modifier = Modifier.testTag("personLeave.adjust.cancel")) {
+                Text(stringResource(R.string.cancel))
+            }
+            Button(onClick = actions.onSave, enabled = canSave && !form.saving, modifier = Modifier.testTag("personLeave.adjust.save")) {
+                Text(stringResource(if (form.saving) R.string.person_leave_adjust_saving else R.string.person_leave_adjust_save))
             }
         }
     }

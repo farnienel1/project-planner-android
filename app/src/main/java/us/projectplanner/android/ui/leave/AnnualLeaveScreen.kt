@@ -434,10 +434,17 @@ internal enum class BalanceWording(val awaiting: Int, val holidaysHidden: Int, v
  * The balance part of a leave page (My leave, a Team person's page): the hero, or why it is not shown. Tags start with
  * [tag] (`leave.balance…`, `personLeave.balance…`). Null shows nothing.
  */
-internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(balance: BalanceUi?, wording: BalanceWording, tag: String) {
+internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(
+    balance: BalanceUi?,
+    wording: BalanceWording,
+    tag: String,
+    /** Items right under the hero, above the adjustments card (iOS `AnnualLeaveAdjustmentForm` on a Team person's page). */
+    underHero: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
+) {
     when (balance) {
         is BalanceUi.Shown -> {
             item { BalanceHeroCard(balance.hero, wording, tag) }
+            underHero?.invoke(this)
             // iOS: the adjustments card right under the hero (`HolidayView.myLeavePage`, `OperativeAnnualLeaveCalendarView`).
             balance.adjustments?.let { card -> item { AdjustmentsCard(card, tag) } }
         }

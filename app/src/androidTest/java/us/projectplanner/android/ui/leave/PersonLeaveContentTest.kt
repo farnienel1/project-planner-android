@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -305,5 +306,54 @@ class PersonLeaveContentTest {
             useUnmergedTree = true,
         )
         repeat(texts.fetchSemanticsNodes().size) { texts[it].assertTextNotCut() }
+    }
+
+    // MARK: The adjustment form (A63, iOS `AnnualLeaveAdjustmentForm`)
+
+    private fun withForm(form: AdjustFormUi) = PageState.Ready(person().value.copy(balance = BalanceUi.Shown(hero), adjust = form))
+
+    private val form = AdjustFormUi(personName = "Ollie Op", note = "Adds or takes off days for this leave year only.")
+
+    @Test fun theClosedFormOpensAndIsOffOffline() {
+        val opened = mutableListOf<Unit>()
+        var ui by androidx.compose.runtime.mutableStateOf(withForm(form))
+        rule.setContent {
+            PersonLeaveContent(ui, onBack = {}, onMonth = {}, onReport = {}, adjust = AdjustActions(onOpen = { opened += Unit }))
+        }
+        rule.onNodeWithText("Adjust leave for this year").assertIsDisplayed().performClick()
+        assertEquals(1, opened.size)
+        // Offline the rulebook says online only: the button is off, with its words under it (iOS `onlineOnlyMessage`).
+        ui = withForm(form.copy(maySave = false, onlineOnlyMessage = "Connect to the internet to change this"))
+        rule.onNodeWithTag("personLeave.adjust.open").assertIsNotEnabled()
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+    }
+
+    @Test fun theOpenFormShowsTheRulebooksWordsAndSaves() {
+        val saved = mutableListOf<Unit>()
+        val steps = mutableListOf<Int>()
+        rule.setContent {
+            PersonLeaveContent(
+                withForm(form.copy(open = true, label = "+1 day", remaining = "-0.5", belowZero = true, error = "Add a reason for this change.")),
+                onBack = {}, onMonth = {}, onReport = {},
+                adjust = AdjustActions(onSave = { saved += Unit }, onStep = { steps += it }),
+            )
+        }
+        rule.onNodeWithText("Adjust Ollie Op's leave").assertIsDisplayed()
+        rule.onNodeWithText("Adds or takes off days for this leave year only.").assertIsDisplayed()
+        rule.onNodeWithText("+1 day").assertIsDisplayed()
+        rule.onNodeWithText("Remaining becomes -0.5 days — below zero.").assertIsDisplayed()
+        rule.onNodeWithText("Add a reason for this change.").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.adjust.plus").performClick()
+        assertEquals(listOf(1), steps)
+        rule.onNodeWithTag("personLeave.adjust.save").performClick()
+        assertEquals(1, saved.size)
+    }
+
+    @Test fun aSaveSaysSuccessAsIos() {
+        rule.setContent {
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, done = AdjustDone("Ollie Op"))
+        }
+        rule.onNodeWithText("Success").assertIsDisplayed()
+        rule.onNodeWithText("Annual leave adjusted for Ollie Op.").assertIsDisplayed()
     }
 }
