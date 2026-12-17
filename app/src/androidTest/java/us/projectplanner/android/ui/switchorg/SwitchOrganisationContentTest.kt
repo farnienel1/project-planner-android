@@ -16,16 +16,26 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MembershipRow
+import us.projectplanner.android.rulebook.OrganizationSwitcherText
 
 /** The Switch organisation page as iOS `SwitchOrganisationView` draws it, from made-up rows (the rows are rulebook answers). */
 @RunWith(AndroidJUnit4::class)
 class SwitchOrganisationContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val home = MembershipRow("orgA", "Acme Build", "admin", subscriptionHasAccess = true, opensOnAndroid = true, isOpen = true)
-    private val other = MembershipRow("orgB", "Bob's Co", "operative", subscriptionHasAccess = true, opensOnAndroid = false)
-    private val lapsed = MembershipRow("orgC", "Closed Ltd", "member", subscriptionHasAccess = false, opensOnAndroid = true)
-    private val homeElsewhere = MembershipRow("orgD", "Dee Homes", "manager", subscriptionHasAccess = true, opensOnAndroid = true)
+    // The rows and words as the rulebook gives them (`organizationSwitcherRows`, `ORGANIZATION_SWITCHER_TEXT`).
+    private val words = OrganizationSwitcherText(
+        title = "Work across teams", intro = "Choose which organisation…", sectionHeader = "Your organisations",
+        empty = "No organisations found", emptyHelp = "If you were invited…",
+        newOrganizationsNote = "New organisations are set up by your company administrator.", loading = "Loading organisations…",
+        trialPill = "Trial", lockedPill = "Locked", current = "Active", subscriptionInactive = "subscription is not active",
+    )
+    private val home = MembershipRow("orgA", "Acme Build", "Admin", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = true, isOpen = true)
+    private val other = MembershipRow("orgB", "Bob's Co", "Operative", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = false)
+    private val lapsed = MembershipRow("orgC", "Closed Ltd", "Member", subscriptionHasAccess = false, canEnter = false, opensOnAndroid = true, note = "subscription is not active")
+    private val homeElsewhere = MembershipRow("orgD", "Dee Homes", "Manager", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = true)
+    private val trial = MembershipRow("orgE", "Eve Trial", "Member", subscriptionHasAccess = true, canEnter = true, opensOnAndroid = true, isTrial = true)
+    private val locked = MembershipRow("orgF", "Fay Trial", "Member", subscriptionHasAccess = true, canEnter = false, opensOnAndroid = true, isTrial = true, trialAccessBlocked = true)
 
     private val chosen = mutableListOf<String>()
     private var closed = false
@@ -39,7 +49,7 @@ class SwitchOrganisationContentTest {
     private fun scrollTo(tag: String) = rule.onNodeWithTag("switchOrganisation.page").performScrollToNode(hasTestTag(tag))
 
     @Test fun theOpenCompanyIsActiveAndOthersSayWhy() {
-        show(SwitchOrganisationUi(rows = listOf(home, other, lapsed)))
+        show(SwitchOrganisationUi(rows = listOf(home, other, lapsed), text = words))
         rule.onNodeWithText(text(R.string.switch_org_intro_title)).assertIsDisplayed()
         scrollTo("switchOrganisation.list")
         rule.onNodeWithTag("switchOrganisation.row.orgA.active", useUnmergedTree = true).assertIsDisplayed()
@@ -49,17 +59,32 @@ class SwitchOrganisationContentTest {
     }
 
     @Test fun onlyACompanyAndroidCanOpenIsChosen() {
-        show(SwitchOrganisationUi(rows = listOf(home, other, lapsed, homeElsewhere)))
+        show(SwitchOrganisationUi(rows = listOf(home, other, lapsed, homeElsewhere, trial, locked), text = words))
         scrollTo("switchOrganisation.list")
-        for (id in listOf("orgA", "orgB", "orgC", "orgD")) rule.onNodeWithTag("switchOrganisation.row.$id").performClick()
-        assertEquals(listOf("orgD"), chosen)
+        for (id in listOf("orgA", "orgB", "orgC", "orgD", "orgE", "orgF")) {
+            scrollTo("switchOrganisation.row.$id")
+            rule.onNodeWithTag("switchOrganisation.row.$id").performClick()
+        }
+        // orgB: the rulebook lets them in, but it isn't the home company, so Android refuses (P46, #170). orgF: Locked.
+        assertEquals(listOf("orgD", "orgE"), chosen)
     }
 
     @Test fun offlineNothingIsChosenAndTheRulebookSaysWhy() {
-        show(SwitchOrganisationUi(rows = listOf(home, homeElsewhere), offlineMessage = "You're offline."))
+        show(SwitchOrganisationUi(rows = listOf(home, homeElsewhere), text = words, offlineMessage = "You're offline."))
         scrollTo("switchOrganisation.offline")
         rule.onNodeWithTag("switchOrganisation.row.orgD").performClick()
         assertTrue(chosen.isEmpty())
+    }
+
+    @Test fun trialAndLockedPillsAsTheIphone() {
+        show(SwitchOrganisationUi(rows = listOf(home, trial, locked), text = words))
+        scrollTo("switchOrganisation.row.orgF")
+        rule.onNodeWithTag("switchOrganisation.row.orgE.trial", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("switchOrganisation.row.orgF.trial", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("switchOrganisation.row.orgF.locked", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("switchOrganisation.row.orgF.lock", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("switchOrganisation.row.orgE.locked", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("switchOrganisation.row.orgA.trial", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun whileLoadingASpinner() {
@@ -68,14 +93,14 @@ class SwitchOrganisationContentTest {
     }
 
     @Test fun noCompaniesFound() {
-        show(SwitchOrganisationUi(rows = emptyList(), error = R.string.switch_org_not_a_member))
+        show(SwitchOrganisationUi(rows = emptyList(), text = words, error = R.string.switch_org_not_a_member))
         rule.onNodeWithText(text(R.string.switch_org_empty_title)).assertIsDisplayed()
         scrollTo("switchOrganisation.error")
         rule.onNodeWithText(text(R.string.switch_org_not_a_member)).assertIsDisplayed()
     }
 
     @Test fun fromAGateItClosesWithClose() {
-        show(SwitchOrganisationUi(rows = listOf(home)), close = true)
+        show(SwitchOrganisationUi(rows = listOf(home), text = words), close = true)
         rule.onNodeWithTag("switchOrganisation.close").performClick()
         assertTrue(closed)
     }

@@ -1,0 +1,332 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+// Edit user, Change user type and the line managers picker (parity A56, A60; RULEBOOK §8, §11, §14). Web
+// lib/canonical/permissionLevels.ts (`permissionToggleRows`, `permissionsWriteMap`, `accountTypePermissions`,
+// `accountTypeChangeWrites`), lineManagers.ts (`lineManagerCandidates`, `lineManagerSelectedIds`, `lineManagerOptions`),
+// peopleAccess.ts (`canChangeLineManager`, `lineManagerChanged`, `lineManagerChangeBlock`, `changeRemovesJobManager`,
+// `userActiveWrites`), orgLineManagers.ts (`orgLineManagerEditTarget`, `memberLineManagerPath`,
+// `memberLineManagerWriteFields`), memberNames.ts (`canWriteMemberName`, `memberNameWriterManagesOperative`),
+// leaveRequests.ts (`isSuperAdminAccount`) and annualLeaveBalance.ts (`ANNUAL_LEAVE_ALLOWANCE_COPY`,
+// `hasAnnualLeaveAllowance`).
+//
+// iOS twins: the `CanonicalBusinessEngine` wrappers of the same names (`Rulebook+PermissionLevels.swift`,
+// `Rulebook+LineManagers.swift` `LineManagerRulebook`, `Rulebook+PeopleAccess.swift`, `Rulebook+MemberNames.swift`,
+// `Rulebook+AnnualLeave.swift`). Kotlin passes the inputs and reads the answers back; a null return is "no answer".
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.asTexts(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+private fun JsonElement?.asObjects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private suspend fun RulebookEngine.answer(function: String, vararg values: JsonElement): JsonElement? =
+    call(function, args(*values)).valueOrNull()
+
+// MARK: Permission rows (§11)
+
+/** One Manage Users permission row (`permissionToggleRows`), as the rulebook gives it. */
+data class PermissionToggleRow(
+    val field: String,
+    val label: String,
+    val help: String,
+    val visible: Boolean,
+    val editable: Boolean,
+    val value: Boolean,
+    /** Why a visible row is greyed out when it is not the level lock (`SUPER_ADMIN_SELF_MANAGE_MESSAGE`, …); null otherwise. */
+    val note: String?,
+)
+
+/**
+ * `permissionToggleRows({ level, user, mode, viewerIsSubject })`: every Manage Users row in the order both apps show
+ * them. [mode] is "add", "edit" or "summary"; [user] null gives the level's Add User defaults. iOS:
+ * `CanonicalBusinessEngine.permissionToggleRows` (`EditUserView.editPermissionRows`).
+ */
+suspend fun RulebookEngine.permissionToggleRows(level: String, user: JsonObject?, mode: String, viewerIsSubject: Boolean = false): List<PermissionToggleRow>? {
+    val input = buildMap<String, JsonElement> {
+        put("level", JsonPrimitive(level))
+        if (user != null) put("user", user)
+        put("mode", JsonPrimitive(mode))
+        put("viewerIsSubject", JsonPrimitive(viewerIsSubject))
+    }
+    return answer("permissionToggleRows", JsonObject(input)).asObjects()?.map { row ->
+        PermissionToggleRow(
+            field = row["field"].asText() ?: return null,
+            label = row["label"].asText() ?: return null,
+            help = row["help"].asText() ?: return null,
+            visible = row["visible"].asBool() ?: return null,
+            editable = row["editable"].asBool() ?: return null,
+            value = row["value"].asBool() ?: return null,
+            note = row["note"].asText(),
+        )
+    }
+}
+
+/**
+ * `permissionsWriteMap(draft, level)`: the `permissions` map a save writes for this level (every key; an admin's locked
+ * toggles on). iOS: `CanonicalBusinessEngine.permissionsWriteMap`.
+ */
+suspend fun RulebookEngine.permissionsWriteMap(draft: JsonObject, level: String): JsonObject? =
+    answer("permissionsWriteMap", draft, JsonPrimitive(level)) as? JsonObject
+
+/**
+ * `accountTypePermissions(kind, previous)`: the toggles a person gets when Change user type moves them to [kind] (every
+ * stored toggle kept, only the level flags change). iOS: `CanonicalBusinessEngine.accountTypePermissions`.
+ */
+suspend fun RulebookEngine.accountTypePermissions(kind: String, previous: JsonObject): JsonObject? =
+    answer("accountTypePermissions", JsonPrimitive(kind), previous) as? JsonObject
+
+/** One write of `accountTypeChangeWrites`: [kind] "userProfile", "organizationMember" or "membership". */
+data class AccountTypeWrite(
+    val path: String,
+    val kind: String,
+    /** The fields of a `userProfile` / `organizationMember` write (dotted keys: a partial update). */
+    val fields: JsonObject,
+    /** A `membership` write's `role` and nested `permissions`. */
+    val role: String? = null,
+    val permissions: JsonObject? = null,
+)
+
+/** What `accountTypeChangeWrites` came to. */
+sealed interface AccountTypeChange {
+    data class Plan(val role: String, val writes: List<AccountTypeWrite>, val note: String?) : AccountTypeChange
+
+    /** [reason] "super_admin" or "invalid"; [message] the rulebook's words. */
+    data class Refused(val reason: String, val message: String) : AccountTypeChange
+}
+
+/**
+ * `accountTypeChangeWrites({ person, kind, organizationId, roster, permissions, members })`: every write of a user type
+ * change in this organisation, as one batch. [person] is the stored users document with its `id`; [roster] the
+ * organisation's users documents (`id`, `email`, `organizationId`); [screen] the sheet's toggles; [members] the
+ * organisation's `members` map. iOS: `CanonicalBusinessEngine.accountTypeChangeWrites` (`UserStore.changeAccountType`).
+ */
+suspend fun RulebookEngine.accountTypeChangeWrites(
+    person: JsonObject,
+    kind: String,
+    organizationId: String,
+    roster: List<JsonObject>,
+    screen: JsonObject?,
+    members: JsonObject?,
+): AccountTypeChange? {
+    val input = JsonObject(mapOf(
+        "person" to person,
+        "kind" to JsonPrimitive(kind),
+        "organizationId" to JsonPrimitive(organizationId),
+        "roster" to JsonArray(roster),
+        "permissions" to (screen ?: JsonNull),
+        "members" to (members ?: JsonNull),
+    ))
+    val out = answer("accountTypeChangeWrites", input) as? JsonObject ?: return null
+    return when (out["ok"].asBool()) {
+        true -> AccountTypeChange.Plan(
+            role = out["role"].asText() ?: return null,
+            writes = out["writes"].asObjects()?.map { w ->
+                AccountTypeWrite(
+                    path = w["path"].asText() ?: return null,
+                    kind = w["kind"].asText() ?: return null,
+                    fields = w["fields"] as? JsonObject ?: JsonObject(emptyMap()),
+                    role = w["role"].asText(),
+                    permissions = w["permissions"] as? JsonObject,
+                )
+            } ?: return null,
+            note = out["note"].asText(),
+        )
+        false -> AccountTypeChange.Refused(out["reason"].asText() ?: return null, out["message"].asText() ?: return null)
+        null -> null
+    }
+}
+
+// MARK: Active (§11)
+
+/** One write of `userActiveWrites`: [kind] "userProfile" or "membership". */
+data class PathWrite(val path: String, val kind: String, val fields: JsonObject)
+
+/**
+ * `userActiveWrites({ organizationId, person, isActive, roster })`: `isActive` on every users document of the person in
+ * this organisation and `accountActive` on their membership. iOS: `CanonicalBusinessEngine.userActiveWrites`
+ * (`UserStore.updateUserActiveStatus`).
+ */
+suspend fun RulebookEngine.userActiveWrites(organizationId: String, person: JsonObject, isActive: Boolean, roster: List<JsonObject>): List<PathWrite>? =
+    answer(
+        "userActiveWrites",
+        JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "person" to person,
+            "isActive" to JsonPrimitive(isActive),
+            "roster" to JsonArray(roster),
+        )),
+    ).asObjects()?.map { w ->
+        PathWrite(w["path"].asText() ?: return null, w["kind"].asText() ?: return null, w["fields"] as? JsonObject ?: return null)
+    }
+
+// MARK: Line managers (§8, §11)
+
+/** One person who may be picked as a line manager (`lineManagerCandidates`). [level] "admin" or "manager". */
+data class LineManagerCandidate(val id: String, val name: String, val level: String)
+
+/** `lineManagerCandidates(person, roster)`. iOS: `LineManagerRulebook.candidates`. */
+suspend fun RulebookEngine.lineManagerCandidates(person: JsonObject, roster: List<JsonObject>): List<LineManagerCandidate>? =
+    answer("lineManagerCandidates", person, JsonArray(roster)).asObjects()?.map { c ->
+        LineManagerCandidate(c["id"].asText() ?: return null, c["name"].asText() ?: return null, c["level"].asText() ?: return null)
+    }
+
+/** `lineManagerSelectedIds(person, roster)`: the picker's selected candidate ids. iOS: `LineManagerRulebook.selectedIds`. */
+suspend fun RulebookEngine.lineManagerSelectedIds(person: JsonObject, roster: List<JsonObject>): List<String>? =
+    answer("lineManagerSelectedIds", person, JsonArray(roster)).asTexts()
+
+/** `lineManagerOptions(person)`. iOS: `LineManagerRulebook.allowsNoLineManager`. */
+data class LineManagerOptions(val required: Boolean, val allowsNoLineManager: Boolean, val noLineManagerLabel: String, val noLineManagerHelp: String)
+
+suspend fun RulebookEngine.lineManagerOptions(person: JsonObject): LineManagerOptions? {
+    val o = answer("lineManagerOptions", person) as? JsonObject ?: return null
+    return LineManagerOptions(
+        required = o["required"].asBool() ?: return null,
+        allowsNoLineManager = o["allowsNoLineManager"].asBool() ?: return null,
+        noLineManagerLabel = o["noLineManagerLabel"].asText() ?: return null,
+        noLineManagerHelp = o["noLineManagerHelp"].asText() ?: return null,
+    )
+}
+
+/**
+ * `canChangeLineManager(actor, target, { isCreate })`: admins any time; an Operatives manager only for an operative
+ * while adding them. iOS: `CanonicalBusinessEngine.canChangeLineManager`.
+ */
+suspend fun RulebookEngine.canChangeLineManager(actor: JsonObject, target: JsonObject, isCreate: Boolean): Boolean? =
+    answer("canChangeLineManager", actor, target, JsonObject(mapOf("isCreate" to JsonPrimitive(isCreate)))).asBool()
+
+/** `lineManagerChanged(before, after)`. iOS: `CanonicalBusinessEngine.lineManagerChanged`. */
+suspend fun RulebookEngine.lineManagerChanged(before: JsonObject, after: JsonObject): Boolean? =
+    answer("lineManagerChanged", before, after).asBool()
+
+/** `lineManagerChangeBlock`'s answer: [reports] the people who report to the person (names). */
+data class LineManagerBlock(val blocked: Boolean, val reports: List<String>, val message: String?)
+
+/**
+ * `lineManagerChangeBlock({ person, roster, change })`. [change] `{ kind: "level", to }`, `{ kind: "deactivate" }` or
+ * `{ kind: "delete" }` ([personAccessChange]). iOS: `UserStore.lineManagerChangeBlockMessage`.
+ */
+suspend fun RulebookEngine.lineManagerChangeBlock(person: JsonObject, roster: List<JsonObject>, change: JsonObject): LineManagerBlock? {
+    val o = answer("lineManagerChangeBlock", JsonObject(mapOf("person" to person, "roster" to JsonArray(roster), "change" to change))) as? JsonObject
+        ?: return null
+    return LineManagerBlock(
+        blocked = o["blocked"].asBool() ?: return null,
+        reports = o["reports"].asObjects()?.map { it["name"].asText() ?: return null } ?: return null,
+        message = o["message"].asText(),
+    )
+}
+
+/** `changeRemovesJobManager(person, change)`. iOS: `CanonicalBusinessEngine.changeRemovesJobManager`. */
+suspend fun RulebookEngine.changeRemovesJobManager(person: JsonObject, change: JsonObject): Boolean? =
+    answer("changeRemovesJobManager", person, change).asBool()
+
+/** A `PersonAccessChange` as the rulebook reads it: a level change to [toLevel], else [kind] "deactivate" / "delete". */
+fun personAccessChange(kind: String, toLevel: String? = null): JsonObject =
+    JsonObject(buildMap { put("kind", JsonPrimitive(kind)); if (toLevel != null) put("to", JsonPrimitive(toLevel)) })
+
+/**
+ * `orgLineManagerEditTarget({ organizationId, homeOrganizationId })`: "users" in the person's home organisation,
+ * "record" elsewhere; `Answered(null)` when the home is unknown (the save is refused). iOS:
+ * `CanonicalBusinessEngine.orgLineManagerEditTarget`.
+ */
+suspend fun RulebookEngine.orgLineManagerEditTarget(organizationId: String, homeOrganizationId: JsonElement?): Answered<String>? =
+    when (val v = answer("orgLineManagerEditTarget", JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "homeOrganizationId" to (homeOrganizationId ?: JsonNull))))) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+
+/** `memberLineManagerPath(organizationId, userId)`. iOS: `CanonicalBusinessEngine.memberLineManagerPath`. */
+suspend fun RulebookEngine.memberLineManagerPath(organizationId: String, userId: String): String? =
+    answer("memberLineManagerPath", JsonPrimitive(organizationId), JsonPrimitive(userId)).asText()
+
+/**
+ * `memberLineManagerWriteFields({ assignedManagerUserIds, hasNoLineManager, writerUserId, platform: 'android' })`: the
+ * whole `memberLineManagers/{uid}` record (the app adds the server `updatedAt`). iOS:
+ * `CanonicalBusinessEngine.memberLineManagerWriteFields`.
+ */
+suspend fun RulebookEngine.memberLineManagerWriteFields(ids: List<String>, hasNoLineManager: Boolean, writerUserId: String): JsonObject? =
+    answer(
+        "memberLineManagerWriteFields",
+        JsonObject(mapOf(
+            "assignedManagerUserIds" to JsonArray(ids.map(::JsonPrimitive)),
+            "hasNoLineManager" to JsonPrimitive(hasNoLineManager),
+            "writerUserId" to JsonPrimitive(writerUserId),
+            "platform" to JsonPrimitive("android"),
+        )),
+    ) as? JsonObject
+
+// MARK: Names, super admin, leave allowance
+
+/**
+ * `canWriteMemberName({ writerUserId, subjectUserId, writerIsAdmin, writerManagesOperative })`. iOS:
+ * `UserStore.canEditName(of:)` through `CanonicalBusinessEngine.canWriteMemberName`.
+ */
+suspend fun RulebookEngine.canWriteMemberName(writerUserId: String, subjectUserId: String, writerIsAdmin: Boolean, writerManagesOperative: Boolean): Boolean? =
+    answer(
+        "canWriteMemberName",
+        JsonObject(mapOf(
+            "writerUserId" to JsonPrimitive(writerUserId),
+            "subjectUserId" to JsonPrimitive(subjectUserId),
+            "writerIsAdmin" to JsonPrimitive(writerIsAdmin),
+            "writerManagesOperative" to JsonPrimitive(writerManagesOperative),
+        )),
+    ).asBool()
+
+/** `memberNameWriterManagesOperative({ writer, subject })`. iOS: `CanonicalBusinessEngine.memberNameWriterManagesOperative`. */
+suspend fun RulebookEngine.memberNameWriterManagesOperative(writer: JsonObject, subject: JsonObject): Boolean? =
+    answer("memberNameWriterManagesOperative", JsonObject(mapOf("writer" to writer, "subject" to subject))).asBool()
+
+/** `isSuperAdminAccount(user)`. iOS: `CanonicalBusinessEngine.isSuperAdminAccount`. */
+suspend fun RulebookEngine.isSuperAdminAccount(user: JsonObject): Boolean? = answer("isSuperAdminAccount", user).asBool()
+
+/** `hasAnnualLeaveAllowance(enabled)`: a stored `annualLeaveEnabled` read as on or off. iOS: `CanonicalBusinessEngine.hasAnnualLeaveAllowance`. */
+suspend fun RulebookEngine.hasAnnualLeaveAllowance(enabled: Boolean?): Boolean? =
+    answer("hasAnnualLeaveAllowance", enabled?.let(::JsonPrimitive) ?: JsonNull).asBool()
+
+/** `ANNUAL_LEAVE_ALLOWANCE_COPY`: `{ toggleTitle, toggleDescription, toggleNote, … }`. iOS: `CanonicalBusinessEngine.annualLeaveAllowanceCopy`. */
+suspend fun RulebookEngine.annualLeaveAllowanceCopy(): JsonObject? = constant("ANNUAL_LEAVE_ALLOWANCE_COPY").valueOrNull() as? JsonObject
+
+// MARK: Jobs a person stops managing (§11, 1.31.0)
+
+/** One job update of `jobManagerRemovalWrites`: [set] the manager lists without the person, [remove] the lists left empty. */
+data class JobManagerRemoval(val path: String, val set: JsonObject, val remove: List<String>)
+
+/**
+ * `jobManagerRemovalWrites({ organizationId, person, change, jobs, roster, managers })`: when [change] takes the person
+ * off the jobs they manage (made an operative, deactivated), every job naming any of their ids loses them. [jobs] are
+ * `{ id, collection, managerId, managerIds, managerUserIds, assignedManagerUserIds }` as stored; [managers] the
+ * `managers` rows (`id`, `email`). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites` (`UserStore.removeFromManagedJobs`).
+ */
+suspend fun RulebookEngine.jobManagerRemovalWrites(
+    organizationId: String,
+    person: JsonObject,
+    change: JsonObject,
+    jobs: List<JsonObject>,
+    roster: List<JsonObject>,
+    managers: List<JsonObject>,
+): List<JobManagerRemoval>? =
+    answer(
+        "jobManagerRemovalWrites",
+        JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "person" to person,
+            "change" to change,
+            "jobs" to JsonArray(jobs),
+            "roster" to JsonArray(roster),
+            "managers" to JsonArray(managers),
+        )),
+    ).asObjects()?.map { w ->
+        JobManagerRemoval(w["path"].asText() ?: return null, w["set"] as? JsonObject ?: return null, w["remove"].asTexts() ?: return null)
+    }
