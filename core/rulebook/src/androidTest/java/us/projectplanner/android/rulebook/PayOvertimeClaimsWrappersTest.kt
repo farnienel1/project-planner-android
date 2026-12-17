@@ -56,6 +56,15 @@ class PayOvertimeClaimsWrappersTest {
         assertEquals(emptyList<JsonObject>(), engine.payePastPayruns(objOf("""{"invoicing":{}}"""), "2026-12-12"))
     }
 
+    /** Custom date range (G71): the two days in order, trimmed; anything but two day keys is refused (not "no answer"). */
+    @Test fun aCustomRangePutsTheDaysInOrder() = runTest {
+        assertEquals(Answered("2026-11-03" to "2026-12-01"), engine.payeCustomRange("2026-12-01", "2026-11-03"))
+        assertEquals(Answered("2026-01-05" to "2026-01-31"), engine.payeCustomRange(" 2026-01-05 ", "2026-01-31"))
+        assertEquals(Answered("2026-12-01" to "2026-12-01"), engine.payeCustomRange("2026-12-01", "2026-12-01"))
+        assertEquals(Answered<Pair<String, String>>(null), engine.payeCustomRange("2026-12-01", "soon"))
+        assertEquals(Answered<Pair<String, String>>(null), engine.payeCustomRange("", ""))
+    }
+
     @Test fun aPersonsBookingIdsIncludeSameEmailAccountsAndOperatives() = runTest {
         val operatives = objsOf("""[{"id":"op7","email":"SAM@x.test"},{"id":"op8","email":"kim@x.test"}]""")
         assertEquals(listOf("sam", "sam-old", "op7"), engine.overtimePersonIds(sam, roster, operatives))

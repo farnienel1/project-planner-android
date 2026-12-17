@@ -748,9 +748,12 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
     }
 }
 
-// MARK: - Saved reports (with Past PAYE payruns)
+// MARK: - Saved reports (on Past PAYE payruns)
 
-/** The saved reports of one kind under the person's payruns (iOS "SAVED REPORTS"); a tap draws the PDF and shares it. */
+/**
+ * The saved reports of one kind under the person's Past PAYE payruns (iOS `PayeClaimsPastPayrunsView` "SAVED REPORTS");
+ * a tap draws the PDF and shares it. When they could not be read: "Saved reports could not be loaded." (iOS's notice).
+ */
 @Composable
 internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: String): (LazyListScope.() -> Unit) {
     val key = "claimReports|$person|$kind"
@@ -759,22 +762,24 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
     val ui by controller.ui.collectAsStateWithLifecycle()
     val (words, retry) = rememberClaimWords(vm, kind)
     ShareWhenReady(ui.share?.file, ui.share?.mimeType, controller::shared)
-    val rows = (state as? PageState.Ready)?.value.orEmpty()
+    val saved = (state as? PageState.Ready)?.value
+    val rows = saved?.items.orEmpty()
     val ready = (words as? PageState.Ready)?.value
     val busy = ui.busy
     val notice = ui.notice
     return {
         if (state == PageState.RulesUnavailable || (rows.isNotEmpty() && words == PageState.RulesUnavailable)) {
-            item { RulesUnavailableRow("pay.ranges.reports", retry) }
+            item { RulesUnavailableRow("pay.past.reports", retry) }
         }
+        if (saved?.failed == true) item { ClaimNote(stringResource(R.string.pay_saved_reports_failed), "pay.past.reports.failed") }
         if (rows.isNotEmpty() && ready != null) {
             item { Text(stringResource(R.string.pay_claims_saved_reports), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) }
             item {
-                PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.ranges.reports") {
+                PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.past.reports") {
                     rows.forEachIndexed { i, row: ClaimReportRow ->
                         if (i > 0) RowDivider()
                         Column(
-                            Modifier.fillMaxWidth().clickable(enabled = !busy) { controller.share(row, ready) }.padding(14.dp).testTag("pay.ranges.reports.${row.id}"),
+                            Modifier.fillMaxWidth().clickable(enabled = !busy) { controller.share(row, ready) }.padding(14.dp).testTag("pay.past.reports.${row.id}"),
                         ) {
                             Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                             Text(if (busy) stringResource(R.string.pay_claims_making_pdf) else row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -783,6 +788,6 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
                 }
             }
         }
-        notice?.let { item { NoticeRow(it, "pay.ranges.reports.notice") } }
+        notice?.let { item { NoticeRow(it, "pay.past.reports.notice") } }
     }
 }

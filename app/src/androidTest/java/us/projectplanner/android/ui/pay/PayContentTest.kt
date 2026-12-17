@@ -1,6 +1,14 @@
 package us.projectplanner.android.ui.pay
 
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.OvertimeReportItem
+import us.projectplanner.android.data.SavedReports
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -225,16 +233,108 @@ class PayContentTest {
         rule.onNodeWithText(offline).assertIsDisplayed()
     }
 
+    private val payeRanges = PayRanges(
+        "Pat Paye", visible = true, paye = true,
+        current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+        past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
+        notSetMessage = "Ask an admin to set the PAYE payday",
+        todayKey = "2026-12-08",
+    )
+
+    /** G71 / G73: the ranges page has iOS's three tiles; Past PAYE payruns and Custom date range open their own pages. */
+    @Test fun theRangesPageHasTheThreeTiles() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            PayRangesContent(PageState.Ready(payeRanges), "overtime", onBack = {}, onRange = { s, _ -> opened += s }, onPast = { opened += "past" }, onCustom = { opened += "custom" })
+        }
+        rule.onNodeWithTag("overtime.range.current").performClick()
+        rule.onNodeWithTag("overtime.range.past").performClick()
+        rule.onNodeWithTag("overtime.range.custom").performClick()
+        assertEquals(listOf("2026-11-26", "past", "custom"), opened)
+        // The payruns are no longer listed inline.
+        rule.onNodeWithText("26 Oct – 25 Nov").assertDoesNotExist()
+    }
+
+    /** iOS `disabled: current == nil && past.isEmpty`: with no payday, Past PAYE payruns does nothing; Custom date range still works. */
+    @Test fun withNoPaydayOnlyTheCustomRangeOpens() {
+        val opened = mutableListOf<String>()
+        val none = payeRanges.copy(current = null, past = emptyList())
+        rule.setContent { PayRangesContent(PageState.Ready(none), "expense", onBack = {}, onRange = { _, _ -> opened += "range" }, onPast = { opened += "past" }, onCustom = { opened += "custom" }) }
+        rule.onNodeWithText("Ask an admin to set the PAYE payday").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.range.current").performClick()
+        rule.onNodeWithTag("overtime.range.past").performClick()
+        rule.onNodeWithTag("overtime.range.custom").performClick()
+        assertEquals(listOf("custom"), opened)
+    }
+
     @Test fun pastPayrunsShowTheRulebooksDays() {
-        val ranges = PayRanges(
-            "Pat Paye", visible = true, paye = true,
-            current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
-            past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
-            notSetMessage = "Ask an admin to set the PAYE payday",
-        )
-        rule.setContent { PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }) }
+        val opened = mutableListOf<Pair<String, String>>()
+        rule.setContent { PastPayrunsContent(PageState.Ready(payeRanges), "overtime", onBack = {}, onRange = { s, e -> opened += s to e }) }
+        rule.onNodeWithText("Past PAYE payruns").assertIsDisplayed()
         rule.onNodeWithText("26 Oct – 25 Nov").assertIsDisplayed()
         rule.onNodeWithText("Paid 25 Nov").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.range.past.2026-10-26").performClick()
+        assertEquals(listOf("2026-10-26" to "2026-11-25"), opened)
+    }
+
+    /** iOS: "No past PAYE payruns yet." with a payday; without one, `PAYE_PAYDAY_NOT_SET_MESSAGE`. */
+    @Test fun noPastPayrunsSaysWhy() {
+        var ranges by mutableStateOf(payeRanges.copy(past = emptyList()))
+        rule.setContent { PastPayrunsContent(PageState.Ready(ranges), "priceWork", onBack = {}, onRange = { _, _ -> }) }
+        rule.onNodeWithText("No past PAYE payruns yet.").assertIsDisplayed()
+        ranges = ranges.copy(current = null)
+        rule.onNodeWithText("Ask an admin to set the PAYE payday").assertIsDisplayed()
+    }
+
+    /** G73: "SAVED OVERTIME REPORTS" rows share their PDF; a failed read says iOS's "Saved reports could not be loaded." */
+    @Test fun savedOvertimeReportsListUnderThePayruns() {
+        val shared = mutableListOf<String>()
+        val rows = JsonObject(mapOf("total" to JsonPrimitive("Total overtime: 2.5h"), "generated" to JsonPrimitive("8 Dec 2026, 10:00 by Pat Paye")))
+        var saved by mutableStateOf(SavedReports(listOf(OvertimeReportItem("r1", "26 Oct – 25 Nov", rows))))
+        rule.setContent {
+            PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> }, reports = {
+                overtimeReportItems(PageState.Ready(saved), busy = false, shareFailed = false) { shared += it.toString() }
+            })
+        }
+        rule.onNodeWithText("SAVED OVERTIME REPORTS").assertIsDisplayed()
+        rule.onNodeWithText("Total overtime: 2.5h · 8 Dec 2026, 10:00 by Pat Paye · Share PDF").assertIsDisplayed()
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        assertEquals(1, shared.size)
+        rule.onNodeWithTag("pay.past.reports.failed").assertDoesNotExist()
+        saved = SavedReports(emptyList(), failed = true)
+        rule.onNodeWithText("Saved reports could not be loaded.").assertIsDisplayed()
+        rule.onNodeWithText("SAVED OVERTIME REPORTS").assertDoesNotExist()
+    }
+
+    /** G71: Start and End show the rulebook's day words, open the organisation's calendar, and "View …" names the kind. */
+    @Test fun theCustomRangeShowsBothDaysAndTheViewButton() {
+        var views = 0
+        var missing by mutableStateOf(false)
+        rule.setContent {
+            PayCustomRangeContent(
+                PageState.Ready(payeRanges), "priceWork", "2026-12-08", "2026-12-08", "8 Dec 2026", "8 Dec 2026", missing,
+                onStart = {}, onEnd = {}, onView = { views++ }, onBack = {},
+            )
+        }
+        rule.onNodeWithText("Custom date range").assertIsDisplayed()
+        rule.onNodeWithText("Start").assertIsDisplayed()
+        rule.onNodeWithText("End").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.start.day", useUnmergedTree = true).assertTextEquals("8 Dec 2026")
+        rule.onNodeWithText("View Price work").performClick()
+        assertEquals(1, views)
+        rule.onNodeWithTag("pay.custom.rulesUnavailable").assertDoesNotExist()
+        missing = true
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.start").performClick()
+        rule.onNodeWithTag("pay.custom.start.cancel").assertIsDisplayed()
+    }
+
+    @Test fun theCustomRangeOfSomeoneTheViewerCannotSeeShowsNoDays() {
+        rule.setContent {
+            PayCustomRangeContent(PageState.Ready(payeRanges.copy(visible = false)), "overtime", null, null, null, null, false, {}, {}, {}, {})
+        }
+        rule.onNodeWithTag("pay.custom.notVisible").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.view").assertDoesNotExist()
     }
 
     @Test fun someoneTheViewerCannotSeeShowsNoLines() {
