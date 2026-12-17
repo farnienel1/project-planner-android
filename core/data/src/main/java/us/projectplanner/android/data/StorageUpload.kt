@@ -109,16 +109,34 @@ class StorageUploader(
         return refusal(kind, decision)
     }
 
+    /**
+     * Only the photo half of [check]: `photoPrepareRefusal` on [file]'s size and the dimensions `imageDimensionsFromHeader`
+     * reads from its header, before the photo is decoded and redrawn (iOS `StorageUploadPolicy.pickerPhotoRefusal`, the
+     * 40 MB / 50 MP check on a picked photo). Null: it may be prepared. A file that cannot be read gives null too: the
+     * decode that follows fails and says so.
+     */
+    suspend fun photoPrepareCheck(file: File): UploadCheckResult? = withContext(io) {
+        try {
+            if (!file.isFile) null else photoRefusal(file, file.length())
+        } catch (e: IOException) {
+            null
+        } catch (e: SecurityException) {
+            null
+        }
+    }
+
+    private suspend fun photoRefusal(file: File, size: Long): UploadCheckResult? {
+        val dimensionHead = engine.uploadDimensionHeadBytes() ?: return UploadCheckResult.RulesUnavailable
+        val dimensions = engine.imageDimensionsFromHeader(head(file, dimensionHead)) ?: return UploadCheckResult.RulesUnavailable
+        val refusal = engine.photoPrepareRefusal(size, dimensions.value?.first, dimensions.value?.second)
+            ?: return UploadCheckResult.RulesUnavailable
+        return refusal.value?.let { UploadCheckResult.Refused(it) }
+    }
+
     private suspend fun checkReadable(kind: String, source: UploadSource): UploadCheckResult {
         if (!source.file.isFile) return unreadable(kind, source)
         val size = source.file.length()
-        if (source.photo) {
-            val dimensionHead = engine.uploadDimensionHeadBytes() ?: return UploadCheckResult.RulesUnavailable
-            val dimensions = engine.imageDimensionsFromHeader(head(source.file, dimensionHead)) ?: return UploadCheckResult.RulesUnavailable
-            val refusal = engine.photoPrepareRefusal(size, dimensions.value?.first, dimensions.value?.second)
-                ?: return UploadCheckResult.RulesUnavailable
-            refusal.value?.let { return UploadCheckResult.Refused(it) }
-        }
+        if (source.photo) photoRefusal(source.file, size)?.let { return it }
         val headSize = engine.uploadHeadBytes() ?: return UploadCheckResult.RulesUnavailable
         val head = head(source.file, headSize)
         val declared = source.declaredType?.takeIf { it.isNotBlank() }

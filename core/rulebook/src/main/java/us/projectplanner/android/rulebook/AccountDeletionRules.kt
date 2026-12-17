@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // Delete my account (parity A22; RULEBOOK §11 "Delete my account", §20 company deletion; rulebook 1.15.0). Each wrapper
 // names the iOS wrapper it mirrors (`Core/Rulebook+OrganizationDeletion.swift`). Kotlin only passes inputs and returns
@@ -82,3 +83,101 @@ suspend fun RulebookEngine.accountHandoverRequiredMessage(): String? =
 /** `ACCOUNT_DELETE_WITH_COMPANY_MESSAGE`. iOS: `CanonicalBusinessEngine.accountDeleteWithCompanyMessage`. Null: no answer. */
 suspend fun RulebookEngine.accountDeleteWithCompanyMessage(): String? =
     constant("ACCOUNT_DELETE_WITH_COMPANY_MESSAGE").valueOrNull().asText()
+
+/** One organisation the server names in `accountDeletionOutcome`'s `companyNamesRequired` answer. */
+data class AccountDeletionOrganization(val organizationId: String, val organizationName: String)
+
+/** What `accountDeletionOutcome` says one answer of web `POST /api/account/delete` means (§36, P48). */
+sealed interface AccountDeletionAnswer {
+    /** `{ kind: "deleted" }`: the server deleted the login. */
+    data object Deleted : AccountDeletionAnswer
+
+    /**
+     * `{ kind: "error", message, ambiguous }`: show [message]. [ambiguous] is true where the account may already be gone
+     * (iOS then probes Firebase, `promoteIfAuthIsGone`; Android does not, known issue #62).
+     */
+    data class Error(val message: String, val ambiguous: Boolean) : AccountDeletionAnswer
+
+    /** `{ kind: "handoverRequired", message, organizationId, organizationName }`: hand over super admin first. */
+    data class HandoverRequired(val message: String, val organizationId: String?, val organizationName: String?) : AccountDeletionAnswer
+
+    /** `{ kind: "companyNamesRequired", message, organizations }`: type each company's name. */
+    data class CompanyNamesRequired(val message: String, val organizations: List<AccountDeletionOrganization>) : AccountDeletionAnswer
+}
+
+/**
+ * `accountDeletionOutcome({ status, body, passwordConfirmedLocally, bearerTokenAttached })` (RULEBOOK §36 "Delete my
+ * account", P48): the meaning of web `POST /api/account/delete`'s answer — the HTTP [status] and its JSON [body] (any
+ * JSON; JSON `null` when the answer was not JSON, which the rule reads as `{}`). [passwordConfirmedLocally]: Firebase
+ * accepted the password just before the call; [bearerTokenAttached]: the request carried the ID token. iOS: no wrapper
+ * yet; `AccountDeletionClient.interpret(statusCode:body:passwordConfirmedLocally:bearerTokenAttached:)` decides the
+ * same in Swift (iOS 9ca3b11). Null: no answer, or an answer of a shape this wrapper does not know.
+ */
+suspend fun RulebookEngine.accountDeletionOutcome(
+    status: Int,
+    body: JsonElement,
+    passwordConfirmedLocally: Boolean,
+    bearerTokenAttached: Boolean,
+): AccountDeletionAnswer? {
+    val input = JsonObject(mapOf(
+        "status" to JsonPrimitive(status),
+        "body" to body,
+        "passwordConfirmedLocally" to JsonPrimitive(passwordConfirmedLocally),
+        "bearerTokenAttached" to JsonPrimitive(bearerTokenAttached),
+    ))
+    val answer = call("accountDeletionOutcome", args(input)).valueOrNull() as? JsonObject ?: return null
+    val message = answer["message"].asText()
+    return when (answer["kind"].asText()) {
+        "deleted" -> AccountDeletionAnswer.Deleted
+        "error" -> AccountDeletionAnswer.Error(
+            message ?: return null,
+            (answer["ambiguous"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null,
+        )
+        "handoverRequired" -> AccountDeletionAnswer.HandoverRequired(
+            message ?: return null,
+            answer["organizationId"].asText(),
+            answer["organizationName"].asText(),
+        )
+        "companyNamesRequired" -> AccountDeletionAnswer.CompanyNamesRequired(
+            message ?: return null,
+            (answer["organizations"] as? JsonArray ?: return null).map { row ->
+                val o = row as? JsonObject ?: return null
+                AccountDeletionOrganization(o["organizationId"].asText() ?: return null, o["organizationName"].asText() ?: return null)
+            },
+        )
+        else -> null
+    }
+}
+
+/** The client sentences of Delete my account, the rulebook's `ACCOUNT_DELETION_*_MESSAGE` constants (§36, P48). */
+data class AccountDeletionMessages(
+    /** `ACCOUNT_DELETION_CONFIRM_MESSAGE`: "Type DELETE and enter your current password." */
+    val confirm: String,
+    /** `ACCOUNT_DELETION_PASSWORD_REJECTED_MESSAGE`: "That password was not accepted." */
+    val passwordRejected: String,
+    /** `ACCOUNT_DELETION_SIGN_IN_AGAIN_MESSAGE`: "You need to sign in again." */
+    val signInAgain: String,
+    /** `ACCOUNT_DELETION_GENERIC_MESSAGE`: "The account could not be deleted." */
+    val generic: String,
+    /** `ACCOUNT_DELETION_TIMEOUT_MESSAGE`: "The delete timed out. Try again." */
+    val timeout: String,
+)
+
+/**
+ * The `ACCOUNT_DELETION_*_MESSAGE` constants Android shows before or instead of a server answer, read in one trip. iOS
+ * hard-codes the same sentences in `AccountDeletionClient` (`confirmationRejectedMessage`, `passwordNotAcceptedMessage`,
+ * `signInAgainMessage`, `genericFailureMessage`, `timedOutMessage`). Null: any of them has no answer.
+ */
+suspend fun RulebookEngine.accountDeletionMessages(): AccountDeletionMessages? {
+    val names = listOf(
+        "ACCOUNT_DELETION_CONFIRM_MESSAGE",
+        "ACCOUNT_DELETION_PASSWORD_REJECTED_MESSAGE",
+        "ACCOUNT_DELETION_SIGN_IN_AGAIN_MESSAGE",
+        "ACCOUNT_DELETION_GENERIC_MESSAGE",
+        "ACCOUNT_DELETION_TIMEOUT_MESSAGE",
+    )
+    val texts = batch(names.map { RuleCall(it, JsonArray(emptyList()), constant = true) })
+        .map { it.valueOrNull().asText() ?: return null }
+    if (texts.size != names.size) return null
+    return AccountDeletionMessages(texts[0], texts[1], texts[2], texts[3], texts[4])
+}

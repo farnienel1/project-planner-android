@@ -71,4 +71,11 @@ class WeeklyReportContentTest {
         rule.setContent { WeeklyReportContent(WeeklyReportUi.RulesUnavailable, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
         rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed()
     }
+
+    @Test fun whileItOpensItSaysSoAsTheIphone() {
+        // iOS `WeeklyReportOpenShell` (`WeeklyReportLaunch.swift`): "Opening weekly report…" while it settles.
+        rule.setContent { WeeklyReportContent(WeeklyReportUi.Loading, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
+        rule.onNodeWithTag("report.loading").assertIsDisplayed()
+        rule.onNodeWithText("Opening weekly report…").assertIsDisplayed()
+    }
 }

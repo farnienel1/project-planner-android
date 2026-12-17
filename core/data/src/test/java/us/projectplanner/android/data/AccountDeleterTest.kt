@@ -17,17 +17,36 @@ import us.projectplanner.android.data.write.CannedEngine
 
 /*
  * Delete my account's steps with a stand-in engine and backend. The canned answers copy web lib/canonical
- * (`organizationDeletion.ts`) for the cases used here only; the real rulebook is tested on the emulator (core/rulebook
- * AccountDeletionRulesTest). The HTTP answers copy web `app/api/account/delete/route.ts`.
+ * (`organizationDeletion.ts`, `accountDeletionOutcome.ts`) for the cases used here only; the real rulebook is tested on
+ * the emulator (core/rulebook AccountDeletionRulesTest). The HTTP answers copy web `app/api/account/delete/route.ts`;
+ * what they mean is the canned `accountDeletionOutcome` answer each test sets.
  */
 class AccountDeleterTest {
     private val handover = "You are the super admin. Make another admin the super admin before you delete your account."
     private val withCompany = "You are the only member of this organisation. Deleting your account also deletes the organisation. Type the company name and DELETE to confirm."
+    private val confirm = "Type DELETE and enter your current password."
+    private val passwordRejected = "That password was not accepted."
+    private val signInAgain = "You need to sign in again."
+    private val generic = "The account could not be deleted."
+    private val timeout = "The delete timed out. Try again."
+
+    private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+    private fun s(text: String) = JsonPrimitive(text)
+
+    /** The canned `accountDeletionOutcome` answer, and the input it was last asked with. */
+    private var outcome: JsonElement = obj("kind" to s("deleted"))
+    private var outcomeInput: JsonObject? = null
 
     private fun answers(path: String? = "delete"): Map<String, (JsonArray) -> JsonElement> = buildMap {
         put("ORGANIZATION_DELETE_CONFIRMATION") { _ -> JsonPrimitive("DELETE") }
         put("ACCOUNT_HANDOVER_REQUIRED_MESSAGE") { _ -> JsonPrimitive(handover) }
         put("ACCOUNT_DELETE_WITH_COMPANY_MESSAGE") { _ -> JsonPrimitive(withCompany) }
+        put("ACCOUNT_DELETION_CONFIRM_MESSAGE") { _ -> s(confirm) }
+        put("ACCOUNT_DELETION_PASSWORD_REJECTED_MESSAGE") { _ -> s(passwordRejected) }
+        put("ACCOUNT_DELETION_SIGN_IN_AGAIN_MESSAGE") { _ -> s(signInAgain) }
+        put("ACCOUNT_DELETION_GENERIC_MESSAGE") { _ -> s(generic) }
+        put("ACCOUNT_DELETION_TIMEOUT_MESSAGE") { _ -> s(timeout) }
+        put("accountDeletionOutcome") { a -> outcomeInput = a[0].jsonObject; outcome }
         if (path != null) put("accountDeletionPath") { _ -> JsonPrimitive(path) }
         // Web: the name without case or surrounding spaces, then DELETE.
         put("organizationDeleteConfirmationError") { a ->
@@ -118,8 +137,8 @@ class AccountDeleterTest {
     }
 
     @Test fun aWrongWordOrABlankPasswordSendsNothing() = runTest {
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.CONFIRMATION_REJECTED), deleter().press(word = "delete"))
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.CONFIRMATION_REJECTED), deleter().press(password = "   "))
+        assertEquals(DeletionOutcome.Refused(confirm), deleter().press(word = "delete"))
+        assertEquals(DeletionOutcome.Refused(confirm), deleter().press(password = "   "))
         assertTrue(backend.checked.isEmpty())
         assertTrue(backend.posted.isEmpty())
     }
@@ -149,53 +168,78 @@ class AccountDeleterTest {
 
     @Test fun firebasesPasswordAnswersStayOnThePage() = runTest {
         backend.check = DeletionPasswordCheck.WrongPassword
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.PASSWORD_NOT_ACCEPTED), deleter().press())
+        assertEquals(DeletionOutcome.Refused(passwordRejected), deleter().press())
         backend.check = DeletionPasswordCheck.SignInAgain
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.SIGN_IN_AGAIN), deleter().press())
+        assertEquals(DeletionOutcome.Refused(signInAgain), deleter().press())
         backend.check = DeletionPasswordCheck.Unavailable
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.GENERIC_FAILURE), deleter().press())
+        assertEquals(DeletionOutcome.Refused(generic), deleter().press())
         backend.check = DeletionPasswordCheck.Accepted("someone-else")
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.GENERIC_FAILURE), deleter().press())
+        assertEquals(DeletionOutcome.Refused(generic), deleter().press())
         assertTrue(backend.posted.isEmpty())
     }
 
     @Test fun noTokenIsSignInAgain() = runTest {
         backend.token = null
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.SIGN_IN_AGAIN), deleter().press())
+        assertEquals(DeletionOutcome.Refused(signInAgain), deleter().press())
         assertTrue(backend.posted.isEmpty())
     }
 
-    @Test fun theServersHandoverAnswerHidesDelete() = runTest {
-        backend.answer = DeletionHttpAnswer.Response(409, """{"error":"Server words.","code":"handover_required","orgId":"o1","orgName":"Acme"}""")
+    @Test fun theAnswerIsReadByTheRulebookAfterTheLocalPasswordCheck() = runTest {
+        backend.answer = DeletionHttpAnswer.Response(409, """{"error":"Server words.","code":"handover_required","orgId":"o1"}""")
+        outcome = obj("kind" to s("handoverRequired"), "message" to s("Server words."), "organizationId" to s("o1"), "organizationName" to JsonNull)
         assertEquals(DeletionOutcome.Handover("Server words."), deleter().press())
-        backend.answer = DeletionHttpAnswer.Response(409, """{"code":"handover_required"}""")
-        assertEquals(DeletionOutcome.Handover(handover), deleter().press())
+        assertEquals(
+            obj(
+                "status" to JsonPrimitive(409),
+                "body" to Json.parseToJsonElement("""{"error":"Server words.","code":"handover_required","orgId":"o1"}"""),
+                "passwordConfirmedLocally" to JsonPrimitive(true),
+                "bearerTokenAttached" to JsonPrimitive(true),
+            ),
+            outcomeInput,
+        )
     }
 
-    @Test fun theServerNamesTheCompaniesToType() = runTest {
-        backend.answer = DeletionHttpAnswer.Response(
-            409,
-            """{"error":"$withCompany","code":"company_delete_required","orgs":[{"orgId":"o1","orgName":"Acme"},{"orgName":"no id"}]}""",
+    @Test fun aBodyThatIsNotJsonGoesAsNull() = runTest {
+        backend.answer = DeletionHttpAnswer.Response(502, "not json")
+        outcome = obj("kind" to s("error"), "message" to s(generic), "ambiguous" to JsonPrimitive(true))
+        assertEquals(DeletionOutcome.Refused(generic), deleter().press())
+        assertEquals(JsonNull, outcomeInput!!["body"])
+    }
+
+    @Test fun theRulebookNamesTheCompaniesToType() = runTest {
+        backend.answer = DeletionHttpAnswer.Response(409, """{"code":"company_delete_required"}""")
+        outcome = obj(
+            "kind" to s("companyNamesRequired"),
+            "message" to s(withCompany),
+            "organizations" to JsonArray(listOf(obj("organizationId" to s("o1"), "organizationName" to s("Acme")))),
         )
         assertEquals(DeletionOutcome.CompanyNamesNeeded(withCompany, listOf(CompanyToDelete("o1", "Acme"))), deleter().press())
     }
 
-    @Test fun anyOtherAnswerShowsTheServersOwnSentence() = runTest {
-        backend.answer = DeletionHttpAnswer.Response(403, """{"error":"The owner account cannot be deleted."}""")
-        assertEquals(DeletionOutcome.Refused("The owner account cannot be deleted."), deleter().press())
-        backend.answer = DeletionHttpAnswer.Response(200, """{"ok":false}""")
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.GENERIC_FAILURE), deleter().press())
-        backend.answer = DeletionHttpAnswer.Response(502, "not json")
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.GENERIC_FAILURE), deleter().press())
-        backend.answer = DeletionHttpAnswer.Response(409, """{"error":"Other.","code":"sole_admin"}""")
-        assertEquals(DeletionOutcome.Refused("Other."), deleter().press())
+    @Test fun anErrorShowsTheRulebooksSentence() = runTest {
+        backend.answer = DeletionHttpAnswer.Response(429, """{"error":"Too many."}""")
+        outcome = obj("kind" to s("error"), "message" to s("Try again later."), "ambiguous" to JsonPrimitive(false))
+        assertEquals(DeletionOutcome.Refused("Try again later."), deleter().press())
+    }
+
+    @Test fun noOutcomeAnswerIsRulesUnavailable() = runTest {
+        assertEquals(DeletionOutcome.RulesUnavailable, deleter(drop = setOf("accountDeletionOutcome")).press())
+        // An answer of a shape the wrapper does not know is no answer either.
+        outcome = obj("kind" to s("somethingNew"))
+        assertEquals(DeletionOutcome.RulesUnavailable, deleter().press())
+    }
+
+    @Test fun noClientSentencesIsRulesUnavailableAndSendsNothing() = runTest {
+        assertEquals(DeletionOutcome.RulesUnavailable, deleter(drop = setOf("ACCOUNT_DELETION_TIMEOUT_MESSAGE")).press())
+        assertTrue(backend.checked.isEmpty())
+        assertTrue(backend.posted.isEmpty())
     }
 
     @Test fun noAnswerFromTheServer() = runTest {
         backend.answer = DeletionHttpAnswer.TimedOut
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.TIMED_OUT), deleter().press())
+        assertEquals(DeletionOutcome.Refused(timeout), deleter().press())
         backend.answer = DeletionHttpAnswer.Failed
-        assertEquals(DeletionOutcome.Refused(AccountDeleter.GENERIC_FAILURE), deleter().press())
+        assertEquals(DeletionOutcome.Refused(generic), deleter().press())
     }
 
     @Test fun theNamesFieldIsLeftOutWithNoCompany() = runTest {

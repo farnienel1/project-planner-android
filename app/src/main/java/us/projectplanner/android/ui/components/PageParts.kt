@@ -512,10 +512,13 @@ private fun InlineTitle(title: String, tag: String) {
     Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
 }
 
-/** Draws [state]: a spinner, "Couldn't load the rules — try again", or [ready] (with "Last updated" when offline). */
-fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, ready: LazyListScope.(T) -> Unit) {
+/**
+ * Draws [state]: a spinner, "Couldn't load the rules — try again", or [ready] (with "Last updated" when offline).
+ * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…").
+ */
+fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, loadingText: String? = null, ready: LazyListScope.(T) -> Unit) {
     when (state) {
-        PageState.Loading -> item { LoadingRow(tag) }
+        PageState.Loading -> item { LoadingRow(tag, loadingText) }
         PageState.RulesUnavailable -> item {
             Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("$tag.rulesUnavailable"))
         }
@@ -529,11 +532,11 @@ fun <T> LazyListScope.stateItems(state: PageState<T>, tag: String, ready: LazyLi
 }
 
 @Composable
-fun LoadingRow(tag: String) {
+fun LoadingRow(tag: String, text: String? = null) {
     Row(Modifier.padding(24.dp).testTag("$tag.loading"), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.loading), color = PPInk.Ink2)
+        Text(text ?: stringResource(R.string.loading), color = PPInk.Ink2)
     }
 }
 
