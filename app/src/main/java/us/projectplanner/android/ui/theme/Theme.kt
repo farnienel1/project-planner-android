@@ -87,15 +87,18 @@ object PPSystem {
 /**
  * Fonts that stand in for iOS's. Look only, no rule.
  *
- * [RoundedDigits] is Nunito (SIL Open Font License 1.1, text in `assets/licenses/nunito-OFL.txt`), chosen by the owner
- * on 14 Dec to stand in for iOS's SF Rounded (`.design(.rounded)`), which may not be bundled on Android. Only the digits
- * 0–9 are bundled (subsets of Nunito's static semibold and bold), each 600 units wide, so the figures line up as iOS's
- * `.monospacedDigit()`. Used only for My Schedule's week-strip day numbers (iOS `MyScheduleView.swift:1677–1679`).
+ * [Rounded] is Nunito (SIL Open Font License 1.1, text in `assets/licenses/nunito-OFL.txt`; Copyright 2014 The Nunito
+ * Project Authors), the owner's 14 Dec stand-in for iOS's SF Rounded (`.design(.rounded)`), which is not bundled on
+ * Android. The full static regular (400), semibold (600) and bold (700) instances of Nunito 3.602 (every glyph), the
+ * three weights iOS's rounded texts use; a text asking for another weight gets the nearest of them. Its digits are all
+ * 600 units wide, so figures line up as iOS's `.monospacedDigit()`. Used only where iOS draws `.design(.rounded)`;
+ * everywhere iOS uses the system font, Android keeps its own.
  */
 object PPFont {
-    val RoundedDigits = FontFamily(
-        Font(R.font.nunito_digits_semibold, FontWeight.SemiBold),
-        Font(R.font.nunito_digits_bold, FontWeight.Bold),
+    val Rounded = FontFamily(
+        Font(R.font.nunito_regular, FontWeight.Normal),
+        Font(R.font.nunito_semibold, FontWeight.SemiBold),
+        Font(R.font.nunito_bold, FontWeight.Bold),
     )
 }
 

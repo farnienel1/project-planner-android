@@ -1,0 +1,96 @@
+package us.projectplanner.android.ui.components
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.PPFont
+
+/**
+ * iOS's rounded design (`design: .rounded`) is drawn in Nunito ([PPFont.Rounded]) exactly where iOS uses it, and the
+ * system font everywhere else: a `PPNavyPageTitle` page title, `PPSectionHeader`, `PPStat` (the navy stat tile) and
+ * initials avatars that iOS draws rounded; a page whose iOS title is the system's `.navigationTitle` and a section
+ * header iOS draws in the system font keep Android's font. Typography only: no rule.
+ */
+@RunWith(AndroidJUnit4::class)
+class RoundedFontContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun roundedWhereIosIsRoundedAndNowhereElse() {
+        rule.setContent {
+            Column {
+                PPPage(title = "Annual leave report", tag = "rounded", onBack = {}, roundedTitle = true) {
+                    item { SectionTitle("Upcoming leave") }
+                    item { SectionTitle("Approved clashes", rounded = false) }
+                    item { HeroTile("12", "Pending manager signature", PPInk.Amber) }
+                    item { Avatar("Pat Paye", rounded = true) }
+                    item { Avatar("Sam Site") }
+                }
+            }
+        }
+        assertEquals(PPFont.Rounded, layoutOf("Annual leave report").layoutInput.style.fontFamily)
+        assertEquals(FontWeight.Bold, layoutOf("Annual leave report").layoutInput.style.fontWeight)
+        assertEquals(PPFont.Rounded, layoutOf("Upcoming leave").layoutInput.style.fontFamily)
+        assertNotEquals(PPFont.Rounded, layoutOf("Approved clashes").layoutInput.style.fontFamily)
+        assertEquals(PPFont.Rounded, layoutOf("12").layoutInput.style.fontFamily)
+        assertEquals(FontWeight.Bold, layoutOf("12").layoutInput.style.fontWeight)
+        assertEquals(PPFont.Rounded, layoutOf("PP").layoutInput.style.fontFamily)
+        assertNotEquals(PPFont.Rounded, layoutOf("SS").layoutInput.style.fontFamily)
+    }
+
+    @Test fun aSystemTitlePageKeepsTheSystemFont() {
+        rule.setContent { PPPage(title = "Notifications", tag = "plain", onBack = {}) { item { SectionTitle("Today") } } }
+        assertNotEquals(PPFont.Rounded, layoutOf("Notifications").layoutInput.style.fontFamily)
+    }
+
+    /** Nunito is really bundled and drawn: the same words at the same size lay out to another width than the system font's. */
+    @Test fun nunitoIsBundledAndDrawn() {
+        rule.setContent {
+            Column {
+                Text("Who is off, and when", fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, modifier = Modifier.testTag("nunito"))
+                Text("Who is off, and when", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("system"))
+            }
+        }
+        val nunito = rule.onNodeWithTag("nunito").fetchSemanticsNode().size.width
+        val system = rule.onNodeWithTag("system").fetchSemanticsNode().size.width
+        assertTrue("Nunito draws its own glyphs: $nunito px vs $system px", nunito != system)
+    }
+
+    /** The rounded words still fit in light and dark mode, at the largest text and on a small phone. */
+    @Test fun roundedTitlesStayWholeUnderEveryCondition() {
+        rule.showUnderEachCondition(content = {
+            PPPage(title = "Annual leave report", tag = "rounded", onBack = {}, roundedTitle = true) {
+                item { SectionTitle("Who is off, and when") }
+                item { HeroTile("12", "Pending manager signature", PPInk.Amber, tag = "rounded.tile") }
+            }
+        }) {
+            rule.onNode(hasText("Annual leave report")).assertUsable()
+            rule.assertTextsNotCut("rounded.page")
+        }
+    }
+
+    private fun layoutOf(text: String): TextLayoutResult {
+        val node = rule.onNode(hasText(text, substring = false), useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.single()
+    }
+}

@@ -80,6 +80,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -202,7 +203,8 @@ private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: S
 @Composable
 internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(end = 12.dp).testTag(tag)) {
-        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
+        // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (highlight) PPColor.WarningAmber else Color.White)
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
     }
 }
@@ -241,14 +243,16 @@ private fun RosterEmpty(title: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
         IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
         Spacer(Modifier.height(14.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+        // iOS empty states: `.title3` rounded semibold (ManagersView.swift:252–254, OperativesView.swift:553–555).
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
     }
 }
 
+/** iOS's people avatars: initials rounded bold at 36 % of the circle (`ManagersView.swift:297`, `OperativesView.swift:597`, `ManageUsersView.swift:1087`). */
 @Composable
 internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 46.dp) {
     Box(Modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(colours)), contentAlignment = Alignment.Center) {
-        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, fontSize = (size.value * 0.36f).sp)
     }
 }
 
@@ -400,7 +404,7 @@ internal fun ManageUsersContent(
                             Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
                                 Spacer(Modifier.height(14.dp))
-                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
                                     stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
                                     style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
@@ -482,7 +486,8 @@ private fun AccessDenied(tag: String) {
     Column(Modifier.fillMaxWidth().padding(20.dp).padding(top = 60.dp).testTag("$tag.accessDenied"), horizontalAlignment = Alignment.CenterHorizontally) {
         IconTile(Icons.Rounded.Lock, PPFamily.System, size = 52.dp)
         Spacer(Modifier.height(18.dp))
-        Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        // iOS: `.title2` rounded bold (ManageUsersView.swift:745–747).
+        Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
         Spacer(Modifier.height(8.dp))
         Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
     }

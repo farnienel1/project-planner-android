@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -300,13 +301,15 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
 private fun Header(r: ScheduleBookingUi.Ready) {
     Column(Modifier.padding(top = 8.dp)) {
         Text(r.jobNumber, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("scheduleOperative.jobNumber"))
-        Text(r.siteName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+        // iOS `PPJobHeaderBlock`: the name in `.title3` rounded bold (PPBookingComponents.swift:662–664).
+        Text(r.siteName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         r.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
         if (r.smallWorks) Text(stringResource(R.string.schedule_booking_small_works), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
         Spacer(Modifier.padding(top = 14.dp))
         if (r.readyToReview) {
             Text(stringResource(R.string.schedule_booking_glance), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-            Text(r.totalText ?: stringResource(R.string.schedule_booking_dash), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("scheduleOperative.glance"))
+            // iOS `PPGlanceHeadline`: `.title2` rounded bold (PPBookingComponents.swift:224–234).
+            Text(r.totalText ?: stringResource(R.string.schedule_booking_dash), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("scheduleOperative.glance"))
             Text(pluralStringResource(R.plurals.schedule_booking_shifts, r.shifts, r.shifts), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
             EqualOrStacked(8.dp, Modifier.padding(top = 12.dp).fillMaxWidth()) {
                 Stat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), Modifier)
@@ -361,7 +364,8 @@ private fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill).padding(10.dp)) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+        // iOS `PPStatRow`: `.title2` rounded bold (PPBookingComponents.swift:264–266).
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavySecondary)
     }
 }
@@ -523,7 +527,8 @@ private fun Tile(label: String, value: String, hint: String, tag: String, onClic
             .testTag(tag),
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
     }
 }
 
