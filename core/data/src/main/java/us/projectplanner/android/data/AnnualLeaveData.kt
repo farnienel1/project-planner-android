@@ -29,6 +29,7 @@ import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.rulebook.englishDayKeyTexts
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseHolidayDecisionNote
@@ -65,22 +66,6 @@ data class LeaveRecordRow(
     val pendingSync: Boolean = false,
 )
 
-/**
- * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), every part the rulebook's: [reason] as
- * `parseAnnualLeaveAdjustmentDocument` read it (may be empty), [label] `annualLeaveAdjustmentLabel(days)`, [days] the
- * reader's days (only for the amount's colour), [dayText] the day it was made in the organisation's zone
- * (`dayKeyInOrganizationZone`, then `englishDayKeyText` `dayShortMonthYear`; null with no creation time), [author]
- * `annualLeaveAdjustmentAuthorName` on the person's page (null on My leave, where the person sees no author).
- */
-data class LeaveAdjustmentRow(
-    val id: String,
-    val reason: String,
-    val label: String,
-    val days: Double,
-    val dayText: String?,
-    val author: String?,
-)
-
 /** The person's own balance (iOS `AnnualLeaveBalanceHero`), or why it is not shown. Never a guessed figure. */
 sealed interface LeaveBalance {
     /**
@@ -92,10 +77,11 @@ sealed interface LeaveBalance {
         val notes: JsonObject,
         val adjustmentLabel: String?,
         /**
-         * The adjustments card's rows (iOS `AnnualLeaveAdjustmentsCard`): the person's adjustments of this leave year,
-         * oldest first. Empty when there are none or the viewer may not see them (no card).
+         * The adjustments card (iOS `AnnualLeaveAdjustmentsCard`) as `annualLeaveAdjustmentsCard` answers it (P50): the
+         * person's adjustments of this leave year, oldest first. Null when there are none or the viewer may not see
+         * them (no card).
          */
-        val adjustments: List<LeaveAdjustmentRow> = emptyList(),
+        val adjustments: LeaveAdjustmentsCard? = null,
     ) : LeaveBalance
 
     /** Still waiting for the switches, the pay record, the adjustments or the bank holidays (at most a few seconds). */
