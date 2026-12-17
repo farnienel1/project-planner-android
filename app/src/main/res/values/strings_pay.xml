@@ -177,7 +177,7 @@
     <string name="pay_claims_remove">Remove</string>
     <string name="pay_claims_photo_name">Photo %1$d</string>
     <string name="pay_claims_choose_audit">Choose a personal site audit</string>
-    <string name="pay_claims_no_audits">No personal site audits yet.</string>
+    <string name="pay_claims_no_audits">You have no personal site audits. Create one in Site audits → Personal.</string>
     <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
     <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
     <!-- iOS's exact words for a file the rulebook could not check (`uploadNoAnswerMessage`, ClaimEvidenceEditor.swift:183/195): no retry button on either app; "Try again" means pick the file again. -->
