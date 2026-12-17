@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MembershipRow
+import us.projectplanner.android.rulebook.OrganizationSwitcherText
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -45,6 +46,7 @@ import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.ppDynamic
 
 /**
  * iOS `SwitchOrganisationView`: navy bar "Switch organisation", the "Work across teams" card, YOUR ORGANISATIONS (the
@@ -86,11 +88,12 @@ fun SwitchOrganisationContent(
     ) {
         item { IntroCard() }
         val rows = ui.rows
+        val text = ui.text
         when {
             ui.rulesUnavailable -> item {
                 Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("switchOrganisation.rulesUnavailable"))
             }
-            rows == null -> item {
+            rows == null || text == null -> item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("switchOrganisation.loading"), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
@@ -103,7 +106,7 @@ fun SwitchOrganisationContent(
                 item {
                     SettingsCard(tag = "switchOrganisation.list") {
                         rows.forEachIndexed { index, row ->
-                            MembershipRowView(row, busy = ui.switchingId == row.id, enabled = ui.offlineMessage == null && ui.switchingId == null) { onChoose(row) }
+                            MembershipRowView(row, text, busy = ui.switchingId == row.id, enabled = ui.offlineMessage == null && ui.switchingId == null) { onChoose(row) }
                             if (index != rows.lastIndex) RowDivider(start = 61.dp)
                         }
                     }
@@ -161,9 +164,16 @@ private fun EmptyState(onRefresh: () -> Unit) {
     }
 }
 
-/** iOS `membershipRow`. */
+/** iOS `ProjectWorksRevampColors.upcomingAmber` (the Trial pill), light and dark. */
+internal val TrialAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4C460))
+
+/**
+ * iOS `membershipRow`. Name, role, Trial / Locked pills, the note, Active and access are the rulebook's
+ * (`organizationSwitcherRows`, `ORGANIZATION_SWITCHER_TEXT`); "Not available on Android yet" is Android's own refusal
+ * for a company the rulebook lets in that Android can't open yet (P46, known issues #40 and #170).
+ */
 @Composable
-private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun MembershipRowView(row: MembershipRow, text: OrganizationSwitcherText, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val choosable = enabled && row.canBeChosen()
     Row(
         Modifier.fillMaxWidth()
@@ -176,10 +186,18 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(row.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-            Text(roleLabel(row.role), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
-            if (!row.subscriptionHasAccess) {
-                Text(stringResource(R.string.switch_org_subscription_inactive), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
-            } else if (row.opensOnAndroid == false && !row.isOpen) {
+            Spacer(Modifier.size(3.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(row.role, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+                if (row.isTrial) Pill(text.trialPill, TrialAmber.copy(alpha = 0.18f), "switchOrganisation.row.${row.id}.trial")
+                if (row.trialAccessBlocked) Pill(text.lockedPill, PPColor.Danger.copy(alpha = 0.12f), "switchOrganisation.row.${row.id}.locked")
+            }
+            val note = row.note
+            if (note != null) {
+                Spacer(Modifier.size(3.dp))
+                Text(note, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
+            } else if (row.canEnter && row.opensOnAndroid == false && !row.isOpen) {
+                Spacer(Modifier.size(3.dp))
                 Text(stringResource(R.string.switch_org_not_on_android), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.notOnAndroid"))
             }
         }
@@ -187,7 +205,7 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
         when {
             busy -> CircularProgressIndicator(Modifier.size(18.dp).testTag("switchOrganisation.row.${row.id}.switching"), strokeWidth = 2.dp)
             row.isOpen -> Text(
-                stringResource(R.string.switch_org_active),
+                text.current,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PPColor.Brand,
@@ -195,17 +213,26 @@ private fun MembershipRowView(row: MembershipRow, busy: Boolean, enabled: Boolea
                     .testTag("switchOrganisation.row.${row.id}.active"),
             )
             !row.subscriptionHasAccess -> Unit
-            row.opensOnAndroid == false -> Icon(Icons.Rounded.Lock, contentDescription = null, tint = PPColor.Danger.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+            // iOS: the lock for a blocked trial (`!isActive`); Android also for a company it can't open yet.
+            row.trialAccessBlocked || row.opensOnAndroid == false -> Icon(
+                Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = PPColor.Danger.copy(alpha = 0.8f),
+                modifier = Modifier.size(18.dp).testTag("switchOrganisation.row.${row.id}.lock"),
+            )
             else -> Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
         }
     }
 }
 
-/** iOS `OrgMembershipSummary.roleDisplayName`: the stored role word with a capital letter. */
+/** iOS's Trial / Locked capsule: caption, secondary text on a tinted capsule. */
 @Composable
-private fun roleLabel(role: String): String = when (role.lowercase()) {
-    "admin" -> stringResource(R.string.switch_org_role_admin)
-    "manager" -> stringResource(R.string.switch_org_role_manager)
-    "member" -> stringResource(R.string.switch_org_role_member)
-    else -> role.replaceFirstChar { it.uppercase() }
+private fun Pill(label: String, background: Color, tag: String) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        color = PPInk.Ink2,
+        modifier = Modifier.clip(CircleShape).background(background).padding(horizontal = 6.dp, vertical = 2.dp).testTag(tag),
+    )
 }
