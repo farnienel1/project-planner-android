@@ -180,8 +180,10 @@ class OrganizationMembershipsTest {
         listed = QueryRead.Found(listOf("orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin"))))
         created = QueryRead.Found(emptyList())
         memberships = QueryRead.Found(emptyList())
-        val alone = source.load("u1", "orgA", null) as MembershipList.Ready
-        assertEquals(false, source.hasAnotherToOpen(alone, "orgA"))
+        // A fresh phone: `source` remembers orgB and orgC from the first load, and `sessionMembershipIds` keeps them.
+        val fresh = list()
+        val alone = fresh.load("u1", "orgA", null) as MembershipList.Ready
+        assertEquals(false, fresh.hasAnotherToOpen(alone, "orgA"))
     }
 
     @Test fun aFailedScanKeepsTheCompaniesThePhoneKnows() = runTest {
