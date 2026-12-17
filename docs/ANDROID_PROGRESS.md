@@ -2,45 +2,51 @@
 
 ## Status on 17 Dec 2026, 16:45 UK (parity push to Sat 19 Dec 03:00)
 
-Plain answer: **Android is not at parity with the iPhone, and will not be by Sat 19 Dec 03:00.** Most of what is left is
-blocked on the web rulebook, not on Android work. [Certain]
+Plain answer: **Android will not be at parity with the iPhone by Sat 19 Dec 03:00.** [Likely: a forecast] Much of what
+is left is blocked on the web rulebook. The rest is Android work on screens that are only partly done: 75 of the 82
+screen rows in `docs/ANDROID_PARITY_CHECKLIST.md` are 🟡.
 
-**Merged.** 57 PRs (squash merges on `main`) between Mon 14 Dec 07:00 and Thu 17 Dec 16:30. 23 of them on 17 Dec: #224, #225, #228, #231, #233,
-#234, #236, #238–#247, #249–#254. All merged with CI green; those merged in the 17 Dec
-session each had an independent review first. [Certain]
+**Merged.** 57 PRs (squash merges on `main`) between Mon 14 Dec 07:00 and Thu 17 Dec 16:30. 23 of them were on
+17 Dec: #224, #225, #228, #231, #233, #234, #236, #238–#247, #249–#254. CI was green at merge, and the 17 Dec merges
+were reviewed first (per the session record).
 
-**Launch checklist bar.** 21 of 134 rows done (15.7%, parked rows excluded). A row counts as done only when the whole
-iPhone screen matches. [Certain]
+**Launch checklist bar** (the owner's checklist page, not in this repo). 21 of 134 rows are done, which is 15.7%. The
+134 leaves out "parked" rows: the staged release steps that come after testers. A row counts as done only when the
+whole iPhone screen matches.
 
-**Built but switched off, each waiting for one web rulebook export.** Each switch is a small PR once the export ships
-and is synced:
+**Built but switched off, waiting on web.** Each switch is a small PR once the export ships and is synced:
 
-| Waiting on web | What it switches on | Where |
+| Waiting on web | What it unlocks | Where |
 |---|---|---|
-| P1 `minimumAndroidBuild` | forced update for old Android builds; **needed before any tester build** | gate, release guide O7 |
+| P1 `minimumAndroidBuild` | the forced-update screen for old Android builds; the owner then sets the number in Firebase (release guide O7). **Needed before any tester build** | gate, not built yet |
 | P226 | Edit user and the line managers picker (A56, A60) | `PeopleFeatures.editUser` |
-| P229 | email invites in Add user (A57; ghosts already on) | `UserAdder.INVITES_ON` |
-| P264 | held draft PR #248 | not merged |
+| P229 | email invites in Add user (A57; ghosts already work) | `UserAdder.INVITES_ON` |
+| P264 | Opening another company (A8, P46): held draft PR #248, which also waits on P265 | not merged |
 | P272 | Request cancellation of your own leave (A61) | `LeaveRow.canRequestCancellation` |
-| (job edit, wholesaler editor) | edit job, wholesaler editor | `JobEditFlags.ENABLED`, `WholesalerEditFlags.ENABLED` |
+| P222–P225 | editing a job | `JobEditFlags.ENABLED` |
+| P68, P71, P255, P256 | the wholesaler editor | `WholesalerEditFlags.ENABLED` |
 
-Other gaps waiting on web are listed per row in `docs/ANDROID_PARITY_CHECKLIST.md` and in
-`docs/reports/WEB_PROMPT_PRIORITY_17DEC.md`. One example: decision notices to the requester (P274).
+P1, P264 and P265 went to web separately (brief `docs/reports/WEB_BRIEFS_P1_P8_P10.md`). **No web prompt in this
+repo carries P272, so check it has been sent.** Other gaps waiting on web are listed per row in
+`docs/ANDROID_PARITY_CHECKLIST.md` and in `docs/reports/WEB_PROMPT_PRIORITY_17DEC.md`, for example the decision
+notices to the person who asked for leave (P274).
 
-**Owner-only steps still open.** These are Play Console, Firebase App Check, API-key restriction, the store listing
-and the Data Safety form: launch checklist sections 3–4 and `docs/release/`.
+**Owner-only steps still open.** These are the Play Console, Firebase App Check (Google's check that requests come
+from the real app), the API-key restriction, the store listing and the Data Safety form: launch checklist sections 3–4
+and `docs/release/`.
 
 **Not yet verified.**
-- Nothing from this week has been tried on a real phone or on the owner's test organisation. CI emulators only. [Certain]
+- Nothing from this week has been tried on a real phone or on the owner's test organisation, only on CI emulators.
 - Android 10 and a budget phone are unchecked (known issues #3, #5).
 
-**Known risk.** `FileViewerContentTest` fails about once in 1,070 tests with a Compose "multithreaded access" crash.
-It hit two unrelated PRs on 17 Dec, and a fix is in progress on its own branch. Until it lands, one re-run is
-sometimes needed.
+**Known risk.** One screen test, `FileViewerContentTest`, sometimes crashes: about once in 1,070 tests, a timing
+problem inside the test run, not in the app's behaviour. It hit two unrelated PRs on 17 Dec, and each time one re-run
+passed. A root-cause fix is being worked on and is not merged yet.
 
 **Next.**
-1. When web ships a rulebook, sync it (`scripts/sync-rulebook-from-web.sh`, PR "Sync rulebook x.y.z") and switch on what it unblocks.
-2. No tester upload until P1 is synced (Q122).
+1. When web ships a rulebook, sync it (`scripts/sync-rulebook-from-web.sh`, PR "Sync rulebook x.y.z") and switch on
+   what it unlocks.
+2. Recommendation (Q122, not yet answered by the owner): no tester upload until P1 is synced.
 3. The owner checks the app on a real phone.
 
 ## History
