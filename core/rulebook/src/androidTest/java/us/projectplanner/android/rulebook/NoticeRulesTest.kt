@@ -53,22 +53,6 @@ class NoticeRulesTest {
         }
     }
 
-    @Test fun bookingCreatedNoticeGivesTheContractsRows() = runTest {
-        val calls = ruleCalls("bookingCreatedNotice")
-        assertTrue("ruleCalls for bookingCreatedNotice", calls.isNotEmpty())
-        for (c in calls) {
-            val input = c.getValue("input").jsonObject
-            val answer = engine.bookingCreatedNotice(
-                recipientUserId = input.getValue("recipientUserId").jsonPrimitive.content,
-                bookedPersonId = input.getValue("bookedPersonId").jsonPrimitive.content,
-                bookedBy = input.getValue("bookedBy").jsonPrimitive.content,
-                job = input["job"] as? JsonObject,
-                dayKeys = input.getValue("dayKeys").jsonArray.map { it.jsonPrimitive.content },
-            )
-            assertEquals(c["name"].toString(), Answered(noticeOf(c.getValue("expected").jsonObject)), answer)
-        }
-    }
-
     @Test fun holidayRequestNoticeGivesTheContractsRows() = runTest {
         val calls = ruleCalls("holidayRequestNotice")
         assertTrue("ruleCalls for holidayRequestNotice", calls.isNotEmpty())
@@ -88,24 +72,11 @@ class NoticeRulesTest {
 
     // MARK: - Owner decisions 14 Dec (P55, P53, P39)
 
-    @Test fun p55OrganisationDaysInElevenDecStyleOneRowPerPersonAndTheJobNumberWithTheSite() = runTest {
-        // Every day of one save in one row, repeats and order ignored, days as the organisation's day keys.
-        val row = answered(engine.bookingCreatedNotice(
-            "uid-ann", "op-ann", "Sam Lee",
-            objOf("""{"id":"job-1","jobNumber":"C123","siteName":"Station Rd"}"""),
-            listOf("2026-12-12", "2026-12-11", "2026-12-11"),
-        )?.value)
-        assertEquals("Sam Lee booked you for C123 Station Rd on 11 Dec 2026, 12 Dec 2026.", row.message)
-        assertEquals("2026-12-11", row.dayKey)
-        assertEquals("job-1", row.relatedId)
+    @Test fun p55TheJobNumberWithTheSite() = runTest {
+        // One row per person per save, in organisation days, is bookingCreatedNotices (below).
         assertEquals("C123 Station Rd", engine.bookingNoticeJobText("C123", "Station Rd"))
         assertEquals("Station Rd", engine.bookingNoticeJobText(null, "Station Rd"))
         assertEquals("a job", engine.bookingNoticeJobText(null, null))
-        // The booked id is part of the key without case (iOS wrote its UUID upper case).
-        assertEquals(
-            engine.bookingCreatedNotice("uid-ann", "op-ann", "Sam Lee", null, listOf("2026-12-11"))?.value?.id,
-            engine.bookingCreatedNotice("uid-ann", "OP-ANN", "Sam Lee", null, listOf("2026-12-11"))?.value?.id,
-        )
     }
 
     @Test fun p53BookedByIsTheNameElseTheEmail() = runTest {
@@ -131,8 +102,7 @@ class NoticeRulesTest {
         assertEquals("bookingCreatedRecipients", (row as JsonObject).textOrNull("recipients"))
     }
 
-    @Test fun noRecipientOrNoRecordGivesNoRow() = runTest {
-        assertEquals(Answered<NoticeText>(null), engine.bookingCreatedNotice(" ", "op", "Sam Lee", null, listOf("2026-12-11")))
+    @Test fun noRecordGivesNoRow() = runTest {
         assertEquals(Answered<NoticeText>(null), engine.holidayRequestNotice("uid-mgr", "", "Ann", "2026-12-11", null, false))
     }
 
@@ -145,14 +115,6 @@ class NoticeRulesTest {
           {"id":"uid-mgr","email":"mgr@x.test","firstName":"Mo","surname":"Green","role":"manager","isActive":true,"passwordSet":true}
         ]""",
     )
-
-    @Test fun bookedPeopleAreToldOnTheirAccountNeverTheBooker() = runTest {
-        val catalogue = objsOf("""[{"id":"OP-ANN","email":"ann@x.test"}]""")
-        val boss = objOf("""{"id":"uid-boss"}""")
-        assertEquals(listOf("uid-ann"), engine.bookingCreatedRecipients(listOf("OP-ANN"), boss, roster, catalogue))
-        assertEquals(listOf("uid-ann"), engine.bookingCreatedRecipients(listOf("uid-ann", "UID-ANN"), boss, roster, catalogue))
-        assertEquals(emptyList<String>(), engine.bookingCreatedRecipients(listOf("uid-boss"), boss, roster, catalogue))
-    }
 
     @Test fun leaveRequestsGoToTheLineManagerElseTheAdmins() = runTest {
         assertEquals(listOf("uid-mgr"), engine.holidayRequestRecipients(objOf("""{"id":"uid-ann"}"""), roster))

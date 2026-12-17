@@ -84,8 +84,8 @@ object FirestoreValues {
  * - with `withWriteMetadata`, [metadata] (`writeMetadataFields(uid, 'android')`) and the server `updatedAt` are added;
  *   without it [metadata] is ignored. Metadata asked for but not given is [CreateFields.NoAnswer];
  * - refused ([CreateFields.NotAllowed], a programming mistake, nothing written): the document's builder is not the one
- *   [BUILDER_COLLECTIONS] names for [path]'s collection; `documentId` not the `id` field in `set` or not the last part
- *   of [path]; a `serverTimeFields` key also in `set` or in `timestampFields`; a dotted key anywhere (RULEBOOK §1: never
+ *   [BUILDER_COLLECTIONS] names for [path]'s collection; `documentId` not the `id` field in `set` (a builder in
+ *   [ID_FIELD_OPTIONAL] may also have no `id` field) or not the last part of [path]; a `serverTimeFields` key also in `set` or in `timestampFields`; a dotted key anywhere (RULEBOOK §1: never
  *   with a set).
  */
 object CreateDocumentFields {
@@ -104,8 +104,11 @@ object CreateDocumentFields {
         CreateDocumentBuilder.NOTIFICATION to "notifications",
     )
 
-    /** Builders whose `set` carries no `id` field (the document id is the path's last part alone). */
-    private val NO_ID_FIELD: Set<String> = setOf(CreateDocumentBuilder.NOTIFICATION)
+    /**
+     * Builders whose `set` may carry no `id` field (today's `notificationCreateDocument` has none): for them the id is
+     * checked when there is one, so a later pack that adds `id` (equal to `documentId`) keeps every inbox row written.
+     */
+    private val ID_FIELD_OPTIONAL: Set<String> = setOf(CreateDocumentBuilder.NOTIFICATION)
 
     /**
      * What is wrong with [doc] for [path] before anything is converted: [CreateFields.NotAllowed] (wrong collection for
@@ -116,7 +119,7 @@ object CreateDocumentFields {
     fun problem(doc: CreateDocument, path: String): CreateFields? {
         if (BUILDER_COLLECTIONS[doc.builder] != CreateGuard.organizationCollection(path)) return CreateFields.NotAllowed
         val id = (doc.set["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        val idMatches = if (doc.builder in NO_ID_FIELD) "id" !in doc.set else id == doc.documentId
+        val idMatches = id == doc.documentId || (doc.builder in ID_FIELD_OPTIONAL && "id" !in doc.set)
         if (!idMatches || path.trim().trimEnd('/').substringAfterLast('/') != doc.documentId) return CreateFields.NotAllowed
         if ((doc.set.keys + doc.timestampFields + doc.serverTimeFields).any { '.' in it }) return CreateFields.NotAllowed
         if (doc.serverTimeFields.any { it in doc.set || it in doc.timestampFields }) return CreateFields.NotAllowed

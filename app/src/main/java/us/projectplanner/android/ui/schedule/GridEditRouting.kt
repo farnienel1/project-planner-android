@@ -2,6 +2,9 @@ package us.projectplanner.android.ui.schedule
 
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.BookingSaveResultInput
+import us.projectplanner.android.rulebook.BookingSaveResultStatus
 import us.projectplanner.android.ui.booking.BookingEditRouting
 
 /**
@@ -51,13 +54,13 @@ object GridEditRouting {
 
     /** What the grid shows once Edit booking has closed and its save or delete has run. */
     sealed interface Outcome {
-        /** "Booking saved" / "Booking saved." (also when nothing had changed, as iOS `forEdit` does). */
+        /** Saved (also when nothing had changed, as iOS `forEdit` does); the words are the rulebook's ([Notice.words]). */
         data object Saved : Outcome
 
-        /** "Booking saved — Pending sync" with the pending-sync message. */
+        /** Queued on the phone: Pending sync, in the rulebook's words ([Notice.words]). */
         data object PendingSync : Outcome
 
-        /** "Booking not saved" with [reason]'s text (the result's own, or a fixed one). */
+        /** Refused: the rulebook's title, with [reason]'s own text when it has one ([Notice.words]). */
         data class NotSaved(val reason: BookingEditRouting.Outcome.Message) : Outcome
 
         /**
@@ -70,8 +73,26 @@ object GridEditRouting {
         data class Deleted(val outcome: BookingEditRouting.Outcome) : Outcome
     }
 
-    /** One outcome to show once (a new [id] each time). */
-    data class Notice(val id: Long, val outcome: Outcome)
+    /**
+     * One outcome to show once (a new [id] each time). [words] is a save's alert as the rulebook words it
+     * (`bookingSaveOutcome` with `edit: true`, 1.125.0 P187 / P188); null for a delete, or when the rulebook did not answer
+     * (the screen then says "Couldn't load the rules — try again").
+     */
+    data class Notice(val id: Long, val outcome: Outcome, val words: BookingSaveOutcomeText? = null)
+
+    /**
+     * What a save's [outcome] tells `bookingSaveOutcome`: saved, queued, or refused with the result's own words when it
+     * had some. Null for an outcome that is not a save's.
+     */
+    fun saveResult(outcome: Outcome): BookingSaveResultInput? = when (outcome) {
+        Outcome.Saved -> BookingSaveResultInput(BookingSaveResultStatus.SAVED)
+        Outcome.PendingSync -> BookingSaveResultInput(BookingSaveResultStatus.QUEUED)
+        is Outcome.NotSaved -> BookingSaveResultInput(
+            BookingSaveResultStatus.REFUSED,
+            outcome.reason.text?.takeIf { outcome.reason.kind == BookingEditRouting.MessageKind.TEXT },
+        )
+        else -> null
+    }
 
     /** iOS `ScheduleBookingSaveAlert.forEdit(result)`. */
     fun saveOutcome(result: BookingEditResult): Outcome = when (val shown = BookingEditRouting.saveOutcome(result)) {
