@@ -78,6 +78,53 @@ class LeaveRulesTest {
         assertEquals(1.0, answered(engine.annualLeaveAdjustmentDaysForYear(objsOf("""[{"days":1,"yearKey":" 2026-01-01 "}]"""), "2026-01-01")), 0.0)
     }
 
+    /**
+     * P50: the adjustments card is one answer. Exactly the leave year shown (a padded key still matches; last year's and
+     * someone else's are left out), oldest first with no creation time last ("Saving…"), "No reason given", the
+     * organisation's day (30 June 23:30 UTC is 1 Jul in London), " · by {name}" ("Someone" off the roster), the
+     * `negative` flag, and the note only without a paid allowance. Expected values are node's at rulebook 1.125.0.
+     */
+    @Test fun theAdjustmentsCardIsOneAnswer() = runTest {
+        val rows = objsOf(
+            """[{"id":"late","userId":"ollie","days":2,"yearKey":"2026-01-01","reason":"Long service","createdAtMs":1782900000000,"createdBy":"ada"},
+               {"id":"early","userId":"ollie","days":-0.5,"yearKey":"2026-01-01","reason":"","createdAtMs":1770076800000,"createdBy":"gone"},
+               {"id":"untimed","userId":"ollie","days":1,"yearKey":" 2026-01-01 ","reason":"Moved over","createdBy":"ada"},
+               {"id":"other-year","userId":"ollie","days":3,"yearKey":"2025-01-01","reason":"Old","createdAtMs":1740000000000,"createdBy":"ada"},
+               {"id":"zero","userId":"ollie","days":0,"yearKey":"2026-01-01","reason":"Zero","createdAtMs":1771000000000,"createdBy":"ada"},
+               {"id":"someone-else","userId":"mia","days":1,"yearKey":"2026-01-01","reason":"x","createdAtMs":1771000000000,"createdBy":"ada"}]""",
+        )
+        val roster = objsOf("""[{"id":"ada","firstName":"Ada","surname":"Admin","email":"ada@example.test"}]""")
+        assertEquals(
+            LeaveAdjustmentsCard(
+                "Adjustments this leave year",
+                null,
+                listOf(
+                    LeaveAdjustmentRow("early", "−0.5 day", negative = true, reason = "No reason given", caption = "3 Feb 2026 · by Someone"),
+                    LeaveAdjustmentRow("zero", "0 days", negative = false, reason = "Zero", caption = "13 Feb 2026 · by Ada Admin"),
+                    LeaveAdjustmentRow("late", "+2 days", negative = false, reason = "Long service", caption = "1 Jul 2026 · by Ada Admin"),
+                    LeaveAdjustmentRow("untimed", "+1 day", negative = false, reason = "Moved over", caption = "Saving… · by Ada Admin"),
+                ),
+            ),
+            engine.annualLeaveAdjustmentsCard(rows, listOf("ollie"), "2026-01-01", "Europe/London", showAuthor = true, roster = roster, hasAllowance = true),
+        )
+        // No author on My leave; the organisation's zone decides the day; no paid allowance adds the note.
+        assertEquals(
+            LeaveAdjustmentsCard(
+                "Adjustments this leave year",
+                "Kept, but not counted while there is no paid allowance.",
+                listOf(LeaveAdjustmentRow("a", "+1 day", negative = false, reason = "R", caption = "1 Jul 2026")),
+            ),
+            engine.annualLeaveAdjustmentsCard(
+                objsOf("""[{"id":"a","userId":"ollie","days":1,"yearKey":"2026-01-01","reason":"R","createdAtMs":1782900000000,"createdBy":"ada"}]"""),
+                listOf("ollie"), "2026-01-01", "Pacific/Auckland", showAuthor = false, roster = emptyList(), hasAllowance = false,
+            ),
+        )
+        assertEquals(
+            LeaveAdjustmentsCard("Adjustments this leave year", null, emptyList()),
+            engine.annualLeaveAdjustmentsCard(emptyList(), listOf("ollie"), "2026-01-01", "Europe/London", showAuthor = false, roster = emptyList(), hasAllowance = true),
+        )
+    }
+
     @Test fun theAuthorIsNamedFromTheRoster() = runTest {
         val roster = objsOf(
             """[{"id":"ada","firstName":"Ada","surname":"Admin","email":"ada@example.test"},

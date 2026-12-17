@@ -51,6 +51,8 @@ import us.projectplanner.android.rulebook.overtimeUserSubjects
 import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.overtimeReportRows
+import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.parsePayeClaimReports
@@ -262,6 +264,8 @@ data class PayRanges(
     /** `payePastPayruns`, labelled "Paid {date}" by the screen. */
     val past: List<PayRange>,
     val notSetMessage: String,
+    /** Today in the organisation's zone (`dayKeyInOrganizationZone`): where Custom date range's two days start (iOS `Date()`). */
+    val todayKey: String = "",
 )
 
 data class OvertimeLineRow(val id: String, val title: String, val dayLabel: String, val clock: String, val state: String, val stateLabel: String, val figures: String)
@@ -326,6 +330,19 @@ data class PayeClaims(
 data class ClaimReportRow(val id: String, val title: String, val subtitle: String, val report: JsonObject, val generatedByName: String?)
 
 /**
+ * One saved overtime report on Past PAYE payruns (iOS `OvertimePastPayrunsView` "SAVED OVERTIME REPORTS"): its range
+ * ("26 Oct – 25 Nov", `formatPayePayrunDay` of each end) and `overtimeReportRows` (the tile's words and its PDF).
+ */
+data class OvertimeReportItem(val id: String, val rangeTitle: String, val rows: JsonObject)
+
+/**
+ * A person's saved reports on Past PAYE payruns. [failed]: they could not be read from the server (a failed listener,
+ * or nothing cached while offline), so the page says "Saved reports could not be loaded." as iOS does when its read
+ * throws; [items] are what was read.
+ */
+data class SavedReports<T>(val items: List<T>, val failed: Boolean = false)
+
+/**
  * Pay, read only (RULEBOOK §4.5, §8, §26): the Timesheets landing, My Timesheets, User Timesheets, one timesheet,
  * Overtime and PAYE price work / expenses. Every decision is the rulebook's; this class only reads what the rulebook
  * names and passes it in. iOS: `InvoicingView`, `UserTimesheetQueueRulebook`, `OvertimeViews`, `PayeClaimsViews`.
@@ -342,7 +359,7 @@ class PayData(
     private val listener: PlannedListener,
     private val session: Session,
     scope: CoroutineScope,
-    nowMs: () -> Long = System::currentTimeMillis,
+    private val nowMs: () -> Long = System::currentTimeMillis,
     /** How long a cache-only empty snapshot waits for the server before the page shows offline (as `ComplianceData`). */
     private val offlineWaitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
 ) {
@@ -852,7 +869,7 @@ class PayData(
         }
         val currentRange = current?.let { range(it, current = true) ?: return@then flowOf(PayLoad.RulesUnavailable) }
         val pastRanges = past.map { run -> range(run, current = false) ?: return@then flowOf(PayLoad.RulesUnavailable) }
-        flowOf(PayLoad.Ready(PayRanges(name(person, personId), true, paye, currentRange, pastRanges, notSet), b.offline))
+        flowOf(PayLoad.Ready(PayRanges(name(person, personId), true, paye, currentRange, pastRanges, notSet, b.today), b.offline))
     }.distinctUntilChanged()
 
     /**
@@ -1024,13 +1041,13 @@ class PayData(
      * payruns, for PAYE people the viewer may see (iOS `PayeClaimsPastPayrunsView`, which reads them on open; Android
      * listens, so a report just made shows at once).
      */
-    fun claimReports(personId: String, kind: String): Flow<PayLoad<List<ClaimReportRow>>> = base.then { b ->
+    fun claimReports(personId: String, kind: String): Flow<PayLoad<SavedReports<ClaimReportRow>>> = base.then { b ->
         val person = personOf(b, personId)
         val visible = engine.canViewPayeClaims(session.user, person, b.users)
         val paye = engine.isPayeAccount(person)
         val collection = engine.textConstant("PAYE_CLAIM_REPORTS_COLLECTION")
         if (visible == null || paye == null || collection == null) return@then flowOf(PayLoad.RulesUnavailable)
-        if (!visible || !paye) return@then flowOf(PayLoad.Ready(emptyList(), b.offline))
+        if (!visible || !paye) return@then flowOf(PayLoad.Ready(SavedReports(emptyList()), b.offline))
         listener.listen(orgId, live(collection, "userId", listOf(personId)))
             .distinctUntilChanged()
             .settled({ listOf(it) }) { rows, offline ->
@@ -1038,7 +1055,7 @@ class PayData(
                 val parsed = engine.parsePayeClaimReports(rows.documents) ?: return@settled unavailable
                 val ofKind = engine.payeClaimReportsOfKind(parsed, kind) ?: return@settled unavailable
                 PayLoad.Ready(
-                    ofKind.map { report ->
+                    SavedReports(ofKind.map { report ->
                         val by = report.text("generatedBy")?.let { id -> b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
                         val generatorName = by?.let { engine.claimPersonName(it) ?: return@settled unavailable }?.ifBlank { null }
                         val words = engine.payeClaimReportRows(report, zone, generatorName) ?: return@settled unavailable
@@ -1049,7 +1066,36 @@ class PayData(
                             report = report,
                             generatedByName = generatorName,
                         )
-                    },
+                    }, failed = offline),
+                    offline = b.offline || offline,
+                )
+            }
+    }.distinctUntilChanged()
+
+    /**
+     * The saved overtime reports of one person (`overtimeReports` where `userId ==`, `parseOvertimeReportDocument`), each
+     * with its range title and `overtimeReportRows`, for Past PAYE payruns (iOS `OvertimePastPayrunsView`, which reads
+     * them on open with `loadOvertimeReports`; Android listens, so a report just made shows at once). Only for a person
+     * whose overtime the viewer may see ([canSeeOvertimeOf]). In the order read: iOS sorts them newest first in Swift and
+     * the rulebook has no export for it yet (proposal P276, known issue #186).
+     */
+    fun overtimeReports(personId: String): Flow<PayLoad<SavedReports<OvertimeReportItem>>> = base.then { b ->
+        val visible = canSeeOvertimeOf(b, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        if (!visible) return@then flowOf(PayLoad.Ready(SavedReports(emptyList()), b.offline))
+        listener.listen(orgId, live("overtimeReports", "userId", listOf(personId)))
+            .distinctUntilChanged()
+            .settled({ listOf(it) }) { rows, offline ->
+                val unavailable = PayLoad.RulesUnavailable
+                val reports = engine.parseOvertimeReports(rows.documents) ?: return@settled unavailable
+                PayLoad.Ready(
+                    SavedReports(reports.map { report ->
+                        val byName = report.text("generatedBy")?.let { id ->
+                            b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) }?.let { overtimePersonName(engine, it) ?: return@settled unavailable }
+                        }
+                        val title = rangeTitle(report.text("rangeStart").orEmpty(), report.text("rangeEnd").orEmpty()) ?: return@settled unavailable
+                        val words = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return@settled unavailable
+                        OvertimeReportItem(report.text("id").orEmpty(), title, words)
+                    }, failed = offline),
                     offline = b.offline || offline,
                 )
             }

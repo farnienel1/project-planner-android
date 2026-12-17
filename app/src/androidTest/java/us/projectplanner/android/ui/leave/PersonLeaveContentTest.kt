@@ -81,11 +81,13 @@ class PersonLeaveContentTest {
 
     /** iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`: under the hero, each row with its day and who made it. */
     @Test fun theAdjustmentsCardUnderTheHero() {
+        // The rulebook's answer as `annualLeaveAdjustmentsCard` gives it ("No reason given", "Saving…" are its words).
         val card = AdjustmentsCardUi(
-            notCounted = false,
+            title = "Adjustments this leave year",
+            notCountedNote = null,
             rows = listOf(
-                AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, date = "24 Nov 2025", author = "Ada Admin"),
-                AdjustmentRowUi("adj-2", null, "−0.5 day", takesOff = true, date = null, author = "Someone"),
+                AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, caption = "24 Nov 2025 · by Ada Admin"),
+                AdjustmentRowUi("adj-2", "No reason given", "−0.5 day", takesOff = true, caption = "Saving… · by Someone"),
             ),
         )
         show(withBalance(BalanceUi.Shown(hero, card)))
@@ -94,13 +96,13 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.adjustments.notCounted").assertDoesNotExist()
         rule.onNodeWithTag("personLeave.adjustment.adj-1").assertTextContains("Long service").assertTextContains("24 Nov 2025 · by Ada Admin").assertTextContains("+2 days")
-        // No reason: iOS's "No reason given"; no creation time: "Saving…".
+        // No reason: the rule's "No reason given"; no creation time: "Saving…".
         rule.onNodeWithTag("personLeave.adjustment.adj-2").assertTextContains("No reason given").assertTextContains("Saving… · by Someone").assertTextContains("−0.5 day")
     }
 
     /** No paid allowance: the rows stay, with iOS's "not counted" line. No card when there is nothing to list. */
     @Test fun theAdjustmentsCardWithoutAnAllowanceAndWithoutRows() {
-        val card = AdjustmentsCardUi(notCounted = true, rows = listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", false, "24 Nov 2025", "Ada Admin")))
+        val card = AdjustmentsCardUi("Adjustments this leave year", "Kept, but not counted while there is no paid allowance.", listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", false, "24 Nov 2025 · by Ada Admin")))
         var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(BalanceUi.Shown(hero.copy(hasAllowance = false, adjusted = null), card))
         rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjustments"))
