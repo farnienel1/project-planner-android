@@ -21,6 +21,12 @@ class SignOutRulesTest {
         )
     }
 
+    /** The screen binds actions by position: [0] Sync now, [1] Sign out anyway, [2] Cancel; [0] Cancel, [1] Sign Out. */
+    @Test fun theButtonsComeInTheOrderTheScreenBindsThem() = runTest {
+        assertEquals(listOf("Sync now", "Sign out anyway", "Cancel"), engine.signOutConfirmationText(pendingCount = 2, siteAuditDraftCount = 0)?.buttons)
+        assertEquals(listOf("Cancel", "Sign Out"), engine.signOutConfirmationText(pendingCount = 0, siteAuditDraftCount = 0)?.buttons)
+    }
+
     @Test fun changesWaitingAreCountedAsItOrThem() = runTest {
         val buttons = listOf("Sync now", "Sign out anyway", "Cancel")
         assertEquals(

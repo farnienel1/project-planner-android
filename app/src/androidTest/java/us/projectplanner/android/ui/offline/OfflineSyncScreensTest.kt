@@ -19,6 +19,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.ui.gates.waitForSignOutQuestion
+import us.projectplanner.android.ui.gates.LocalSignOutEngine
+import us.projectplanner.android.ui.gates.NO_RULES
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import kotlinx.serialization.json.JsonArray
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
@@ -214,6 +221,43 @@ class OfflineSyncScreensTest {
         rule.onNodeWithText("You have 1 change waiting to sync. Signing out will discard it.").assertIsDisplayed()
         rule.onNodeWithTag("settings.signOutAnyway").performClick()
         rule.waitUntil(5_000) { queue.discarded }
+    }
+
+    /** An engine that never answers (iOS has no such state; Android's engine can fail or be unsupported). */
+    private object NoRulesEngine : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Failed("test: no rules"))
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer("test: no rules")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { RuleAnswer.NoAnswer("test: no rules") }
+    }
+
+    private fun signOutWithoutRules(queue: SignOutQueue) = rule.setContent {
+        CompositionLocalProvider(LocalSignOutQueue provides queue, LocalSignOutEngine provides NoRulesEngine) {
+            SignOutButton("settings", onSignOut = { signedOut = true })
+        }
+    }
+
+    /**
+     * Review of PR #243: with no rulebook answer and changes waiting, the question still opens ("Couldn't load the rules
+     * — try again") and keeps Sync now and Sign out anyway (Android's fallback labels): a sign-out is never blocked.
+     */
+    @Test fun withoutTheRulesChangesWaitingCanStillBeDiscarded() {
+        val queue = FakeQueue(count = 2)
+        signOutWithoutRules(queue)
+        rule.onNodeWithTag("settings.signOut").performClick()
+        rule.onNodeWithText(NO_RULES).assertIsDisplayed()
+        rule.onNodeWithTag("settings.syncNow").assertIsDisplayed()
+        rule.onNodeWithText("Sign out anyway").assertIsDisplayed()
+        rule.onNodeWithTag("settings.signOutAnyway").performClick()
+        rule.waitUntil(5_000) { queue.discarded }
+    }
+
+    @Test fun withoutTheRulesNothingWaitingCanStillSignOut() {
+        signOutWithoutRules(NoSignOutQueue)
+        rule.onNodeWithTag("settings.signOut").performClick()
+        rule.onNodeWithText(NO_RULES).assertIsDisplayed()
+        rule.onNodeWithTag("settings.signOutConfirm").performClick()
+        assertTrue(signedOut)
     }
 
     @Test fun signOutWithNothingWaitingAsksAsBefore() {

@@ -351,16 +351,19 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
         }
     }
     // The words are the rulebook's (`signOutConfirmationText`, `SIGN_OUT_FINISHING_SYNC_TEXT`, P38), asked for the
-    // count waiting; null until the engine answers. With no answer: "Couldn't load the rules — try again".
+    // count waiting. Until they come (engine starting) or with no answer (engine failed or unsupported), the question
+    // still opens: "Couldn't load the rules — try again" with every action kept, so a sign-out is never blocked. The
+    // button labels are then Android's fallback strings: UI labels for an engine with no answer, not a rule (#168).
     val words = rememberSignOutWords(waiting)
     val question = words?.question
     val noRules = stringResource(R.string.engine_failed)
     // The questions and "Finishing sync…" wait while the app lock is over the app ("ask again" can open one by itself).
     val covered = LocalAppLockCovering.current
-    if (covered || words == null) {
-        // Nothing over the lock (or before the words); `asking` and the sync keep their state for afterwards.
+    if (covered) {
+        // Nothing over the lock; `asking` and the sync keep their state for afterwards.
     } else if (asking && waiting > 0) {
-        // `buttons`: "Sync now", "Sign out anyway", "Cancel". Without the words only Cancel: nothing is discarded unread.
+        // The rulebook's `buttons` with changes waiting, in its order: [0] "Sync now", [1] "Sign out anyway", [2] "Cancel"
+        // (`SignOutRulesTest` checks the order).
         val buttons = question?.buttons?.takeIf { it.size == 3 }
         AlertDialog(
             onDismissRequest = { onAskingChange(false) },
@@ -368,13 +371,11 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             text = { Text(question?.message ?: noRules) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    if (buttons != null) {
-                        TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
-                            Text(buttons[0])
-                        }
-                        TextButton(onClick = { onAskingChange(false); startedHere = true; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
-                            Text(buttons[1], color = PPInk.RedText)
-                        }
+                    TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
+                        Text(buttons?.get(0) ?: stringResource(R.string.sign_out_sync_now))
+                    }
+                    TextButton(onClick = { onAskingChange(false); startedHere = true; queue.signOutAnyway() }, modifier = Modifier.testTag("$tag.signOutAnyway")) {
+                        Text(buttons?.get(1) ?: stringResource(R.string.sign_out_anyway), color = PPInk.RedText)
                     }
                     TextButton(onClick = { onAskingChange(false) }, modifier = Modifier.testTag("$tag.cancel")) {
                         Text(buttons?.get(2) ?: stringResource(R.string.cancel))
@@ -383,7 +384,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
             },
         )
     } else if (asking) {
-        // `buttons`: "Cancel", "Sign Out". Without the words the person can still sign out (nothing is waiting).
+        // The rulebook's `buttons` with nothing waiting, in its order: [0] "Cancel", [1] "Sign Out".
         val buttons = question?.buttons?.takeIf { it.size == 2 }
         AlertDialog(
             onDismissRequest = { onAskingChange(false) },

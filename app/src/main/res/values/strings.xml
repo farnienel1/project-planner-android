@@ -153,6 +153,10 @@
     <string name="not_synced_done">Done</string>
     <string name="sync_refused_title">Change not saved</string>
     <string name="sync_refused_fallback">This change couldn\'t be sent.</string>
+    <!-- Sign-out fallback labels, only while the rulebook has no answer ("Couldn't load the rules — try again"), so a
+         sign-out with changes waiting is never blocked. UI labels, not a rule (known issue #168). -->
+    <string name="sign_out_sync_now">Sync now</string>
+    <string name="sign_out_anyway">Sign out anyway</string>
     <string name="overview_unbooked_title">Unbooked labour</string>
     <string name="overview_leave_cover_title">Annual leave cover</string>
     <string name="overview_annual_leave">Annual leave</string>

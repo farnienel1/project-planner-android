@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.EntryPoint
@@ -35,14 +36,19 @@ interface SignOutWordsEntryPoint {
     fun rulebookEngine(): RulebookEngine
 }
 
+/** The engine the sign-out question asks; null (the app) uses the app's one engine. Screen tests give a failing one. */
+val LocalSignOutEngine = staticCompositionLocalOf<RulebookEngine?> { null }
+
 /**
  * The words for [pendingCount] changes waiting, asked again when the count changes or the engine becomes ready. Null
- * while the engine starts (nothing is shown yet); a failed or unsupported engine gives null words.
+ * while the engine starts; a failed or unsupported engine gives null words. Either way the question still opens with
+ * "Couldn't load the rules — try again" and every action ([SignOutQuestion]): a sign-out is never blocked.
  */
 @Composable
 fun rememberSignOutWords(pendingCount: Int): SignOutWords? {
     val context = LocalContext.current
-    val engine = remember(context) {
+    val given = LocalSignOutEngine.current
+    val engine = given ?: remember(context) {
         EntryPointAccessors.fromApplication(context.applicationContext, SignOutWordsEntryPoint::class.java).rulebookEngine()
     }
     val state by engine.state.collectAsStateWithLifecycle()
