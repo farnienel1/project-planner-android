@@ -494,28 +494,7 @@ class ScheduleBookingModel(
         existing: List<BookingSaveExisting>,
         labels: Map<String, String>,
         policyState: JsonElement,
-    ): List<WizardConflictRow>? {
-        val byKey = people.associateBy { it.key }
-        return plan.rows.sortedBy { it.dayKey }.map { row ->
-            val personKey = row.requestId.substringBefore('|')
-            val person = byKey[personKey]
-            val clashing = row.clashBookingIds.mapNotNull { id -> existing.firstOrNull { it.id == id } }.map { b ->
-                val job = b.locationId?.let { loc -> snap.jobs.firstOrNull { it.text("id") == loc } }
-                clashBooking(b, job)
-            }
-            val detail = if (row.clashBookingIds.isEmpty()) null else engine.bookingClashRowText(clashing, policyState)?.detail ?: return null
-            WizardConflictRow(
-                requestId = row.requestId,
-                personKey = personKey,
-                personName = person?.name.orEmpty(),
-                dayLabel = labels[row.dayKey] ?: engine.timesheetChangeDayLabel(row.dayKey) ?: return null,
-                clashDetail = detail,
-                leave = if (row.clashBookingIds.isEmpty()) row.leave.firstOrNull() else null,
-                replaceOffered = row.replaceOffered,
-                resolved = row.resolved,
-            )
-        }
-    }
+    ): List<WizardConflictRow>? = planRows(engine, plan, people.associate { it.key to it.name }, existing, snap.jobs, policyState, labels)
 
     /** The month before ([delta] -1) or after (+1). */
     fun showMonth(delta: Int) {
@@ -893,4 +872,39 @@ class ScheduleBookingModel(
         /** Every decision the rows take ([BookingConflictDecision]). */
         val DECISIONS = listOf(BookingConflictDecision.CONFIRM, BookingConflictDecision.DROP, BookingConflictDecision.REPLACE)
     }
+}
+
+
+/**
+ * A save plan's rows worded for the inline rows and "Check these days" (shared by Schedule booking and Book labour):
+ * [names] by person key (the request id's part before `|`), `timesheetChangeDayLabel` of each day ([labels] first), an
+ * orange row's words (`bookingClashRowText` over the bookings it overlaps from [existing], with their job from [jobs]
+ * when it is loaded, and the working-hours state [policyState]), and the first leave when nothing overlaps. Null: no
+ * answer.
+ */
+internal suspend fun planRows(
+    engine: RulebookEngine,
+    plan: BookingSavePlan,
+    names: Map<String, String>,
+    existing: List<BookingSaveExisting>,
+    jobs: List<JsonObject>,
+    policyState: JsonElement,
+    labels: Map<String, String> = emptyMap(),
+): List<WizardConflictRow>? = plan.rows.sortedBy { it.dayKey }.map { row ->
+    val personKey = row.requestId.substringBefore('|')
+    val clashing = row.clashBookingIds.mapNotNull { id -> existing.firstOrNull { it.id == id } }.map { b ->
+        val job = b.locationId?.let { loc -> jobs.firstOrNull { it.text("id") == loc } }
+        ScheduleBookingModel.clashBooking(b, job)
+    }
+    val detail = if (row.clashBookingIds.isEmpty()) null else engine.bookingClashRowText(clashing, policyState)?.detail ?: return null
+    WizardConflictRow(
+        requestId = row.requestId,
+        personKey = personKey,
+        personName = names[personKey].orEmpty(),
+        dayLabel = labels[row.dayKey] ?: engine.timesheetChangeDayLabel(row.dayKey) ?: return null,
+        clashDetail = detail,
+        leave = if (row.clashBookingIds.isEmpty()) row.leave.firstOrNull() else null,
+        replaceOffered = row.replaceOffered,
+        resolved = row.resolved,
+    )
 }
