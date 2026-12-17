@@ -25,6 +25,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
+import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
@@ -377,7 +379,7 @@ class AnnualLeaveDataTest {
         val shown = (result as AnnualLeaveState.Ready).balance
         assertTrue("got $shown", shown is LeaveBalance.Shown)
         assertEquals("+2 days", (shown as LeaveBalance.Shown).adjustmentLabel)
-        assertEquals(listOf("adj-1"), shown.adjustments.map { it.id })
+        assertEquals(listOf("adj-1"), shown.adjustments?.rows?.map { it.id })
         assertEquals(setOf(PlannedQuery.Where("annualLeaveAdjustments", "userId", "==", listOf("ollie"))), listener.adjustmentQueries.toSet())
     }
 
@@ -395,12 +397,14 @@ class AnnualLeaveDataTest {
             doc("adj-old", "userId" to "ollie", "days" to 3, "reason" to "Last year", "yearKey" to "2025-01-01", "createdBy" to "ada"),
         ))
         val shown = state("ollie", docs).balance as LeaveBalance.Shown
+        // One rulebook answer, `annualLeaveAdjustmentsCard` (P50): exactly this leave year, oldest first, no author.
+        assertEquals("Adjustments this leave year", shown.adjustments?.title)
         assertEquals(
             listOf(
-                LeaveAdjustmentRow("adj-1", "Long service", "+2 days", 2.0, "1 Sept 2026", null),
-                LeaveAdjustmentRow("adj-2", "Correction", "−1 day", -1.0, "5 Oct 2026", null),
+                LeaveAdjustmentRow("adj-1", "+2 days", negative = false, reason = "Long service", caption = "1 Sept 2026"),
+                LeaveAdjustmentRow("adj-2", "−1 day", negative = true, reason = "Correction", caption = "5 Oct 2026"),
             ),
-            shown.adjustments,
+            shown.adjustments?.rows,
         )
     }
 

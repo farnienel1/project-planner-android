@@ -180,24 +180,24 @@ data class BalanceHero(
 )
 
 /**
- * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), display only. [reason] null shows "No reason
- * given", [date] null "Saving…" (iOS's words for a row with no creation time); [author] only on a Team person's page.
+ * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), display only, as `annualLeaveAdjustmentsCard`
+ * answered it: [reason] ("No reason given" when none), [caption] (the organisation's day or "Saving…", and " · by
+ * {name}" on a Team person's page).
  */
 data class AdjustmentRowUi(
     val id: String,
-    val reason: String?,
+    val reason: String,
     val amount: String,
-    /** The amount takes days off (red), else adds them (green), as iOS colours it by the sign of the days. */
+    /** The rule's `negative`: the amount takes days off (red), else adds them (green), as iOS colours it. */
     val takesOff: Boolean,
-    val date: String?,
-    val author: String?,
+    val caption: String,
 )
 
 /**
- * The adjustments card under the balance (iOS `AnnualLeaveAdjustmentsCard`): this leave year's adjustments, oldest first.
- * [notCounted] when the person has no paid allowance (iOS "Kept, but not counted while there is no paid allowance.").
+ * The adjustments card under the balance (iOS `AnnualLeaveAdjustmentsCard`): [title] and this leave year's rows, oldest
+ * first; [notCountedNote] while the person has no paid allowance. Every word is `annualLeaveAdjustmentsCard`'s (P50).
  */
-data class AdjustmentsCardUi(val notCounted: Boolean, val rows: List<AdjustmentRowUi>)
+data class AdjustmentsCardUi(val title: String, val notCountedNote: String?, val rows: List<AdjustmentRowUi>)
 
 /** The balance part of My leave. */
 sealed interface BalanceUi {
@@ -541,12 +541,11 @@ class AnnualLeaveViewModel @Inject constructor(
             val allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: return null) else null
             val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
             val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
-            val card = balance.adjustments.takeIf { it.isNotEmpty() }?.let { rows ->
+            val card = balance.adjustments?.takeIf { it.rows.isNotEmpty() }?.let { answer ->
                 AdjustmentsCardUi(
-                    notCounted = !hasAllowance,
-                    rows = rows.map { row ->
-                        AdjustmentRowUi(row.id, row.reason.ifBlank { null }, row.label, takesOff = row.days < 0, date = row.dayText, author = row.author)
-                    },
+                    title = answer.title,
+                    notCountedNote = answer.notCountedNote,
+                    rows = answer.rows.map { row -> AdjustmentRowUi(row.id, row.reason, row.amount, takesOff = row.negative, caption = row.caption) },
                 )
             }
             return BalanceUi.Shown(BalanceHero(

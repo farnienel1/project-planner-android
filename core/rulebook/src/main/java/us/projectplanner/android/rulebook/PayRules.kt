@@ -202,6 +202,24 @@ suspend fun RulebookEngine.overtimeUserSubjects(viewer: JsonObject, roster: List
 suspend fun RulebookEngine.payePastPayruns(organization: JsonObject, todayKey: String): List<JsonObject>? =
     call("payePastPayruns", args(organization, JsonPrimitive(todayKey))).valueOrNull().objects()
 
+/**
+ * `payeCustomRange(start, end)`: the two `YYYY-MM-DD` days in order (`{ start, end }`), for Custom date range (RULEBOOK
+ * §25, §26: the only range that works until a PAYE payday is set). Null when the engine had no answer; an [Answered]
+ * with a null value when the rulebook refused the days (not both day keys). iOS: `CanonicalBusinessEngine.payeCustomRange`
+ * (`Rulebook+PayeOvertime.swift` :735).
+ */
+suspend fun RulebookEngine.payeCustomRange(start: String, end: String): Answered<Pair<String, String>>? =
+    when (val v = call("payeCustomRange", args(JsonPrimitive(start), JsonPrimitive(end))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> {
+            val from = v["start"].textValue()
+            val to = v["end"].textValue()
+            if (from == null || to == null) null else Answered(from to to)
+        }
+        else -> null
+    }
+
 /** `formatPayePayrunDay(dayKey)`: "25 Nov". */
 suspend fun RulebookEngine.formatPayePayrunDay(dayKey: String): String? =
     call("formatPayePayrunDay", args(JsonPrimitive(dayKey)), memo = true).valueOrNull().textValue()

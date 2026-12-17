@@ -1,6 +1,23 @@
 package us.projectplanner.android.ui.pay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.OvertimeReportItem
+import us.projectplanner.android.data.SavedReports
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -110,6 +127,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
     val vm: PayViewModel = hiltViewModel()
     vm.open(session, shared)
     val person = page.arg("person") ?: session.uid
+    // A range of one kind: overtime lines, else the price work / expenses list (iOS `OvertimeLinesView`, `PayeClaimsRangeView`).
+    val openRange = { kind: String, start: String, end: String ->
+        if (kind == "overtime") nav.open(Routes.OVERTIME_LINES, "person" to person, "start" to start, "end" to end)
+        else nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end)
+    }
     when (page.route) {
         Routes.TIMESHEETS -> {
             val state by vm.state("landing") { it.landing }.collectAsStateWithLifecycle()
@@ -168,12 +190,25 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
         Routes.PAY_RANGES -> {
             val kind = page.arg("kind") ?: "overtime"
             val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
-            // Price work / expenses: their saved reports follow the past payruns (iOS `PayeClaimsPastPayrunsView`).
-            val reports = if (kind == "overtime") null else rememberClaimReportItems(vm, person, kind)
-            PayRangesContent(state, kind, onBack = nav::back, onRange = { start, end ->
-                if (kind == "overtime") nav.open(Routes.OVERTIME_LINES, "person" to person, "start" to start, "end" to end)
-                else nav.open(Routes.PAYE_CLAIMS, "person" to person, "kind" to kind, "start" to start, "end" to end)
-            }, extra = reports ?: {})
+            PayRangesContent(
+                state,
+                kind,
+                onBack = nav::back,
+                onRange = { start, end -> openRange(kind, start, end) },
+                onPast = { nav.open(Routes.PAYE_PAST_PAYRUNS, "person" to person, "kind" to kind) },
+                onCustom = { nav.open(Routes.PAYE_CUSTOM_RANGE, "person" to person, "kind" to kind) },
+            )
+        }
+        Routes.PAYE_PAST_PAYRUNS -> {
+            val kind = page.arg("kind") ?: "overtime"
+            val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+            // The saved reports of the kind follow the payruns (iOS `OvertimePastPayrunsView`, `PayeClaimsPastPayrunsView`).
+            val reports = if (kind == "overtime") rememberOvertimeReportItems(vm, person) else rememberClaimReportItems(vm, person, kind)
+            PastPayrunsContent(state, kind, onBack = nav::back, onRange = { start, end -> openRange(kind, start, end) }, reports = reports)
+        }
+        Routes.PAYE_CUSTOM_RANGE -> {
+            val kind = page.arg("kind") ?: "overtime"
+            PayCustomRangePage(vm, person, kind, onBack = nav::back, onView = { start, end -> openRange(kind, start, end) })
         }
         Routes.OVERTIME_LINES -> {
             val start = page.arg("start").orEmpty()
@@ -776,35 +811,52 @@ internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: Strin
     }
 }
 
+/** The page title of one kind's ranges (iOS `OvertimeScreenScaffold(title:)`). */
+@Composable
+private fun kindTitle(kind: String): String = stringResource(when (kind) {
+    "expense" -> R.string.pay_expenses
+    "priceWork" -> R.string.pay_price_work_tile
+    else -> R.string.pay_overtime
+})
+
+/**
+ * Nothing but a note when the viewer may not see the person, or the person is self-employed (iOS `OvertimeRangesView`,
+ * `PayeClaimsSectionView`). True when the page goes on.
+ */
+private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: String): Boolean {
+    if (!ranges.visible) {
+        item { Note(stringResource(R.string.pay_person_not_visible), "$tag.notVisible") }
+        return false
+    }
+    if (!ranges.paye) {
+        item {
+            Note(
+                stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
+                "$tag.selfEmployed",
+            )
+        }
+        return false
+    }
+    return true
+}
+
+/**
+ * One person's ranges of one kind (iOS `OvertimeRangesView` :388, `PayeClaimsSectionView` :95): the current payrun's
+ * label (`payePayrunLabel`, else `PAYE_PAYDAY_NOT_SET_MESSAGE`) and the three tiles, Current PAYE payrun, Past PAYE
+ * payruns (greyed when there is neither a current nor a past payrun, as iOS's `disabled:`) and Custom date range.
+ */
 @Composable
 internal fun PayRangesContent(
     state: PageState<PayRanges>,
     kind: String,
     onBack: () -> Unit,
     onRange: (start: String, end: String) -> Unit,
-    /** Shown after the past payruns of a PAYE person (the saved claim reports). */
-    extra: LazyListScope.() -> Unit = {},
+    onPast: () -> Unit = {},
+    onCustom: () -> Unit = {},
 ) {
-    val title = stringResource(when (kind) {
-        "expense" -> R.string.pay_expenses
-        "priceWork" -> R.string.pay_price_work_tile
-        else -> R.string.pay_overtime
-    })
-    PPPage(plainBar = true, title = title, tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
+    PPPage(plainBar = true, title = kindTitle(kind), tag = "pay.ranges", onBack = onBack, subtitle = (state as? PageState.Ready)?.value?.personName) {
         stateItems(state, "pay.ranges") { ranges ->
-            if (!ranges.visible) {
-                item { Note(stringResource(R.string.pay_person_not_visible), "pay.ranges.notVisible") }
-                return@stateItems
-            }
-            if (!ranges.paye) {
-                item {
-                    Note(
-                        stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
-                        "pay.ranges.selfEmployed",
-                    )
-                }
-                return@stateItems
-            }
+            if (!rangesShown(ranges, kind, "pay.ranges")) return@stateItems
             item { Note(ranges.current?.label ?: ranges.notSetMessage, "pay.ranges.current.label") }
             item {
                 PPCard(tag = "pay.ranges.tiles") {
@@ -817,12 +869,53 @@ internal fun PayRangesContent(
                         titleColor = if (current == null) PPInk.Ink2 else PPInk.Ink,
                         family = null,
                     )
+                    RowDivider()
+                    val noPast = current == null && ranges.past.isEmpty()
+                    MenuRow(
+                        stringResource(R.string.pay_past_paye_payruns),
+                        Icons.Rounded.History,
+                        "overtime.range.past",
+                        onPast, // iOS: greyed (opacity 0.55) but still a NavigationLink (OvertimeViews.swift:435)
+                        titleColor = if (noPast) PPInk.Ink2 else PPInk.Ink,
+                        family = null,
+                    )
+                    RowDivider()
+                    MenuRow(stringResource(R.string.pay_custom_date_range), Icons.Rounded.DateRange, "overtime.range.custom", onCustom, family = null)
                 }
             }
-            if (ranges.past.isNotEmpty()) {
-                item { GroupTitle(stringResource(R.string.pay_past_paye_payruns)) }
+        }
+    }
+}
+
+/**
+ * Past PAYE payruns (G73; iOS `OvertimePastPayrunsView` :492, `PayeClaimsPastPayrunsView` :161): `payePastPayruns`,
+ * newest first, each "Paid {`formatPayePayrunDay`}"; none: "No past PAYE payruns yet." when a payday is set, else
+ * `PAYE_PAYDAY_NOT_SET_MESSAGE`. [reports] are the saved reports of the kind, under the payruns.
+ */
+@Composable
+internal fun PastPayrunsContent(
+    state: PageState<PayRanges>,
+    kind: String,
+    onBack: () -> Unit,
+    onRange: (start: String, end: String) -> Unit,
+    reports: LazyListScope.() -> Unit = {},
+) {
+    PPPage(
+        plainBar = true,
+        title = stringResource(R.string.pay_past_paye_payruns),
+        tag = "pay.past",
+        onBack = onBack,
+        subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${kindTitle(kind)}" },
+    ) {
+        stateItems(state, "pay.past") { ranges ->
+            if (!rangesShown(ranges, kind, "pay.past")) return@stateItems
+            if (ranges.past.isEmpty()) {
                 item {
-                    PPCard(tag = "pay.ranges.past") {
+                    Note(if (ranges.current != null) stringResource(R.string.pay_no_past_payruns) else ranges.notSetMessage, "pay.past.empty")
+                }
+            } else {
+                item {
+                    PPCard(tag = "pay.past.list") {
                         ranges.past.forEachIndexed { i, run ->
                             if (i > 0) RowDivider()
                             MenuRow(
@@ -837,8 +930,196 @@ internal fun PayRangesContent(
                     }
                 }
             }
-            extra()
+            reports()
         }
+    }
+}
+
+/**
+ * The saved overtime reports on Past PAYE payruns (iOS `OvertimePastPayrunsView`, "SAVED OVERTIME REPORTS"): each the
+ * range and the rulebook's `total` and `generated` lines with "Share PDF"; a tap draws the PDF from `overtimeReportRows`
+ * and shares it, as the lines page does ([OvertimeLinesPage]).
+ */
+@Composable
+internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): LazyListScope.() -> Unit {
+    val state by vm.state("overtimeReports|$person") { it.overtimeReports(person) }.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var sharing by remember { mutableStateOf<JsonObject?>(null) }
+    var shareFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
+    LaunchedEffect(sharing) {
+        val rows = sharing ?: return@LaunchedEffect
+        val content = OvertimeReportContent.from(rows)
+        val name = "overtime-report-${System.currentTimeMillis()}.pdf"
+        val file = content?.let { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.write(context, it, name) }.getOrNull() } }
+        shareFailed = file == null
+        if (file != null) OvertimeReportPdf.share(context, file)
+        sharing = null
+    }
+    val busy = sharing != null
+    return { overtimeReportItems(state, busy, shareFailed) { if (!busy) sharing = it } }
+}
+
+/** What [rememberOvertimeReportItems] draws. Separate so the page tests can draw it from a made-up state. */
+internal fun LazyListScope.overtimeReportItems(
+    state: PageState<SavedReports<OvertimeReportItem>>,
+    busy: Boolean,
+    shareFailed: Boolean,
+    onShare: (JsonObject) -> Unit,
+) {
+    when (state) {
+        PageState.Loading -> Unit
+        PageState.RulesUnavailable -> item { Note(stringResource(R.string.engine_failed), "pay.past.reports.rulesUnavailable") }
+        is PageState.Ready -> {
+            val saved = state.value
+            if (saved.failed) item { Note(stringResource(R.string.pay_saved_reports_failed), "pay.past.reports.failed") }
+            if (saved.items.isNotEmpty()) {
+                item { GroupTitle(stringResource(R.string.pay_saved_overtime_reports)) }
+                item {
+                    PPCard(tag = "pay.past.reports") {
+                        saved.items.forEachIndexed { i, report ->
+                            if (i > 0) RowDivider()
+                            MenuRow(
+                                report.rangeTitle,
+                                Icons.Rounded.Description,
+                                "pay.past.reports.${report.id}",
+                                { if (!busy) onShare(report.rows) },
+                                subtitle = listOf(report.rows.text("total").orEmpty(), report.rows.text("generated").orEmpty(), stringResource(R.string.ot_share_pdf))
+                                    .filter(String::isNotBlank).joinToString(" · "),
+                                family = null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // The PDF could not be drawn or written: the lines page's words (known issue #72 (5)).
+    if (shareFailed) item { Note(stringResource(R.string.engine_failed), "pay.past.reports.shareFailed") }
+}
+
+/**
+ * Custom date range (G71; iOS `OvertimeCustomRangeView` :571, `PayeClaimsCustomRangeView` :252): Start and End, both
+ * the organisation's today at first, picked on the organisation's calendar; "View …" asks `payeCustomRange` for the two
+ * days in order and opens that range. The rulebook refusing the days does nothing, as iOS; no answer shows "Couldn't
+ * load the rules — try again".
+ */
+@Composable
+private fun PayCustomRangePage(vm: PayViewModel, person: String, kind: String, onBack: () -> Unit, onView: (start: String, end: String) -> Unit) {
+    val state by vm.state("ranges|$person") { it.ranges(person) }.collectAsStateWithLifecycle()
+    val today = (state as? PageState.Ready)?.value?.todayKey?.takeIf(String::isNotBlank)
+    var start by rememberSaveable { mutableStateOf<String?>(null) }
+    var end by rememberSaveable { mutableStateOf<String?>(null) }
+    val startKey = start ?: today
+    val endKey = end ?: today
+    val startText by produceState<String?>(null, startKey) { value = startKey?.let { vm.dayText(it) } }
+    val endText by produceState<String?>(null, endKey) { value = endKey?.let { vm.dayText(it) } }
+    var rulesMissing by rememberSaveable { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    PayCustomRangeContent(
+        state, kind, startKey, endKey, startText, endText, rulesMissing,
+        onStart = { start = it; rulesMissing = false },
+        onEnd = { end = it; rulesMissing = false },
+        onView = {
+            val from = startKey
+            val to = endKey
+            if (from != null && to != null && !asking) {
+                asking = true
+                scope.launch {
+                    val answer = vm.customRange(from, to)
+                    asking = false
+                    rulesMissing = answer == null
+                    answer?.value?.let { (a, b) -> onView(a, b) }
+                }
+            }
+        },
+        onBack = onBack,
+    )
+}
+
+/** What [PayCustomRangePage] shows; the days are `YYYY-MM-DD` and their words the rulebook's ([PayViewModel.dayText]). */
+@Composable
+internal fun PayCustomRangeContent(
+    state: PageState<PayRanges>,
+    kind: String,
+    startKey: String?,
+    endKey: String?,
+    startText: String?,
+    endText: String?,
+    rulesMissing: Boolean,
+    onStart: (String) -> Unit,
+    onEnd: (String) -> Unit,
+    onView: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    PPPage(
+        plainBar = true,
+        title = stringResource(R.string.pay_custom_date_range),
+        tag = "pay.custom",
+        onBack = onBack,
+        subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${kindTitle(kind)}" },
+    ) {
+        stateItems(state, "pay.custom") { ranges ->
+            if (!rangesShown(ranges, kind, "pay.custom")) return@stateItems
+            item {
+                PPCard(tag = "pay.custom.days") {
+                    CustomDayRow(stringResource(R.string.pay_custom_start), startText ?: startKey.orEmpty(), "pay.custom.start") { picking = "start" }
+                    RowDivider(start = 20.dp)
+                    CustomDayRow(stringResource(R.string.pay_custom_end), endText ?: endKey.orEmpty(), "pay.custom.end") { picking = "end" }
+                }
+            }
+            item {
+                // iOS: a green button, `.headline`, the width of the page, 12 above and below, corner 12.
+                Button(
+                    onClick = onView,
+                    enabled = startKey != null && endKey != null,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("pay.custom.view"),
+                ) {
+                    Text(
+                        stringResource(when (kind) {
+                            "expense" -> R.string.pay_custom_view_expenses
+                            "priceWork" -> R.string.pay_custom_view_price_work
+                            else -> R.string.pay_custom_view_overtime
+                        }),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            if (rulesMissing) item { Note(stringResource(R.string.engine_failed), "pay.custom.rulesUnavailable") }
+        }
+    }
+    picking?.let { which ->
+        // The organisation's calendar (known issue #135): day keys in and out, never the phone's zone. iOS sets
+        // `OrganizationRulebookContext.timeZone` on the claims pickers; End is not bounded by Start (the rule orders them).
+        OrganizationDayPickerDialog(
+            initialKey = if (which == "start") startKey else endKey,
+            okText = stringResource(R.string.pay_claims_ok),
+            cancelText = stringResource(R.string.pay_claims_cancel),
+            onDismiss = { picking = null },
+            onPicked = { key ->
+                if (which == "start") onStart(key) else onEnd(key)
+                picking = null
+            },
+            okTag = "pay.custom.$which.ok",
+            cancelTag = "pay.custom.$which.cancel",
+            tag = "pay.custom.$which.calendar",
+        )
+    }
+}
+
+/** iOS `DatePicker(label, selection:, displayedComponents: .date)`: the label and the day, one control that opens the calendar. */
+@Composable
+private fun CustomDayRow(label: String, shown: String, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(shown, color = PPInk.Blue, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("$tag.day"))
     }
 }
 
