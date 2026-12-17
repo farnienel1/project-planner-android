@@ -136,6 +136,27 @@ suspend fun RulebookEngine.formatPostcodeForSave(text: String): String? =
 suspend fun RulebookEngine.formatSiteAddress(job: JsonObject): String? =
     call("formatSiteAddress", args(job)).valueOrNull().asText()
 
+/**
+ * `openMapsForProject(job)` (jobLocation.ts, P49, owner decision 14 Dec: the website's rule): the link a job's Maps
+ * buttons open — the stored pin when the job uses one (`https://www.google.com/maps?q=lat,lng`), else a Google Maps
+ * search for `formatSiteAddress` when `isMappableSiteAddress` says it can be mapped. [Answered.value] null: nothing to
+ * map (the buttons are hidden). Null without an answer. [job] is the job as `parseJobDocument` reads it. iOS has no
+ * wrapper yet: `ProjectDetailView.openInGoogleMaps` / `openInAppleMaps` / `hasValidLocation` decide in Swift.
+ */
+suspend fun RulebookEngine.openMapsForProject(job: JsonObject): Answered<String>? =
+    when (val v = call("openMapsForProject", args(job)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+
+/**
+ * `tidyUkPostcodesInText(text)`: a stored address with every UK postcode in it shown as "SW1X 9HR" (an x look-alike
+ * read as x), the rest as stored. Display only. iOS twin: `UKPostcodeText.tidyAddress` (`Project.displaySiteAddress`).
+ */
+suspend fun RulebookEngine.tidyUkPostcodesInText(text: String): String? =
+    call("tidyUkPostcodesInText", args(JsonPrimitive(text)), memo = true).valueOrNull().asText()
+
 /** `formatPostcodeForDisplay(text)`: a stored postcode as the Edit form opens with it (iOS `UKPostcodeText.display`). */
 suspend fun RulebookEngine.formatPostcodeForDisplay(text: String): String? =
     call("formatPostcodeForDisplay", args(JsonPrimitive(text)), memo = true).valueOrNull().asText()

@@ -172,6 +172,8 @@ class TasksDataTest {
         assertEquals(37, state.progress)
         assertEquals("remaining", state.deadline.text("kind"))
         assertEquals("12 days left", state.deadline.text("label"))
+        // P49 `openMapsForProject`: no pin used, so the stored address searched on Google Maps.
+        assertEquals("https://www.google.com/maps/search/?api=1&query=1%20High%20Street", state.mapsUrl)
     }
 
     @Test fun anOperativesJobPageHasTheirTiles() = runTest(timeout = 120.seconds) {
