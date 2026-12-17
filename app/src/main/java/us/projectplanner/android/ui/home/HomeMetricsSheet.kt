@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HomeCustomise
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 
 /** The ⚙ sheet over Home (iOS `.sheet(isPresented: $showingAdminOverviewCustomize)`). */
@@ -130,9 +131,10 @@ internal fun HomeMetricsSheetContent(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(
+                // iOS: `.title3` rounded bold (HomeOverviewCustomization.swift:71–73).
                 stringResource(R.string.home_metrics_shown, customise.max),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                 color = PPInk.Ink,
                 modifier = Modifier.testTag("home.metrics.shown"),
             )
@@ -152,9 +154,10 @@ internal fun HomeMetricsSheetContent(
             }
             Text(stringResource(R.string.home_metrics_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             Text(
+                // iOS: `.title3` rounded bold (HomeOverviewCustomization.swift:99–101).
                 stringResource(R.string.home_metrics_add),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                 color = PPInk.Ink,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -204,7 +207,8 @@ private fun ChosenSlot(value: String, title: String, id: String, canRemove: Bool
             Modifier.fillMaxWidth().fillMaxHeight().clip(shape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, shape).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            // iOS: `.title3` rounded bold, monospaced digits (HomeOverviewCustomization.swift:171–174).
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
             // iOS: `.lineLimit(2)` with `.minimumScaleFactor(0.85)`; cut with "…".
             Text(title, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
