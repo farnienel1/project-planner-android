@@ -67,4 +67,18 @@ class PushTokenRulesTest {
     @Test fun signOutWaitsFiveSecondsForTheCleanUp() = runTest {
         assertEquals(5.0, engine.signOutCleanupSeconds())
     }
+
+    @Test fun theTestNotificationGoesToTheSignedInUserOnly() = runTest {
+        // RULEBOOK §13 "Push test": `push_test`, to the signed-in user only (iOS `pushTestRecipients(actor:)`).
+        assertEquals("push_test", engine.pushTestNoticeType())
+        assertEquals(listOf("U1"), engine.pushTestRecipients("U1"))
+        assertEquals(listOf("U1"), engine.pushTestRecipients(" U1 "))
+        assertEquals(emptyList<String>(), engine.pushTestRecipients(null))
+        assertEquals(emptyList<String>(), engine.pushTestRecipients(""))
+    }
+
+    @Test fun theTestNotificationIsOnlineOnly() = runTest {
+        // Not in OFFLINE_ACTIONS, so the rulebook answers online only (PushTestSender.OFFLINE_ACTION).
+        assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("notifications.push_test"))
+    }
 }
