@@ -49,6 +49,8 @@ import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.sensitiveExportOptionLabel
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
+import us.projectplanner.android.rulebook.SettingsHeaderText
+import us.projectplanner.android.rulebook.settingsHeaderText
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.visibleNotificationPreferenceKeys
@@ -62,13 +64,13 @@ sealed interface AccountLoad<out T> {
 
 /** The Settings hub (iOS `SettingsView`). Display values only; every decision is a rulebook answer. */
 data class SettingsHub(
-    /** The person's `displayName` as `parseUserDocument` reads it (null: the screen shows the email or "Account"). */
-    val displayName: String?,
-    val email: String?,
+    /**
+     * The profile header as `settingsHeaderText` answers it (P43): name, company line, role badge and initials. iOS
+     * `SettingsView`'s header.
+     */
+    val header: SettingsHeaderText,
     /** `displayOrganizationName(parseOrganizationName(organisation))`. */
     val organizationName: String,
-    /** `permissionLevelOf`: `admin`, `manager` or `operative`. */
-    val permissionLevel: String,
     /** `safeExternalUrl(profilePhotoURL)`. */
     val photoUrl: String?,
     /** COMPANY-WIDE: an admin (`permissionLevelOf`) with the organisation document loaded, as iOS. */
@@ -195,6 +197,15 @@ class AccountData(
         val orgDoc = doc.items.firstOrNull()
         val stored = orgDoc?.let { engine.parseOrganizationName(it) } ?: session.organizationName
         val name = engine.displayOrganizationName(stored) ?: return unavailable
+        // P43: the header's name, company line, badge and initials are one rulebook answer (iOS `SettingsView`).
+        val header = engine.settingsHeaderText(
+            firstName = session.user.text("firstName"),
+            surname = session.user.text("surname"),
+            email = session.email ?: session.user.text("email"),
+            organizationName = stored,
+            level = session.permissionLevel,
+            isSuperAdmin = session.user.flag("isSuperAdmin") == true,
+        ) ?: return unavailable
         val photo = engine.safeExternalUrl(session.user.text("profilePhotoURL")) ?: return unavailable
         val loaded = orgDoc != null
         val banner = if (isAdmin && loaded) engine.payePaydayBanner(orgDoc, loaded = true, viewerIsAdmin = true) ?: return unavailable else null
@@ -203,10 +214,8 @@ class AccountData(
         val rows = (jobs as? Live.Rows)?.items
         return AccountLoad.Ready(
             SettingsHub(
-                displayName = session.user.text("displayName")?.trim()?.ifEmpty { null },
-                email = session.email ?: session.user.text("email"),
+                header = header,
                 organizationName = name,
-                permissionLevel = session.permissionLevel,
                 photoUrl = photo.value,
                 companyWide = isAdmin && loaded,
                 payeBanner = banner?.value,

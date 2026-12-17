@@ -267,7 +267,12 @@ private suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatche
 /** Initials on the glow → brand gradient (iOS Settings profile avatar). */
 @Composable
 fun InitialsAvatar(name: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand)), rounded: Boolean = false) {
-    val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+    InitialsCircle(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }, size, brush, rounded)
+}
+
+/** [initials] as given (a rulebook answer, e.g. `settingsHeaderText`'s) on the glow → brand gradient. */
+@Composable
+fun InitialsCircle(initials: String, size: Dp, brush: Brush = Brush.linearGradient(listOf(PPColor.Glow, PPColor.Brand)), rounded: Boolean = false) {
     Box(Modifier.size(size).clip(CircleShape).background(brush), contentAlignment = Alignment.Center) {
         Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, style = if (size >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge)
     }
