@@ -1,5 +1,56 @@
 # Android progress
 
+## Status on 17 Dec 2026, 16:45 UK (parity push to Sat 19 Dec 03:00)
+
+Plain answer: **Android will not be at parity with the iPhone by Sat 19 Dec 03:00.** [Likely: a forecast] Much of what
+is left is blocked on the web rulebook. The rest is Android work on screens that are only partly done: 75 of the 82
+screen rows in `docs/ANDROID_PARITY_CHECKLIST.md` are 🟡.
+
+**Merged.** 57 PRs (squash merges on `main`) between Mon 14 Dec 07:00 and Thu 17 Dec 16:30. 23 of them were on
+17 Dec: #224, #225, #228, #231, #233, #234, #236, #238–#247, #249–#254. CI was green at merge, and the 17 Dec merges
+were reviewed first (per the session record).
+
+**Launch checklist bar** (the owner's checklist page, not in this repo). 21 of 134 rows are done, which is 15.7%. The
+134 leaves out "parked" rows: the staged release steps that come after testers. A row counts as done only when the
+whole iPhone screen matches.
+
+**Built but switched off, waiting on web.** Each switch is a small PR once the export ships and is synced:
+
+| Waiting on web | What it unlocks | Where |
+|---|---|---|
+| P1 `minimumAndroidBuild` | the forced-update screen for old Android builds; the owner then sets the number in Firebase (release guide O7). **Needed before any tester build** | gate, not built yet |
+| P226 | Edit user and the line managers picker (A56, A60) | `PeopleFeatures.editUser` |
+| P229 | email invites in Add user (A57; ghosts already work) | `UserAdder.INVITES_ON` |
+| P264 | Opening another company (A8, P46): held draft PR #248, which also waits on P265 | not merged |
+| P272 | Request cancellation of your own leave (A61) | `LeaveRow.canRequestCancellation` |
+| P222–P225 | editing a job | `JobEditFlags.ENABLED` |
+| P68, P71, P255, P256 | the wholesaler editor | `WholesalerEditFlags.ENABLED` |
+
+P1, P264 and P265 went to web separately (brief `docs/reports/WEB_BRIEFS_P1_P8_P10.md`). P272, P274, P275, P280 and P281 are in
+`docs/reports/WEB_PROMPT_LEAVE_P272_P281.md`, ready to paste into a web session. Other gaps waiting on web are listed per row in
+`docs/ANDROID_PARITY_CHECKLIST.md` and in `docs/reports/WEB_PROMPT_PRIORITY_17DEC.md`, for example the decision
+notices to the person who asked for leave (P274).
+
+**Owner-only steps still open.** These are the Play Console, Firebase App Check (Google's check that requests come
+from the real app), the API-key restriction, the store listing and the Data Safety form: launch checklist sections 3–4
+and `docs/release/`.
+
+**Not yet verified.**
+- Nothing from this week has been tried on a real phone or on the owner's test organisation, only on CI emulators.
+- Android 10 and a budget phone are unchecked (known issues #3, #5).
+
+**Known risk.** One screen test, `FileViewerContentTest`, sometimes crashes: about once in 1,070 tests, a timing
+problem inside the test run, not in the app's behaviour. It hit two unrelated PRs on 17 Dec, and each time one re-run
+passed. A root-cause fix is being worked on and is not merged yet.
+
+**Next.**
+1. When web ships a rulebook, sync it (`scripts/sync-rulebook-from-web.sh`, PR "Sync rulebook x.y.z") and switch on
+   what it unlocks.
+2. Recommendation (Q122, not yet answered by the owner): no tester upload until P1 is synced.
+3. The owner checks the app on a real phone.
+
+## History
+
 | Phase | What | Status |
 |---|---|---|
 | 0–1 | Read web and iOS; audit report; feature inventory draft | Done 8 Dec 2026 (`docs/reports/PHASE1_AUDIT.md`, `docs/ANDROID_FEATURE_INVENTORY.md`) |
