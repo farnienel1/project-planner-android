@@ -207,7 +207,8 @@ internal fun MyScheduleContent(
             onDismissRequest = { marker = null },
             modifier = Modifier.testTag("schedule.marker.sheet"),
             icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = if (m.approved) PPInk.Slate else PPInk.Red) },
-            title = { Text(m.title) },
+            // iOS clash marker sheet title: `.title2` rounded bold (MyScheduleClashMarkerViews.swift:68–70).
+            title = { Text(m.title, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded) },
             text = { Text(m.message) },
             confirmButton = {
                 m.actionLabel?.let { label ->
@@ -256,7 +257,7 @@ private fun DayNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit, onPickD
  * (:1660). It runs edge to edge across the navy header, under its 16 gutter, with its tiles starting 16 in (iOS: the
  * `ScrollView` padded by −16 at the sides, its row by 16, :1658–1662). Each tile: the weekday
  * (caption2, semibold), the day number (title2, 22, semibold, bold when chosen, tabular digits, in the rounded design,
- * :1677–1679: Android draws it in Nunito, [PPFont.RoundedDigits], the owner's 14 Dec stand-in for SF Rounded, known
+ * :1677–1679: Android draws it in Nunito, [PPFont.Rounded], the owner's 14 Dec stand-in for SF Rounded, known
  * issue #136) and a row of dots 6 tall
  * (leave, bookings), 4 apart (:1672–1693). The chosen day is a white tile with navy text (:1675, :1680, :1696). iOS sets no
  * line limit or minimumScaleFactor: at large text the words keep their size and the tile does not grow; what does not
@@ -304,7 +305,7 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
                     )
                     Text(
                         ScheduleFormat.dayNumber(day.dayKey), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                        fontFamily = PPFont.RoundedDigits, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
+                        fontFamily = PPFont.Rounded, fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (on) PPColor.Navy else Color.White, textAlign = TextAlign.Center,
                     )
                     Row(Modifier.height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -364,7 +365,8 @@ private fun WeekNavigator(ui: MyScheduleUi.Ready, onShift: (Int) -> Unit) {
         RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.schedule_previous_week), "schedule.previousWeek") { onShift(-7) }
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(stringResource(if (ui.isThisWeek) R.string.schedule_this_week else R.string.schedule_week), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
+            // iOS `weekNavigation`: `.title2` rounded bold, monospaced digits (MyScheduleView.swift:3027–3030).
+            Text(ScheduleFormat.range(ui.weekStartKey, ui.weekEndKey), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("schedule.weekRange"))
         }
         RoundArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.schedule_next_week), "schedule.nextWeek") { onShift(7) }
     }

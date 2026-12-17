@@ -12,6 +12,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.WholesalerSave
 
 /**
@@ -94,6 +95,14 @@ object FeedbackOutcomes {
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
         is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, WholesalerSave.Incomplete -> refused
+    }
+
+    /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */
+    fun task(result: TaskSave): SaveFeedback? = when (result) {
+        TaskSave.Saved -> saved
+        TaskSave.PendingSync -> offline
+        TaskSave.NothingToSave -> null
+        else -> refused
     }
 
     /** iOS `DeleteMyAccountView`: `Feedback.saved(refusal: result.failureMessage)`. */

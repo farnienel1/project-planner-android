@@ -52,6 +52,7 @@ import us.projectplanner.android.data.HomeUpNextRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -90,6 +91,8 @@ internal fun HomeOverviewTitle(
                         count.toString(),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        // iOS `PPOverviewTitle`: count and words in `.title3` rounded bold (PPHomeComponents.swift:164–168).
+                        fontFamily = PPFont.Rounded,
                         color = Color.White,
                         modifier = Modifier.testTag("home.overview.count"),
                     )
@@ -98,6 +101,7 @@ internal fun HomeOverviewTitle(
                         pluralStringResource(R.plurals.home_active_projects, count),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = PPFont.Rounded,
                         color = Color.White.copy(alpha = 0.6f),
                         // iOS `PPOverviewTitle`: `.lineLimit(1)`, cut with "…" when the ⚙ and the pill leave no room.
                         maxLines = 1,
@@ -154,7 +158,7 @@ internal fun HomeSheetSections(
 @Composable
 private fun HomeSectionHeader(title: String, action: String, actionTag: String, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Text(
             action,
             style = MaterialTheme.typography.bodyMedium,
@@ -252,7 +256,8 @@ private fun CalendarStub(weekday: String, day: String) {
             modifier = Modifier.fillMaxWidth().background(PPInk.RedFill).padding(vertical = 3.dp),
             textAlign = TextAlign.Center,
         )
-        Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))
+        // iOS: the day number in `.title3` rounded bold (PPHomeComponents.swift:412–414).
+        Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))
     }
 }
 

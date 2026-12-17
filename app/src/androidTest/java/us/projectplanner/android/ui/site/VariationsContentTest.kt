@@ -26,7 +26,10 @@ import us.projectplanner.android.data.VariationLabour
 import us.projectplanner.android.data.VariationMaterial
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsPage
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
@@ -109,6 +112,37 @@ class VariationsContentTest {
         val twin = variation("v1", "VO-009", "open", "Twin")
         rule.setContent { VariationsListContent(PageState.Ready(page.copy(variations = page.variations + twin)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithText("Twin").assertExists()
+    }
+
+    // MARK: - Tracker button (A52, iOS VariationsListView toolbar "Tracker" while `store.tracker.enabled`)
+
+    @Test fun theTrackerButtonOpensTheTracker() {
+        var opened = 0
+        rule.setContent { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}, onTracker = { opened++ }) }
+        rule.onNodeWithTag("variations.tracker").assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun withTheTrackerOffThereIsNoTrackerButton() {
+        rule.setContent { VariationsListContent(PageState.Ready(page.copy(trackerEnabled = false)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("variations.tracker").assertDoesNotExist()
+        rule.onNodeWithTag("variations.export").assertExists()
+    }
+
+    @Test fun someoneNotAllowedHasNoTrackerButton() {
+        rule.setContent { VariationsListContent(PageState.Ready(page.copy(allowed = false, variations = emptyList())), "all", onFilter = {}, onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("variations.tracker").assertDoesNotExist()
+    }
+
+    /** The navy bar holds Back, the export icon and "Tracker" at every text size and on a small phone. */
+    @Test fun theToolbarFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
+            rule.onNodeWithTag("variations.back").assertUsable()
+            rule.onNodeWithTag("variations.export").assertUsable()
+            rule.onNodeWithTag("variations.tracker").assertUsable()
+            rule.onNodeWithText("Tracker", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("variations.title").assertUsable().assertTextNotCut()
+        }
     }
 
     // MARK: - Excel export (A52, iOS VariationsListView toolbar "Export variations to Excel")

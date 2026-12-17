@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -190,7 +191,7 @@ internal object VariationColors {
 }
 
 @Composable
-private fun statusTitle(status: String) = stringResource(
+internal fun statusTitle(status: String) = stringResource(
     when (status) {
         "submitted" -> R.string.variations_status_submitted
         "closed" -> R.string.variations_status_closed
@@ -210,7 +211,16 @@ private fun statusDefinition(status: String) = stringResource(
 // MARK: - List (iOS VariationsListView)
 
 @Composable
-fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun VariationsListScreen(
+    viewModel: VariationsViewModel,
+    session: Session,
+    shared: SessionDataViewModel,
+    jobId: String,
+    kind: String,
+    onBack: () -> Unit,
+    onTracker: () -> Unit = {},
+    onOpen: (String) -> Unit,
+) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val exportUi by viewModel.exportUi.collectAsStateWithLifecycle()
@@ -225,6 +235,7 @@ fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, share
         onOpen = onOpen,
         export = exportUi,
         onExport = { viewModel.exportWorkbook(session, it) },
+        onTracker = onTracker,
     )
     // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
     LaunchedEffect(exportUi.share) {
@@ -248,6 +259,7 @@ internal fun VariationsListContent(
     onOpen: (String) -> Unit,
     export: VariationsExportUi = VariationsExportUi(),
     onExport: (VariationsPage) -> Unit = {},
+    onTracker: () -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
     // "Open" is the rulebook's `openVariationCount`; the other segments group each variation's own (rulebook) status.
@@ -255,11 +267,18 @@ internal fun VariationsListContent(
     PPPage(
         title = stringResource(R.string.variations_title),
         tag = "variations",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
         actions = {
             // iOS toolbar "square.and.arrow.up" ("Export variations to Excel"), greyed with no variations shown.
             if (page != null && page.allowed) ExportButton(export, enabled = page.variations.isNotEmpty()) { onExport(page) }
+            // iOS toolbar "Tracker" (`VariationsListView`), while the tracker is on.
+            if (page != null && page.allowed && page.trackerEnabled) {
+                TextButton(onClick = onTracker, modifier = Modifier.testTag("variations.tracker")) {
+                    Text(stringResource(R.string.variation_tracker_button), color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
         },
         header = {
             Text(stringResource(R.string.variations_subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))
@@ -401,7 +420,8 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                 val colour = VariationColors.of(variation.status)
                 SitePill(statusTitle(variation.status), colour, colour.copy(alpha = 0.16f), tag = "variations.row.${variation.id}.status")
             }
-            Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            // iOS: `.headline` rounded (semibold) (VariationsListView.swift:283–285).
+            Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
             if (variation.previousNumbers.isNotEmpty()) {
                 Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
@@ -590,7 +610,8 @@ private fun DetailHeader(variation: VariationView) {
         }
     }
     if (variation.heading.isNotEmpty()) {
-        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(top = 14.dp))
+        // iOS: `.title2` rounded bold (VariationDetailView.swift:213–215).
+        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.padding(top = 14.dp))
     }
     if (variation.description.isNotEmpty()) {
         Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))

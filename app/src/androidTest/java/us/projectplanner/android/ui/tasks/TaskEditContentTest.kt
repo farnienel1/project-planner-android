@@ -1,0 +1,210 @@
+package us.projectplanner.android.ui.tasks
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.data.TaskDraftItem
+import us.projectplanner.android.rulebook.TaskCompleteStep
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/**
+ * The task writes on screen (parity A42): New / Edit task, the complete step and the task page's buttons. Words are the
+ * rulebook's 1.125.0 `TASK_COPY` (form, complete), `TASK_ACTION_LABELS` and `taskCompleteStep`'s hint.
+ */
+@RunWith(AndroidJUnit4::class)
+class TaskEditContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val formCopy = mapOf(
+        "titleNew" to "New task", "titleEdit" to "Edit task", "create" to "Create task", "save" to "Save changes", "cancel" to "Cancel",
+        "titleLabel" to "Task", "titlePlaceholder" to "What needs doing? e.g. Replace fuse board",
+        "descriptionLabel" to "Details", "descriptionPlaceholder" to "Anything the team needs to know first",
+        "locationLabel" to "Project or small works", "assigneesLabel" to "Assign to", "dueDateLabel" to "Due date",
+        "priorityLabel" to "Priority", "checklistLabel" to "Checklist",
+        "checklistHelper" to "Assignees tick every item before they can complete the task.",
+        "checklistEditHelper" to "Ticked items stay ticked when you save. Untick one here if the work needs redoing.",
+        "statusLabel" to "Status", "statusCompletedHint" to "To complete a task, use Complete so the checklist and proof of work are captured.",
+        "unsavedTitle" to "Discard changes?", "unsavedBody" to "Your changes to this task haven’t been saved.",
+        "discard" to "Discard", "keepEditing" to "Keep editing",
+    )
+    private val completeCopy = mapOf(
+        "title" to "Complete task", "notesLabel" to "Notes for the manager",
+        "notesPlaceholder" to "Anything the manager should know about how the job went",
+        "saveProgress" to "Save progress", "confirm" to "Complete task",
+    )
+    private val draft = TaskDraft(
+        title = "Replace fuse board", locationId = "J1", operativeIds = listOf("op1"), dueDayKey = "2026-12-12", priority = "High",
+        items = listOf(TaskDraftItem("i1", "Isolate supply"), TaskDraftItem("i2", "Fit new board")),
+    )
+
+    private fun form(editing: Boolean = false, errors: Map<String, String> = emptyMap(), busy: Boolean = false, confirmDiscard: Boolean = false) = TaskFormUi(
+        editingId = if (editing) "T1" else null,
+        draft = draft,
+        opened = draft,
+        jobLine = "P-104 · High Street",
+        managers = listOf(PersonChoice("m1", "Max Field")),
+        operatives = listOf(PersonChoice("op1", "Olu Ade"), PersonChoice("op3", "Sam Long-Surname-Holder")),
+        priorities = listOf("Low" to "Low", "Normal" to "Normal", "High" to "High", "Urgent" to "Urgent"),
+        statuses = if (editing) listOf("To Do", "In Progress") else emptyList(),
+        limits = mapOf("titleMax" to 120),
+        copy = formCopy,
+        dueText = "12 Dec",
+        errors = errors,
+        busy = busy,
+        confirmDiscard = confirmDiscard,
+    )
+
+    private fun step(done: Int) = TaskCompleteStep(
+        total = 2, done = done, remaining = 2 - done, completeEnabled = done == 2, saveProgressEnabled = true,
+        hint = if (done < 2) "Tick ${2 - done} more to complete" else null, showChecklist = true,
+    )
+
+    private fun complete(done: Int) = TaskCompleteUi(
+        taskId = "T1", isAssignee = true, items = draft.items, ticks = draft.items.take(done).map { it.id }, notes = "",
+        step = step(done), copy = completeCopy, notesMax = 1000,
+    )
+
+    private val actions = TaskActionsUi(
+        actions = listOf("start" to "Start", "complete" to "Complete"), primary = "start", canEdit = true, canDelete = true,
+        isAssignee = false, editLabel = "Edit", deleteLabel = "Delete task", blocked = null,
+    )
+
+    @Test fun aNewTaskShowsTheRulebooksWordsAndSaves() {
+        val toggled = mutableListOf<String>()
+        var saves = 0
+        rule.setContent {
+            TaskFormContent(form(), onCancel = {}, onSave = { saves++ }, onChange = {}, onTogglePerson = { m, id -> toggled += "$m:$id" },
+                onAddItem = {}, onChangeItem = { _, _ -> }, onRemoveItem = {}, onPickDue = {})
+        }
+        rule.onNodeWithText("New task").assertExists()
+        rule.onNodeWithTag("taskForm.save").assertIsEnabled().performClick()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.operative.0"))
+        rule.onNodeWithTag("taskForm.operative.0").performClick()
+        rule.onNodeWithTag("taskForm.due.value", useUnmergedTree = true).assertTextEquals("12 Dec")
+        rule.onNodeWithTag("taskForm.status.To Do").assertDoesNotExist()
+        assertEquals(1, saves)
+        assertEquals(listOf("false:op1"), toggled)
+    }
+
+    @Test fun theRulebooksRefusalsShowUnderTheirFields() {
+        rule.setContent {
+            TaskFormContent(form(errors = mapOf("title" to "Add a task name.", "dueDate" to "Pick a due date.")), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {})
+        }
+        rule.onNodeWithTag("taskForm.error.title").assertTextEquals("Add a task name.")
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.error.dueDate"))
+        rule.onNodeWithTag("taskForm.error.dueDate").assertTextEquals("Pick a due date.")
+    }
+
+    @Test fun editShowsTheStatusAndASaveOnItsWayGreysOutTheBar() {
+        rule.setContent { TaskFormContent(form(editing = true, busy = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}) }
+        rule.onNodeWithText("Edit task").assertExists()
+        rule.onNodeWithTag("taskForm.save").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.status.In Progress"))
+        rule.onNodeWithTag("taskForm.status.In Progress").assertExists()
+    }
+
+    @Test fun cancelWithChangesAsksFirst() {
+        var discards = 0
+        rule.setContent { TaskFormContent(form(confirmDiscard = true), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {}, onDiscard = { discards++ }) }
+        rule.onNodeWithTag("taskForm.discard.title").assertTextEquals("Discard changes?")
+        rule.onNodeWithTag("taskForm.discard.discard").performClick()
+        assertEquals(1, discards)
+    }
+
+    @Test fun completeIsGreyedOutUntilTheChecklistIsTicked() {
+        rule.setContent { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("taskComplete.hint").assertTextEquals("Tick 1 more to complete")
+        rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.confirm"))
+        rule.onNodeWithTag("taskComplete.confirm").assertIsNotEnabled()
+        rule.onNodeWithTag("taskComplete.saveProgress").assertIsEnabled()
+    }
+
+    @Test fun aTickedChecklistLetsTheTaskBeCompleted() {
+        var completes = 0
+        rule.setContent { TaskCompleteContent(complete(2), {}, {}, {}, {}, { completes++ }) }
+        rule.onNodeWithTag("taskComplete.hint").assertDoesNotExist()
+        rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag("taskComplete.confirm"))
+        rule.onNodeWithTag("taskComplete.confirm").assertIsEnabled().performClick()
+        assertEquals(1, completes)
+    }
+
+    @Test fun theTaskPagesButtonsFollowTheRulebook() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { TaskActionBar(actions, busy = false, onAction = { tapped += it }, onEdit = { tapped += "edit" }, onDelete = { tapped += "delete" }) }
+        rule.onNodeWithTag("task.action.start").assertTextEquals("Start").performClick()
+        rule.onNodeWithTag("task.action.complete").performClick()
+        rule.onNodeWithTag("task.edit").performClick()
+        rule.onNodeWithTag("task.delete").performClick()
+        assertEquals(listOf("start", "complete", "edit", "delete"), tapped)
+    }
+
+    @Test fun offlineTheButtonsAreGreyedOutWithTheRulebooksWords() {
+        rule.setContent { TaskActionBar(actions.copy(blocked = "Connect to the internet to change this"), busy = false, onAction = {}, onEdit = {}, onDelete = {}) }
+        rule.onNodeWithTag("task.action.start").assertIsNotEnabled()
+        rule.onNodeWithTag("task.delete").assertIsNotEnabled()
+        rule.onNodeWithTag("task.actions.offline").assertTextEquals("Connect to the internet to change this")
+    }
+
+    @Test fun nobodyWithoutAccessSeesNoButtons() {
+        rule.setContent { TaskActionBar(actions.copy(actions = emptyList(), primary = null, canEdit = false, canDelete = false), false, {}, {}, {}) }
+        rule.onNodeWithTag("task.actions").assertDoesNotExist()
+    }
+
+    // MARK: Launch checklist 6.7: the largest text, dark mode and a small phone (`PhoneConditions.kt`)
+
+    @Test fun theTaskFormStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TaskFormContent(form(editing = true, errors = mapOf("title" to "Add a task name.")), {}, {}, {}, { _, _ -> }, {}, { _, _ -> }, {}, {})
+        }) { _ ->
+            rule.onNodeWithTag("taskForm.save").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("taskForm.cancel").assertUsable().assertTextNotCut()
+            // The name and checklist fields hold typed text (an editable text, not a drawn label): checked for room only.
+            listOf("taskForm.name", "taskForm.item.1").forEach { tag ->
+                rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            listOf("taskForm.error.title", "taskForm.location", "taskForm.manager.0", "taskForm.operative.1",
+                "taskForm.due", "taskForm.priority.Urgent", "taskForm.addItem", "taskForm.status.In Progress").forEach { tag ->
+                rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun theCompleteStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { TaskCompleteContent(complete(1), {}, {}, {}, {}, {}) }) { _ ->
+            listOf("taskComplete.item.0", "taskComplete.item.1", "taskComplete.hint", "taskComplete.notes", "taskComplete.saveProgress", "taskComplete.confirm").forEach { tag ->
+                rule.onNodeWithTag("taskComplete.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+
+    @Test fun theTaskPagesButtonsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { TaskActionBar(actions, false, {}, {}, {}) }) { _ ->
+            listOf("task.action.start", "task.action.complete", "task.edit", "task.delete").forEach { tag ->
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
+}

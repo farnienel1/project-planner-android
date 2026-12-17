@@ -81,6 +81,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -301,7 +302,8 @@ private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit) {
     Column(
         Modifier.fillMaxWidth().ppNavyHeader().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
     ) {
-        Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.title"))
+        // iOS `PPNavyPageTitle(title: "Annual leave")` (HolidayView.swift:245): `.largeTitle` rounded bold.
+        Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.title"))
         val ready = ui as? LeaveUi.Ready ?: return@Column
         if (!ready.teamVisible) return@Column
         // iOS `leavePageTabs`: a capsule with My leave and Team, the waiting count on Team.
@@ -395,9 +397,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 // iOS `teamPersonRow` (HolidayView.swift:1095–1100): `HStack(spacing: 11)`; the initials in
                 // `.subheadline` bold (15 pt), white, in a fixed 38 pt circle of `PPFamily.people.gradient`, no line limit
                 // and no scale factor, so at the largest text they end in "…" as on the iPhone. iOS's rounded design
-                // (SF Rounded) has no Android font with letters here (Nunito is bundled for digits only).
+                // (SF Rounded) is drawn in Nunito ([PPFont.Rounded]).
                 Box(Modifier.size(38.dp).clip(CircleShape).background(PPFamily.People.gradient), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
                 }
                 Spacer(Modifier.width(11.dp))
                 // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): `.body.weight(.semibold)` (17 pt), no line
@@ -548,7 +550,8 @@ private fun TeamHero(ui: LeaveUi.Ready) {
             modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
         )
         Column {
-            Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
+            // iOS: `.largeTitle` rounded bold (HolidayView.swift:696–698).
+            Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
             Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
@@ -564,7 +567,8 @@ private fun HeroStat(value: String, label: String, modifier: Modifier) {
     // iOS `teamHeroTile` (HolidayView.swift:734–748): the words at least 72 high (:746) inside padding 10 (:747), so the
     // tile is at least 92; the name at most two lines (`lineLimit(2)`, :743) shrinking to 70 % (:744), then "…".
     Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp).heightIn(min = 72.dp)) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+        // `.title3` rounded bold (HolidayView.swift:736–739).
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
             label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnGlowSecondary,
@@ -669,9 +673,10 @@ private fun TeamDaySummary(cell: TeamDayCell) {
 private fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 
+// iOS `HolidayView` section headings (HolidayView.swift:756/875/1041/1406/1438): `.title3` rounded, bold.
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
 }
 
 @Composable
@@ -895,7 +900,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
 @Composable
 private fun BookTimeOffHeader(book: BookTimeOffUi) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).testTag("leave.book"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.leave_book_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.book.title"))
+        Text(stringResource(R.string.leave_book_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.book.title"))
         Text(
             stringResource(if (book.selfBooks) R.string.leave_book_intro_self else R.string.leave_book_intro_request),
             style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.book.intro"),
