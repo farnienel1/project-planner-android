@@ -30,6 +30,7 @@ import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.PendingWrites
@@ -67,6 +68,8 @@ data class LeaveDayCell(
     val spokenDate: String? = null,
     /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected]. */
     val selectedSlot: String? = null,
+    /** `leaveDayKind`'s `recordId`: the person's record on this day (a half day opens its slot editor), or null. */
+    val recordId: String? = null,
 )
 
 /** One picked day under the calendar (iOS `FlowDayChips`): "Mon 14 Dec" and its slot (`FULL DAY`, `AM`, `PM`). */
@@ -133,6 +136,12 @@ data class LeaveRow(
     /** The rulebook's status (`pending`, `approved`, `rejected`), or `cancellation` when one was asked for. */
     val status: String,
     val days: Double?,
+    /**
+     * "Request cancellation" is offered (iOS `HolidayRowView`'s action, `leaveRowAction(for:)`): on My leave, a record
+     * the rulebook's reader calls approved with no cancellation asked, for a person whose leave is a request
+     * (`canSelfBookAnnualLeave` false; a self-booker's "Remove" is not built, known issue #182). Display routing only.
+     */
+    val canRequestCancellation: Boolean = false,
     /**
      * The manager's decision note as `parseHolidayDecisionNote` gives it, shown as "Note: …" on My leave (iOS
      * `HolidayRowView`), whatever the status: iOS's Swift-only "not pending" check is not copied (known issue #96, P159).
@@ -260,6 +269,7 @@ class AnnualLeaveViewModel @Inject constructor(
     private val requester: LeaveRequester,
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
+    changer: OwnLeaveChanger,
 ) : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
@@ -281,6 +291,9 @@ class AnnualLeaveViewModel @Inject constructor(
     private val state: StateFlow<AnnualLeaveState> = combine(data, monthOffset, teamMonthOffset) { d, offset, team -> Triple(d, offset, team) }
         .flatMapLatest { (d, offset, team) -> d?.state(offset, team) ?: flowOf(AnnualLeaveState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnnualLeaveState.Loading)
+
+    /** Request cancellation and the half-day slot editor (web P57; [OwnLeaveChanges]). */
+    val changes = OwnLeaveChanges(changer, viewModelScope) { state.value as? AnnualLeaveState.Ready }
 
     /** The picks' summary, asked again when the picks or the person's leave change. */
     private val preview: Flow<BookPreviewUi> = combine(state.map { (it as? AnnualLeaveState.Ready)?.request }.distinctUntilChanged(), picks) { basis, p -> basis to p }
@@ -319,6 +332,7 @@ class AnnualLeaveViewModel @Inject constructor(
         val tooltip = tap(cell)
         if (tooltip != null) tooltipState.value = tooltip
         else if (picksTheDay(cell)) picks.update { if (cell.dayKey in it) it - cell.dayKey else it + (cell.dayKey to HolidayTimeSlot.FULL_DAY) }
+        else editsTheSlot(cell)?.let(changes::openEditor)
     }
 
     /** A chip's Full / AM / PM. */
@@ -395,7 +409,12 @@ class AnnualLeaveViewModel @Inject constructor(
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
                 ui.copy(
-                    mine = ui.mine.zip(ready.mine) { row, record -> row.copy(pendingSync = marks.labelFor(row.id, queued = record.pendingSync)) },
+                    mine = ui.mine.zip(ready.mine) { row, record ->
+                        row.copy(
+                            pendingSync = marks.labelFor(row.id, queued = record.pendingSync),
+                            canRequestCancellation = request != null && offersCancellation(row, request.selfBooks),
+                        )
+                    },
                     days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },
                     book = request?.let { basis ->
                         BookTimeOffUi(
@@ -457,6 +476,9 @@ class AnnualLeaveViewModel @Inject constructor(
 
     companion object {
         private const val KIND_NONE = "none"
+        /** `leaveDayKind`'s half-day kinds (RULEBOOK §9 "The leave calendar"). */
+        private val HALF_DAY_KINDS = setOf("approvedHalf", "pendingHalf")
+        private const val STATUS_APPROVED = "approved"
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
 
         /**
@@ -471,8 +493,23 @@ class AnnualLeaveViewModel @Inject constructor(
             else -> null
         }
 
-        /** A free day ([tap] null and no leave) toggles its pick. A half day opens iOS's slot editor, not on Android yet. */
+        /** A free day ([tap] null and no leave) toggles its pick. A half day opens the slot editor ([editsTheSlot]). */
         internal fun picksTheDay(cell: LeaveDayCell): Boolean = tap(cell) == null && cell.kind == KIND_NONE
+
+        /**
+         * The record whose slot editor a tap opens (iOS `dayCell`: `.approvedHalf(b)`, `.pendingHalf(b)` →
+         * `halfDayBookingEditor = b`): a half day by `leaveDayKind`'s kind and `recordId`, when nothing else answers the
+         * tap ([tap]). Null otherwise.
+         */
+        internal fun editsTheSlot(cell: LeaveDayCell): String? =
+            cell.recordId?.takeIf { tap(cell) == null && cell.kind in HALF_DAY_KINDS }
+
+        /**
+         * Whether a My leave row offers "Request cancellation" (iOS `leaveRowAction(for:)`: `status == .approved`,
+         * no `cancellationRequestedAt`, and not a self-booker, who gets "Remove"). [LeaveRow.status] is the reader's
+         * status, `cancellation` once one was asked. No rulebook export says it yet: web proposal P272.
+         */
+        internal fun offersCancellation(row: LeaveRow, selfBooks: Boolean): Boolean = !selfBooks && row.status == STATUS_APPROVED
 
         /**
          * The picks after a save (iOS `clearSelection()` on success): every pick clears once it is saved; when only part
@@ -580,6 +617,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 isWeekend = key in weekendDayKeys,
                 bankHoliday = bankHolidays[key],
                 isLocked = (answer["isLocked"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
+                recordId = answer.text("recordId"),
             )
         }
 

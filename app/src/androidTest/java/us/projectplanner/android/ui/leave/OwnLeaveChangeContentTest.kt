@@ -1,0 +1,95 @@
+package us.projectplanner.android.ui.leave
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * My leave's own changes (web P57): "Request cancellation" under an approved record (iOS `HolidayRowView`), the slot
+ * editor a half day opens (iOS `HalfDayHolidayBookingEditorSheet`), and their alert and toast.
+ */
+@RunWith(AndroidJUnit4::class)
+class OwnLeaveChangeContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val approved = LeaveRow("h1", null, "21 Dec 2026", "AM", "approved", 0.5, canRequestCancellation = true)
+
+    private fun ready(mine: List<LeaveRow> = listOf(approved)) = LeaveUi.Ready(
+        page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1,
+        days = (1..31).map { d -> LeaveDayCell("2026-12-%02d".format(d), d, if (d == 21) "approvedHalf" else "none", isToday = false, isWeekend = false, recordId = if (d == 21) "h1" else null) },
+        yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = mine, waiting = emptyList(), people = emptyList(),
+        teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(), awayToday = 0, offline = false,
+    )
+
+    private val asked = mutableListOf<String>()
+
+    private fun show(ui: LeaveUi, changes: LeaveChangesUi = LeaveChangesUi()) = rule.setContent {
+        AnnualLeaveContent(
+            ui, onPage = {}, onMonth = {},
+            changes = changes,
+            changeActions = LeaveChangeActions(
+                onRequestCancellation = { asked += "cancel:$it" },
+                onSlot = { asked += "slot:$it" },
+                onSave = { asked += "save" },
+                onCloseEditor = { asked += "close" },
+                onMessageShown = { asked += "shown" },
+            ),
+        )
+    }
+
+    private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
+
+    @Test fun anApprovedRecordOffersRequestCancellation() {
+        show(ready())
+        scrollTo("leave.mine.h1.requestCancellation")
+        rule.onNodeWithText("Request cancellation").assertIsDisplayed().performClick()
+        assertEquals(listOf("cancel:h1"), asked)
+    }
+
+    @Test fun aRecordThatDoesNotOfferItShowsNoButton() {
+        show(ready(listOf(approved.copy(status = "cancellation", canRequestCancellation = false))))
+        scrollTo("leave.mine.h1")
+        rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertDoesNotExist()
+    }
+
+    @Test fun theSlotEditorShowsTheIPhonesWordsAndPicks() {
+        show(ready(), LeaveChangesUi(editor = SlotEditorUi("h1", "AM")))
+        rule.onNodeWithText("Update booking").assertIsDisplayed()
+        rule.onNodeWithText("Choose full day, AM, or PM. Full days appear solid green on the calendar; half days are orange until you switch to a full day.").assertIsDisplayed()
+        rule.onNodeWithTag("halfDayHolidayBookingEditor.slot.AM").assertIsSelected()
+        rule.onNodeWithTag("halfDayHolidayBookingEditor.slot.FULL DAY").performClick()
+        rule.onNodeWithTag("halfDayHolidayBookingEditor.save").performClick()
+        rule.onNodeWithTag("halfDayHolidayBookingEditor.cancel").performClick()
+        assertEquals(listOf("slot:FULL DAY", "save", "close"), asked)
+    }
+
+    @Test fun aRefusalShowsTheRulebooksWords() {
+        val words = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left; changing to FULL DAY would need 0.5 more days than you have available."
+        show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Error(words)))
+        rule.onNodeWithText(words).assertIsDisplayed()
+        rule.onNodeWithTag("leave.change.ok").performClick()
+        assertEquals(listOf("shown"), asked)
+    }
+
+    @Test fun noAnswerSaysTheRulesCouldNotBeLoaded() {
+        show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Error(null)))
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    @Test fun aSavedSlotSaysLeaveUpdated() {
+        show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Updated))
+        rule.onNodeWithTag("leave.change.toast").assertIsDisplayed()
+        rule.onNodeWithText("Leave updated.").assertIsDisplayed()
+    }
+}
