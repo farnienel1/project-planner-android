@@ -84,7 +84,8 @@ class OrganizationMembershipsTest {
         "orgA" to mapOf("name" to "Zed Build", "members" to mapOf("u1" to "admin")),
         "orgB" to mapOf("name" to "Acme", "members" to mapOf("u1" to " "), "billing" to mapOf("status" to "canceled")),
     ))
-    private var created: QueryRead = QueryRead.Found(listOf("orgB" to mapOf("name" to "Acme", "billing" to mapOf("status" to "canceled"))))
+    // As the real `createdBy` query (where creatorUserId == uid), the documents carry `creatorUserId`: the rulebook reads the creator role from it.
+    private var created: QueryRead = QueryRead.Found(listOf("orgB" to mapOf("name" to "Acme", "creatorUserId" to "u1", "billing" to mapOf("status" to "canceled"))))
     private var memberships: QueryRead = QueryRead.Found(listOf("orgC" to mapOf("role" to "manager")))
     private val queries = object : MembershipQueries {
         override suspend fun listedIn(uid: String) = listed
