@@ -124,5 +124,23 @@ class JobEditRulesTest {
         assertEquals("SW1X 9HR", engine.formatPostcodeForSave("sw1x9hr"))
         assertEquals("SW1X 9HR", engine.formatPostcodeForDisplay("Sw1× 9Hr"))
         assertEquals("1 St, London, SW7 1DR", engine.formatSiteAddress(objOf("""{"addressLine1":"1 St","addressLine2":"","townCity":"London","postcode":"sw71dr"}""")))
+        assertEquals("1 High St, London SW1X 9HR", engine.tidyUkPostcodesInText("1 High St, London sw1× 9hr"))
+        assertEquals("1 High Street", engine.tidyUkPostcodesInText("1 High Street"))
+    }
+
+    @Test fun theMapsLinkIsThePinElseAMappableAddress() = runTest {
+        // A job that uses its pin opens the pin, whatever its address says.
+        assertEquals(
+            Answered("https://www.google.com/maps?q=51.4975,-0.1612"),
+            engine.openMapsForProject(objOf("""{"addressLine1":"1 St","townCity":"London","usesMapPinForLocation":true,"latitude":51.4975,"longitude":-0.1612}""")),
+        )
+        // Otherwise the address, postcode shown as "SW7 1DR", searched on Google Maps.
+        assertEquals(
+            Answered("https://www.google.com/maps/search/?api=1&query=1%20St%2C%20London%2C%20SW7%201DR"),
+            engine.openMapsForProject(objOf("""{"addressLine1":"1 St","townCity":"London","postcode":"sw71dr","usesMapPinForLocation":false,"latitude":51.4975,"longitude":-0.1612}""")),
+        )
+        // An address that cannot be mapped, and a job with nothing stored: no link (the buttons are hidden).
+        assertEquals(Answered<String>(null), engine.openMapsForProject(objOf("""{"siteAddress":"TBC","usesMapPinForLocation":false}""")))
+        assertEquals(Answered<String>(null), engine.openMapsForProject(objOf("""{}""")))
     }
 }

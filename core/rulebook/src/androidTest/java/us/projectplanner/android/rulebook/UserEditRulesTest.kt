@@ -1,0 +1,94 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Edit user, Change user type and the line managers picker wrappers (UserEditRules.kt, parity A56, A60) against the
+ * real packed rulebook 1.124.0. Expected values are node's answers for the same inputs.
+ */
+@RunWith(AndroidJUnit4::class)
+class UserEditRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private val stored = objsOf(
+        """[{"id":"a1","email":"a@x.test","firstName":"Ada","surname":"Admin","organizationId":"org1","role":"admin","permissions":{"adminAccess":true,"manager":true}},
+           {"id":"m1","email":"m1@x.test","firstName":"Mia","surname":"Manager","organizationId":"org1","role":"manager","permissions":{"manager":true},"hasNoLineManager":true},
+           {"id":"o1","email":"o1@x.test","firstName":"Olly","surname":"Operative","organizationId":"org1","role":"operative","permissions":{"operativeMode":true,"materials":true},"assignedManagerUserIds":["m1"],"isActive":true}]""",
+    )
+    private val admin get() = stored[0]
+    private val manager get() = stored[1]
+    private val operative get() = stored[2]
+
+    private suspend fun parsed(doc: JsonObject): JsonObject =
+        answered(engine.parseUserDocument((doc["id"] as JsonPrimitive).content, doc, null, "Europe/London"))
+
+    @Test fun anOperativesRowsAreMaterialsAndSiteAudit() = runTest {
+        val rows = answered(engine.permissionToggleRows("operative", operative, "edit"))
+        assertEquals(listOf("materials", "siteAudit"), rows.filter { it.visible && it.editable }.map { it.field })
+        assertTrue(rows.first { it.field == "materials" }.value)
+        val map = answered(engine.permissionsWriteMap(JsonObject(operative + ("siteAudit" to JsonPrimitive(true))), "operative"))
+        assertEquals(JsonPrimitive(true), map["operativeMode"])
+        assertEquals(JsonPrimitive(false), map["adminAccess"])
+    }
+
+    @Test fun theLineManagerPickerIsTheRulebooks() = runTest {
+        val roster = stored.map { parsed(it) }
+        val person = parsed(operative)
+        assertEquals(listOf("a1", "m1"), answered(engine.lineManagerCandidates(person, roster)).map { it.id })
+        assertEquals(listOf("m1"), engine.lineManagerSelectedIds(person, roster))
+        val options = answered(engine.lineManagerOptions(person))
+        assertTrue(options.required)
+        assertFalse(options.allowsNoLineManager)
+        assertEquals("No line manager", options.noLineManagerLabel)
+        assertEquals(false, engine.canChangeLineManager(manager, operative, isCreate = false))
+        assertEquals(true, engine.canChangeLineManager(admin, operative, isCreate = false))
+    }
+
+    @Test fun whereALineManagerIsWritten() = runTest {
+        assertEquals(Answered("users"), engine.orgLineManagerEditTarget("org1", JsonPrimitive("org1")))
+        assertEquals(Answered("record"), engine.orgLineManagerEditTarget("org1", JsonPrimitive("org2")))
+        assertEquals(Answered<String>(null), engine.orgLineManagerEditTarget("org1", null))
+        assertEquals("organizations/org1/memberLineManagers/o1", engine.memberLineManagerPath("org1", "o1"))
+        val fields = answered(engine.memberLineManagerWriteFields(listOf("m2"), hasNoLineManager = false, writerUserId = "a1"))
+        assertEquals(JsonPrimitive("m2"), fields["assignedManagerUserId"])
+        assertEquals(JsonPrimitive("android"), fields["updatedFrom"])
+    }
+
+    @Test fun deactivatingALineManagerIsBlockedNamingTheirReports() = runTest {
+        val block = answered(engine.lineManagerChangeBlock(manager, stored, personAccessChange("deactivate")))
+        assertTrue(block.blocked)
+        assertEquals(listOf("Olly Operative"), block.reports)
+        assertFalse(answered(engine.lineManagerChangeBlock(operative, stored, personAccessChange("deactivate"))).blocked)
+        assertEquals(true, engine.changeRemovesJobManager(manager, personAccessChange("deactivate")))
+        assertEquals(false, engine.changeRemovesJobManager(operative, personAccessChange("level", "manager")))
+    }
+
+    @Test fun activeAndTypeChangesAreTheBuildersWrites() = runTest {
+        val roster = stored.map { JsonObject(it.filterKeys { k -> k in setOf("id", "email", "organizationId") }) }
+        val active = answered(engine.userActiveWrites("org1", roster[2], false, roster))
+        assertEquals(listOf("users/o1", "users/o1/orgMemberships/org1"), active.map { it.path })
+        assertEquals(listOf("userProfile", "membership"), active.map { it.kind })
+        val plan = engine.accountTypeChangeWrites(operative, "manager", "org1", roster, objOf("""{"operatives":true}"""), objOf("""{"a1":"admin","m1":"manager","o1":"operative"}"""))
+        plan as AccountTypeChange.Plan
+        assertEquals("manager", plan.role)
+        assertEquals(listOf("userProfile", "organizationMember", "membership"), plan.writes.map { it.kind })
+        val refused = engine.accountTypeChangeWrites(operative, "boss", "org1", emptyList(), null, null)
+        assertEquals(AccountTypeChange.Refused("invalid", "Choose a user type."), refused)
+    }
+
+    @Test fun superAdminAllowanceAndNames() = runTest {
+        assertEquals(true, engine.isSuperAdminAccount(objOf("""{"isSuperAdmin":true}""")))
+        assertEquals(true, engine.hasAnnualLeaveAllowance(null))
+        assertEquals(false, engine.hasAnnualLeaveAllowance(false))
+        assertEquals(JsonPrimitive("Annual leave allowance"), answered(engine.annualLeaveAllowanceCopy())["toggleTitle"])
+        assertEquals(false, engine.canWriteMemberName("m1", "o1", writerIsAdmin = false, writerManagesOperative = false))
+    }
+}
