@@ -77,6 +77,7 @@ import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
 
@@ -309,11 +310,16 @@ fun PPPage(
     systemBarTitle: String? = null,
     /** With [systemBar]: the page's colour when the iOS twin sets its own (the job location's works canvas); null: [PPInk.Page]. */
     systemBarPage: Color? = null,
+    /**
+     * The iOS twin's navy title is `PPNavyPageTitle` (`PPNavyPageComponents.swift:27–45`: `.largeTitle`, rounded, bold):
+     * the title is drawn in [PPFont.Rounded]. False where iOS shows the system's large `.navigationTitle` (SF Pro).
+     */
+    roundedTitle: Boolean = false,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, body = body)
         }
         return
     }
@@ -351,7 +357,7 @@ fun PPPage(
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
                         actions()
                     }
-                    if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("$tag.title"))
+                    if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
                     subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
                     header()
                 }
@@ -531,11 +537,15 @@ fun LoadingRow(tag: String) {
     }
 }
 
-/** A rounded section title ("Upcoming leave", "Your team"). */
+/**
+ * A section title ("Upcoming leave", "Your team"): iOS `PPSectionHeader` / `PPSheetSectionTitle`
+ * (`PPHomeComponents.swift:291`, `PPBookingComponents.swift:186`, `.title3` rounded bold), so [PPFont.Rounded]. [rounded]
+ * false where the iOS twin's heading is in the system font (a `Section` header, `.headline`, a caps label).
+ */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = null) {
+fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = null, rounded: Boolean = true) {
     Column(modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)) {
-        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, color = PPInk.Ink)
         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
     }
 }
@@ -758,7 +768,8 @@ fun HeroTile(value: String, label: String, colour: Color, modifier: Modifier = M
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = colour)
+            // iOS `statMiniCard` (InvoicingView.swift:569–572): `.title` rounded bold, monospaced digits.
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = colour)
             // iOS `statMiniCard` (InvoicingView.swift:567–583): at most two lines (`lineLimit(2)`, :577), no scale, then "…".
             Text(
                 label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -792,11 +803,17 @@ fun HeaderChip(text: String, selected: Boolean, tag: String, accent: Color = PPC
     )
 }
 
-/** Initials in a navy circle, for people rows. */
+/** Initials in a navy circle, for people rows. [rounded] where the iOS twin's initials are rounded bold (`InvoicingView.swift:5531–5534`). */
 @Composable
-fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy) {
+fun Avatar(name: String, size: Dp = 36.dp, background: Color = PPColor.Navy, rounded: Boolean = false) {
     val initials = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     Box(Modifier.size(size).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+        // No line limit, as iOS (its initials `Text` has none), in the fixed circle (iOS `.frame(width: 40, height: 40)`).
+        // Rounded only: Nunito's wider initials shrink at the largest text until they fit whole rather than break
+        // mid-word or spill out of the circle. The system-font avatar is unchanged.
+        Text(
+            initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = if (rounded) PPFont.Rounded else null, style = MaterialTheme.typography.labelLarge,
+            autoSize = if (rounded) IosLineLimitShrink(MaterialTheme.typography.labelLarge.fontSize, minScale = 0.5f) else null,
+        )
     }
 }

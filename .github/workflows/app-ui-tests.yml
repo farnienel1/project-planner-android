@@ -59,9 +59,14 @@ jobs:
           # The runner runs each line on its own and stops at the first that fails, hence the marker file.
           # Which window has the focus is printed before and after the tests (known issue #134): some runs' test
           # windows never get it, so this log shows what holds it instead.
+          # It is System UI's "Application Not Responding" dialog (the slow software-GPU emulator): failed runs end
+          # with mCurrentFocus=Application Not Responding: com.android.systemui, and real taps go to it, not the app.
+          # hide_error_dialogs (a developer setting, read by the system at once) makes the phone restart a process
+          # that stops responding instead of opening that dialog over the tests.
           script: |
             adb logcat -G 16M
             adb logcat -c
+            adb shell settings put global hide_error_dialogs 1
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             ./gradlew --console=plain :app:connectedDebugAndroidTest || touch app/build/app-tests-failed
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true

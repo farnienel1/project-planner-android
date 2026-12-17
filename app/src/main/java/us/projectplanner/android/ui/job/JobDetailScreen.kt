@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -61,6 +62,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +84,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -142,15 +146,22 @@ fun JobDetailScreen(
     onBack: () -> Unit,
     onOpenTile: (JobTile) -> Unit,
     onOpenLocation: () -> Unit,
+    onEdit: () -> Unit = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobDetailContent(ui, onBack, onOpenTile, onOpenLocation)
+    JobDetailContent(ui, onBack, onOpenTile, onOpenLocation, onEdit)
 }
 
 /** The page for one state, with no live data (tests). */
 @Composable
-internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTile) -> Unit, onOpenLocation: () -> Unit) {
+internal fun JobDetailContent(
+    ui: JobUi,
+    onBack: () -> Unit,
+    onOpenTile: (JobTile) -> Unit,
+    onOpenLocation: () -> Unit,
+    onEdit: () -> Unit = {},
+) {
     val ready = ui as? JobUi.Ready
     val title = when {
         ready != null -> ready.jobNumber
@@ -161,7 +172,20 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
         title = title,
         tag = "job",
         onBack = onBack,
+        // iOS `detailHeroCard`: `PPNavyPageTitle` (ProjectDetailView.swift:426).
+        roundedTitle = true,
         subtitle = ready?.siteName?.takeIf { it.isNotBlank() },
+        actions = {
+            // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
+            if (ready?.canEdit == true) {
+                val label = stringResource(R.string.job_edit_details)
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onEdit)
+                        .semantics { contentDescription = label }.testTag("job.edit"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+            }
+        },
         header = { if (ready != null) Hero(ready) },
     ) {
         if (ui == JobUi.NotFound) {
@@ -302,7 +326,8 @@ private fun ProgressBar(percent: Int, modifier: Modifier) {
 @Composable
 private fun HeroStat(value: String, label: String, tag: String, modifier: Modifier) {
     Column(modifier.testTag(tag)) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        // `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
     }
 }

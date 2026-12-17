@@ -62,6 +62,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -234,6 +235,8 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit,
                     view?.dayLabel.orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364).
+                    fontFamily = PPFont.Rounded,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -304,7 +307,8 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier, onGlow: Boolea
 @Composable
 private fun Stat(value: String, label: String, labelColour: Color, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2)
+        // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 2)
         Text(label, style = MaterialTheme.typography.labelSmall, color = labelColour)
     }
 }
@@ -460,9 +464,10 @@ private fun placeIcon(kind: String) = when (kind) {
     else -> R.drawable.ic_place
 }
 
+// iOS `revampSectionHeader` is `PPSectionHeader` (DailyOverviewView.swift:893): rounded, bold.
 @Composable
 private fun SectionHeader(title: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
 }
 
 /**
@@ -685,6 +690,8 @@ internal fun DateOverviewContent(
                         view?.dayLabel.orEmpty(),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        // iOS `PPNavyPageTitle` (DailyOverviewView.swift:342): rounded bold.
+                        fontFamily = PPFont.Rounded,
                         color = Color.White,
                         modifier = Modifier.testTag("dateOverview.dayLabel"),
                     )

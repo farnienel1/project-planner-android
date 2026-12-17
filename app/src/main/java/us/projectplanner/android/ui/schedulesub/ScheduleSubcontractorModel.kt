@@ -27,6 +27,7 @@ import us.projectplanner.android.data.SubcontractorBookingSaving
 import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
@@ -371,9 +372,10 @@ class ScheduleSubcontractorModel(
     private var bookedDays: List<String> = emptyList()
 
     /**
-     * What a save's outcome does (RULEBOOK §37 P187, Android's [BookingSaveOutcome.clearsSelection] /
-     * [BookingSaveOutcome.closesScreen]): Confirmed closes at once (iOS's sound only); any other outcome shows its alert
-     * first. A save that kept nothing (not saved, online only, no rulebook answer) keeps the screen and the picks.
+     * What a save's outcome does: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187) through
+     * [BookingSaveOutcome.clearsSelection] / [BookingSaveOutcome.closesScreen]. Its `confirmed` kind closes at once
+     * (iOS's sound only); any other outcome shows its alert first. A save that kept nothing (not saved, online only, no
+     * rulebook answer) keeps the screen and the picks.
      */
     private fun finished(report: SubcontractorSaveReport) {
         val outcome = report.outcome
@@ -384,7 +386,7 @@ class ScheduleSubcontractorModel(
         }
         bookedDays = report.keptDays
         draft.update { Draft() }
-        if (outcome == BookingSaveOutcome.Confirmed) onClose(bookedDays) else post(SubAlert.Outcome(outcome))
+        if (outcome.kind == BookingSaveOutcomeText.CONFIRMED) onClose(bookedDays) else post(SubAlert.Outcome(outcome))
     }
 
     /** The alert was dismissed; a save outcome's OK closes the screen when [BookingSaveOutcome.closesScreen]. */

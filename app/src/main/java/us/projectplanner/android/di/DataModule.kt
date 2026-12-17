@@ -66,7 +66,9 @@ import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.PushTapResolver
@@ -82,6 +84,7 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -351,6 +354,26 @@ object DataModule {
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
 
+    /**
+     * Create project, Create small works and Edit job (parity A40): the rulebook's `jobWriteFields` plus
+     * `writeMetadataFields(uid, 'android')` through the one writer, online only until `OFFLINE_ACTIONS` lists them (P225).
+     */
+    @Provides @Singleton
+    fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
+        JobEditor(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
+     * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     */
+    @Provides @Singleton
+    fun provideTaskEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): TaskEditor = TaskEditor(engine, writer, reader, connectivity.isOnline)
+
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton
     fun provideMaterialCatalogueCsv(engine: RulebookEngine): MaterialCatalogueCsv = MaterialCatalogueCsv(engine)
@@ -530,6 +553,14 @@ object DataModule {
         afterwards = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a held save failed", it) },
         signedInUid = { auth.currentUid },
     )
+
+    /**
+     * A reviewer's ✓ / ✕ on a timesheet's price work and expenses (parity A67; iOS `OperativeTimesheetReviewView`):
+     * `timesheetEntryReviewWriteFields` in one transaction, online only (`approvals.timesheet_signing`).
+     */
+    @Provides @Singleton
+    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
+        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

@@ -47,6 +47,7 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.notifications.NotificationsInboxViewModel
 import androidx.compose.ui.semantics.semantics
@@ -231,6 +232,8 @@ internal fun HomeGreetingRow(
                 greeting,
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
+                // iOS `PPGreetingLabel`: `.largeTitle` rounded bold (PPHomeComponents.swift:141).
+                fontFamily = PPFont.Rounded,
                 color = Color.White,
                 // iOS `PPGreetingLabel`: one line, shrinking to 80 %, then "…" (`lineLimit(1)`, `minimumScaleFactor(0.8)`).
                 maxLines = 1,

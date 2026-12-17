@@ -1,0 +1,507 @@
+package us.projectplanner.android.ui.tasks
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.TaskBoardState
+import us.projectplanner.android.data.TaskDraft
+import us.projectplanner.android.data.TaskDraftItem
+import us.projectplanner.android.data.TaskEditing
+import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.TaskCompleteStep
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.taskAccess
+import us.projectplanner.android.rulebook.taskActionLabels
+import us.projectplanner.android.rulebook.taskActions
+import us.projectplanner.android.rulebook.taskAssigneeCandidates
+import us.projectplanner.android.rulebook.taskAssigneeDisplay
+import us.projectplanner.android.rulebook.taskCompleteStep
+import us.projectplanner.android.rulebook.taskCopy
+import us.projectplanner.android.rulebook.taskCopyGroup
+import us.projectplanner.android.rulebook.taskDefaultPriority
+import us.projectplanner.android.rulebook.taskEditStatusOptions
+import us.projectplanner.android.rulebook.taskFieldLimits
+import us.projectplanner.android.rulebook.taskPriorityFilterChoices
+import us.projectplanner.android.rulebook.taskShortDateText
+import us.projectplanner.android.rulebook.taskToggleChecklistItem
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import java.util.UUID
+
+/** One person the assignee picker offers: the stored `managers` / `operatives` row id and the name to show. */
+data class PersonChoice(val id: String, val name: String)
+
+/**
+ * The New task / Edit task page (iOS `AddProjectTaskView` / `EditProjectTaskView`; RULEBOOK §34 "Form"). Every word
+ * is `TASK_COPY.form` ([copy]); the people are `taskAssigneeCandidates`, the priorities `TASK_PRIORITY_OPTIONS`, the
+ * statuses `TASK_EDIT_STATUS_OPTIONS`, the limits `TASK_FIELD_LIMITS`.
+ */
+data class TaskFormUi(
+    val editingId: String?,
+    val draft: TaskDraft,
+    /** The draft as the page opened it: Cancel asks "Discard changes?" only when something changed. */
+    val opened: TaskDraft,
+    /** "P-104 · High Street": the job the task is on (locked, as iOS opens the form from the job). */
+    val jobLine: String,
+    val managers: List<PersonChoice>,
+    val operatives: List<PersonChoice>,
+    /** `TASK_PRIORITY_OPTIONS` token → `taskPriorityLabel`. */
+    val priorities: List<Pair<String, String>>,
+    /** Edit only: `TASK_EDIT_STATUS_OPTIONS`; empty on New task. */
+    val statuses: List<String>,
+    /** `TASK_FIELD_LIMITS` (`titleMax`, `descriptionMax`, `checklistMaxItems`, `itemMax`). */
+    val limits: Map<String, Int>,
+    val copy: Map<String, String>,
+    /** `taskShortDateText` of the due day picked; null until one is picked. */
+    val dueText: String? = null,
+    /** `taskFormErrors` after a Save, by field key. */
+    val errors: Map<String, String> = emptyMap(),
+    val busy: Boolean = false,
+    val confirmDiscard: Boolean = false,
+) {
+    val changed: Boolean get() = draft != opened
+}
+
+/** The complete step (iOS `TaskCompletionPopupView`; RULEBOOK §34 "Complete"): ticks, notes, Save progress, Complete task. */
+data class TaskCompleteUi(
+    val taskId: String,
+    val isAssignee: Boolean,
+    val items: List<TaskDraftItem>,
+    val ticks: List<String>,
+    val notes: String,
+    /** `taskCompleteStep` for the ticks shown. */
+    val step: TaskCompleteStep,
+    val copy: Map<String, String>,
+    /** `TASK_FIELD_LIMITS.completionNotesMax`; null when the rulebook names none. */
+    val notesMax: Int?,
+    val busy: Boolean = false,
+)
+
+/** The task page's buttons (iOS `CompletedTaskDetailView` toolbar and action bar). */
+data class TaskActionsUi(
+    /** `taskActions(status).available` the person may use (`taskAccess.canAct`), each with `TASK_ACTION_LABELS`. */
+    val actions: List<Pair<String, String>>,
+    /** `taskActions(status).primary`. */
+    val primary: String?,
+    val canEdit: Boolean,
+    val canDelete: Boolean,
+    val isAssignee: Boolean,
+    /** `TASK_COPY.detail.edit` and `.delete`. */
+    val editLabel: String,
+    val deleteLabel: String,
+    /** Offline: the rulebook's online-only words; every button is greyed out. */
+    val blocked: String?,
+)
+
+/** What a task write tells the person when it did not go through. */
+sealed interface TaskAlert {
+    data class Failed(val message: String) : TaskAlert
+
+    /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
+    data class RulesUnavailable(val retry: () -> Unit) : TaskAlert
+}
+
+/** iOS `confirmationDialog`: "Delete {title}?" with `TASK_COPY.delete` words. */
+data class TaskDeleteConfirm(val taskId: String, val title: String, val body: String, val confirm: String, val cancel: String)
+
+/**
+ * The task writes on screen (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete. It
+ * holds what is typed and passes it to [TaskEditing]; who may, what is valid, what is stored and every word are the
+ * rulebook's (`taskAccess`, `taskFormErrors`, `taskFields` / `taskWriteFields`, `taskCompleteStep`, `TASK_COPY`).
+ * The page stays open until the write has answered, so a refusal keeps what was typed.
+ */
+class TaskEditController(
+    private val engine: RulebookEngine,
+    private val editing: TaskEditing,
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
+    /** The phone's clock (UTC ms); only ever turned into a day by the rulebook, in the organisation's zone. */
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val _form = MutableStateFlow<TaskFormUi?>(null)
+    val form: StateFlow<TaskFormUi?> = _form
+
+    private val _complete = MutableStateFlow<TaskCompleteUi?>(null)
+    val complete: StateFlow<TaskCompleteUi?> = _complete
+
+    private val _alert = MutableStateFlow<TaskAlert?>(null)
+    val alert: StateFlow<TaskAlert?> = _alert
+
+    private val _deleteConfirm = MutableStateFlow<TaskDeleteConfirm?>(null)
+    val deleteConfirm: StateFlow<TaskDeleteConfirm?> = _deleteConfirm
+
+    /** `TASK_COPY.toasts` after a write went through; [consumeToast] once shown. */
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast
+
+    /** The task was deleted: its page closes. */
+    private val _deleted = MutableStateFlow(false)
+    val deleted: StateFlow<Boolean> = _deleted
+
+    /** A Start / Reopen / Delete is on its way. */
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy
+
+    // MARK: - New / Edit
+
+    /**
+     * "New task" on a job's Tasks page: the job locked, the rulebook's default priority, To Do, and due today — RULEBOOK
+     * 1.91.0 decision C ("A new task's due date still starts as today"), iOS `AddProjectTaskView` `dueDate = Date()`.
+     * Today is `dayKeyInOrganizationZone(now, organisation zone)`, never the phone's zone.
+     */
+    fun openNew(board: TaskBoardState.Ready, jobId: String) {
+        scope.launch {
+            val retry = { openNew(board, jobId) }
+            val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry)
+            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry)
+            val draft = TaskDraft(locationId = jobId, priority = priority, dueDayKey = today)
+            open(board, null, draft, jobId)
+        }
+    }
+
+    /** "Edit" on a task's page: the form filled with the task as the rulebook's reader gave it. */
+    fun openEdit(board: TaskBoardState.Ready, task: JsonObject) {
+        val id = task.text("id") ?: return
+        val draft = draftOf(task)
+        scope.launch { open(board, id, draft, draft.locationId) }
+    }
+
+    private suspend fun open(board: TaskBoardState.Ready, id: String?, draft: TaskDraft, jobId: String) {
+        val retry = { if (id == null) openNew(board, jobId) else board.visible.firstOrNull { it.text("id") == id }?.let { openEdit(board, it) } ?: Unit }
+        val copy = engine.taskCopyGroup("form") ?: return rulesUnavailable(retry)
+        // Every word the page shows must be in `TASK_COPY.form`: one missing is no answer, never a blank label.
+        if ((FORM_KEYS + if (id == null) NEW_KEYS else EDIT_KEYS).any { it !in copy }) return rulesUnavailable(retry)
+        val people = people(board, draft) ?: return rulesUnavailable(retry)
+        val priorities = engine.taskPriorityFilterChoices() ?: return rulesUnavailable(retry)
+        val statuses = if (id == null) emptyList() else engine.taskEditStatusOptions() ?: return rulesUnavailable(retry)
+        val limits = engine.taskFieldLimits() ?: return rulesUnavailable(retry)
+        val dueText = draft.dueDayKey?.let { engine.taskShortDateText(it) ?: return rulesUnavailable(retry) }
+        _form.value = TaskFormUi(
+            editingId = id,
+            draft = draft,
+            opened = draft,
+            jobLine = jobLine(board.jobs[jobId]) ?: jobId,
+            managers = people.first,
+            operatives = people.second,
+            priorities = priorities,
+            statuses = statuses,
+            limits = limits,
+            copy = copy,
+            dueText = dueText,
+        )
+    }
+
+    /** The picker's people: `taskAssigneeCandidates` plus anyone already on the task, named by `taskAssigneeDisplay`. */
+    private suspend fun people(board: TaskBoardState.Ready, draft: TaskDraft): Pair<List<PersonChoice>, List<PersonChoice>>? {
+        val candidates = engine.taskAssigneeCandidates(board.managerRows, board.operativeRows, board.roster) ?: return null
+        suspend fun choices(rows: List<JsonObject>, offered: List<String>, picked: List<String>): List<PersonChoice>? {
+            val byId = rows.associateBy { it.text("id")?.lowercase() }
+            val ids = offered + picked.filter { p -> offered.none { it.equals(p, ignoreCase = true) } }
+            val names = engine.taskAssigneeDisplay(ids.map { byId[it.lowercase()] }) ?: return null
+            return ids.zip(names).map { (id, name) -> PersonChoice(id, name.first) }
+        }
+        val managers = choices(board.managerRows, candidates.managerIds, draft.managerIds) ?: return null
+        val operatives = choices(board.operativeRows, candidates.operativeIds, draft.operativeIds) ?: return null
+        return managers to operatives
+    }
+
+    fun change(draft: TaskDraft) = _form.update { it?.copy(draft = draft) }
+
+    /** A manager or operative tapped in the picker: on when off, off when on. */
+    fun togglePerson(manager: Boolean, id: String) = _form.update { ui ->
+        ui ?: return@update null
+        val d = ui.draft
+        fun flip(list: List<String>) = if (list.any { it.equals(id, ignoreCase = true) }) list.filterNot { it.equals(id, ignoreCase = true) } else list + id
+        ui.copy(draft = if (manager) d.copy(managerIds = flip(d.managerIds)) else d.copy(operativeIds = flip(d.operativeIds)))
+    }
+
+    /** "Add checklist item": an empty line with its own id, up to `checklistMaxItems`. */
+    fun addItem() = _form.update { ui ->
+        ui ?: return@update null
+        val max = ui.limits["checklistMaxItems"]
+        if (max != null && ui.draft.items.size >= max) ui else ui.copy(draft = ui.draft.copy(items = ui.draft.items + TaskDraftItem(newId(), "")))
+    }
+
+    fun changeItem(id: String, title: String) = _form.update { ui ->
+        ui ?: return@update null
+        val max = ui.limits["itemMax"]
+        val text = if (max != null) title.take(max) else title
+        ui.copy(draft = ui.draft.copy(items = ui.draft.items.map { if (it.id == id) it.copy(title = text) else it }))
+    }
+
+    fun removeItem(id: String) = _form.update { ui -> ui?.copy(draft = ui.draft.copy(items = ui.draft.items.filterNot { it.id == id })) }
+
+    /** The day picked in the organisation calendar (`YYYY-MM-DD`). */
+    fun pickDue(dayKey: String) {
+        _form.update { it?.copy(draft = it.draft.copy(dueDayKey = dayKey)) }
+        scope.launch {
+            val text = engine.taskShortDateText(dayKey)
+            _form.update { ui -> if (ui?.draft?.dueDayKey == dayKey) ui.copy(dueText = text ?: dayKey) else ui }
+        }
+    }
+
+    /** Cancel: "Discard changes?" when something changed, else closes. */
+    fun cancelForm() {
+        val ui = _form.value ?: return
+        if (ui.busy) return
+        if (ui.changed) _form.value = ui.copy(confirmDiscard = true) else _form.value = null
+    }
+
+    fun discard() {
+        _form.value = null
+    }
+
+    fun keepEditing() = _form.update { it?.copy(confirmDiscard = false) }
+
+    /** "Create task" / "Save changes". */
+    fun saveForm() {
+        val ui = _form.value ?: return
+        if (ui.busy) return
+        _form.value = ui.copy(busy = true, errors = emptyMap())
+        scope.launch {
+            val result = if (ui.editingId == null) editing.create(session, ui.draft) else editing.update(session, ui.editingId, ui.draft)
+            _form.update { it?.copy(busy = false) }
+            Feedback.saved(FeedbackOutcomes.task(result))
+            when (result) {
+                TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
+                    _form.value = null
+                    if (result != TaskSave.NothingToSave) toast(if (ui.editingId == null) "created" else "saved")
+                }
+                is TaskSave.Invalid -> _form.update { it?.copy(errors = result.errors) }
+                else -> show(result, ::saveForm)
+            }
+        }
+    }
+
+    // MARK: - Start / Reopen
+
+    /** Start or Reopen (`TASK_ACTION_LABELS`): one tap, one write. Complete opens [openComplete]. */
+    fun act(taskId: String, action: String, isAssignee: Boolean) {
+        if (_busy.value) return
+        _busy.value = true
+        scope.launch {
+            val result = editing.act(session, taskId, action, isAssignee)
+            _busy.value = false
+            Feedback.saved(FeedbackOutcomes.task(result))
+            when (result) {
+                TaskSave.Saved, TaskSave.PendingSync -> toast(if (action == "reopen") "reopened" else "started")
+                TaskSave.NothingToSave -> Unit
+                else -> show(result) { act(taskId, action, isAssignee) }
+            }
+        }
+    }
+
+    // MARK: - Complete
+
+    /** "Complete": the complete step with the checklist as ticked so far and the notes as stored. */
+    fun openComplete(task: JsonObject, isAssignee: Boolean) {
+        val id = task.text("id") ?: return
+        val items = itemsOf(task)
+        val ticks = strings(task, "completedItemIds")
+        scope.launch {
+            val retry = { openComplete(task, isAssignee) }
+            val copy = engine.taskCopyGroup("complete") ?: return@launch rulesUnavailable(retry)
+            if (COMPLETE_KEYS.any { it !in copy }) return@launch rulesUnavailable(retry)
+            val step = engine.taskCompleteStep(items.map(::itemRow), ticks) ?: return@launch rulesUnavailable(retry)
+            val limits = engine.taskFieldLimits() ?: return@launch rulesUnavailable(retry)
+            _complete.value = TaskCompleteUi(id, isAssignee, items, ticks, task.text("completionNotes").orEmpty(), step, copy, limits["completionNotesMax"])
+        }
+    }
+
+    /** A checklist line tapped: `taskToggleChecklistItem`, then `taskCompleteStep` again. */
+    fun toggleTick(itemId: String) {
+        val ui = _complete.value ?: return
+        scope.launch {
+            val ticks = engine.taskToggleChecklistItem(ui.ticks, itemId) ?: return@launch rulesUnavailable { toggleTick(itemId) }
+            val step = engine.taskCompleteStep(ui.items.map(::itemRow), ticks) ?: return@launch rulesUnavailable { toggleTick(itemId) }
+            _complete.update { if (it?.taskId == ui.taskId) it.copy(ticks = ticks, step = step) else it }
+        }
+    }
+
+    fun changeNotes(text: String) = _complete.update { ui -> ui?.copy(notes = ui.notesMax?.let { text.take(it) } ?: text) }
+
+    fun closeComplete() {
+        if (_complete.value?.busy == true) return
+        _complete.value = null
+    }
+
+    /** "Complete task" (enabled only when `taskCompleteStep.completeEnabled`). */
+    fun completeTask() = finish(completing = true)
+
+    /** "Save progress": the ticks and notes, the status unchanged. */
+    fun saveProgress() = finish(completing = false)
+
+    private fun finish(completing: Boolean) {
+        val ui = _complete.value ?: return
+        if (ui.busy) return
+        _complete.value = ui.copy(busy = true)
+        scope.launch {
+            val result = if (completing) editing.complete(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee)
+            else editing.saveProgress(session, ui.taskId, ui.ticks, ui.notes, ui.isAssignee)
+            _complete.update { it?.copy(busy = false) }
+            Feedback.saved(FeedbackOutcomes.task(result))
+            when (result) {
+                TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
+                    _complete.value = null
+                    if (result != TaskSave.NothingToSave) toast(if (completing) "completed" else "progressSaved")
+                }
+                is TaskSave.NotReady -> _alert.value = result.hint?.let { TaskAlert.Failed(it) } ?: return@launch rulesUnavailable { finish(completing) }
+                else -> show(result) { finish(completing) }
+            }
+        }
+    }
+
+    // MARK: - Delete
+
+    /** "Delete task": asks first, in `TASK_COPY.delete` words. */
+    fun askDelete(taskId: String, title: String) {
+        scope.launch {
+            val heading = engine.taskCopy("delete", "title", mapOf("title" to title)) ?: return@launch rulesUnavailable { askDelete(taskId, title) }
+            val body = engine.taskCopy("delete", "body") ?: return@launch rulesUnavailable { askDelete(taskId, title) }
+            val confirm = engine.taskCopy("delete", "confirm") ?: return@launch rulesUnavailable { askDelete(taskId, title) }
+            val cancel = engine.taskCopy("form", "cancel") ?: return@launch rulesUnavailable { askDelete(taskId, title) }
+            _deleteConfirm.value = TaskDeleteConfirm(taskId, heading, body, confirm, cancel)
+        }
+    }
+
+    fun cancelDelete() {
+        _deleteConfirm.value = null
+    }
+
+    fun delete(taskId: String) {
+        _deleteConfirm.value = null
+        if (_busy.value) return
+        _busy.value = true
+        scope.launch {
+            val result = editing.delete(session, taskId)
+            _busy.value = false
+            Feedback.saved(FeedbackOutcomes.task(result))
+            when (result) {
+                TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> {
+                    toast("deleted")
+                    _deleted.value = true
+                }
+                else -> show(result) { delete(taskId) }
+            }
+        }
+    }
+
+    // MARK: - Alerts and toasts
+
+    fun dismissAlert() {
+        _alert.value = null
+    }
+
+    fun retryAlert() {
+        val alert = _alert.value as? TaskAlert.RulesUnavailable ?: return
+        _alert.value = null
+        alert.retry()
+    }
+
+    fun consumeToast() {
+        _toast.value = null
+    }
+
+    private suspend fun toast(key: String) {
+        _toast.value = engine.taskCopy("toasts", key)
+    }
+
+    private suspend fun show(result: TaskSave, retry: () -> Unit) {
+        _alert.value = when (result) {
+            is TaskSave.Failed -> TaskAlert.Failed(result.message)
+            is TaskSave.OnlineOnly -> TaskAlert.Failed(result.message)
+            is TaskSave.NotReady -> result.hint?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
+            // RULEBOOK §34: a refused person reads `TASK_COPY.errors.noAccess`.
+            TaskSave.NotAllowed -> engine.taskCopy("errors", "noAccess")?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
+            TaskSave.RulesUnavailable -> TaskAlert.RulesUnavailable(retry)
+            is TaskSave.Invalid -> TaskAlert.Failed(result.errors.values.joinToString("\n"))
+            TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> null
+        }
+    }
+
+    private fun rulesUnavailable(retry: () -> Unit) {
+        _alert.value = TaskAlert.RulesUnavailable(retry)
+    }
+
+    companion object {
+        /** The `TASK_COPY.form` words both forms show (`TaskFormContent`). */
+        internal val FORM_KEYS = listOf(
+            "cancel", "titleLabel", "titlePlaceholder", "descriptionLabel", "descriptionPlaceholder", "locationLabel", "assigneesLabel",
+            "dueDateLabel", "priorityLabel", "checklistLabel", "unsavedTitle", "unsavedBody", "discard", "keepEditing",
+        )
+        /** New task only. */
+        internal val NEW_KEYS = listOf("titleNew", "create", "checklistHelper")
+        /** Edit task only. */
+        internal val EDIT_KEYS = listOf("titleEdit", "save", "checklistEditHelper", "statusLabel", "statusCompletedHint")
+        /** The `TASK_COPY.complete` words the complete step shows (`TaskCompleteContent`). */
+        internal val COMPLETE_KEYS = listOf("title", "notesLabel", "notesPlaceholder", "saveProgress", "confirm")
+
+        /** The form's fields for a read task (`parseTaskDocument` row), as iOS `EditProjectTaskView` fills them. */
+        fun draftOf(task: JsonObject): TaskDraft = TaskDraft(
+            title = task.text("title").orEmpty(),
+            details = task.text("details").orEmpty(),
+            locationId = task.text("projectId").orEmpty(),
+            managerIds = ids(task, "assignedManagerIds", "assignedManagerId"),
+            operativeIds = ids(task, "assignedOperativeIds", "assignedOperativeId"),
+            dueDayKey = task.text("dueDayKey")?.takeIf { it.isNotBlank() },
+            priority = task.text("priority").orEmpty(),
+            items = itemsOf(task),
+            status = task.text("status").orEmpty(),
+        )
+
+        /** The many-ids list, with the single id first when the list lacks it (iOS reads both). */
+        private fun ids(task: JsonObject, many: String, one: String): List<String> {
+            val list = strings(task, many)
+            val single = task.text(one)?.takeIf { it.isNotBlank() }
+            return if (single == null || list.any { it.equals(single, ignoreCase = true) }) list else listOf(single) + list
+        }
+
+        internal fun itemsOf(task: JsonObject): List<TaskDraftItem> = (task["items"] as? JsonArray)?.mapNotNull { raw ->
+            val item = raw as? JsonObject ?: return@mapNotNull null
+            val id = item.text("id") ?: return@mapNotNull null
+            TaskDraftItem(id, item.text("title").orEmpty(), item.text("description").orEmpty())
+        } ?: emptyList()
+
+        private fun strings(task: JsonObject, name: String): List<String> =
+            (task[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
+        private fun itemRow(item: TaskDraftItem) = JsonObject(mapOf("id" to JsonPrimitive(item.id), "title" to JsonPrimitive(item.title)))
+
+        internal fun jobLine(job: JsonObject?): String? =
+            job?.let { listOfNotNull(it.text("jobNumber"), it.text("siteName")).filter(String::isNotBlank).joinToString(" · ") }?.ifBlank { null }
+
+        /**
+         * The task page's buttons for [task]: `taskActions(status)` limited by `taskAccess(role, { isAssignee })`, with
+         * `TASK_ACTION_LABELS` and `TASK_COPY.detail` words; [blocked] greys them out offline. Null: no rulebook answer.
+         */
+        suspend fun actionsFor(engine: RulebookEngine, board: TaskBoardState.Ready, task: JsonObject, blocked: String?): TaskActionsUi? {
+            val id = task.text("id") ?: return null
+            val isAssignee = id in board.mineIds
+            val access = engine.taskAccess(board.role, isAssignee) ?: return null
+            val acts = engine.taskActions(task.text("status").orEmpty()) ?: return null
+            val labels = engine.taskActionLabels() ?: return null
+            val detail = engine.taskCopyGroup("detail") ?: return null
+            val canAct = access["canAct"] == true
+            return TaskActionsUi(
+                actions = if (canAct) acts.available.map { it to (labels[it] ?: return null) } else emptyList(),
+                primary = acts.primary.takeIf { canAct },
+                canEdit = access["canEdit"] == true,
+                canDelete = access["canDelete"] == true,
+                isAssignee = isAssignee,
+                editLabel = detail["edit"] ?: return null,
+                deleteLabel = detail["delete"] ?: return null,
+                blocked = blocked,
+            )
+        }
+    }
+}

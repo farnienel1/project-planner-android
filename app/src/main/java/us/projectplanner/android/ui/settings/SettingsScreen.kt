@@ -217,7 +217,7 @@ private fun HubCard(content: @Composable ColumnScope.() -> Unit) {
 private fun ProfileHeader(hub: SettingsHub, fallbackName: String) {
     val name = hub.displayName ?: hub.email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: fallbackName
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("settings.profileHeader"), verticalAlignment = Alignment.CenterVertically) {
-        RemotePhoto(hub.photoUrl, 64.dp, Modifier.border(1.dp, PPColor.OnNavyStroke, CircleShape)) { InitialsAvatar(name, 64.dp) }
+        RemotePhoto(hub.photoUrl, 64.dp, Modifier.border(1.dp, PPColor.OnNavyStroke, CircleShape)) { InitialsAvatar(name, 64.dp, rounded = true) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // `PPNavyPageTitle`: large rounded title, one line; subheadline medium under it, 2 apart.

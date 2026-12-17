@@ -171,6 +171,7 @@ fun BookLabourScreen(
                 replaceLabel = c.replaceLabel,
                 replaceHelp = c.replaceHelp,
                 replaceChosenText = c.replaceChosenText,
+                bookedLegend = c.bookedLegend,
             ),
             onDecide = m::decide,
             onBook = m::bookChecked,

@@ -66,6 +66,10 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** Create project / Create small works (A40): arg `kind` (`projects` or `smallWorks`). */
+    const val JOB_CREATE = "jobCreate"
+    /** Edit a project or small work (A40): args `id` and `kind`. */
+    const val JOB_EDIT = "jobEdit"
     /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
@@ -112,6 +116,8 @@ object Routes {
     const val JOB_VARIATIONS = "jobVariations"
     /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */
     const val VARIATION = "variation"
+    /** A job's variation Tracker (Variations' "Tracker" button): args `id` (job document id) and `kind`. */
+    const val VARIATION_TRACKER = "variationTracker"
     /** A job's Site audits (`JobTile.SiteAudit`): args `id` and `kind`. */
     const val JOB_SITE_AUDITS = "jobSiteAudits"
     /** One submitted site audit: args `id` (audit id), `job` and `kind`. */

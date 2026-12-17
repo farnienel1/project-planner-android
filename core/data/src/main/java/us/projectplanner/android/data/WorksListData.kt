@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.defaultWorksListTab
 import us.projectplanner.android.rulebook.hasMyWorksList
 import us.projectplanner.android.rulebook.WorksCard
@@ -74,6 +75,8 @@ sealed interface WorksListState {
         val failedSources: Int,
         /** The ⚙ My list picker's inputs; null without a My list or while the saved list is not known (Save waits). */
         val picker: MyWorksPicker? = null,
+        /** `canCreateJob(viewer, kind)`: the header's "+" (iOS `canCreateProject` / `canCreateSmallWorks`, A40). */
+        val canCreate: Boolean = false,
     ) : WorksListState
 }
 
@@ -269,6 +272,8 @@ class WorksListData(
         val cards = engine.worksCards(carded, now, zone, roster, answers)
             ?.let { list -> carded.map { (it["id"] as? JsonPrimitive)?.content.orEmpty() }.zip(list).toMap() }
             ?: return WorksListState.RulesUnavailable
+        // No answer hides the "+" only; the list itself does not need it.
+        val canCreate = engine.canCreateJob(who, kind) == true
         val role = who["role"] as? JsonObject
         val operativeMode = (role?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
         return WorksListState.Ready(
@@ -292,6 +297,7 @@ class WorksListData(
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
             picker = picker,
+            canCreate = canCreate,
         )
     }
 }

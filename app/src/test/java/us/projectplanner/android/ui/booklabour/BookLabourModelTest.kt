@@ -39,6 +39,7 @@ import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingConflictDecision
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.BookingSavePlanRow
 import us.projectplanner.android.rulebook.EngineState
@@ -65,9 +66,14 @@ class BookLabourModelTest {
             "BOOKING_REPLACE_LABEL" to JsonPrimitive("Replace"),
             "BOOKING_REPLACE_HELP" to JsonPrimitive("Replace help"),
             "BOOKING_REPLACE_CHOSEN_TEXT" to JsonPrimitive("Will replace"),
+            "BOOKING_ALREADY_BOOKED_LABEL" to JsonPrimitive("Already booked"),
             "BOOKING_TIME_SLOTS" to JsonArray(listOf("FULL DAY", "AM", "PM", "CUSTOM HOURS").map(::JsonPrimitive)),
             "offlineAvailability" to JsonPrimitive("onlineOnly"),
             "timesheetChangeDayLabel" to JsonPrimitive("Wed 16 Dec"),
+            "bookingClashRowText" to JsonObject(mapOf(
+                "lines" to JsonArray(listOf(JsonPrimitive("AM · C1 One"))),
+                "detail" to JsonPrimitive("Already booked · AM · C1 One"),
+            )),
         )
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
             "namedSlotKind" -> RuleAnswer.Value(JsonPrimitive(if ((args.firstOrNull() as? JsonPrimitive)?.content == "CUSTOM HOURS") "CUSTOM" else "NAMED"))
@@ -168,6 +174,7 @@ class BookLabourModelTest {
         replace = emptyList(),
         bookedBy = "Sam",
         bookingGroupId = null,
+        everyClashingDayDropped = false,
     )
 
     /** Ann's clash with B-9, decided as [input] says. */
@@ -177,7 +184,7 @@ class BookLabourModelTest {
         return BookingSavePlanRow(id, "OP-1", DAY, listOf("B-9"), emptyList(), replaceOffered = false, replaceRefs = emptyList(), decision = decision, resolved = decision != null)
     }
 
-    private fun noClash() = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+    private fun noClash() = Saver(plan = { plan() }, report = { BookingSaveReport(CONFIRMED) })
 
     private class Harness(val model: BookLabourModel, val closed: MutableList<Boolean>)
 
@@ -404,7 +411,7 @@ class BookLabourModelTest {
     @Test
     fun aClashOpensCheckTheseDaysAndBooksOnceDecided() = runTest(UnconfinedTestDispatcher()) {
         val source = Source(snapshot())
-        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
         val h = backgroundScope.harness(source, saver)
         h.model.ready()
         h.model.tapPerson(ann.userId)
@@ -419,7 +426,7 @@ class BookLabourModelTest {
         assertNotNull(check)
         check!!
         assertEquals(listOf("Ann Ay"), check.rows.map { it.personName })
-        assertEquals(listOf("AM" to "C1 One"), check.rows.single().clashLines)
+        assertEquals("Already booked · AM · C1 One", check.rows.single().clashDetail)
         assertFalse(check.canBook)
         // Replace is online only in this canned rulebook, and the phone is online.
         assertTrue(check.replaceEnabled)
@@ -438,7 +445,7 @@ class BookLabourModelTest {
 
     @Test
     fun cancellingCheckTheseDaysSavesNothing() = runTest(UnconfinedTestDispatcher()) {
-        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(BookingSaveOutcome.Confirmed) })
+        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
         h.model.ready()
         h.model.tapPerson(ann.userId)
@@ -504,7 +511,7 @@ class BookLabourModelTest {
 
     @Test
     fun pendingSyncClosesTheScreenAsIos() = runTest(UnconfinedTestDispatcher()) {
-        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.PendingSync(null), mapOf(BookLabourModel.requestId(max.userId, DAY) to BookingRequestResult.Pending(null))) })
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone. Pending sync — the server has not confirmed it yet."), mapOf(BookLabourModel.requestId(max.userId, DAY) to BookingRequestResult.Pending(null))) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
         bookMaxToTheOffice(h)
         assertEquals(null, h.model.alert.value)
@@ -514,12 +521,12 @@ class BookLabourModelTest {
     @Test
     fun aRefusedBookingShowsTheOutcomeAndItsOkCloses() = runTest(UnconfinedTestDispatcher()) {
         val refused = BookingRequestResult.NotSaved("Max is on leave")
-        val outcome = BookingSaveOutcome.SavedWithProblem("Max is on leave")
-        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome, mapOf(BookLabourModel.requestId(max.userId, DAY) to refused)) })
+        val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(problem, mapOf(BookLabourModel.requestId(max.userId, DAY) to refused)) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
         bookMaxToTheOffice(h)
         val alert = h.model.alert.value as BookLabourAlert.Outcome
-        assertEquals(outcome, alert.report.outcome)
+        assertEquals(problem, alert.report.outcome)
         assertEquals(emptyList<Boolean>(), h.closed)
         h.model.alertDone(closes = alert.report.outcome.closesScreen)
         assertEquals(listOf(true), h.closed)
@@ -527,7 +534,7 @@ class BookLabourModelTest {
 
     @Test
     fun nothingToSaveKeepsItsMessage() = runTest(UnconfinedTestDispatcher()) {
-        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(BookingSaveOutcome.NothingToSave(everyDayDropped = false)) })
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOTHING_TO_SAVE, "Nothing to save", "Nothing new to save. These people are already booked at these times.")) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
         bookMaxToTheOffice(h)
         assertTrue(h.model.alert.value is BookLabourAlert.Outcome)
@@ -569,6 +576,16 @@ class BookLabourModelTest {
 
     private companion object {
         const val DAY = "2026-12-16"
+
+        /**
+         * A finished save as `bookingSaveOutcome` words it (1.125.0, P187): every kind but `notSaved` clears the choices
+         * and closes the screen.
+         */
+        fun outcome(kind: String, title: String, message: String) = BookingSaveOutcome.Finished(
+            BookingSaveOutcomeText(kind, title, message, clearsSelection = kind != BookingSaveOutcomeText.NOT_SAVED, closesScreen = kind != BookingSaveOutcomeText.NOT_SAVED),
+        )
+
+        val CONFIRMED = outcome(BookingSaveOutcomeText.CONFIRMED, "Booking Confirmed", "Operatives have been successfully booked.")
 
         fun obj(vararg pairs: Pair<String, Any?>): JsonObject = JsonObject(pairs.associate { (k, v) ->
             k to when (v) {

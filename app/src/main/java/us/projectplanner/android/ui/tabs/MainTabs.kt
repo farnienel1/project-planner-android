@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -33,9 +35,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.Handyman
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Engineering
 import androidx.compose.material.icons.rounded.Groups
@@ -93,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -104,7 +111,9 @@ import us.projectplanner.android.ui.nav.MenuEntry
 import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.MenuTarget
 import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 
 /**
  * The main tabs, in the iPhone's order (iOS `ContentView.swift` `defaultPrimaryTabItems` / `defaultSecondaryTabItems`,
@@ -170,6 +179,8 @@ fun MainTabs(
     onResetPassword: () -> Unit = {},
     onDismissReset: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    /** The "Quick create" job kinds this person may create (`canCreateJob`), in order; empty shows no card. */
+    quickCreate: List<String> = emptyList(),
     content: @Composable (MainTab) -> Unit,
 ) {
     var moreOpen by rememberSaveable { mutableStateOf(false) }
@@ -214,6 +225,7 @@ fun MainTabs(
     if (moreOpen) {
         MoreSheet(
             menu = menu,
+            quickCreate = quickCreate,
             onMenuRetry = onMenuRetry,
             onDismiss = { moreOpen = false },
             onSelect = onSelect,
@@ -484,6 +496,7 @@ private fun EditDoneButton(onDone: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun MoreSheet(
     menu: MenuState,
+    quickCreate: List<String>,
     onMenuRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSelect: (MainTab) -> Unit,
@@ -533,6 +546,23 @@ private fun MoreSheet(
                             onClick = { rowClick(entry) },
                             family = entry.family,
                         )
+                    }
+                }
+            }
+            // iOS `moreQuickCreateCard`: "Project" and "Small work" tiles when `canCreateJob` says so (A40). The iPhone's
+            // "User" and "Task" tiles are not built on Android yet (known issue #149).
+            if (menu is MenuState.Ready && quickCreate.isNotEmpty()) {
+                item { GroupTitle(stringResource(R.string.menu_quick_create)) }
+                item {
+                    PPCard {
+                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            quickCreate.forEach { kind ->
+                                QuickCreateTile(kind, Modifier.weight(1f)) {
+                                    onDismiss()
+                                    nav.open(Routes.JOB_CREATE, "kind" to kind)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -590,5 +620,32 @@ fun ComingLaterScreen(tab: MainTab) {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(padding).padding(16.dp).testTag("comingLater.${tab.tag}"),
         )
+    }
+}
+
+/** iOS `PPQuickCreateTileLabel` (not on navy): the family tile with a "+" badge over the title, on the well colour. */
+@Composable
+private fun QuickCreateTile(kind: String, modifier: Modifier, onClick: () -> Unit) {
+    val small = kind == "smallWorks"
+    val title = stringResource(if (small) R.string.menu_quick_small_work else R.string.menu_quick_project)
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(PPInk.SlateTint)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(top = 12.dp, bottom = 10.dp)
+            .testTag(if (small) "more.quick.smallWork" else "more.quick.project"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            IconTile(if (small) Icons.Rounded.Handyman else Icons.Rounded.CreateNewFolder, if (small) PPFamily.Trade else PPFamily.Sites, size = 36.dp)
+            Box(
+                Modifier.offset(x = 4.dp, y = 4.dp).size(15.dp).clip(CircleShape).background(PPInk.Card).padding(1.5.dp)
+                    .clip(CircleShape).background(PPInk.BrandFill),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp)) }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2)
     }
 }

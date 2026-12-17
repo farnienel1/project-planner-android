@@ -85,6 +85,7 @@ import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.text.DecimalFormat
@@ -308,12 +309,13 @@ private fun OrgHero(s: OrganisationSettings) {
         val initials = s.company.abbreviation ?: s.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
         RemotePhoto(s.logoUrl, 60.dp, Modifier.background(Color.White, shape).border(1.dp, PPColor.OnNavyStroke, shape), shapeRadius = 17.dp) {
             Box(Modifier.size(60.dp).clip(shape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
-                Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
+                // iOS `orgInitialsBadge` and `PPNavyPageTitle` (OrganisationSettingsHubView.swift:355, :438): rounded bold.
+                Text(initials, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("organisationSettingsHub.initials"))
             }
         }
         Spacer(Modifier.width(14.dp))
         Column {
-            Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
             Text(stringResource(R.string.org_country_company, s.countryTitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
         }
     }

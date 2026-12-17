@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateJob
+import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.canSeeVariations
 import us.projectplanner.android.rulebook.effectivePermissions
@@ -58,6 +59,8 @@ sealed interface JobDetailState {
         /** `worksCardDeadline`: `kind` (`remaining`, `completed`, `inactive`, `none`), `days` and `label`, the hero's days stat. */
         val deadline: JsonObject,
         val operativeMode: Boolean,
+        /** `canEditJob(viewer, job, kind, managers)`: the bar's Edit button (iOS `canEditCurrentWorkItem`, A40). */
+        val canEdit: Boolean = false,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : JobDetailState
@@ -155,6 +158,8 @@ class JobDetailData(
         val managerNames = engine.jobManagerDisplayNames(job, jobManagerRoster(managers.items, users.items, session.organizationId)) ?: return no
         val progress = engine.worksCardProgress(job, now, session.timeZone) ?: return no
         val deadline = engine.worksCardDeadline(job, now, session.timeZone) ?: return no
+        // No answer hides Edit only; the page itself does not need it.
+        val canEdit = engine.canEditJob(who, job, collection, managers.items.map(::idEmail)) == true
 
         return JobDetailState.Ready(
             job = job,
@@ -167,6 +172,7 @@ class JobDetailData(
             progress = progress,
             deadline = deadline,
             operativeMode = operative,
+            canEdit = canEdit,
             fromCache = rows.any { it.fromCache } || board.fromCache,
             failedSources = rows.sumOf { it.failedSources } + board.failedSources,
         )

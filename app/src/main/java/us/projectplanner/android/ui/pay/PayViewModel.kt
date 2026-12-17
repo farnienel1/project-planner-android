@@ -7,8 +7,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -21,6 +23,10 @@ import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.EntryReviewOutcome
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -42,6 +48,7 @@ import javax.inject.Inject
 @HiltViewModel
 class PayViewModel @Inject constructor(
     private val editor: PayeClaimEditor,
+    private val reviewer: TimesheetEntryReviewer,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -53,6 +60,10 @@ class PayViewModel @Inject constructor(
     private var audits: PersonalSiteAuditData? = null
     private val claimControllers = HashMap<String, ClaimsController>()
     private val claimForms = HashMap<String, ClaimFormController>()
+    private val reviewState = MutableStateFlow(SheetReviewUi())
+
+    /** The Review Timesheet ✓ / ✕ in progress and the last refusal's words (A67). */
+    val review: StateFlow<SheetReviewUi> = reviewState.asStateFlow()
 
     init {
         // Claim picks left by a process that was killed mid-form (a day old or more).
@@ -70,6 +81,7 @@ class PayViewModel @Inject constructor(
         claimControllers.clear()
         claimForms.values.forEach { it.close() }
         claimForms.clear()
+        reviewState.value = SheetReviewUi()
         this.engine = shared.engine
         this.session = session
         data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
@@ -128,6 +140,30 @@ class PayViewModel @Inject constructor(
         return AuditCopyPdf(engine ?: error("PayViewModel.open first"), fetcher, session.timeZone, ::claimFolder)
     }
 
+    /**
+     * A reviewer's ✓ or ✕ on one price work or expense entry of [sheet] ([TimesheetEntryReviewer]: rulebook write fields,
+     * online only). One at a time; the page redraws from the listener once it is written. A refusal's words stay until
+     * the next decision.
+     */
+    fun decide(sheet: SheetDetail, entry: SheetEntry, decision: String) {
+        val session = session ?: return
+        val who = sheet.review?.who ?: return
+        // One save at a time, whichever sheet it is on.
+        if (reviewState.value.busy != null) return
+        reviewState.value = SheetReviewUi(documentId = sheet.documentId, busy = SheetReviewUi.key(entry))
+        viewModelScope.launch {
+            val message = when (val outcome = reviewer.decide(session, sheet.documentId, who, entry.kind, entry.id, decision)) {
+                EntryReviewOutcome.Saved -> null
+                is EntryReviewOutcome.Offline -> outcome.message
+                EntryReviewOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
+                is EntryReviewOutcome.Gone -> outcome.message
+                EntryReviewOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_not_now)
+                is EntryReviewOutcome.Failed -> outcome.message
+            }
+            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
+        }
+    }
+
     /** The live state of one page, made once per [key] (a page and its arguments). */
     @Suppress("UNCHECKED_CAST")
     fun <T> state(key: String, make: (PayData) -> Flow<PayLoad<T>>): StateFlow<PageState<T>> =
@@ -142,4 +178,17 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
     PayLoad.Loading -> PageState.Loading
     PayLoad.RulesUnavailable -> PageState.RulesUnavailable
     is PayLoad.Ready -> PageState.Ready(value, offline)
+}
+
+/**
+ * Review Timesheet's save state for the sheet [documentId]: the entry being saved ([key]) and the last refusal's words.
+ * Another sheet's page ignores it ([forSheet]).
+ */
+data class SheetReviewUi(val documentId: String? = null, val busy: String? = null, val message: String? = null) {
+    /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
+    fun forSheet(sheetId: String): SheetReviewUi = if (documentId == sheetId) this else SheetReviewUi()
+
+    companion object {
+        fun key(entry: SheetEntry): String = "${entry.kind}:${entry.id}"
+    }
 }

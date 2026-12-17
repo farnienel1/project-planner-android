@@ -92,7 +92,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
         },
     ) {
         stateItems(state, "report") { r ->
-            item { SectionTitle(stringResource(R.string.report_quick_select)) }
+            item { SectionTitle(stringResource(R.string.report_quick_select), rounded = false) }
             item {
                 PPCard(tag = "report.quick") {
                     QuickRow(Icons.Rounded.CalendarMonth, stringResource(R.string.report_this_week), r.thisWeek.text, r.quick == QuickRange.ThisWeek, "report.thisWeek") { onPick(QuickRange.ThisWeek) }
@@ -102,7 +102,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                     QuickRow(Icons.AutoMirrored.Rounded.ReceiptLong, stringResource(R.string.report_invoicing_period), r.invoicingPeriod.text, r.quick == QuickRange.Invoicing, "report.invoicing") { onPick(QuickRange.Invoicing) }
                 }
             }
-            item { SectionTitle(stringResource(R.string.report_custom)) }
+            item { SectionTitle(stringResource(R.string.report_custom), rounded = false) }
             item {
                 PPCard(tag = "report.custom") {
                     QuickRow(Icons.Rounded.Event, stringResource(R.string.report_start), ScheduleFormat.fullDay(r.selected.startDayKey), false, "report.start") { picking = Picking.Start }
@@ -110,7 +110,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                     QuickRow(Icons.Rounded.DateRange, stringResource(R.string.report_end), ScheduleFormat.fullDay(r.selected.endDayKey), false, "report.end") { picking = Picking.End }
                 }
             }
-            item { SectionTitle(stringResource(R.string.report_invoicing_card)) }
+            item { SectionTitle(stringResource(R.string.report_invoicing_card), rounded = false) }
             item {
                 PPCard(tag = "report.invoicingCard", onClick = { onPick(QuickRange.Invoicing) }) {
                     Column(Modifier.padding(16.dp)) {
@@ -122,7 +122,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             }
             // RULEBOOK 1.33.0 §7: Payrun Snapshot, under the invoicing period as on iOS (`payrunSnapshotButton`). The page
             // already asked `canOpenWeeklyReport`; the Snapshot asks it again itself.
-            item { SectionTitle(stringResource(R.string.payrun_card)) }
+            item { SectionTitle(stringResource(R.string.payrun_card), rounded = false) }
             item {
                 PPCard(tag = "report.payrunCard") {
                     MenuRow(

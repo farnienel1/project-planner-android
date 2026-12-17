@@ -22,7 +22,6 @@ import us.projectplanner.android.data.BookLabourPlace
 import us.projectplanner.android.data.BookLabourSnapshot
 import us.projectplanner.android.data.BookLabourSource
 import us.projectplanner.android.data.BookLabourState
-import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
@@ -30,10 +29,12 @@ import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.bookingAlreadyBookedLabel
 import us.projectplanner.android.rulebook.bookingConflictsHeading
 import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
@@ -45,6 +46,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
+import us.projectplanner.android.ui.schedulewizard.ScheduleBookingModel
 import us.projectplanner.android.ui.schedulewizard.WizardBlock
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
@@ -106,6 +108,8 @@ data class BookLabourCheckUi(
     val replaceHelp: String,
     val replaceChosenText: String,
     val replaceEnabled: Boolean,
+    /** The orange legend's words (`BOOKING_ALREADY_BOOKED_LABEL`). */
+    val bookedLegend: String,
 )
 
 /** A one-off alert over Book labour (iOS "Could not book" and the save's outcome). */
@@ -531,7 +535,9 @@ class BookLabourModel(
         val snap = snapshot ?: return null
         val plan = p.plan ?: return null
         val names = snap.candidates.associate { it.userId to it.name }
-        val rows = planRows(engine, plan, names, p.existing, snap.jobs) ?: run {
+        // The working hours the orange row's times are read in (as Schedule booking passes them to `bookingClashRowText`).
+        val policyState = ScheduleBookingModel.workingHours(snap.settings)
+        val rows = policyState?.let { planRows(engine, plan, names, p.existing, snap.jobs, it) } ?: run {
             post(BookLabourAlert.RulesUnavailable)
             return null
         }
@@ -544,6 +550,7 @@ class BookLabourModel(
             replaceHelp = engine.bookingReplaceHelp() ?: return null,
             replaceChosenText = engine.bookingReplaceChosenText() ?: return null,
             replaceEnabled = on || engine.offlineAvailability(REPLACE_ACTION) == OfflineAvailability.ALLOWED_OFFLINE,
+            bookedLegend = engine.bookingAlreadyBookedLabel() ?: return null,
         )
     }
 
@@ -598,9 +605,11 @@ class BookLabourModel(
         }
         if (outcome.clearsSelection) booked = true
         // iOS `BookLabourFlowView` save: the screen closes unless a person's save gave an error, Pending sync included.
-        // "Nothing to save" keeps its message (iOS "That booking already exists.").
-        val refused = report.results.values.any { it is BookingRequestResult.NotSaved }
-        if (outcome.closesScreen && !refused && outcome !is BookingSaveOutcome.NothingToSave && report.replaceWarning == null) {
+        // "Nothing to save" keeps its message (iOS "That booking already exists."). The kind and whether it closes the
+        // screen are the rulebook's (`bookingSaveOutcome`): only a confirmed or Pending sync save closes at once; a
+        // refusal (`savedWithProblem`, `notSaved`) and `nothingToSave` show their words first.
+        val closesAtOnce = outcome.kind == BookingSaveOutcomeText.CONFIRMED || outcome.kind == BookingSaveOutcomeText.PENDING_SYNC
+        if (outcome.closesScreen && closesAtOnce && report.replaceWarning == null) {
             return onClose(true)
         }
         post(BookLabourAlert.Outcome(report))

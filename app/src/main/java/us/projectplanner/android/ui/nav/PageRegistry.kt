@@ -49,6 +49,7 @@ import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
 import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.jobedit.JobFormScreen
 import us.projectplanner.android.ui.leave.LeaveReportScreen
 import us.projectplanner.android.ui.leave.PersonLeaveScreen
 import us.projectplanner.android.ui.tasks.JobTasksScreen
@@ -89,6 +90,7 @@ import us.projectplanner.android.ui.site.SiteAuditHubScreen
 import us.projectplanner.android.ui.site.SiteAuditJobsScreen
 import us.projectplanner.android.ui.site.SiteMapScreen
 import us.projectplanner.android.ui.site.VariationDetailScreen
+import us.projectplanner.android.ui.site.VariationTrackerScreen
 import us.projectplanner.android.ui.site.VariationsListScreen
 import us.projectplanner.android.ui.warnings.WarningsScreen
 import us.projectplanner.android.ui.compliance.InsuranceAccreditationsScreen
@@ -148,9 +150,15 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             FirmScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }
         Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
-            VariationsListScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { variation ->
+            VariationsListScreen(
+                hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back,
+                onTracker = { nav.open(Routes.VARIATION_TRACKER, "id" to id, "kind" to kind) },
+            ) { variation ->
                 nav.open(Routes.VARIATION, "id" to variation, "job" to id, "kind" to kind)
             }
+        } ?: NotBuiltYet(page)
+        Routes.VARIATION_TRACKER -> jobArgs(page)?.let { (id, kind) ->
+            VariationTrackerScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
         } ?: NotBuiltYet(page)
         Routes.VARIATION -> {
             val id = page.arg("id")
@@ -312,8 +320,17 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                     }
                 },
                 onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
+                onEdit = { nav.open(Routes.JOB_EDIT, "id" to id, "kind" to kind) },
             )
         }
+        Routes.JOB_CREATE -> JobFormScreen(
+            session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
+            onClose = nav::back,
+        )
+        Routes.JOB_EDIT -> JobFormScreen(
+            session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
+            onClose = nav::back,
+        )
         Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
         Routes.JOB_TASKS -> JobTasksScreen(
