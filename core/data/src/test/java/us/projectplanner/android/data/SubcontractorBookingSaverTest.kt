@@ -24,11 +24,13 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 
 /**
  * [SubcontractorBookingSaver] (slice S8, iOS `ScheduleSubcontractorView.save`) asks the rulebook everything. Every rule
  * call answers as the packed 1.125.0 rulebook does (node run against canonical-business.js, 16 Dec), and a call whose
- * input differs from the one the pack was asked gets no answer, so the test also checks what the saver passes.
+ * input differs from the one the pack was asked gets no answer, so the test also checks what the saver passes. The
+ * outcome is the pack's `bookingSaveOutcome` (1.125.0 P187), as for Schedule booking.
  */
 class SubcontractorBookingSaverTest {
     private val online = MutableStateFlow(true)
@@ -49,7 +51,7 @@ class SubcontractorBookingSaverTest {
     private var lateRefusals = 0
 
     private fun engine(vararg overrides: Pair<String, (JsonArray) -> JsonElement>): CannedEngine {
-        val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first == "bookingWriteWaitSeconds" }
+        val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first == "bookingWriteWaitSeconds" || it.first == "bookingSaveOutcome" }
         val byCall = calls.groupBy({ it.first }, { canonical(Json.parseToJsonElement(it.second)) to Json.parseToJsonElement(it.third) })
         val answers = HashMap<String, (JsonArray) -> JsonElement>(cannedBookingRules + cannedWriteRules)
         for ((function, entries) in byCall) {
@@ -81,7 +83,7 @@ class SubcontractorBookingSaverTest {
     @Test fun twoDaysAreSavedAsTheBuilderBuildsThemWithTheBookersName() = runTest {
         // Given out of order: the saver writes them by day.
         val report = saver(engine()).save(session, request(custom, fullDay))
-        assertEquals(BookingSaveOutcome.Confirmed, report.outcome)
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, report.outcome.kind)
         assertEquals(listOf("2026-12-16", "2026-12-17"), report.keptDays)
         assertEquals(
             listOf("organizations/o1/subcontractorBookings/ID-1", "organizations/o1/subcontractorBookings/ID-2"),
@@ -112,7 +114,9 @@ class SubcontractorBookingSaverTest {
         online.value = false
         val report = saver(engine()).save(session, request(fullDay))
         val message = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("OFFLINE_ONLINE_ONLY_MESSAGE")).jsonPrimitive.content
-        assertEquals(BookingSaveOutcome.OnlineOnly(message), report.outcome)
+        // Worded by bookingSaveOutcome as one refusal: "Booking not saved", the rulebook's offline words; picks kept.
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, message, report.outcome)
+        assertFalse(report.outcome.clearsSelection)
         assertTrue(sink.written.isEmpty())
     }
 
@@ -125,19 +129,19 @@ class SubcontractorBookingSaverTest {
 
     @Test fun someoneTheRulebookRefusesWritesNothing() = runTest {
         val report = saver(engine()).save(session, request(fullDay, viewer = operative))
-        assertEquals(BookingSaveOutcome.NotSaved(null), report.outcome)
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "This booking could not be saved.", report.outcome)
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun noViewerYetWritesNothing() = runTest {
         val report = saver(engine()).save(session, request(fullDay, viewer = null))
-        assertEquals(BookingSaveOutcome.NotSaved(null), report.outcome)
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "This booking could not be saved.", report.outcome)
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun noDaysIsNothingToSave() = runTest {
         val report = saver(engine()).save(session, request())
-        assertEquals(BookingSaveOutcome.NothingToSave(everyDayDropped = false), report.outcome)
+        assertEquals(BookingSaveOutcomeText.NOTHING_TO_SAVE, report.outcome.kind)
         assertTrue(sink.written.isEmpty())
     }
 
@@ -155,7 +159,7 @@ class SubcontractorBookingSaverTest {
             Json.parseToJsonElement("""{"ok":false,"errors":["subcontractorId"]}""")
         })
         val report = saver(engine).save(session, request(fullDay))
-        assertEquals(BookingSaveOutcome.NotSaved(null), report.outcome)
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, "This booking could not be saved.", report.outcome)
         assertTrue(sink.written.isEmpty())
     }
 
@@ -164,7 +168,7 @@ class SubcontractorBookingSaverTest {
             sink.answerAtOnce = if (path.endsWith("ID-2")) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
         }
         val report = saver(engine()).save(session, request(fullDay, custom))
-        assertTrue(report.outcome is BookingSaveOutcome.SavedWithProblem)
+        assertEquals(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, report.outcome.kind)
         assertEquals(listOf("2026-12-16"), report.keptDays)
     }
 
@@ -173,13 +177,20 @@ class SubcontractorBookingSaverTest {
         val engine = engine()
         val report = saver(engine).save(session, request(fullDay, custom))
         val message = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("WRITE_TIMED_OUT_MESSAGE")).jsonPrimitive.content
-        assertEquals(BookingSaveOutcome.PendingSync(message), report.outcome)
+        assertOutcome(BookingSaveOutcomeText.PENDING_SYNC, message, report.outcome)
         assertEquals(listOf("2026-12-16", "2026-12-17"), report.keptDays)
         assertEquals(2, sink.sets.size)
         assertEquals(2, engine.calls.count { it == "bookingWriteWaitSeconds" })
         // A refusal after the wait is told to the app-wide alert.
         sink.finish!!(Refusal("permission-denied"))
         assertEquals(1, lateRefusals)
+    }
+
+    /** The rulebook's `bookingSaveOutcome` answer: its kind and its message. */
+    private fun assertOutcome(kind: String, message: String, outcome: BookingSaveOutcome) {
+        val finished = outcome as BookingSaveOutcome.Finished
+        assertEquals(kind, finished.text.kind)
+        assertEquals(message, finished.text.message)
     }
 
     private fun canonical(e: JsonElement): String = when (e) {
