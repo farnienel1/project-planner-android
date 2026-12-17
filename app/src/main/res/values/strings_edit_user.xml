@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Edit user, Change user type and Line managers (parity A56, A60). Words exactly as iOS EditUserView,
+         LineManagersMultiSelectSheet and UserProfileSummaryView. Rule wording comes from the rulebook, not here. -->
+    <string name="person_edit_profile">Edit profile</string>
+    <string name="person_view_full_profile">View full profile</string>
+    <string name="person_view_only">View only</string>
+
+    <string name="edit_user_title">Edit user</string>
+    <string name="edit_operative_title">Edit operative</string>
+    <string name="edit_user_cancel">Cancel</string>
+    <string name="edit_user_save">Save</string>
+    <string name="edit_user_saving">Saving…</string>
+    <string name="edit_user_verified">Verified</string>
+    <string name="edit_user_pending">Pending</string>
+    <string name="edit_user_active">Active</string>
+    <string name="edit_user_inactive">Inactive</string>
+    <string name="edit_user_details">User details</string>
+    <string name="edit_user_name">Name</string>
+    <string name="edit_user_email">Email</string>
+    <string name="edit_user_mobile">Mobile number</string>
+    <string name="edit_user_app_access">App access</string>
+    <string name="edit_user_last_active">Last active</string>
+    <string name="edit_user_employment_type">Employment type</string>
+    <string name="edit_user_setup_super_admin">Super Admin setup</string>
+    <string name="edit_user_setup_operative">Operative setup</string>
+    <string name="edit_user_setup_admin">Administrator setup</string>
+    <string name="edit_user_setup_manager">Manager setup</string>
+    <string name="edit_user_line_managers_row">Line manager(s)</string>
+    <string name="edit_user_trade">Trade type</string>
+    <string name="edit_user_employment_timesheets">Employment &amp; timesheets</string>
+    <string name="edit_user_vat">VAT number</string>
+    <string name="edit_user_vat_placeholder">If VAT registered</string>
+    <string name="edit_user_utr">UTR number</string>
+    <string name="edit_user_utr_placeholder">Unique Taxpayer Reference</string>
+    <string name="edit_user_account_status">Account status</string>
+    <string name="edit_user_active_subtitle">User can sign in and use the app</string>
+    <string name="edit_user_permissions">Permissions</string>
+    <string name="edit_user_super_admin">Super Admin</string>
+    <string name="edit_user_super_admin_note">The Super Admin\'s permissions cannot be changed. Super Admin is passed on with Change Super Admin.</string>
+    <string name="edit_user_no_permission">You do not have permission to change access for this user. Ask an organisation admin.</string>
+    <string name="edit_user_operative_only_note">You can adjust materials and site audit for this operative. Other permissions are managed by an admin.</string>
+    <string name="edit_user_admin_access">Admin Access</string>
+    <string name="edit_user_ok">OK</string>
+    <string name="edit_user_account_actions">Account actions</string>
+    <string name="edit_user_change_type">Change user type</string>
+    <string name="edit_user_change_type_subtitle">Switch between operative, manager, or administrator</string>
+    <string name="edit_user_deactivate">Deactivate user</string>
+    <string name="edit_user_reactivate">Reactivate user</string>
+    <string name="edit_user_deactivate_subtitle">Suspend access, keep history</string>
+    <string name="edit_user_deactivate_title">Deactivate user?</string>
+    <string name="edit_user_deactivate_message">Are you sure you want to deactivate %1$s? They will not be able to sign in until an administrator reactivates them.</string>
+    <string name="edit_user_deactivate_confirm">Deactivate</string>
+    <string name="edit_user_could_not_save">Could Not Save</string>
+
+    <string name="change_type_title">Change user type</string>
+    <string name="change_type_close">Close</string>
+    <string name="change_type_intro">Choose how this account should behave in the app. Permissions are aligned with the Add user flows so Firestore stays consistent. Existing annual leave, approved and pending, is kept.</string>
+    <string name="change_type_operative">Operative</string>
+    <string name="change_type_manager">Manager</string>
+    <string name="change_type_admin">Administrator</string>
+    <string name="change_type_manager_access">Manager access</string>
+    <string name="change_type_admin_access">Administrator access</string>
+    <string name="change_type_operative_access">Operative access</string>
+    <string name="change_type_leave_note">Existing approved and pending annual leave is kept. Annual Leave Management only decides whether their future leave saves straight away or is sent as a request for approval.</string>
+    <string name="change_type_admin_note">Other administrator permissions are granted automatically.</string>
+    <string name="change_type_operative_note">These match the optional extras when adding an operative. Line manager and day rate can be set after the type change on the main edit screen.</string>
+    <string name="change_type_apply">Apply</string>
+    <string name="change_type_promote_title">Make this user an administrator?</string>
+    <string name="change_type_promote_message">%1$s will get full administrator access, including user management and organisation settings. Only another administrator can change this later.</string>
+    <string name="change_type_promote_yes">Yes, make administrator</string>
+    <string name="change_type_cancel">Cancel</string>
+
+    <string name="line_managers_title">Line managers</string>
+    <string name="line_managers_done">Done</string>
+    <string name="line_managers_info">If and when more than one line manager is selected, then annual leave requests will be sent to both line managers. Only one is required to sign off the request and the other will receive a notification about its approval or denial.</string>
+    <string name="line_managers_none_available">No line managers are available to assign.</string>
+    <string name="line_managers_clear_all">Clear all</string>
+    <string name="line_managers_required_title">Line manager required</string>
+    <string name="line_managers_required_either">Either No line manager must be selected, or select a line manager/s from the list below.</string>
+    <string name="line_managers_required_select">Select a line manager/s from the list below.</string>
+</resources>
