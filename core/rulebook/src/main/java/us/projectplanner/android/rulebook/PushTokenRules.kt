@@ -83,3 +83,17 @@ suspend fun RulebookEngine.signOutCleanupSeconds(): Double? {
     val o = constant("WRITE_TIMINGS").valueOrNull() as? JsonObject ?: return null
     return (o["signOutCleanupSeconds"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 }
+
+/**
+ * `PUSH_TEST_NOTICE_TYPE` (1.4.0, §13: `push_test`): the stored type of the Notifications check's "Send test
+ * notification" row. iOS: the Swift enum `.pushTest` (no wrapper).
+ */
+suspend fun RulebookEngine.pushTestNoticeType(): String? = textConstant("PUSH_TEST_NOTICE_TYPE")
+
+/**
+ * `pushTestRecipients(actor)` (1.4.0, §13): who a `push_test` row goes to — the signed-in user only ([actor], the
+ * Firebase Auth uid), empty for none. Null without an answer. iOS: `CanonicalBusinessEngine.pushTestRecipients(actor:)`
+ * (Core/Rulebook+CompanyActivity.swift).
+ */
+suspend fun RulebookEngine.pushTestRecipients(actor: String?): List<String>? =
+    call("pushTestRecipients", args(str(actor))).valueOrNull().asStrings()

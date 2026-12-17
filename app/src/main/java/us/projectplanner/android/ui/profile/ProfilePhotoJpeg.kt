@@ -1,0 +1,88 @@
+package us.projectplanner.android.ui.profile
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * The phone's redraw of a picked or taken profile photo (iOS `StorageUploadPolicy.prepareImage(family: .profilePhoto)`):
+ * decoded at most [ProfilePhotoFit.MAX_PIXEL_DIMENSION] px on its long edge, turned upright from its EXIF orientation,
+ * drawn on white (no transparency turns black) into a new bitmap, so no EXIF or GPS goes with it, then JPEG-encoded
+ * under the cap by [ProfilePhotoFit.fit]. Device work, not a rule. Runs on the caller's thread: call it off the main one.
+ */
+internal object ProfilePhotoJpeg {
+    /**
+     * [source] redrawn as JPEG under [maxBytes]. [ProfilePhotoFit.Result.EncodeFailed] also when the file cannot be
+     * decoded or the phone runs out of memory.
+     */
+    fun prepare(source: File, maxBytes: Long): ProfilePhotoFit.Result {
+        val base = try {
+            redraw(source)
+        } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
+            null
+        } ?: return ProfilePhotoFit.Result.EncodeFailed
+        return try {
+            val longest = max(base.width, base.height)
+            ProfilePhotoFit.fit(longest, maxBytes) { maxDimension, quality -> encode(base, longest, maxDimension, quality) }
+        } catch (e: OutOfMemoryError) {
+            ProfilePhotoFit.Result.EncodeFailed
+        } finally {
+            base.recycle()
+        }
+    }
+
+    private fun redraw(source: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(source.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ProfilePhotoFit.MAX_PIXEL_DIMENSION) sample *= 2
+        val decoded = BitmapFactory.decodeFile(
+            source.path,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+        ) ?: return null
+        val exif = runCatching { ExifInterface(source.path) }.getOrNull()
+        val rotation = exif?.rotationDegrees ?: 0
+        val flipped = exif?.isFlipped ?: false
+        val scale = minOf(1f, ProfilePhotoFit.MAX_PIXEL_DIMENSION.toFloat() / max(decoded.width, decoded.height))
+        val matrix = Matrix().apply {
+            postScale(if (flipped) -scale else scale, scale)
+            postRotate(rotation.toFloat())
+        }
+        val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (oriented !== decoded) decoded.recycle()
+        val opaque = Bitmap.createBitmap(oriented.width, oriented.height, Bitmap.Config.ARGB_8888)
+        Canvas(opaque).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(oriented, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        oriented.recycle()
+        return opaque
+    }
+
+    private fun encode(base: Bitmap, longest: Int, maxDimension: Int?, quality: Int): ByteArray? {
+        val scaled = if (maxDimension != null && maxDimension < longest) {
+            val f = maxDimension.toFloat() / longest
+            Bitmap.createScaledBitmap(base, max(1, (base.width * f).roundToInt()), max(1, (base.height * f).roundToInt()), true)
+        } else base
+        return try {
+            val out = ByteArrayOutputStream()
+            if (scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)) out.toByteArray() else null
+        } finally {
+            if (scaled !== base) scaled.recycle()
+        }
+    }
+}

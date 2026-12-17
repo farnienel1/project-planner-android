@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveAdjustBasis
@@ -64,6 +65,13 @@ sealed interface PersonLeavePage {
         val balance: BalanceUi? = null,
         /** The adjustment form (iOS `AnnualLeaveAdjustmentForm`), under the hero; null: no form. */
         val adjust: AdjustFormUi? = null,
+        /**
+         * The month's pending days (`leaveDayKind` `pendingFull` / `pendingHalf`) with their record (`recordId`), for
+         * the pending-day panel (iOS `requestPanel`). Display only: which record a day belongs to is the rulebook's.
+         */
+        val pendingDays: Map<String, PendingDayUi> = emptyMap(),
+        /** The pending days' records (id → the reader's record), for the decisions they offer ([LeaveDecisionsController.check]). */
+        val pendingRecords: Map<String, JsonObject> = emptyMap(),
     ) : PersonLeavePage
 }
 
@@ -323,12 +331,26 @@ class PersonLeaveViewModel @Inject constructor(
             return ready.copy(value = shown.copy(adjust = form))
         }
 
+        /**
+         * Each pending day of the month (`leaveDayKind`'s `pendingFull` / `pendingHalf`, the deciding record its
+         * `recordId`) with that record, and "14 Dec 2026 · AM" (iOS `requestPanel`: the day, then the record's slot).
+         */
+        internal fun pendingDays(state: PersonLeaveState.Ready): Map<String, Pair<PendingDayUi, JsonObject>> =
+            state.dayKinds.mapNotNull { (dayKey, answer) ->
+                if (answer.text("kind")?.startsWith("pending") != true) return@mapNotNull null
+                val recordId = answer.text("recordId") ?: return@mapNotNull null
+                val record = state.records.firstOrNull { it.record.text("id") == recordId }?.record ?: return@mapNotNull null
+                val text = listOfNotNull(AnnualLeaveViewModel.day(dayKey), record.text("timeSlot")?.ifBlank { null }).joinToString(" · ")
+                dayKey to (PendingDayUi(dayKey, recordId, text) to record)
+            }.toMap()
+
         internal fun present(state: PersonLeaveState): PageState<PersonLeavePage> = when (state) {
             PersonLeaveState.Loading -> PageState.Loading
             PersonLeaveState.RulesUnavailable -> PageState.RulesUnavailable
             PersonLeaveState.NotOnTeam -> PageState.Ready(PersonLeavePage.NotOnTeam)
             is PersonLeaveState.Ready -> {
                 val month = YearMonth.parse(state.monthKey)
+                val pending = pendingDays(state)
                 PageState.Ready(
                     PersonLeavePage.Shown(
                         id = state.person.text("id").orEmpty(),
@@ -341,6 +363,8 @@ class PersonLeaveViewModel @Inject constructor(
                         records = state.records.map { AnnualLeaveViewModel.row(it.record, null, it.days) },
                         holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                         balance = AnnualLeaveViewModel.balance(state.balance),
+                        pendingDays = pending.mapValues { it.value.first },
+                        pendingRecords = pending.values.associate { (day, record) -> day.recordId to record },
                     ),
                     offline = state.failedSources > 0,
                 )

@@ -1,6 +1,12 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.compose.foundation.background
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,12 +70,29 @@ import us.projectplanner.android.ui.theme.PPFamily
 // MARK: A Team person's leave calendar
 
 @Composable
-fun PersonLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonLeaveViewModel, personId: String, onBack: () -> Unit, onReport: (String) -> Unit) {
+fun PersonLeaveScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: PersonLeaveViewModel,
+    personId: String,
+    onBack: () -> Unit,
+    onReport: (String) -> Unit,
+    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "personLeave.decisions.$personId"),
+) {
     LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
+    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val done by viewModel.done.collectAsStateWithLifecycle()
+    val adjustDone by viewModel.done.collectAsStateWithLifecycle()
+    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
+    val pendingRecords = ((ui as? PageState.Ready)?.value as? PersonLeavePage.Shown)?.pendingRecords
+    // Which decisions the month's pending requests offer (`leaveDecisionQueue`; iOS `canDecide(booking)` on the panel).
+    LaunchedEffect(decisions, pendingRecords) { if (decisions != null && pendingRecords != null) decisions.check(pendingRecords) }
+    val alert = decisions?.alert?.collectAsStateWithLifecycle()?.value
     PersonLeaveContent(
         ui, onBack, onMonth = viewModel::moveMonth, onReport = onReport,
+        decisions = decisions?.let { leaveDecisionsBinding(it) },
+        done = alert as? LeaveDecisionAlert.Done,
+        onDoneShown = { decisions?.alertShown() },
         adjust = AdjustActions(
             onOpen = viewModel::openAdjust,
             onCancel = viewModel::cancelAdjust,
@@ -78,10 +101,11 @@ fun PersonLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel:
             onReason = viewModel::adjustReason,
             onSave = viewModel::saveAdjust,
         ),
-        done = done,
-        onDoneShown = viewModel::doneShown,
+        adjustDone = adjustDone,
+        onAdjustDoneShown = viewModel::doneShown,
         adjustReason = viewModel.reason,
     )
+    decisions?.let { LeaveDecisionDialogs(it, toast = true) }
 }
 
 /** What the adjustment form's controls call (iOS `AnnualLeaveAdjustmentForm`). */
@@ -95,8 +119,9 @@ internal data class AdjustActions(
 )
 
 /**
- * The page for one state, with no live data (tests). Read only apart from the adjustment form (iOS
- * `AnnualLeaveAdjustmentForm`, shown when the rulebook lets the viewer adjust): no booking, changing or approving.
+ * The page for one state, with no live data (tests). A pending day opens the pending-day panel (Approve / Decline,
+ * [decisions]); the adjustment form (iOS `AnnualLeaveAdjustmentForm`, shown when the rulebook lets the viewer adjust)
+ * sits under the hero; no booking or changing.
  */
 @Composable
 internal fun PersonLeaveContent(
@@ -104,13 +129,21 @@ internal fun PersonLeaveContent(
     onBack: () -> Unit,
     onMonth: (Int) -> Unit,
     onReport: (String) -> Unit,
-    adjust: AdjustActions = AdjustActions(),
-    done: AdjustDone? = null,
+    decisions: LeaveDecisionsBinding? = null,
+    /** A pending-day decision was saved: iOS's toast, and the panel closes (iOS `selectedDay = nil`). */
+    done: LeaveDecisionAlert.Done? = null,
     onDoneShown: () -> Unit = {},
+    adjust: AdjustActions = AdjustActions(),
+    /** An adjustment was saved: "Success" / "Annual leave adjusted for {name}." or the pending-sync words. */
+    adjustDone: AdjustDone? = null,
+    onAdjustDoneShown: () -> Unit = {},
     /** The reason as typed (Compose state held by the view model, never a flow). */
     adjustReason: String = "",
 ) {
     val shown = (ui as? PageState.Ready)?.value as? PersonLeavePage.Shown
+    var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(done) { if (done != null) selectedDay = null }
+    Box(Modifier.fillMaxSize()) {
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
         tag = "personLeave",
@@ -129,7 +162,16 @@ internal fun PersonLeaveContent(
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
-                    item { LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave") }
+                    item {
+                        // A pending day is a button that opens its panel (iOS `dayActionPanel`); the other panels (book,
+                        // change, remove) are not on Android yet.
+                        val onDay: ((LeaveDayCell) -> Unit)? = decisions?.let {
+                            { cell: LeaveDayCell -> selectedDay = if (cell.dayKey in page.pendingDays && selectedDay != cell.dayKey) cell.dayKey else null }
+                        }
+                        LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave", onDay = onDay)
+                    }
+                    val panel = selectedDay?.let { page.pendingDays[it] }
+                    if (panel != null && decisions != null) item { PendingDayPanel(panel, decisions) }
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     item {
                         Text(
@@ -163,7 +205,9 @@ internal fun PersonLeaveContent(
             }
         }
     }
-    done?.let { AdjustDoneAlert(it, onDoneShown) }
+    done?.let { DecisionToast(it, onDoneShown, Modifier.align(Alignment.BottomCenter)) }
+    }
+    adjustDone?.let { AdjustDoneAlert(it, onAdjustDoneShown) }
 }
 
 /**

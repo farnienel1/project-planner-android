@@ -163,9 +163,15 @@ fun AnnualLeaveScreen(
     shared: SessionDataViewModel,
     viewModel: AnnualLeaveViewModel,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "leave.refresh"),
+    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "leave.decisions"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
+    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
+    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    // Which decisions each waiting record offers (`leaveDecisionQueue` and the reader's status), asked when they change.
+    val waitingRecords = (ui as? LeaveUi.Ready)?.waitingRecords
+    LaunchedEffect(decisions, waitingRecords) { if (decisions != null && waitingRecords != null) decisions.check(waitingRecords) }
     val nav = LocalNavigator.current
     // iOS `HolidayView` `.refreshable`: the leave, operatives and inbox are live listeners here and are kept (known issue
     // #85); a pull sends what is waiting (online only) and asks again for bank holidays that could not be had
@@ -173,6 +179,7 @@ fun AnnualLeaveScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val tooltip by viewModel.tooltip.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val changes by viewModel.changes.ui.collectAsStateWithLifecycle()
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
@@ -187,7 +194,17 @@ fun AnnualLeaveScreen(
         onTooltipClosed = viewModel::tooltipShown,
         message = message,
         onMessageShown = viewModel::messageShown,
+        decisions = decisions?.let { leaveDecisionsBinding(it) },
+        changes = changes,
+        changeActions = LeaveChangeActions(
+            onRequestCancellation = viewModel.changes::requestCancellation,
+            onSlot = viewModel.changes::pickSlot,
+            onSave = viewModel.changes::saveSlot,
+            onCloseEditor = viewModel.changes::closeEditor,
+            onMessageShown = viewModel.changes::messageShown,
+        ),
     )
+    decisions?.let { LeaveDecisionDialogs(it) }
 }
 
 /** What Book time off's controls call (iOS `HolidayView`'s day buttons, `FlowDayChips` and Submit). */
@@ -212,6 +229,10 @@ internal fun AnnualLeaveContent(
     onTooltipClosed: () -> Unit = {},
     message: BookMessage? = null,
     onMessageShown: () -> Unit = {},
+    /** Approve / Decline on "Waiting for you"; null draws the cards without buttons. */
+    decisions: LeaveDecisionsBinding? = null,
+    changes: LeaveChangesUi = LeaveChangesUi(),
+    changeActions: LeaveChangeActions = LeaveChangeActions(),
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -233,13 +254,14 @@ internal fun AnnualLeaveContent(
                         if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
-                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book)
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }
             }
         }
         (message as? BookMessage.Done)?.let { done -> DoneToast(done, onMessageShown, Modifier.align(Alignment.BottomCenter)) }
+        OwnLeaveChangeOverlays(changes, changeActions, Modifier.align(Alignment.BottomCenter))
     }
     tooltip?.let { DayTooltipSheet(it, onTooltipClosed) }
     (message as? BookMessage.Error)?.let { error ->
@@ -335,7 +357,13 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit, actions: BookActions) {
+private fun androidx.compose.foundation.lazy.LazyListScope.mine(
+    ui: LeaveUi.Ready,
+    onMonth: (Int) -> Unit,
+    actions: BookActions,
+    changing: Boolean = false,
+    changeActions: LeaveChangeActions = LeaveChangeActions(),
+) {
     balanceItems(ui.balance, BalanceWording.Own, tag = "leave")
     val book = ui.book
     // iOS: "Book time off" with its intro (and the no-line-manager notice) heads the calendar.
@@ -353,18 +381,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     if (ui.mine.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_yours_empty), "leave.mine.empty") }
     } else {
-        items(ui.mine, key = { "mine." + it.id }) { LeaveCard(it, "leave.mine.${it.id}") }
+        items(ui.mine, key = { "mine." + it.id }) { row ->
+            LeaveCard(
+                row, "leave.mine.${row.id}",
+                onRequestCancellation = if (row.canRequestCancellation) ({ changeActions.onRequestCancellation(row.id) }) else null,
+                actionEnabled = !changing,
+            )
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onPerson: (String) -> Unit, onDay: (String) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.team(
+    ui: LeaveUi.Ready,
+    onTeamMonth: (Int) -> Unit,
+    selectedDay: String?,
+    onPerson: (String) -> Unit,
+    decisions: LeaveDecisionsBinding?,
+    onDay: (String) -> Unit,
+) {
     item { TeamHero(ui) }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
     } else {
-        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}") }
+        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}", decisions) }
     }
     item { SectionTitle(stringResource(R.string.leave_team_calendar_title)) }
     item {
@@ -826,12 +867,12 @@ internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
 private val dayCount = DecimalFormat("0.#")
 
 /**
- * iOS `teamRequestCard` (read only): initials, name, a violet "Cancellation" tag, the dates and day count in a soft box,
- * and a left stripe (amber for a request, violet for a cancellation). No Approve / Decline yet (decisions are wave 4);
- * no trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
+ * iOS `teamRequestCard`: initials, name, a violet "Cancellation" tag, the dates and day count in a soft box, a left
+ * stripe (amber for a request, violet for a cancellation) and the decision buttons ([WaitingDecisionButtons], when
+ * [decisions] is given). No trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
  */
 @Composable
-private fun WaitingCard(row: LeaveRow, tag: String) {
+private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBinding? = null) {
     val cancellation = row.status == "cancellation"
     val name = row.name.orEmpty()
     Row(
@@ -860,12 +901,19 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Soft).padding(10.dp).testTag("$tag.dates"),
             )
+            decisions?.let { WaitingDecisionButtons(row, tag, it) }
         }
     }
 }
 
 @Composable
-internal fun LeaveCard(row: LeaveRow, tag: String) {
+internal fun LeaveCard(
+    row: LeaveRow,
+    tag: String,
+    /** iOS `HolidayRowView`'s "Request cancellation" button; null shows none. */
+    onRequestCancellation: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
+) {
     // iOS `HolidayRowView`: dates, the slot, the status in its colour. The stripe keeps the tone; the words take its text
     // variant ([PPInk.textFor]): in light mode amber, green and red words on the card were 3.10, 3.01 and 4.54:1.
     val (label, colour) = when (row.status) {
@@ -897,6 +945,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                     modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
                 )
             }
+            onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
         }
     }
 }

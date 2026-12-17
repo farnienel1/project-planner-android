@@ -358,7 +358,7 @@ class PersonLeaveContentTest {
 
     @Test fun aSaveSaysSuccessAsIos() {
         rule.setContent {
-            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, done = AdjustDone.Adjusted("Ollie Op"))
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.Adjusted("Ollie Op"))
         }
         rule.onNodeWithText("Success").assertIsDisplayed()
         rule.onNodeWithText("Annual leave adjusted for Ollie Op.").assertIsDisplayed()
@@ -367,7 +367,7 @@ class PersonLeaveContentTest {
     /** Review M1: a save held for sync shows the rulebook's `PENDING_SYNC_MESSAGE`, not "Success". */
     @Test fun aHeldSaveShowsThePendingMessage() {
         rule.setContent {
-            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, done = AdjustDone.PendingSync("Saved on this phone. Pending sync"))
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.PendingSync("Saved on this phone. Pending sync"))
         }
         rule.onNodeWithText("Saved on this phone. Pending sync").assertIsDisplayed()
         rule.onAllNodesWithText("Success").assertCountEquals(0)

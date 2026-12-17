@@ -1,0 +1,225 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.LeaveChangeFields
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.OwnLeaveChangeAction
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.holidayCancellationRequestWriteFields
+import us.projectplanner.android.rulebook.holidaySlotChangeWriteFields
+import us.projectplanner.android.rulebook.leaveSlotIncreaseCheck
+import us.projectplanner.android.rulebook.offlineAvailability
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.text
+
+/** What a change to the person's own leave did ([OwnLeaveChanger]). */
+sealed interface LeaveChangeResult {
+    /** Saved: [pendingSync] when Firestore still holds it past the wait (iOS `isPendingSync`). */
+    data class Saved(val pendingSync: Boolean) : LeaveChangeResult
+
+    /** The rulebook said there is nothing to write (the slot is the one stored). */
+    data object NothingToChange : LeaveChangeResult
+
+    /** The rulebook refused it ([message] its words, for example `leaveSlotIncreaseCheck`'s); nothing was written. */
+    data class Refused(val message: String) : LeaveChangeResult
+
+    /** Offline and the rulebook says this is online only (`OFFLINE_ONLINE_ONLY_MESSAGE`); nothing was written. */
+    data class OnlineOnly(val message: String) : LeaveChangeResult
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
+    data object RulesUnavailable : LeaveChangeResult
+
+    /** The server refused it or it could not be sent; [message] for the error alert (null: the app's fallback). */
+    data class Failed(val message: String?) : LeaveChangeResult
+}
+
+/**
+ * Changes to the signed-in person's own leave (RULEBOOK §9 "Your own leave changes", web P57, rulebook 1.124.0; iOS
+ * `HolidayView.requestCancellation` and `HalfDayHolidayBookingEditorSheet`). Kotlin decides nothing:
+ *
+ * - **Online only** as the rulebook says (`offlineAvailability('annual_leave.cancel_request')` /
+ *   `('annual_leave.change_slot')`; both `onlineOnly` in 1.124.0, owner decision 14 Dec). Offline it is refused with
+ *   `OFFLINE_ONLINE_ONLY_MESSAGE` and nothing is written. Were the rulebook to allow one offline, it is handed to
+ *   Firestore's own queue (Pending sync), as [TaskEditor] does; no outbox entry exists for these yet.
+ * - **Request cancellation**: `holidayCancellationRequestWriteFields({ requestedByUserId, requestedAtMs })`, a partial
+ *   update of the stored record with the write metadata (`cancellationRequestedAt` a Timestamp of the moment asked).
+ *   The approvers are told through S2's notices ([LeaveRequestNotices.leaveRequested] with `cancellation = true`:
+ *   `holidayRequestRecipients` and `holidayRequestNotice`, "… requested annual leave cancellation …"), now, or once
+ *   the server confirms a write Firestore held past its wait (iOS `notifyHolidayRequestSubmittedWhenSynced(…,
+ *   cancellation: true)`).
+ * - **Change a booked day's slot**: `leaveSlotIncreaseCheck` first (it refuses a longer day the leave year has no
+ *   days for), then `holidaySlotChangeWriteFields` (`timeSlot` only; nothing when unchanged), a partial update with
+ *   the write metadata. No notice: iOS sends none and the rulebook names none for it.
+ *
+ * Writes go to the open organisation only ([LeaveRequestBasis.organizationId]), at the record's own document id.
+ */
+class OwnLeaveChanger(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val online: StateFlow<Boolean>,
+    private val notices: LeaveRequestNotices,
+    /** Where a late confirmation is passed on; it outlives the screen. */
+    private val scope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
+    /**
+     * A change the server refused after its wait ran out (it already said Pending sync): the app-wide "Change not saved"
+     * alert ([LateRefusals.refused], as booking writes; iOS `SDKPendingWrites.lateRefusalNotification`).
+     */
+    private val lateRefused: () -> Unit = {},
+) {
+    /**
+     * Asks to cancel [record] (the person's own leave, as `parseHolidayDocument` read it): iOS
+     * `HolidayStore.requestCancellation(booking, by: uid)`.
+     */
+    suspend fun requestCancellation(basis: LeaveRequestBasis, record: JsonObject): LeaveChangeResult {
+        blocked(OwnLeaveChangeAction.CANCEL_REQUEST)?.let { return it }
+        val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
+        val fields = engine.holidayCancellationRequestWriteFields(basis.uid, now())?.value ?: return LeaveChangeResult.RulesUnavailable
+        val notice = notice(basis, record) ?: return LeaveChangeResult.RulesUnavailable
+        val org = basis.organizationId.trim()
+        val id = path.substringAfterLast('/')
+        // A late answer waits until the notice has been handed over (held or sent), so it can always release it.
+        val handedOver = CompletableDeferred<Unit>()
+        val result = try {
+            val written = write(basis, path, fields) { error ->
+                if (error != null) lateRefused()
+                scope.launch {
+                    handedOver.await()
+                    notices.settled(id, org, confirmed = error == null)
+                }
+            }
+            if (written == WriteResult.Saved || written == WriteResult.PendingSync) {
+                tellApprovers(notice, pendingSync = written == WriteResult.PendingSync)
+            }
+            written
+        } finally {
+            handedOver.complete(Unit)
+        }
+        return outcome(result)
+    }
+
+    /**
+     * Changes [record]'s slot to [newTimeSlot] (`FULL DAY`, `AM`, `PM`): iOS `HalfDayHolidayBookingEditorSheet`'s Save.
+     * The check needs the person's balance input ([LeaveRequestBasis.balance]); while it is still loading nothing is
+     * written ("Couldn't load the rules — try again"): without it the rulebook could not see the allowance and would
+     * let any change through.
+     */
+    suspend fun changeSlot(basis: LeaveRequestBasis, record: JsonObject, newTimeSlot: String): LeaveChangeResult {
+        blocked(OwnLeaveChangeAction.CHANGE_SLOT)?.let { return it }
+        val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
+        val balance = basis.balance ?: return LeaveChangeResult.RulesUnavailable
+        val check = engine.leaveSlotIncreaseCheck(record, newTimeSlot, basis.records, balance) ?: return LeaveChangeResult.RulesUnavailable
+        check.value?.let { return LeaveChangeResult.Refused(it) }
+        val answer = engine.holidaySlotChangeWriteFields(newTimeSlot, record.text("timeSlot")) ?: return LeaveChangeResult.RulesUnavailable
+        val fields = answer.value ?: return LeaveChangeResult.NothingToChange
+        return outcome(write(basis, path, fields) { error -> if (error != null) lateRefused() })
+    }
+
+    /** Null when the action may go ahead now; else why not (iOS `.onlineOnly(isOnline:)`). */
+    private suspend fun blocked(action: String): LeaveChangeResult? {
+        val availability = engine.offlineAvailability(action) ?: return LeaveChangeResult.RulesUnavailable
+        if (availability == OfflineAvailability.ALLOWED_OFFLINE || online.value) return null
+        return engine.offlineOnlineOnlyMessage()?.let { LeaveChangeResult.OnlineOnly(it) } ?: LeaveChangeResult.RulesUnavailable
+    }
+
+    /** `organizations/{org}/holidayBookings/{record id}`; null when either part is missing or holds a slash. */
+    private fun path(basis: LeaveRequestBasis, record: JsonObject): String? {
+        val org = basis.organizationId.trim()
+        val id = record.text("id")?.trim().orEmpty()
+        if (org.isEmpty() || id.isEmpty() || '/' in org || '/' in id) return null
+        return "organizations/$org/$HOLIDAY_BOOKINGS/$id"
+    }
+
+    /**
+     * The builder's answer as one partial update. Each `timestampFields` value (epoch milliseconds) goes in as a token
+     * the writer swaps for a Firestore Timestamp ([FirestoreWriter.timestamp]); null when one is not a whole number.
+     */
+    private suspend fun write(
+        basis: LeaveRequestBasis,
+        path: String,
+        fields: LeaveChangeFields,
+        onLate: ((Throwable?) -> Unit)?,
+    ): WriteResult {
+        val tokens = mutableMapOf<String, Any?>()
+        val set = LinkedHashMap(fields.set)
+        for (key in fields.timestampFields) {
+            val ms = (fields.set[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return WriteResult.RulesUnavailable
+            val token = TIMESTAMP_TOKEN + key
+            tokens[token] = writer.timestamp(ms)
+            set[key] = JsonPrimitive(token)
+        }
+        return try {
+            writer.update(
+                path = path,
+                write = RulebookWrite(JsonObject(set)),
+                uid = basis.uid,
+                trigger = SyncWriteTrigger.USER_ACTION,
+                withMetadata = fields.withWriteMetadata,
+                tokens = tokens,
+                wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+                onSettledAfterTimeout = onLate,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun outcome(result: WriteResult): LeaveChangeResult = when (result) {
+        WriteResult.Saved -> LeaveChangeResult.Saved(pendingSync = false)
+        WriteResult.PendingSync -> LeaveChangeResult.Saved(pendingSync = true)
+        WriteResult.NothingToWrite -> LeaveChangeResult.NothingToChange
+        is WriteResult.Refused -> LeaveChangeResult.Refused(result.message)
+        WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveChangeResult.RulesUnavailable
+        is WriteResult.Failed -> LeaveChangeResult.Failed(result.message)
+    }
+
+    /**
+     * The approvers' cancellation notice (iOS `leaveNotice(for:requesterUserId:requesterName:cancellation: true)`): the
+     * record's own days, the requester's name from `leaveRequesterName` ([LeaveRequestBasis.requesterName]). Null when
+     * the record has no first day.
+     */
+    private fun notice(basis: LeaveRequestBasis, record: JsonObject): DeferredLeaveNotice? {
+        val start = record.text("startDayKey") ?: return null
+        return DeferredLeaveNotice(
+            holidayId = record.text("id")?.trim() ?: return null,
+            organizationId = basis.organizationId.trim(),
+            actorUid = basis.uid,
+            requesterUserId = basis.uid,
+            assignedManagerUserId = basis.person.text("assignedManagerUserId"),
+            requesterName = basis.requesterName,
+            startDayKey = start,
+            endDayKey = record.text("endDayKey"),
+            cancellation = true,
+        )
+    }
+
+    /** Notices are best effort: one that fails never undoes the save (iOS `try?`). */
+    private suspend fun tellApprovers(notice: DeferredLeaveNotice, pendingSync: Boolean) {
+        try {
+            notices.leaveRequested(notice, pendingSync)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // As iOS: the cancellation request is saved; its notice is not retried.
+        }
+    }
+
+    companion object {
+        private const val HOLIDAY_BOOKINGS = "holidayBookings"
+
+        /** Token texts the writer swaps for Timestamps (`FirestoreValues` tokens), one per field. */
+        private const val TIMESTAMP_TOKEN = "__ANDROID_LEAVE_CHANGE_TIMESTAMP__:"
+    }
+}
