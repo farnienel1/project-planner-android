@@ -77,6 +77,7 @@ import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.WholesalerEditor
+import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
@@ -443,6 +444,17 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * A manager's leave decisions (parity A62, A63): Approve, Decline and Approve Cancellation through the rulebook
+     * (`leaveDecisionQueue` with the reader's status, `holidayDecisionWriteFields`), online only.
+     */
+    @Provides @Singleton
+    fun provideLeaveDecider(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
