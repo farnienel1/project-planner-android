@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.ui.settings.asPageState
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.time.Instant
@@ -198,7 +199,8 @@ internal fun NotificationsInboxContent(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         FamilyTile(Icons.Rounded.NotificationsOff, PPFamily.System, 58.dp)
-                        Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                        // iOS: `.title3` rounded semibold (NotificationsView.swift:24–26).
+                        Text(stringResource(R.string.inbox_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                         Text(stringResource(R.string.inbox_empty_body), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
                     }
                 }

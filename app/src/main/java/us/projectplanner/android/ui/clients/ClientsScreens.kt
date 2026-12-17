@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
 import us.projectplanner.android.ui.theme.PPFamily
@@ -156,7 +157,8 @@ internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: Str
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             IconTile(icon, PPFamily.People, size = 52.dp)
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+            // iOS empty states: `.title2` rounded bold (ClientsView.swift:30–32, JobTypesManagementView.swift:19–21).
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
             footnote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center) }
         }
@@ -252,7 +254,8 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
                 item {
                     Text(
                         stringResource(R.string.client_projects, detail.jobs.size),
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink,
+                        // iOS: `.title3` rounded bold (ClientsView.swift:275–277).
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink,
                         modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 6.dp).testTag("$tag.projects"),
                     )
                 }

@@ -47,7 +47,7 @@ data class SubcontractorBookingRequest(
     val managers: List<JsonObject>,
 )
 
-/** What a save came to: the outcome as Schedule booking decides it, and the days kept (saved or Pending sync). */
+/** What a save came to: the rulebook's outcome (as Schedule booking), and the days kept (saved or Pending sync). */
 data class SubcontractorSaveReport(val outcome: BookingSaveOutcome, val keptDays: List<String> = emptyList())
 
 /** What Schedule subcontractor asks of [SubcontractorBookingSaver] (a fake in the screen's tests). */
@@ -60,8 +60,8 @@ fun interface SubcontractorBookingSaving {
  * `SubcontractorStore.saveBooking` → `FirebaseBackend.saveSubcontractorBooking`). Every decision is the rulebook's:
  *
  * - **Online only**: `offlineAvailability('booking.create_subcontractor')` through [OfflineGate] (`onlineOnly` in
- *   1.125.0). Offline nothing is written: [BookingSaveOutcome.OnlineOnly] with `OFFLINE_ONLINE_ONLY_MESSAGE` (web
- *   proposal P188 asks for an offline rule).
+ *   1.125.0). Offline nothing is written: one refusal in `OFFLINE_ONLINE_ONLY_MESSAGE`'s words, worded by
+ *   `bookingSaveOutcome` as any refused save (web proposal P188 asks for an offline rule).
  * - **Who may**: `canWriteBooking(viewer, { collection: 'subcontractorBookings', projectId }, job, managers)` (iOS
  *   `JobAccessContext.bookingWriteRefusal`); refused, nothing is written.
  * - **The document**: `subcontractorBookingCreateDocument` per day, its day as `organizationDayStartMs` in the
@@ -70,7 +70,9 @@ fun interface SubcontractorBookingSaving {
  *   `bookedContactIds` / `bookedOperativeNames` (firm-wide). Every document is built before anything is written.
  * - **The write**: [FirestoreWriter.createDocument] (Timestamps, server time and write metadata as the builder says),
  *   each wait `bookingWriteWaitSeconds` of `WRITE_TIMINGS.bookingFirstWaitSeconds` (iOS `BookingWriteSession`).
- * - **The outcome**: [BookingSaveOutcome.decide] over the days' results (iOS `Feedback.play(results:)`).
+ * - **The outcome**: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187/P188; [bookingSaveOutcomeOf]) over
+ *   the days' results, as Schedule booking. A save stopped before writing (no viewer, not allowed, the builder refused)
+ *   is one refusal with no words of its own, so the rulebook's "could not be saved" message (iOS `Feedback.play(results:)`).
  *
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
  */
@@ -91,20 +93,21 @@ class SubcontractorBookingSaver(
     override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
         val startedAt = now()
         val noRules = SubcontractorSaveReport(BookingSaveOutcome.RulesUnavailable)
-        if (request.days.isEmpty()) return SubcontractorSaveReport(BookingSaveOutcome.NothingToSave(everyDayDropped = false))
+        val notSaved = SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(null))))
+        if (request.days.isEmpty()) return SubcontractorSaveReport(outcome(emptyList()))
         when (val g = gate.gate(CREATE_ACTION, online.value)) {
             ActionGate.Enabled -> Unit
-            is ActionGate.Disabled -> return SubcontractorSaveReport(BookingSaveOutcome.OnlineOnly(g.message))
+            is ActionGate.Disabled -> return SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(g.message))))
             ActionGate.RulesUnavailable -> return noRules
         }
         val jobId = request.job.text("id") ?: return noRules
-        val viewer = request.viewer ?: return SubcontractorSaveReport(BookingSaveOutcome.NotSaved(null))
+        val viewer = request.viewer ?: return notSaved
         val asked = JsonObject(mapOf(
             "collection" to JsonPrimitive(BookingCollection.SUBCONTRACTOR),
             "projectId" to JsonPrimitive(jobId),
         ))
         val allowed = engine.canWriteBooking(viewer, asked, request.job, request.managers) ?: return noRules
-        if (!allowed) return SubcontractorSaveReport(BookingSaveOutcome.NotSaved(null))
+        if (!allowed) return notSaved
         val bookedBy = engine.bookingBookedByText(session.user) ?: return noRules
         val timings = engine.bookingWriteTimings() ?: return noRules
 
@@ -129,7 +132,7 @@ class SubcontractorBookingSaver(
             when (val answer = engine.subcontractorBookingCreateDocument(input) ?: return noRules) {
                 is CreateDocumentAnswer.Ok -> built += day.dayKey to answer.document
                 // The builder's error ids are for the log, not the person: nothing is written.
-                is CreateDocumentAnswer.Refused -> return SubcontractorSaveReport(BookingSaveOutcome.NotSaved(null))
+                is CreateDocumentAnswer.Refused -> return notSaved
             }
         }
 
@@ -159,9 +162,12 @@ class SubcontractorBookingSaver(
             }
             results += dayKey to result
         }
-        val outcome = BookingSaveOutcome.decide(results.map { it.second })
-        return SubcontractorSaveReport(outcome, results.filter { it.second !is BookingRequestResult.NotSaved }.map { it.first })
+        return SubcontractorSaveReport(outcome(results.map { it.second }), results.filter { it.second !is BookingRequestResult.NotSaved }.map { it.first })
     }
+
+    /** `bookingSaveOutcome` for [results]; a firm booking has no plan, so no clashing day was dropped. */
+    private suspend fun outcome(results: List<BookingRequestResult>): BookingSaveOutcome =
+        bookingSaveOutcomeOf(engine, results, everyClashingDayDropped = false)
 
     companion object {
         /** The rulebook's offline action for a new firm booking (`OFFLINE_ACTIONS`: `onlineOnly` in 1.125.0). */

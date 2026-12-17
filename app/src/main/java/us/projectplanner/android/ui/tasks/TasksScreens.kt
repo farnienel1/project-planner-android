@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.tasks
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +79,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -90,6 +92,7 @@ import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.theme.PPFont
 
 /** The rulebook's tones (`taskStatusTone`, `taskPriorityTone`, `taskDueLabel.tone`) as colours. Display only. */
 internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
@@ -247,7 +250,8 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
 private fun EmptyTasks(title: String, body: String, tag: String) {
     PPCard(tag = tag) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+            // iOS empty state: `.title3` rounded semibold (TasksDetailView.swift:398–400).
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
             Text(body, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
     }
@@ -368,7 +372,18 @@ fun JobTasksScreen(
 ) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobTasksContent(ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort)
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val c = controller
+    val form = c?.form?.collectAsStateWithLifecycle()?.value
+    if (c != null && form != null) {
+        BackHandler(onBack = c::cancelForm)
+        TaskFormHost(c, form)
+    } else {
+        TaskToastHost(c) {
+            JobTasksContent(ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask)
+        }
+    }
+    c?.let { TaskAlertHost(it) }
 }
 
 @Composable
@@ -379,6 +394,7 @@ internal fun JobTasksContent(
     onOpenTask: (String) -> Unit,
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
+    onNewTask: () -> Unit = {},
 ) {
     val ready = ui as? JobTasksUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -388,6 +404,8 @@ internal fun JobTasksContent(
         title = stringResource(R.string.job_tasks_title),
         tag = "jobTasks",
         onBack = onBack,
+        // iOS `ProjectDetailView` tasks "+" (AddProjectTaskView), where `taskAccess.canCreate` (parity A42).
+        actions = { if (ready?.canCreate == true) NewTaskButton(stringResource(R.string.task_edit_new_task), onNewTask) },
         header = {
             if (ready != null) {
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -453,17 +471,48 @@ private fun TaskDetailUi.pageState(): PageState<TaskDetailUi.Ready> = when (this
 fun TaskDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: TaskDetailViewModel, taskId: String, onBack: () -> Unit) {
     LaunchedEffect(session, taskId) { viewModel.open(session, shared, taskId) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val actions by viewModel.actions.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsStateWithLifecycle()
+    val c = controller
+    val form = c?.form?.collectAsStateWithLifecycle()?.value
+    val completing = c?.complete?.collectAsStateWithLifecycle()?.value
+    val deleted = c?.deleted?.collectAsStateWithLifecycle()?.value == true
+    val busy = c?.busy?.collectAsStateWithLifecycle()?.value == true
+    LaunchedEffect(deleted) { if (deleted) onBack() }
+    if (c != null) TaskAlertHost(c)
+    if (c != null && form != null) {
+        BackHandler(onBack = c::cancelForm)
+        TaskFormHost(c, form)
+        return
+    }
+    if (c != null && completing != null) {
+        BackHandler(onBack = c::closeComplete)
+        TaskCompleteContent(completing, c::closeComplete, c::toggleTick, c::changeNotes, c::saveProgress, c::completeTask)
+        return
+    }
+    if (c != null) {
+        val confirm by c.deleteConfirm.collectAsStateWithLifecycle()
+        confirm?.let { open -> TaskDeleteDialog(open, onDelete = { c.delete(open.taskId) }, onCancel = c::cancelDelete) }
+    }
     // iOS `CompletedTaskDetailView.attachmentRow` → `TaskAttachmentViewerSheet` (parity A24): the file opens inside the app.
     var viewing by rememberFileViewerRequest()
     // iOS `.fileReportContextMenu(FileReportTarget(surface: "task_attachment", …))` on each attachment row (A24 / D1).
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
     CompositionLocalProvider(LocalFileReports provides reports) {
-        TaskDetailContent(
-            ui, onBack,
-            onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
-            onReportFile = { reporting = it },
-        )
+        TaskToastHost(c) {
+            TaskDetailContent(
+                ui, onBack,
+                onOpenAttachment = { url, title -> viewing = FileViewerRequest(url, title, style = ViewerStyle.Attachment) },
+                onReportFile = { reporting = it },
+                actions = actions,
+                busy = busy,
+                onAction = viewModel::act,
+                onEdit = viewModel::edit,
+                onDelete = viewModel::askDelete,
+                onRetryActions = viewModel::retryActions,
+            )
+        }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
@@ -475,6 +524,12 @@ internal fun TaskDetailContent(
     onBack: () -> Unit,
     onOpenAttachment: (url: String, title: String) -> Unit = { _, _ -> },
     onReportFile: (FileReportTarget) -> Unit = {},
+    actions: TaskActionsState = TaskActionsState.Loading,
+    busy: Boolean = false,
+    onAction: (String) -> Unit = {},
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    onRetryActions: () -> Unit = {},
 ) {
     val ready = ui as? TaskDetailUi.Ready
     PPPage(
@@ -503,6 +558,12 @@ internal fun TaskDetailContent(
         }
         stateItems(ui.pageState(), "task") { task ->
             val card = task.card
+            // The rulebook's actions, Edit and Delete task (parity A42; iOS `CompletedTaskDetailView` buttons).
+            when (actions) {
+                TaskActionsState.Loading -> Unit
+                TaskActionsState.RulesUnavailable -> item { RulesRetry("task.actions", onRetryActions) }
+                is TaskActionsState.Ready -> item { TaskActionBar(actions.ui, busy, onAction, onEdit, onDelete) }
+            }
             item { GroupTitle(stringResource(R.string.task_details_caps)) }
             item {
                 PPCard(tag = "task.details") {

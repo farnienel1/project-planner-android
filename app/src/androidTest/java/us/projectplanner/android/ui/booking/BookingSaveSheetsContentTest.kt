@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -54,6 +55,7 @@ class BookingSaveSheetsContentTest {
         replaceLabel = "Replace",
         replaceHelp = "Replace the existing booking with this one",
         replaceChosenText = "replaces the existing booking",
+        bookedLegend = "Already booked",
     )
 
     @Test fun checkTheseDaysShowsBothKindsOfRowWithTheirChoices() {
@@ -123,7 +125,7 @@ class BookingSaveSheetsContentTest {
 
     @Test fun theConfirmationUnderEachCondition() {
         var done = 0
-        rule.showUnderEachCondition(content = { BookingConfirmationContent(onDone = { done++ }) }) { condition ->
+        rule.showUnderEachCondition(content = { BookingConfirmationContent("Booking Confirmed", "Operatives have been successfully booked.", onDone = { done++ }) }) { condition ->
             rule.onNodeWithTag("bookingConfirmation.title").assertTextEquals("Booking Confirmed")
             rule.onNodeWithTag("bookingConfirmation.message").assertTextEquals("Operatives have been successfully booked.")
             rule.onNodeWithTag("bookingConfirmation.done").assertUsable().performClick()
@@ -133,34 +135,43 @@ class BookingSaveSheetsContentTest {
         assertEquals(5, done)
     }
 
-    @Test fun eachOutcomeHasTheIphonesWords() {
-        var outcome by mutableStateOf<BookingSaveOutcome>(BookingSaveOutcome.NothingToSave(everyDayDropped = true))
+    /** The rulebook's `bookingSaveOutcome` answers (1.125.0), as BookingSaverAnswers recorded them from the pack. */
+    private fun finished(kind: String, title: String, message: String, closes: Boolean) =
+        BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, title, message, clearsSelection = closes, closesScreen = closes))
+
+    @Test fun eachOutcomeShowsTheRulebooksWords() {
+        var outcome by mutableStateOf<BookingSaveOutcome>(
+            finished(BookingSaveOutcomeText.NOTHING_TO_SAVE, "Nothing to save", "Nothing booked. Every clashing day was dropped.", true),
+        )
         val closes = mutableListOf<Boolean>()
         rule.setContent { BookingSaveOutcomeAlert(outcome) { closes += it } }
         rule.onNodeWithText("Nothing to save").assertExists()
         rule.onNodeWithText("Nothing booked. Every clashing day was dropped.").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
-        rule.runOnIdle { outcome = BookingSaveOutcome.NotSaved(null) }
+        rule.runOnIdle { outcome = finished(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "This booking could not be saved.", false) }
         rule.onNodeWithText("Booking not saved").assertExists()
         rule.onNodeWithText("This booking could not be saved.").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
-        rule.runOnIdle { outcome = BookingSaveOutcome.PendingSync(null) }
+        rule.runOnIdle {
+            outcome = finished(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone. Pending sync — the server has not confirmed it yet.", true)
+        }
         rule.onNodeWithText("Booking saved — Pending sync").assertExists()
-        rule.onNodeWithText("Saved on this phone. Pending sync — it will sync when the connection recovers.").assertExists()
+        rule.onNodeWithText("Saved on this phone. Pending sync — the server has not confirmed it yet.").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
-        rule.runOnIdle { outcome = BookingSaveOutcome.SavedWithProblem("Missing or insufficient permissions.") }
+        rule.runOnIdle { outcome = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Missing or insufficient permissions.", true) }
         rule.onNodeWithText("Some bookings not saved").assertExists()
         rule.onNodeWithText("Missing or insufficient permissions.").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
-        rule.runOnIdle { outcome = BookingSaveOutcome.NothingToSave(everyDayDropped = false) }
-        rule.onNodeWithText("Nothing new to save. These people are already booked at these times.").assertExists()
+        // No answer from the rulebook after writing: "Couldn't load the rules — try again", and the screen stays open.
+        rule.runOnIdle { outcome = BookingSaveOutcome.Unworded }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         rule.waitForIdle()
-        assertEquals(listOf(true, false, true, true, true), closes)
+        assertEquals(listOf(true, false, true, true, false), closes)
     }
 
     @Test fun theOutcomeAlertUnderEachCondition() {
-        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(BookingSaveOutcome.SavedWithProblem(null)) {} }) { _ ->
+        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "This booking could not be saved.", true)) {} }) { _ ->
             rule.onNodeWithTag("bookingSaveAlert.ok").assertUsable()
             rule.assertTextsNotCut("bookingSaveAlert")
         }

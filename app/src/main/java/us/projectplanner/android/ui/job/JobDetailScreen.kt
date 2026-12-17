@@ -84,6 +84,7 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -171,6 +172,8 @@ internal fun JobDetailContent(
         title = title,
         tag = "job",
         onBack = onBack,
+        // iOS `detailHeroCard`: `PPNavyPageTitle` (ProjectDetailView.swift:426).
+        roundedTitle = true,
         subtitle = ready?.siteName?.takeIf { it.isNotBlank() },
         actions = {
             // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
@@ -323,7 +326,8 @@ private fun ProgressBar(percent: Int, modifier: Modifier) {
 @Composable
 private fun HeroStat(value: String, label: String, tag: String, modifier: Modifier) {
     Column(modifier.testTag(tag)) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        // `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
     }
 }

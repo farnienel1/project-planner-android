@@ -19,12 +19,15 @@ import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.rulebook.OrganizationSwitcherText
 import javax.inject.Inject
 
 /** What the Switch organisation page shows. */
 data class SwitchOrganisationUi(
-    /** Null while the first list is loading. */
+    /** Null while the first list is loading. The rulebook's `organizationSwitcherRows`, in its order. */
     val rows: List<MembershipRow>? = null,
+    /** The rulebook's `ORGANIZATION_SWITCHER_TEXT` (the Trial / Locked pills, "Active"), with the rows. */
+    val text: OrganizationSwitcherText? = null,
     val rulesUnavailable: Boolean = false,
     /** The organisation open now (the "Active" row), if any. */
     val activeOrganizationId: String? = null,
@@ -100,12 +103,13 @@ class SwitchOrganisationViewModel @Inject constructor(
         loading = viewModelScope.launch {
             state.value = state.value.copy(error = null)
             if (paintKnown) {
-                (memberships.known(uid, active, openName) as? MembershipList.Ready)?.rows?.let { excluding(it) }
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let { state.value = state.value.copy(rows = it) }
+                (memberships.known(uid, active, openName) as? MembershipList.Ready)?.let { known ->
+                    excluding(known.rows).takeIf { it.isNotEmpty() }
+                        ?.let { state.value = state.value.copy(rows = it, text = known.text) }
+                }
             }
             state.value = when (val list = memberships.load(uid, active, openName)) {
-                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), refreshing = false)
+                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), text = list.text, refreshing = false)
                 MembershipList.RulesUnavailable -> state.value.copy(rulesUnavailable = true, refreshing = false)
             }
         }
@@ -150,7 +154,9 @@ class SwitchOrganisationViewModel @Inject constructor(
 }
 
 /**
- * iOS `canEnter` and `!isCurrent`: not the open company, its subscription lets people in (`hasAccess`), and Android can
- * open it (`isHomeOrganization`; unknown is left to the switch check). The trial lock is Swift-only (web proposal P13).
+ * iOS `canEnter` and `!isCurrent`: not the open company, the rulebook's `canEnter` (`organizationSwitcherRows`: the
+ * trial is not blocked and `hasAccess`), and Android can open it (`isHomeOrganization`; unknown is left to the switch
+ * check). A company the rulebook lets in that is not the home one still can't be opened on Android (P46, known issues
+ * #40 and #170).
  */
-fun MembershipRow.canBeChosen(): Boolean = !isOpen && subscriptionHasAccess && opensOnAndroid != false
+fun MembershipRow.canBeChosen(): Boolean = !isOpen && canEnter && opensOnAndroid != false

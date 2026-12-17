@@ -12,6 +12,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.TaskSave
 
 /**
  * Each Android save's own result read as iOS reads its result (`Feedback.saved(_:)`, `saved(_:pendingSync:)`,
@@ -84,6 +85,14 @@ object FeedbackOutcomes {
         CatalogueSave.Saved -> saved
         CatalogueSave.PendingSync, is CatalogueSave.WaitingForServer -> offline
         CatalogueSave.NothingToSave -> null
+        else -> refused
+    }
+
+    /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */
+    fun task(result: TaskSave): SaveFeedback? = when (result) {
+        TaskSave.Saved -> saved
+        TaskSave.PendingSync -> offline
+        TaskSave.NothingToSave -> null
         else -> refused
     }
 

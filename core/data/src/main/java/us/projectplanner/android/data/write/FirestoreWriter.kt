@@ -31,6 +31,14 @@ interface WriteSink {
     fun timestamp(epochMs: Long): Any
 
     /**
+     * The SDK Timestamp of a stored instant read back as `{seconds, nanoseconds}` ([us.projectplanner.android.data.FirestoreJson]),
+     * kept to the nanosecond, for a stored row written back whole (a timesheet's `expenseEntries` with one decision
+     * changed): the rulebook's fingerprints read those instants, so they must come back exactly as stored. Fakes that
+     * only know milliseconds keep the default.
+     */
+    fun timestamp(seconds: Long, nanoseconds: Int): Any = timestamp(seconds * 1000L + nanoseconds / 1_000_000)
+
+    /**
      * Starts one partial `update` of the document at [path] and calls [onComplete] once when the server confirms
      * (null) or refuses (the error). The write is never cancelled: Firestore keeps it and sends it when it can.
      */
@@ -786,6 +794,9 @@ class TransactionWriter internal constructor(
 
     /** The document at [path] as rulebook JSON, or null when it is missing. */
     fun read(path: String): JsonObject? = scope.read(path)
+
+    /** [WriteSink.timestamp] to the nanosecond: a stored instant written back exactly as it was read ([StoredRows]). */
+    fun timestamp(seconds: Long, nanoseconds: Int): Any = sink.timestamp(seconds, nanoseconds)
 
     /**
      * A new document at [path], written whole (never a merge). With [withMetadata], `writeMetadataFields(uid,

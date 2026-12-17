@@ -186,7 +186,7 @@ internal fun WarningsContent(
                     }
                 }
                 if (r.approved.isNotEmpty() && (filter == FILTER_ALL || filter == FILTER_CLASHES)) {
-                    item { SectionTitle(stringResource(R.string.warnings_approved_section)) }
+                    item { SectionTitle(stringResource(R.string.warnings_approved_section), rounded = false) }
                     item {
                         Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
                     }

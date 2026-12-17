@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -15,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -36,6 +39,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPFont
 
 @RunWith(AndroidJUnit4::class)
 class AnnualLeaveContentTest {
@@ -353,5 +357,33 @@ class AnnualLeaveContentTest {
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { listOf(-1, 1) }.flatten(), teamMonths)
         assertEquals(List(times) { "ollie" }, opened)
+    }
+
+    /**
+     * iOS `HolidayView`'s section headings are `.title3` rounded, bold (HolidayView.swift:756/875/1041/1406/1438): drawn in
+     * Nunito ([PPFont.Rounded]), bold. Typography only, no rule.
+     */
+    @Test fun theSectionHeadingsAreRoundedAsOnTheIphone() {
+        show(ready())
+        heading("Calendar")
+        rule.onNodeWithTag("leave.screen").performScrollToNode(hasText("Your leave", substring = false))
+        heading("Your leave")
+    }
+
+    @Test fun theTeamSectionHeadingsAreRoundedAsOnTheIphone() {
+        show(ready(page = LeavePage.Team))
+        for (title in listOf("Waiting for you", "Who is off, and when", "Your team")) {
+            rule.onNodeWithTag("leave.screen").performScrollToNode(hasText(title, substring = false))
+            heading(title)
+        }
+    }
+
+    private fun heading(text: String) {
+        val node = rule.onNode(hasText(text, substring = false), useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        val style = layouts.single().layoutInput.style
+        assertEquals("\"$text\" is rounded", PPFont.Rounded, style.fontFamily)
+        assertEquals("\"$text\" is bold", FontWeight.Bold, style.fontWeight)
     }
 }
