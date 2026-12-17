@@ -175,6 +175,9 @@ sealed interface TaskBoardState {
         val personKeys: Map<String, String> = emptyMap(),
         /** The users roster as read (`taskFilterOptions` names who assigned a task from it). */
         val roster: List<JsonObject> = emptyList(),
+        /** The `managers` and `operatives` rows as read: the New / Edit task assignee picker (`taskAssigneeCandidates`). */
+        val managerRows: List<JsonObject> = emptyList(),
+        val operativeRows: List<JsonObject> = emptyList(),
     ) : TaskBoardState
 }
 
@@ -327,6 +330,8 @@ class TasksData(
             failedSources = rows.sumOf { it.failedSources },
             personKeys = keys,
             roster = users.items,
+            managerRows = managers.items,
+            operativeRows = operatives.items,
         )
     }
 
