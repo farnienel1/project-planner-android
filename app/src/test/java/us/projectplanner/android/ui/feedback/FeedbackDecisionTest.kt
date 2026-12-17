@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClashApprovalResult
@@ -205,12 +206,15 @@ class FeedbackDecisionTest {
     }
 
     @Test fun aBookingSavePlaysOneEventFromItsOwnOutcome() {
-        assertEquals(FeedbackEvent.BOOKING_SAVED, FeedbackDecision.bookingSave(BookingSaveOutcome.Confirmed))
-        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.bookingSave(BookingSaveOutcome.PendingSync(null)))
+        // The kinds are the rulebook's `bookingSaveOutcome` (1.125.0, P187); words here are placeholders.
+        fun finished(kind: String) = BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, "t", "m", true, true))
+        assertEquals(FeedbackEvent.BOOKING_SAVED, FeedbackDecision.bookingSave(finished(BookingSaveOutcomeText.CONFIRMED)))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.bookingSave(finished(BookingSaveOutcomeText.PENDING_SYNC)))
         listOf(
-            BookingSaveOutcome.SavedWithProblem("x"), BookingSaveOutcome.NotSaved(null), BookingSaveOutcome.OnlineOnly("x"),
+            finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM), finished(BookingSaveOutcomeText.NOT_SAVED),
             BookingSaveOutcome.RulesUnavailable,
         ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(it)) }
-        assertNull(FeedbackDecision.bookingSave(BookingSaveOutcome.NothingToSave(everyDayDropped = true)))
+        assertNull(FeedbackDecision.bookingSave(finished(BookingSaveOutcomeText.NOTHING_TO_SAVE)))
+        assertNull(FeedbackDecision.bookingSave(BookingSaveOutcome.Unworded))
     }
 }

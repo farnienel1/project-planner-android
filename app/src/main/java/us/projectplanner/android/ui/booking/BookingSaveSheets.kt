@@ -86,7 +86,7 @@ enum class ConflictKind { DOUBLE_BOOKING, ANNUAL_LEAVE }
  *
  * @property id the plan's `requestId`.
  * @property dayLabel "Wed 9 Dec" (`timesheetChangeDayLabel`).
- * @property detail a double booking's [clashDetail], or a leave row's rulebook label and slot.
+ * @property detail a double booking's `bookingClashRowText` detail, or a leave row's rulebook label and slot.
  * @property pending pending leave, shown softer until answered.
  * @property replaceOffered the plan offers Replace (`replaceOffered`).
  */
@@ -103,7 +103,8 @@ data class ConflictRowUi(
 /**
  * "Check these days" as shown. [decisions] by row id ([BookingConflictDecision]); [canBook] the plan's `canBook`;
  * [replaceEnabled] `offlineAvailability('booking.replace')` allows it now; the words are the rulebook's
- * (`BOOKING_CONFLICTS_HEADING`, `BOOKING_REPLACE_LABEL` / `_HELP` / `_CHOSEN_TEXT`).
+ * (`BOOKING_CONFLICTS_HEADING`, `BOOKING_REPLACE_LABEL` / `_HELP` / `_CHOSEN_TEXT`, and the orange legend
+ * `BOOKING_ALREADY_BOOKED_LABEL`, 1.125.0).
  */
 data class CheckDaysUi(
     val heading: String,
@@ -114,26 +115,11 @@ data class CheckDaysUi(
     val replaceLabel: String,
     val replaceHelp: String,
     val replaceChosenText: String,
+    val bookedLegend: String,
 )
 
 /** One person to remove (`MultiPersonBookingBlock`), with [daysText] the screen's day labels of its `dayKeys`. */
 data class BlockUi(val personKey: String, val name: String, val daysText: String, val message: String)
-
-/**
- * A double booking's detail (iOS `(["Already booked"] + lines).joined(" · ")`, each line "schedule label · job", at
- * most three, "Another job" when the job is not loaded). [lines] are (the rulebook's schedule label, the job's words or
- * null). The words are proposal P186.
- */
-@Composable
-fun clashDetail(lines: List<Pair<String, String?>>): String {
-    val another = stringResource(R.string.booking_save_another_job)
-    var out = stringResource(R.string.booking_save_already_booked)
-    for ((label, job) in lines.take(3)) {
-        val line = stringResource(R.string.booking_save_clash_line, label, job ?: another)
-        out = stringResource(R.string.booking_save_detail_join, out, line)
-    }
-    return out
-}
 
 /** "Check these days" over the screen (iOS `BookingConflictSheet`, medium/large detents). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -183,7 +169,7 @@ fun CheckDaysContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("checkDays.heading"))
-            ConflictLegend()
+            ConflictLegend(ui.bookedLegend)
             ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, onDecide) }
         }
     }
@@ -197,17 +183,17 @@ fun CheckDaysContent(
 fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        ConflictLegend()
+        ConflictLegend(ui.bookedLegend)
         ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, onDecide) }
     }
 }
 
 @Composable
-private fun ConflictLegend() {
+private fun ConflictLegend(bookedLegend: String) {
     val dark = PPAppearance.isDark
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         for ((color, title) in listOf(
-            (if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight) to stringResource(R.string.leave_gate_legend_booked),
+            (if (dark) LeaveTones.OrangeDark else LeaveTones.OrangeLight) to bookedLegend,
             (if (dark) LeaveTones.PurpleDark else LeaveTones.PurpleLight) to stringResource(R.string.leave_gate_legend_leave),
         )) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -470,13 +456,14 @@ fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (St
 }
 
 /**
- * "Booking Confirmed" (iOS `BookingConfirmationView`): the green tick springs in, the title, the message and Done; it
+ * "Booking Confirmed" (iOS `BookingConfirmationView`): the green tick springs in, the title and message (the rulebook's
+ * `bookingSaveOutcome`, 1.125.0: `BOOKING_CONFIRMED_TITLE` / `BOOKING_CONFIRMED_MESSAGE`) and Done; it
  * closes by itself after 1.2 s, and cannot be swiped away. [onClose] runs once, from Done or the timer; the screen
  * then closes (iOS `onDismiss: dismiss()`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BookingConfirmationSheet(onClose: () -> Unit) {
+fun BookingConfirmationSheet(title: String, message: String, onClose: () -> Unit) {
     if (LocalAppLockCovering.current) return
     var closed by remember { mutableStateOf(false) }
     val close = { if (!closed) { closed = true; onClose() } }
@@ -487,7 +474,7 @@ fun BookingConfirmationSheet(onClose: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.testTag("bookingConfirmation.sheet"),
     ) {
-        BookingConfirmationContent(onDone = close)
+        BookingConfirmationContent(title, message, onDone = close)
     }
     LaunchedEffect(Unit) {
         delay(CONFIRMATION_AUTO_CLOSE_MILLIS)
@@ -500,7 +487,7 @@ const val CONFIRMATION_AUTO_CLOSE_MILLIS = 1_200L
 
 /** The confirmation's content (tests). */
 @Composable
-fun BookingConfirmationContent(onDone: () -> Unit) {
+fun BookingConfirmationContent(title: String, message: String, onDone: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val spring = spring<Float>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
@@ -523,13 +510,13 @@ fun BookingConfirmationContent(onDone: () -> Unit) {
             modifier = Modifier.size(82.dp).scale(scale).alpha(alpha),
         )
         Text(
-            stringResource(R.string.booking_save_confirmed_title),
+            title,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.testTag("bookingConfirmation.title"),
         )
         Text(
-            stringResource(R.string.booking_save_confirmed_message),
+            message,
             fontSize = 15.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -545,33 +532,20 @@ fun BookingConfirmationContent(onDone: () -> Unit) {
 }
 
 /** The alert's title and message for an outcome other than Confirmed (iOS `ScheduleBookingSaveAlert`). */
-data class SaveOutcomeWords(val title: String, val message: String)
+data class SaveOutcomeWords(val title: String, val message: String?)
 
-/** iOS `ScheduleBookingSaveAlert.title` and the outcome's message; null for an outcome with no alert. */
+/**
+ * The alert's words: the rulebook's `bookingSaveOutcome` title and message for a save that ran (1.125.0, P187), "Couldn't
+ * load the rules — try again" where the rulebook did not answer (an online-only save is a refused one, in its words).
+ * Null: no alert (not ready; the plan's rows show again).
+ */
 @Composable
 fun saveOutcomeWords(outcome: BookingSaveOutcome): SaveOutcomeWords? {
-    val couldNot = stringResource(R.string.booking_save_not_saved_fallback)
     val noRules = stringResource(R.string.engine_failed)
     return when (outcome) {
-        is BookingSaveOutcome.PendingSync -> SaveOutcomeWords(
-            stringResource(R.string.booking_save_outcome_pending),
-            outcome.message ?: stringResource(R.string.booking_pending_sync),
-        )
-        is BookingSaveOutcome.SavedWithProblem -> SaveOutcomeWords(
-            stringResource(R.string.booking_save_outcome_problem),
-            outcome.message ?: if (outcome.rulesUnavailable) noRules else couldNot,
-        )
-        is BookingSaveOutcome.NotSaved -> SaveOutcomeWords(
-            stringResource(R.string.booking_save_outcome_not_saved),
-            outcome.message ?: if (outcome.rulesUnavailable) noRules else couldNot,
-        )
-        is BookingSaveOutcome.NothingToSave -> SaveOutcomeWords(
-            stringResource(R.string.booking_save_outcome_nothing),
-            stringResource(if (outcome.everyDayDropped) R.string.booking_save_all_dropped_message else R.string.booking_save_nothing_message),
-        )
-        is BookingSaveOutcome.OnlineOnly -> SaveOutcomeWords(stringResource(R.string.booking_save_outcome_not_saved), outcome.message)
-        BookingSaveOutcome.RulesUnavailable -> SaveOutcomeWords(stringResource(R.string.booking_save_outcome_not_saved), noRules)
-        BookingSaveOutcome.Confirmed, is BookingSaveOutcome.NotReady -> null
+        is BookingSaveOutcome.Finished -> SaveOutcomeWords(outcome.text.title, if (outcome.rulesUnavailable) noRules else outcome.text.message)
+        BookingSaveOutcome.RulesUnavailable, BookingSaveOutcome.Unworded -> SaveOutcomeWords(noRules, null)
+        is BookingSaveOutcome.NotReady -> null
     }
 }
 
@@ -586,7 +560,7 @@ fun BookingSaveOutcomeAlert(outcome: BookingSaveOutcome, onOk: (closesScreen: Bo
     AlertDialog(
         onDismissRequest = { onOk(outcome.closesScreen) },
         title = { Text(words.title, modifier = Modifier.testTag("bookingSaveAlert.title")) },
-        text = { Text(words.message, modifier = Modifier.testTag("bookingSaveAlert.message")) },
+        text = words.message?.let { message -> { Text(message, modifier = Modifier.testTag("bookingSaveAlert.message")) } },
         confirmButton = {
             TextButton(onClick = { onOk(outcome.closesScreen) }, modifier = Modifier.testTag("bookingSaveAlert.ok")) {
                 Text(stringResource(R.string.ok))

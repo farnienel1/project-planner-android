@@ -1,0 +1,101 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The task write wrappers (TaskWriteRules.kt, parity A42) answer from the real packed rulebook: RULEBOOK §23 / §34
+ * (`taskFields`, `taskWriteFields`, `taskStatusChangeFields`, `taskActions`, `taskEditStatus`, `taskChecklistAfterEdit`,
+ * `taskToggleChecklistItem`, `taskCompleteStep`, `taskFormErrors`, `taskAssigneeCandidates`, `TASK_COPY`). Each
+ * expected value is what the packed `canonical-business.js` 1.125.0 answered under node.
+ */
+@RunWith(AndroidJUnit4::class)
+class TaskWriteRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
+
+    @Test fun aNewTasksFieldsAndItsWrite() = runTest {
+        val fields = engine.taskFields(obj(
+            """{"id":"T1","projectId":"J1","title":"Fix gate","details":"","status":"To Do","priority":"High",
+               "assignedManagerIds":[],"assignedOperativeIds":["op1"],"assignedManagerId":null,"assignedOperativeId":"op1",
+               "dueDate":"DUE","items":[{"id":"I1","title":"Isolate supply","description":""}],"completedItemIds":[],
+               "createdBy":"Site Lead","createdByUserId":"u1","createdAt":"NOW","organizationId":"org1"}""",
+        ))!!
+        val write = engine.taskWriteFields(null, fields) as JsonObject
+        val set = write["set"] as JsonObject
+        assertEquals(JsonPrimitive("DUE"), set["dueDate"])
+        assertEquals(JsonPrimitive("NOW"), set["createdAt"])
+        assertEquals(JsonPrimitive("Site Lead"), set["createdBy"])
+        assertTrue("empty lists are not written", "assignedManagerIds" !in set)
+    }
+
+    @Test fun statusChangesAndActions() = runTest {
+        val none = obj("""{"completedAt":null,"completedBy":null}""")
+        assertEquals(
+            obj("""{"status":"Completed","completedAt":"NOW","completedBy":"Site Lead"}"""),
+            engine.taskStatusChangeFields(none, "Completed", "Site Lead", JsonPrimitive("NOW")),
+        )
+        val done = obj("""{"completedAt":{"seconds":5,"nanoseconds":0},"completedBy":"X"}""")
+        val reopened = engine.taskStatusChangeFields(done, "In Progress", "Site Lead", JsonPrimitive("NOW"))!!
+        assertEquals(JsonNull, reopened["completedAt"])
+        assertEquals(TaskActions("start", listOf("start", "complete")), engine.taskActions("To Do"))
+        assertEquals(TaskActions("reopen", listOf("reopen")), engine.taskActions("Completed"))
+        assertEquals("In Progress", engine.taskActionStatus("reopen"))
+        assertEquals(mapOf("start" to "Start", "complete" to "Complete", "reopen" to "Reopen"), engine.taskActionLabels())
+        assertEquals("Completed", engine.taskEditStatus("Completed", "To Do"))
+        assertEquals(listOf("To Do", "In Progress"), engine.taskEditStatusOptions())
+        assertEquals("Normal", engine.taskDefaultPriority())
+    }
+
+    @Test fun theChecklistAndTheCompleteStep() = runTest {
+        assertEquals(listOf("i1"), engine.taskToggleChecklistItem(emptyList(), "i1"))
+        assertEquals(emptyList<String>(), engine.taskToggleChecklistItem(listOf("I1"), "i1"))
+        assertEquals(listOf("i2"), engine.taskChecklistAfterEdit(listOf(obj("""{"id":"i2"}""")), listOf("i1", "i2")))
+        val items = listOf(obj("""{"id":"i1","title":"Isolate supply"}"""), obj("""{"id":"i2","title":"Fit new gate"}"""))
+        assertEquals(TaskCompleteStep(2, 1, 1, false, true, "Tick 1 more to complete", true), engine.taskCompleteStep(items, listOf("i1")))
+        assertTrue(engine.taskCompleteStep(items, listOf("i1", "i2"))!!.completeEnabled)
+    }
+
+    @Test fun theFormsChecksAndLimits() = runTest {
+        assertEquals(
+            mapOf("title" to "Add a task name.", "assignees" to "Assign at least one person.", "dueDate" to "Pick a due date."),
+            engine.taskFormErrors("", "J1", 0, null, 0),
+        )
+        assertEquals(emptyMap<String, String>(), engine.taskFormErrors("Fix gate", "J1", 1, "2026-12-20", 0))
+        assertEquals(120, engine.taskFieldLimits()!!["titleMax"])
+    }
+
+    @Test fun thePickerOffersCurrentPeopleOnly() = runTest {
+        val candidates = engine.taskAssigneeCandidates(
+            managers = listOf(obj("""{"id":"m1","firstName":"Max","lastName":"Field","isActive":true}""")),
+            operatives = listOf(
+                obj("""{"id":"op1","firstName":"Olu","lastName":"Ade","isActive":true}"""),
+                obj("""{"id":"op2","firstName":"Gone","lastName":"Person","isActive":false}"""),
+            ),
+            roster = listOf(
+                obj("""{"id":"m1","firstName":"Max","surname":"Field","role":"manager","passwordSet":true,"isActive":true}"""),
+                obj("""{"id":"op1","firstName":"Olu","surname":"Ade","role":"operative","passwordSet":true,"isActive":true}"""),
+            ),
+        )!!
+        assertEquals(listOf("m1"), candidates.managerIds)
+        assertEquals(listOf("op1"), candidates.operativeIds)
+        assertFalse("op2" in candidates.operativeIds)
+    }
+
+    @Test fun theWordsAreTaskCopy() = runTest {
+        assertEquals("Delete Fix gate?", engine.taskCopy("delete", "title", mapOf("title" to "Fix gate")))
+        assertEquals("Task created", engine.taskCopyGroup("toasts")!!["created"])
+        assertEquals("Only an admin can delete a task.", engine.taskCopy("errors", "deleteRefused"))
+    }
+}
