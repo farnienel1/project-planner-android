@@ -27,6 +27,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
+import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -306,21 +308,25 @@ class PersonLeaveDataTest {
     )
 
     /**
-     * The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)` on `OperativeAnnualLeaveCalendarView`):
-     * this leave year's adjustments only (`annualLeaveAdjustmentDaysForYear`'s match), oldest first with the untimed one
-     * last (`annualLeaveAdjustmentsForPerson`), each with `annualLeaveAdjustmentLabel`, the organisation's day as
-     * `englishDayKeyText` and who made it by name (`annualLeaveAdjustmentAuthorName`; "Someone" when not on the roster).
-     * The line manager and the admin see the same card.
+     * The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)` on `OperativeAnnualLeaveCalendarView`) as
+     * one rulebook answer, `annualLeaveAdjustmentsCard` (P50): exactly this leave year's adjustments, oldest first with
+     * the untimed one last ("Saving…"), each with its amount, `negative` flag, reason ("No reason given" for none) and
+     * caption (the organisation's day " · by " who made it; "Someone" when not on the roster). The line manager and the
+     * admin see the same card.
      */
     @Test fun theAdjustmentsCardListsThisYearsWithWhoMadeThem() = runTest(timeout = 120.seconds) {
         val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
         for (viewer in listOf("mia", "ada")) {
             val b = shown(person(viewer, "ollie", docs))
             assertEquals(
-                listOf(
-                    LeaveAdjustmentRow("adj-early", "", "−0.5 day", -0.5, "3 Feb 2026", "Mia Manager"),
-                    LeaveAdjustmentRow("adj-late", "Long service", "+2 days", 2.0, "1 Jul 2026", "Ada Admin"),
-                    LeaveAdjustmentRow("adj-untimed", "Moved over", "+1 day", 1.0, null, "Someone"),
+                LeaveAdjustmentsCard(
+                    "Adjustments this leave year",
+                    null,
+                    listOf(
+                        LeaveAdjustmentRow("adj-early", "−0.5 day", negative = true, reason = "No reason given", caption = "3 Feb 2026 · by Mia Manager"),
+                        LeaveAdjustmentRow("adj-late", "+2 days", negative = false, reason = "Long service", caption = "1 Jul 2026 · by Ada Admin"),
+                        LeaveAdjustmentRow("adj-untimed", "+1 day", negative = false, reason = "Moved over", caption = "Saving… · by Someone"),
+                    ),
                 ),
                 b.adjustments,
             )
@@ -331,61 +337,39 @@ class PersonLeaveDataTest {
 
     /** No adjustments, or a catalogue person with no account (none are read): no rows, so no card. */
     @Test fun noAdjustmentsNoCard() = runTest(timeout = 120.seconds) {
-        assertEquals(emptyList<LeaveAdjustmentRow>(), shown(person("mia", "ollie", withOllie("employmentType" to "paye"))).adjustments)
+        assertEquals(null, shown(person("mia", "ollie", withOllie("employmentType" to "paye"))).adjustments)
         val base = stored()
         val docs = base + mapOf(
             "operatives" to listOf(doc("op-cat", "firstName" to "Cal", "lastName" to "Catalogue", "isActive" to true)),
             "annualLeaveAdjustments" to cardAdjustments,
         )
-        assertEquals(emptyList<LeaveAdjustmentRow>(), shown(person("ada", "op-cat", docs)).adjustments)
+        assertEquals(null, shown(person("ada", "op-cat", docs)).adjustments)
     }
 
     /** No answer from a rule the card asks: "Couldn't load the rules — try again", never a half-made card. */
     @Test fun withoutAnAnswerForTheCardThePageSaysSo() = runTest(timeout = 120.seconds) {
         val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
-        for (fn in listOf("annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear", "annualLeaveAdjustmentAuthorName", "englishDayKeyText")) {
+        for (fn in listOf("annualLeaveAdjustmentsCard")) {
             val state = withContext(Dispatchers.Default) { person("mia", "ollie", docs, rulebook = Recording(engine, silent = setOf(fn))) }
             assertEquals("silent $fn", PersonLeaveState.RulesUnavailable, state)
         }
     }
 
     /**
-     * One row's rule with no answer inside the card (the day of Mia's adjustment, `dayKeyInOrganizationZone` for 3 Feb;
-     * the "1 Jul" text, `englishDayKeyText`; Ada's name, `annualLeaveAdjustmentAuthorName`), while every other call of
-     * the same trip answers: the whole card has no answer, so the page says "Couldn't load the rules — try again".
+     * The card is one rulebook call per build (P50), not a rule per row: no row is worked out by the old per-row rules,
+     * and the three rows come back in that one answer.
      */
-    @Test fun oneRowWithoutAnAnswerIsNoCard() = runTest(timeout = 120.seconds) {
-        val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
-        val cases: List<Pair<String, (RuleCall) -> Boolean>> = listOf(
-            "dayKeyInOrganizationZone 3 Feb" to { c -> c.function == "dayKeyInOrganizationZone" && (c.args[0] as JsonPrimitive).content.startsWith("2026-02-03") },
-            "englishDayKeyText 1 Jul" to { c -> c.function == "englishDayKeyText" && (c.args[0] as JsonPrimitive).content == "2026-07-01" },
-            "annualLeaveAdjustmentAuthorName ada" to { c ->
-                c.function == "annualLeaveAdjustmentAuthorName" && ((c.args[0] as JsonObject)["createdBy"] as? JsonPrimitive)?.content == "ada"
-            },
-        )
-        for ((name, quiet) in cases) {
-            val state = withContext(Dispatchers.Default) { person("mia", "ollie", docs, rulebook = Recording(engine, silentIf = quiet)) }
-            assertEquals("silent $name", PersonLeaveState.RulesUnavailable, state)
-        }
-    }
-
-    /**
-     * The card asks each rule once for all its rows (`batchInTrips`), not once per row: three rows listed, yet one trip
-     * each for the year match, the labels, the days, the day texts and the names.
-     */
-    @Test fun theCardAsksEachRuleOnceForAllRows() = runTest(timeout = 120.seconds) {
+    @Test fun theCardIsOneRulebookAnswer() = runTest(timeout = 120.seconds) {
         val docs = withOllie("employmentType" to "paye", more = mapOf("annualLeaveAdjustments" to cardAdjustments))
         val rulebook = Recording(engine)
         val b = withContext(Dispatchers.Default) { shown(person("mia", "ollie", docs, rulebook = rulebook)) }
-        assertEquals(3, b.adjustments.size)
-        // The page may be built more than once (each source answering); every build asks each rule in one trip.
-        val names = rulebook.trips.filter { trip -> "annualLeaveAdjustmentAuthorName" in trip }
-        assertTrue("no names asked", names.isNotEmpty())
-        assertTrue("names asked one row at a time: $names", names.all { it.size == 3 && it.all { f -> f == "annualLeaveAdjustmentAuthorName" } })
-        val probes = rulebook.trips.filter { trip -> "annualLeaveAdjustmentDaysForYear" in trip }
-        assertTrue("year match asked one row at a time", probes.isNotEmpty() && probes.all { it.size == 4 })
-        val texts = rulebook.trips.filter { trip -> "englishDayKeyText" in trip }
-        assertTrue("day texts asked one row at a time: $texts", texts.isNotEmpty() && texts.all { it.size == 2 })
+        assertEquals(3, b.adjustments?.rows?.size)
+        val cards = rulebook.trips.filter { trip -> "annualLeaveAdjustmentsCard" in trip }
+        assertTrue("no card asked", cards.isNotEmpty())
+        assertTrue("the card shares a trip: $cards", cards.all { it == listOf("annualLeaveAdjustmentsCard") })
+        for (old in listOf("annualLeaveAdjustmentAuthorName", "annualLeaveAdjustmentsForPerson", "annualLeaveAdjustmentDaysForYear")) {
+            assertTrue("$old still asked", rulebook.argsOf(old).isEmpty())
+        }
     }
 
     /**
@@ -406,10 +390,10 @@ class PersonLeaveDataTest {
             val b = shown(person(viewer, "ollie", docs, seen = { queries = it.queries.toList() }))
             assertEquals(
                 listOf(
-                    LeaveAdjustmentRow("adj-old-id", "Before the move", "+1.5 days", 1.5, "2 Mar 2026", "Ada Admin"),
-                    LeaveAdjustmentRow("adj-new-id", "Long service", "+1 day", 1.0, "2 Apr 2026", "Mia Manager"),
+                    LeaveAdjustmentRow("adj-old-id", "+1.5 days", negative = false, reason = "Before the move", caption = "2 Mar 2026 · by Ada Admin"),
+                    LeaveAdjustmentRow("adj-new-id", "+1 day", negative = false, reason = "Long service", caption = "2 Apr 2026 · by Mia Manager"),
                 ),
-                b.adjustments,
+                b.adjustments?.rows,
             )
             // 25 + 2.5 adjusted − 3 taken − 0.5 waiting.
             assertEquals(2.5, b.n("adjustmentDays"), 0.0)

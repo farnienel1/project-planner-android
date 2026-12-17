@@ -5,7 +5,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.HolidayStatus
-import us.projectplanner.android.data.LeaveAdjustmentRow
+import us.projectplanner.android.rulebook.LeaveAdjustmentRow
+import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.PersonLeaveState
@@ -72,11 +73,10 @@ class PersonLeavePresentTest {
     }
 
     /**
-     * The adjustments card (iOS `AnnualLeaveAdjustmentsCard`): the rows as the data gave them (already the rulebook's
-     * order, labels, days and names), "No reason given" / "Saving…" left to the screen, red for days taken off, the
-     * "not counted" line without a paid allowance, and no card at all with no rows.
+     * The adjustments card (iOS `AnnualLeaveAdjustmentsCard`): `annualLeaveAdjustmentsCard`'s answer as the data gave it
+     * (title, note, order, amounts, reasons, captions, the `negative` flag for red), and no card at all with no rows.
      */
-    @Test fun theAdjustmentsCardShowsTheRowsAsGiven() {
+    @Test fun theAdjustmentsCardShowsTheAnswerAsGiven() {
         val answer = JsonObject(mapOf(
             "hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(26.5), "usedThisYear" to JsonPrimitive(0),
             "shownTaken" to JsonPrimitive(0), "shownPending" to JsonPrimitive(0), "adjustmentDays" to JsonPrimitive(1.5),
@@ -84,25 +84,29 @@ class PersonLeavePresentTest {
             "startDayKey" to JsonPrimitive("2026-01-01"), "endDayKey" to JsonPrimitive("2026-12-31"),
         ))
         val rows = listOf(
-            LeaveAdjustmentRow("a", "Long service", "+2 days", 2.0, "24 Nov 2025", "Ada Admin"),
-            LeaveAdjustmentRow("b", "", "−0.5 day", -0.5, null, "Someone"),
+            LeaveAdjustmentRow("a", "+2 days", negative = false, reason = "Long service", caption = "24 Nov 2025 · by Ada Admin"),
+            LeaveAdjustmentRow("b", "−0.5 day", negative = true, reason = "No reason given", caption = "Saving… · by Someone"),
         )
-        val card = (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), "+1.5 days", rows))).balance as BalanceUi.Shown).adjustments!!
-        assertEquals(false, card.notCounted)
+        val given = LeaveAdjustmentsCard("Adjustments this leave year", null, rows)
+        val card = (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), "+1.5 days", given))).balance as BalanceUi.Shown).adjustments!!
+        assertEquals("Adjustments this leave year", card.title)
+        assertEquals(null, card.notCountedNote)
         assertEquals(
             listOf(
-                AdjustmentRowUi("a", "Long service", "+2 days", takesOff = false, date = "24 Nov 2025", author = "Ada Admin"),
-                AdjustmentRowUi("b", null, "−0.5 day", takesOff = true, date = null, author = "Someone"),
+                AdjustmentRowUi("a", "Long service", "+2 days", takesOff = false, caption = "24 Nov 2025 · by Ada Admin"),
+                AdjustmentRowUi("b", "No reason given", "−0.5 day", takesOff = true, caption = "Saving… · by Someone"),
             ),
             card.rows,
         )
-        // No paid allowance: the rows stay, with the "not counted" line (the balance adds nothing).
+        // No paid allowance: the rows stay, with the rule's note.
         val noAllowance = JsonObject(answer + ("hasAllowance" to JsonPrimitive(false)) + ("adjustmentDays" to JsonPrimitive(0)))
-        val kept = (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(noAllowance, obj(), null, rows))).balance as BalanceUi.Shown).adjustments!!
-        assertEquals(true, kept.notCounted)
+        val note = "Kept, but not counted while there is no paid allowance."
+        val kept = (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(noAllowance, obj(), null, given.copy(notCountedNote = note)))).balance as BalanceUi.Shown).adjustments!!
+        assertEquals(note, kept.notCountedNote)
         assertEquals(2, kept.rows.size)
         // No rows this leave year (or not the viewer's to see): no card.
         assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), null))).balance as BalanceUi.Shown).adjustments)
+        assertEquals(null, (shown(state(HolidayStatus.Loaded).copy(balance = LeaveBalance.Shown(answer, obj(), null, given.copy(rows = emptyList())))).balance as BalanceUi.Shown).adjustments)
     }
 
     @Test fun theStatesBeforeThePage() {
