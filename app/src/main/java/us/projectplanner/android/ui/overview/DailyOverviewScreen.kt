@@ -109,6 +109,8 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
                 onNoticeShown = viewModel::noticeShown,
                 onViewByDate = viewModel::openDateOverview,
                 onOpenJob = openJob,
+                // iOS `showingBookLabour`: Book labour on the day shown (`BookLabourFlowView(bookDate: overviewDate)`).
+                onBookLabour = { day -> nav.open(Routes.BOOK_LABOUR, "dayKey" to day) },
             )
         }
         // Date Overview over the day (iOS presents `HistoricDailyOverviewView` as a sheet); Back or Done closes it.
@@ -148,6 +150,8 @@ internal fun DailyOverviewContent(
     onViewByDate: () -> Unit = {},
     /** A job card's "Open project →" / "Open small works →": the job's id and collection. */
     onOpenJob: (String, String) -> Unit = { _, _ -> },
+    /** "Book labour" on the Unbooked labour and Half-day unbooked cards: the day shown. */
+    onBookLabour: (String) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -199,7 +203,7 @@ internal fun DailyOverviewContent(
                     stringResource(R.string.engine_failed),
                     modifier = Modifier.padding(top = 24.dp).testTag("dailyOverview.rulesUnavailable"),
                 )
-                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob)
+                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob, onBookLabour = { onBookLabour(state.view.dayKey) })
             }
         }
     }
@@ -355,7 +359,14 @@ private fun Legend(count: Int, label: String, colour: Color) {
 }
 
 @Composable
-private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, onOpenJob: (String, String) -> Unit = { _, _ -> }) {
+private fun OverviewBody(
+    view: OverviewView,
+    onEditRow: (String) -> Unit = {},
+    onOpenJob: (String, String) -> Unit = { _, _ -> },
+    /** "Book labour" (iOS `canBookLabour`: `canScheduleOperatives`); null where the card has none (Date Overview). */
+    onBookLabour: (() -> Unit)? = null,
+) {
+    val bookLabour = onBookLabour?.takeIf { view.canBookLabour }
     if (view.offline || view.fromCache) {
         Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"))
     }
@@ -364,7 +375,9 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     }
     if (view.unbookedNames.isNotEmpty()) {
         OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.Danger.copy(alpha = 0.35f)) {
-            CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size))
+            CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size)) {
+                bookLabour?.let { BookLabourCapsule(PPColor.Danger, "dailyOverview.bookLabour", it) }
+            }
             view.unbookedNames.forEach { name ->
                 HorizontalDivider()
                 PersonLine(name = name, initials = null, subtitle = null, pill = null, family = PPFamily.Alert, icon = R.drawable.ic_person_question)
@@ -373,7 +386,9 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     }
     if (view.leaveCover.isNotEmpty()) {
         OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = PPSystem.Orange.copy(alpha = 0.35f)) {
-            CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size))
+            CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size)) {
+                bookLabour?.let { BookLabourCapsule(PPSystem.Orange, "dailyOverview.leaveCover.bookLabour", it) }
+            }
             view.leaveCover.forEach { row ->
                 HorizontalDivider()
                 PersonLine(name = row.name, initials = null, subtitle = row.message, pill = null, family = PPFamily.Trade, icon = R.drawable.ic_sun)
@@ -472,17 +487,32 @@ internal fun OverviewCard(modifier: Modifier = Modifier, border: Color? = null, 
 }
 
 @Composable
-private fun CardHeader(icon: Int, family: PPFamily, title: String, caption: String) {
+private fun CardHeader(icon: Int, family: PPFamily, title: String, caption: String, trailing: @Composable () -> Unit = {}) {
     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(31.dp).clip(RoundedCornerShape(9.dp)).background(family.gradient), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(13.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        trailing()
     }
+}
+
+/** iOS's "Book labour" capsule on the Unbooked labour (red) and Half-day unbooked (orange) cards. */
+@Composable
+private fun BookLabourCapsule(fill: Color, tag: String, onClick: () -> Unit) {
+    Text(
+        stringResource(R.string.book_labour_entry),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+        modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(fill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+    )
 }
 
 /** The row's Edit booking action when the rulebook lets this person edit it (iOS `isEditable`); null: read only. */

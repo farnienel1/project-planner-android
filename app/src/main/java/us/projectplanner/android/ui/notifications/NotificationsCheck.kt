@@ -88,14 +88,50 @@ internal fun openNotificationSettings(context: Context) {
     runCatching { context.startActivity(notifications) }.recoverCatching { context.startActivity(appInfo) }
 }
 
-/** What the card shows: the permission (null while it is read) and what "Open notification settings" does. */
-data class NotificationsCheckUi(val permission: NotificationPermission?, val onOpenSettings: () -> Unit = {})
+/**
+ * The push rows (parity A15, iOS `PushRegistrationStatus`): [tokenSuffix] the last six characters of this phone's FCM
+ * token ("…abc123"), null when it has none; [savedOnAccount] whether it is in `pushTokens` on the signed-in account,
+ * read from the server (null: not told yet or can't tell); [saveError] the last save's error; [checking] while a check
+ * runs.
+ */
+data class PushCheckUi(
+    val tokenSuffix: String? = null,
+    val savedOnAccount: Boolean? = null,
+    val saveError: String? = null,
+    val checking: Boolean = false,
+)
 
 /**
- * iOS `NotificationsCheckCard`, the permission row only (parity A19): "Permission" with Allowed / Not asked yet / Turned
- * off in phone settings (red, as iOS's `ok == false`), and "Open notification settings" when it is off (iOS shows its
- * button only for `.denied`). iOS's Apple registration, Phone token, Saved to your account, Last saved, Send test
- * notification and Check again need the push token write (P41): one "later update" line stands in for them.
+ * What the card shows: the permission (null while it is read), what "Open notification settings" does, and the push
+ * rows ([push]; null leaves them out, as before A15) with "Check again".
+ */
+data class NotificationsCheckUi(
+    val permission: NotificationPermission?,
+    val onOpenSettings: () -> Unit = {},
+    val push: PushCheckUi? = null,
+    val onCheckAgain: () -> Unit = {},
+)
+
+/** iOS `NotificationsCheckCard.savedText`, as a string resource and its argument. */
+internal fun savedOnAccountText(push: PushCheckUi): Pair<Int, String?> = when (push.savedOnAccount) {
+    true -> R.string.notifications_check_saved_yes to null
+    false -> if (push.saveError != null) R.string.notifications_check_saved_no_error to push.saveError else R.string.notifications_check_saved_no to null
+    null -> when {
+        push.tokenSuffix == null -> R.string.notifications_check_no_token_yet to null
+        // The server read failed (usually offline): never show a save error as if it were the answer.
+        push.checking -> R.string.notifications_check_checking to null
+        else -> R.string.notifications_check_cant_check_offline to null
+    }
+}
+
+/**
+ * iOS `NotificationsCheckCard` (parity A19, A15): "Permission" with Allowed / Not asked yet / Turned off in phone
+ * settings (red, as iOS's `ok == false`), "Phone token" (Present …abc123 / Missing, red), "Saved to your account" (Yes /
+ * No, red), "Check again", and "Open notification settings" when the permission is off (iOS shows its button only for
+ * `.denied`). Not shown: "Apple registration" (Android has no separate step: Firebase gives the token itself); "Last
+ * saved" (a date and time on screen needs the organisation's zone, which this card does not have, known issue #166);
+ * "Send test notification" (its row's title and message are Swift text, not the rulebook's): one "later update" line
+ * stands in for those two.
  */
 @Composable
 internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
@@ -121,9 +157,38 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
                 modifier = Modifier.testTag("notificationsCheck.permission.value"),
             )
         }
+        check.push?.let { push ->
+            CardDivider()
+            CheckRow(
+                title = stringResource(R.string.notifications_check_phone_token),
+                value = push.tokenSuffix?.let { stringResource(R.string.notifications_check_token_present, it) }
+                    ?: stringResource(R.string.notifications_check_token_missing),
+                bad = push.tokenSuffix == null,
+                tag = "notificationsCheck.token",
+            )
+            CardDivider()
+            val (saved, savedArg) = savedOnAccountText(push)
+            CheckRow(
+                title = stringResource(R.string.notifications_check_saved),
+                value = if (savedArg != null) stringResource(saved, savedArg) else stringResource(saved),
+                bad = push.savedOnAccount == false,
+                tag = "notificationsCheck.saved",
+            )
+            CardDivider()
+            TextButton(
+                onClick = check.onCheckAgain,
+                enabled = !push.checking,
+                modifier = Modifier.padding(start = 4.dp).testTag("notificationsCheck.refresh"),
+            ) {
+                Text(
+                    stringResource(if (push.checking) R.string.notifications_check_checking else R.string.notifications_check_again),
+                    color = PPColor.Brand,
+                )
+            }
+        }
         CardDivider()
         Text(
-            stringResource(R.string.notifications_check_later),
+            stringResource(if (check.push != null) R.string.notifications_check_later_test else R.string.notifications_check_later),
             style = MaterialTheme.typography.bodySmall,
             color = PPInk.Ink2,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("notificationsCheck.comingLater"),
@@ -136,5 +201,24 @@ internal fun NotificationsCheckCard(check: NotificationsCheckUi) = Column {
                 Text(stringResource(R.string.notifications_check_open_settings), color = PPColor.Brand)
             }
         }
+    }
+}
+
+/** One "title … value" row of the card (iOS `NotificationsCheckCard.row`): the value red when [bad]. */
+@Composable
+private fun CheckRow(title: String, value: String, bad: Boolean, tag: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+        Spacer(Modifier.width(12.dp).weight(1f))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (bad) PPInk.RedText else PPInk.Ink2,
+            textAlign = TextAlign.End,
+            modifier = Modifier.testTag("$tag.value"),
+        )
     }
 }

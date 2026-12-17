@@ -25,6 +25,15 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_notification" />
+        <!-- Parity A15 (RULEBOOK §13, P41): Firebase's new-token callback saves this phone's push token to the signed-in
+             account (PushTokenRegistrar). Not exported: only Firebase Messaging, inside the app, starts it. -->
+        <service
+            android:name=".ui.push.PushTokenService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"

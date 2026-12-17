@@ -370,52 +370,22 @@ class ScheduleBookingData(
         val requests = buildScheduleRequests(
             engine, selection.copy(dayKeys = days), jobId, snapshot.jobCollection, place, snapshot.organization, zone,
         ) { choice, choiceDays -> hours(snapshot, choiceDays, choice) } ?: return null
-        val from = engine.addCalendarDayKeys(days.first(), -1) ?: return null
-        val to = engine.addCalendarDayKeys(days.last(), 1) ?: return null
         val ids = selection.people.flatMap { it.personIds }.distinct()
-        val candidates = ArrayList<ExistingCandidate>()
-        for ((collection, live, personField) in listOf(
-            Triple(BookingCollection.LABOUR, snapshot.labour, "operativeId"),
-            Triple(BookingCollection.MANAGER_SCHEDULE, snapshot.schedule, "userId"),
-        )) {
-            val storedById = live.stored.associate { it.id to it.data }
-            for (row in sources.onDays(live.items, from, to) ?: return null) {
-                if (!(sources.idIn(row.text(personField), ids) ?: return null)) continue
-                val id = row.text("id") ?: continue
-                val stored = storedById[id] ?: continue
-                val mayDelete = snapshot.viewer?.let { viewer ->
-                    val bookingJob = sources.jobIdOf(row, collection)?.value
-                    val job = bookingJob?.let { b -> snapshot.jobs.firstOrNull { sources.sameId(it.text("id"), b) == true } }
-                    engine.canDeleteBooking(viewer, JsonObject(row + ("collection" to JsonPrimitive(collection))), job, snapshot.managers) ?: return null
-                } ?: false
-                candidates += ExistingCandidate(collection, id, stored, mayDelete)
-            }
-        }
-        val existing = readExistingBookings(saver, candidates, zone) ?: return null
-        val roster = snapshot.users.map { u ->
-            JsonObject(mapOf(
-                "id" to (u["id"] ?: JsonNull), "email" to (u["email"] ?: JsonNull),
-                "formerUserIds" to (u["formerUserIds"] ?: JsonArray(emptyList())),
-                "sameEmailUserIds" to (u["sameEmailUserIds"] ?: JsonArray(emptyList())),
-            ))
-        } + snapshot.operatives.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
-        fun documents(list: List<StoredDocument>) = JsonArray(list.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+        val context = bookingPlanContext(
+            engine, sources, saver, session, days, ids, snapshot.labour, snapshot.schedule, snapshot.viewer, snapshot.jobs,
+            snapshot.managers, snapshot.users, snapshot.operatives, snapshot.storedUsers, snapshot.storedOperatives,
+        ) ?: return null
         return BookingSaveInput(
             requests = requests,
-            existing = existing,
+            existing = context.existing,
             decisions = decisions,
             booker = session.user,
             holidays = snapshot.leave,
-            roster = roster,
+            roster = context.roster,
             day = settings.getValue(days.first())["payrollPolicyState"] as? JsonObject,
             notices = BookingSaveNoticeContext(snapshot.users, snapshot.operatives, snapshot.job, snapshot.jobCollection),
-            personContext = JsonObject(mapOf(
-                "organizationId" to JsonPrimitive(session.organizationId),
-                "operatives" to documents(snapshot.storedOperatives),
-                "users" to documents(snapshot.storedUsers),
-                "matchUsersByEmail" to JsonPrimitive(true),
-            )),
-            people = BookingSavePeople(snapshot.users, snapshot.operatives),
+            personContext = context.personContext,
+            people = context.people,
         )
     }
 
@@ -447,6 +417,18 @@ class ScheduleBookingData(
     }
 }
 
+/**
+ * The `otMultiplierOverride` a new booking with the rate [rate] stores on [dayKey] (iOS `createOtMultiplierOverride(chosen:on:)`):
+ * `overtimeRateCreateControl` for that day's organisation rate, then `overtimeMultiplierCreateFields` (nothing stored
+ * when it is the organisation's). Null: no answer.
+ */
+internal suspend fun RulebookEngine.storedCreateRate(organization: JsonObject, rate: Double, dayKey: String, timeZone: String): Answered<Double>? {
+    val control = overtimeRateCreateControl(organization, dayKey, timeZone) ?: return null
+    val orgRate = (control["organizationMultiplier"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
+    val fields = overtimeMultiplierCreateFields(rate, orgRate) ?: return null
+    return Answered((fields["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull)
+}
+
 /** A stored booking of the chosen people near the chosen days, before the plan's reader reads it. */
 internal data class ExistingCandidate(val collection: String, val id: String, val stored: JsonObject, val mayDelete: Boolean)
 
@@ -457,6 +439,80 @@ internal data class ExistingCandidate(val collection: String, val id: String, va
  */
 internal suspend fun readExistingBookings(saver: BookingSaving, candidates: List<ExistingCandidate>, timeZone: String): List<BookingSaveExisting>? =
     candidates.mapNotNull { c -> (saver.existing(c.collection, c.id, c.stored, c.mayDelete, timeZone) ?: return null).value }
+
+/** What every booking save plan takes besides its requests: the stored bookings near the days and the people context. */
+internal data class BookingPlanContext(
+    val existing: List<BookingSaveExisting>,
+    val roster: List<JsonObject>,
+    val personContext: JsonObject,
+    val people: BookingSavePeople,
+)
+
+/**
+ * The save plan's context for the people [ids] on [days] (shared by Schedule booking and Book labour): their stored
+ * labour and manager schedule bookings from the day before the first day to the day after the last (overnight
+ * bookings), each with `canDeleteBooking` for [viewer] ([readExistingBookings]); the roster `bookingSavePlan` reads; and
+ * `bookingPersonIdForWrite`'s context (`{ organizationId, operatives, users, matchUsersByEmail: true }`, iOS
+ * `BookingPersonIdContext`). Null: no rulebook answer.
+ */
+internal suspend fun bookingPlanContext(
+    engine: RulebookEngine,
+    sources: ScheduleSources,
+    saver: BookingSaving,
+    session: Session,
+    days: List<String>,
+    ids: List<String>,
+    labour: Live.Rows,
+    schedule: Live.Rows,
+    viewer: JsonObject?,
+    jobs: List<JsonObject>,
+    managers: List<JsonObject>,
+    users: List<JsonObject>,
+    operatives: List<JsonObject>,
+    storedUsers: List<StoredDocument>,
+    storedOperatives: List<StoredDocument>,
+): BookingPlanContext? {
+    val from = engine.addCalendarDayKeys(days.first(), -1) ?: return null
+    val to = engine.addCalendarDayKeys(days.last(), 1) ?: return null
+    val candidates = ArrayList<ExistingCandidate>()
+    for ((collection, live, personField) in listOf(
+        Triple(BookingCollection.LABOUR, labour, "operativeId"),
+        Triple(BookingCollection.MANAGER_SCHEDULE, schedule, "userId"),
+    )) {
+        val storedById = live.stored.associate { it.id to it.data }
+        for (row in sources.onDays(live.items, from, to) ?: return null) {
+            if (!(sources.idIn(row.text(personField), ids) ?: return null)) continue
+            val id = row.text("id") ?: continue
+            val stored = storedById[id] ?: continue
+            val mayDelete = viewer?.let { v ->
+                val bookingJob = sources.jobIdOf(row, collection)?.value
+                val job = bookingJob?.let { b -> jobs.firstOrNull { sources.sameId(it.text("id"), b) == true } }
+                engine.canDeleteBooking(v, JsonObject(row + ("collection" to JsonPrimitive(collection))), job, managers) ?: return null
+            } ?: false
+            candidates += ExistingCandidate(collection, id, stored, mayDelete)
+        }
+    }
+    val existing = readExistingBookings(saver, candidates, sources.zone) ?: return null
+    val roster = users.map { u ->
+        JsonObject(mapOf(
+            "id" to (u["id"] ?: JsonNull), "email" to (u["email"] ?: JsonNull),
+            "formerUserIds" to (u["formerUserIds"] ?: JsonArray(emptyList())),
+            "sameEmailUserIds" to (u["sameEmailUserIds"] ?: JsonArray(emptyList())),
+        ))
+    } + operatives.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
+    fun documents(list: List<StoredDocument>) = JsonArray(list.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "data" to it.data)) })
+    return BookingPlanContext(
+        existing = existing,
+        roster = roster,
+        personContext = JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(session.organizationId),
+            "operatives" to documents(storedOperatives),
+            "users" to documents(storedUsers),
+            "matchUsersByEmail" to JsonPrimitive(true),
+        )),
+        people = BookingSavePeople(users, operatives),
+    )
+}
 
 /**
  * The save plan's requests for [selection] (iOS `proceedWithBooking`'s loop over people and their effective days): one
@@ -492,12 +548,7 @@ internal suspend fun buildScheduleRequests(
     suspend fun storedRate(rate: Double?, day: String): Answered<Double>? {
         rate ?: return Answered(null)
         val key = rate to day
-        if (key !in stored) {
-            val control = engine.overtimeRateCreateControl(organization, day, timeZone) ?: return null
-            val orgRate = (control["organizationMultiplier"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
-            val fields = engine.overtimeMultiplierCreateFields(rate, orgRate) ?: return null
-            stored[key] = (fields["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
-        }
+        if (key !in stored) stored[key] = (engine.storedCreateRate(organization, rate, day, timeZone) ?: return null).value
         return Answered(stored[key])
     }
     return selection.people.flatMap { person ->

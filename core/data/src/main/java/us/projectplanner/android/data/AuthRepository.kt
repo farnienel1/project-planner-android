@@ -7,11 +7,13 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Who is signed in, as far as the screens need to know. */
@@ -47,7 +49,14 @@ sealed interface PasswordChangeResult {
  * Firebase Authentication, shaped like iOS `FirebaseBackend.signIn` / `sendPasswordResetEmailFromLogin` and
  * `SignInAuthError`. No business rule lives here.
  */
-class AuthRepository(private val auth: FirebaseAuth) {
+class AuthRepository(
+    private val auth: FirebaseAuth,
+    /**
+     * Runs before every sign-out with the uid still signed in: removes this phone's push token from that account
+     * (`PushTokenRegistrar.removeBeforeSignOut`, bounded by `WRITE_TIMINGS.signOutCleanupSeconds`; it never throws).
+     */
+    private val signOutCleanup: suspend (uid: String) -> Unit = {},
+) {
     /** The uid signed in right now, or null. For checks made outside any page (known issue #128's late clean-up). */
     val currentUid: String? get() = auth.currentUser?.uid
 
@@ -95,7 +104,7 @@ class AuthRepository(private val auth: FirebaseAuth) {
             PasswordChangeResult.Offline
         } catch (e: Exception) {
             if (isSessionExpired(e)) {
-                auth.signOut()
+                signOut()
                 PasswordChangeResult.SessionExpired(SESSION_EXPIRED)
             } else {
                 PasswordChangeResult.Failed(e.localizedMessage?.trim()?.ifEmpty { null } ?: CHANGE_PASSWORD_FAILED)
@@ -103,7 +112,18 @@ class AuthRepository(private val auth: FirebaseAuth) {
         }
     }
 
-    fun signOut() = auth.signOut()
+    /**
+     * The one sign-out path (RULEBOOK §13 "Every iOS sign-out goes through one path", iOS PR #166
+     * `FirebaseBackend.signOutRemovingPushToken`): the Settings button, Sign out anyway, a deleted account and an expired
+     * session all come here. This phone's push token is removed from the signed-in account first ([signOutCleanup],
+     * a bounded wait), then Firebase Auth signs out. Neither step is cut short when the caller goes away, so a page
+     * closing mid-wait never leaves the person signed in. A sign-out Firebase starts itself does not pass here; the
+     * server's single-owner rule (`pushTokenSingleOwner`) covers it, as on iOS.
+     */
+    suspend fun signOut() = withContext(NonCancellable) {
+        auth.currentUser?.uid?.takeIf { it.isNotBlank() }?.let { uid -> signOutCleanup(uid) }
+        auth.signOut()
+    }
 
     private suspend fun guard(fallback: String, block: suspend () -> AuthResult): AuthResult = try {
         block()
