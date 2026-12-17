@@ -1,8 +1,8 @@
-# Web prompt: the five blockers that switch on finished Android features (17 Dec 2026)
+# Web prompt: the blockers that switch on Android features (17 Dec 2026)
 
 Written 17 Dec 2026 from the Android chat, against Android `main` (rulebook mirror 1.125.0) and web `main` `2e16412` (rulebook 1.125.0).
 
-**Why these five:** Android has these features **built, tested and switched off**, because each needs one rule that only the iPhone works out today (Android may not write business rules itself). Once web ships the rule, Android needs only a rulebook sync and a switch: hours of work, not days.
+**Why these:** Android has the first four features **built, tested and switched off** (invites and the wholesaler editor are on open PRs, not yet on `main`), because each needs one rule that only the iPhone works out today (Android may not write business rules itself). Once web ships the rule, Android needs only a rulebook sync and a switch: hours of work, not days.
 
 | Proposal | Android feature it switches on | Switch |
 |---|---|---|
@@ -25,7 +25,7 @@ Written 17 Dec 2026 from the Android chat, against Android `main` (rulebook mirr
 ## PART A — paste into the web chat
 
 ```text
-Task: one rulebook release with the Android chat's highest-value proposals: P222–P231, P68 (a), P71 (wholesalers only), P255, P256, P207. Each is a rule the iPhone (and often web) decides in screen code today. Android has the screens built and switched off until these ship; it may not write business rules in Kotlin, not even as a stopgap. Deadline pressure: Android's target is Saturday 19 Dec 03:00 UK, so do P222, P226, P229, P68 (a) and P207 first; if time is short, ship those four and list the rest as left over.
+Task: one rulebook release with the Android chat's highest-value proposals: P222–P231, P68 (a), P71 (wholesalers only), P255, P256, P207. Each is a rule the iPhone (and often web) decides in screen code today. Android has the screens built and switched off until these ship; it may not write business rules in Kotlin, not even as a stopgap. Deadline pressure: Android's target is Saturday 19 Dec 03:00 UK, so do P222, P226, P229, P68 (a) and P207 first; if time is short, ship those and list the rest as left over.
 
 CONTEXT
 - Android runs the packed rulebook (lib/canonical → dist/canonical-business.js) through RulebookEngine, the twin of iOS CanonicalBusinessEngine.swift. Android and iOS are read only from here; write the iOS hand-off with npm run rulebook:handoff as usual.
@@ -80,7 +80,7 @@ Android may not put the document together in Kotlin, so its invite path is off u
 Ask: invitePlaceholderUserCreateFields(invitation, { userId }) → the whole users/{userId} document to create (identity, role, flags, permissions map and flat flags, line managers, timesheetsEnabled, employment, pay, trade, leave, the placeholder flags), with serverTimeFields naming the time fields, so web, iOS and Android write the same document from the stored invitation. Keep sharedDocumentPayWrite / payProfileWriteFieldsFromProfileWrite as the pay split after it. Fixtures: an admin, a manager and an operative invitation; hasNoLineManager; a private-pay organisation; no rate; leave off.
 
 P230 — the Add user details step's checks
-Today: iOS AddUserView.swift L1395 (Next needs first name, surname, email, isValidEmail(email) and a valid trade) and isValidEmail (L1702: the regular expression [A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}); ManageUsersView.swift L2145 has a second copy. Android's built invite path asks emailHasValidShape, which is the rulebook's check for another screen, and checks the names in Kotlin.
+Today: iOS AddUserView.swift L1395 (Next needs first name, surname, email, isValidEmail(email) and a valid trade) and isValidEmail (L1702: the regular expression [A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}); ManageUsersView.swift L2145 has a second copy. Android's built invite path uses a Kotlin wrapper over the rulebook's selfEmailChangeAction (built for another screen), and checks the names in Kotlin.
 Ask: inviteDetailsError(draft) → null or the message that blocks Next (names, email shape as the iPhone's expression, trade via staffTradeComplete from P227), plus INVITE_EMAIL_PATTERN or inviteEmailValid(email) so every app uses one check. Fixtures: blank names; "a@b" (refused); "a@b.co" (accepted); a valid address with spaces around it.
 
 P231 — what iOS does around the save that Android has no rule for
@@ -117,4 +117,5 @@ P248 (addendum to P133): the builder's signature. variationRenumberedNotices({ p
 ## Not in this prompt, on purpose
 
 - **P41 push tokens:** already shipped (`nextStoredPushTokens`, RULEBOOK §13). Android builds the token save now, with no web work.
-- Leave and booking builders (P51–P56): already shipped in 1.123.0–1.125.0.
+- Leave and booking builders (P51–P57): already shipped in 1.123.0–1.125.0.
+- **P1 `minimumAndroidBuild`** (forced-update gate, read from `platformConfig/app`): sent to the web chat separately, with P264 and P265. It comes first of everything: no tester upload until P1 is synced (Q122). Brief: `docs/reports/WEB_BRIEFS_P1_P8_P10.md`.
