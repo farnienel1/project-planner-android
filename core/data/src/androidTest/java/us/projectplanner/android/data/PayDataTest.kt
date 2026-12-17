@@ -69,6 +69,9 @@ class PayDataTest {
             "priceWorkItems" to listOf(doc("pw1", "userId" to "pat", "title" to "Tiling", "amount" to 120.0, "startDate" to at("2026-12-03T12:00:00Z"), "jobNumber" to "J-1")),
             "expenseItems" to emptyList(),
             "payeClaimReviews" to emptyList(),
+            "overtimeReports" to listOf(
+                doc("r1", "userId" to "pat", "userName" to "Pat Paye", "rangeStart" to "2026-10-26", "rangeEnd" to "2026-11-25", "totals" to mapOf("overtimeHours" to 2.5), "generatedBy" to "pat"),
+            ),
         )
     }
 
@@ -173,6 +176,19 @@ class PayDataTest {
         // `formatPayePayrunDay`, as iOS `OvertimeScreenSupport.rangeTitle` and "Paid {day}".
         assertEquals("26 Oct – 25 Nov", ranges.past.first().title)
         assertEquals("25 Nov", ranges.past.first().paidDay)
+        // Custom date range opens on the organisation's today.
+        assertEquals("2026-12-08", ranges.todayKey)
+    }
+
+    /** Past PAYE payruns' "SAVED OVERTIME REPORTS" (G73): the range title and `overtimeReportRows`, for whom the viewer may see. */
+    @Test fun pastPayrunsListTheSavedOvertimeReports() = runTest(timeout = 120.seconds) {
+        val reports = ready(data("mia").overtimeReports("pat"))
+        assertFalse(reports.failed)
+        assertEquals(listOf("r1"), reports.items.map { it.id })
+        assertEquals("26 Oct – 25 Nov", reports.items.single().rangeTitle)
+        assertEquals("Total overtime: 2.5h", reports.items.single().rows.text("total"))
+        // Ollie may not see Pat's overtime: no reports, and no read.
+        assertTrue(ready(data("ollie").overtimeReports("pat")).items.isEmpty())
     }
 
     @Test fun theOvertimeUsersAreTheLineManagersReports() = runTest(timeout = 120.seconds) {

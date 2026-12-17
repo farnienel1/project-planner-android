@@ -106,6 +106,10 @@ object Routes {
     const val OVERTIME_PERSON = "overtimePerson"
     /** One person's PAYE payruns: args `person`, `kind` (`overtime`, `priceWork`, `expense`). */
     const val PAY_RANGES = "payRanges"
+    /** One person's Past PAYE payruns of one kind and its saved reports: args `person`, `kind`. */
+    const val PAYE_PAST_PAYRUNS = "payePastPayruns"
+    /** One person's Custom date range of one kind: args `person`, `kind`. */
+    const val PAYE_CUSTOM_RANGE = "payeCustomRange"
     /** Overtime lines of a range: args `person`, `start`, `end`. */
     const val OVERTIME_LINES = "overtimeLines"
     /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */

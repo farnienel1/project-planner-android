@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 
 // Annual leave (RULEBOOK §9; web `lib/canonical/leaveCalendar.ts`, `leaveRequests.ts`, `annualLeaveTeam.ts`,
@@ -176,6 +177,63 @@ suspend fun RulebookEngine.annualLeaveAdjustmentsForPerson(adjustments: List<Jso
 suspend fun RulebookEngine.annualLeaveAdjustmentDaysForYear(adjustments: List<JsonObject>, yearKey: String): Double? =
     (call("annualLeaveAdjustmentDaysForYear", args(JsonArray(adjustments), JsonPrimitive(yearKey)), memo = true).valueOrNull() as? JsonPrimitive)
         ?.takeUnless { it.isString }?.doubleOrNull
+
+/** One row of [LeaveAdjustmentsCard], as `annualLeaveAdjustmentsCard` answers it: [negative] colours the amount red. */
+data class LeaveAdjustmentRow(
+    val id: String,
+    val amount: String,
+    val negative: Boolean,
+    /** The stored reason, else "No reason given". */
+    val reason: String,
+    /** The organisation's day ("14 Dec 2026", else "Saving…"), with " · by {name}" when the author is shown. */
+    val caption: String,
+)
+
+/** `annualLeaveAdjustmentsCard`'s answer: [title], the note while there is no paid allowance (else null) and the rows. */
+data class LeaveAdjustmentsCard(val title: String, val notCountedNote: String?, val rows: List<LeaveAdjustmentRow>)
+
+/**
+ * `annualLeaveAdjustmentsCard({ adjustments, personIds, yearKey, timeZone, showAuthor, roster, hasAllowance })` (RULEBOOK
+ * §36, P50): the person's adjustments (any of [personIds]) of exactly the leave year [yearKey], oldest first, each with
+ * its amount, reason and the day it was made in the organisation's zone [timeZone], " · by {name}" from [roster] when
+ * [showAuthor]. [adjustments] are `parseAnnualLeaveAdjustmentDocument`'s rows. iOS: `AnnualLeaveAdjustmentsCard`
+ * (`AnnualLeaveAdjustmentViews.swift`), which P50 moves into this export. Null when the engine had no answer.
+ */
+suspend fun RulebookEngine.annualLeaveAdjustmentsCard(
+    adjustments: List<JsonObject>,
+    personIds: List<String>,
+    yearKey: String,
+    timeZone: String,
+    showAuthor: Boolean,
+    roster: List<JsonObject>,
+    hasAllowance: Boolean,
+): LeaveAdjustmentsCard? {
+    val o = call("annualLeaveAdjustmentsCard", args(JsonObject(mapOf(
+        "adjustments" to JsonArray(adjustments),
+        "personIds" to strings(personIds),
+        "yearKey" to JsonPrimitive(yearKey),
+        "timeZone" to JsonPrimitive(timeZone),
+        "showAuthor" to JsonPrimitive(showAuthor),
+        "roster" to JsonArray(roster),
+        "hasAllowance" to JsonPrimitive(hasAllowance),
+    )))).valueOrNull() as? JsonObject ?: return null
+    fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val note = o["notCountedNote"]
+    val rows = o["rows"].objects()?.map { row ->
+        LeaveAdjustmentRow(
+            id = row["id"].textOrNull() ?: return null,
+            amount = row["amount"].textOrNull() ?: return null,
+            negative = (row["negative"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null,
+            reason = row["reason"].textOrNull() ?: return null,
+            caption = row["caption"].textOrNull() ?: return null,
+        )
+    } ?: return null
+    return LeaveAdjustmentsCard(
+        title = o["title"].textOrNull() ?: return null,
+        notCountedNote = if (note == null || note is JsonNull) null else note.textOrNull() ?: return null,
+        rows = rows,
+    )
+}
 
 /**
  * `annualLeaveAdjustmentAuthorName(adjustment, roster)`: who made an adjustment, by its `createdBy` on [roster] (any id
