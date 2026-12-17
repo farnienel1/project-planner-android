@@ -1,5 +1,50 @@
 # Android progress
 
+## Status on 17 Dec 2026, 16:45 UK (parity push to Sat 19 Dec 03:00)
+
+Plain answer: **Android is not at parity with the iPhone, and will not be by Sat 19 Dec 03:00.** Most of what is left is
+blocked on the web rulebook, not on Android work. [Certain]
+
+**Merged.** 57 PRs (squash merges on `main`) between Mon 14 Dec 07:00 and Thu 17 Dec 16:30. 23 of them on 17 Dec: #224, #225, #228, #231, #233,
+#234, #236, #238–#247, #249–#254. All merged with CI green; those merged in the 17 Dec
+session each had an independent review first. [Certain]
+
+**Launch checklist bar.** 21 of 134 rows done (15.7%, parked rows excluded). A row counts as done only when the whole
+iPhone screen matches. [Certain]
+
+**Built but switched off, each waiting for one web rulebook export.** Each switch is a small PR once the export ships
+and is synced:
+
+| Waiting on web | What it switches on | Where |
+|---|---|---|
+| P1 `minimumAndroidBuild` | forced update for old Android builds; **needed before any tester build** | gate, release guide O7 |
+| P226 | Edit user and the line managers picker (A56, A60) | `PeopleFeatures.editUser` |
+| P229 | email invites in Add user (A57; ghosts already on) | `UserAdder.INVITES_ON` |
+| P264 | held draft PR #248 | not merged |
+| P272 | Request cancellation of your own leave (A61) | `LeaveRow.canRequestCancellation` |
+| (job edit, wholesaler editor) | edit job, wholesaler editor | `JobEditFlags.ENABLED`, `WholesalerEditFlags.ENABLED` |
+
+Other gaps waiting on web are listed per row in `docs/ANDROID_PARITY_CHECKLIST.md` and in
+`docs/reports/WEB_PROMPT_PRIORITY_17DEC.md`. One example: decision notices to the requester (P274).
+
+**Owner-only steps still open.** These are Play Console, Firebase App Check, API-key restriction, the store listing
+and the Data Safety form: launch checklist sections 3–4 and `docs/release/`.
+
+**Not yet verified.**
+- Nothing from this week has been tried on a real phone or on the owner's test organisation. CI emulators only. [Certain]
+- Android 10 and a budget phone are unchecked (known issues #3, #5).
+
+**Known risk.** `FileViewerContentTest` fails about once in 1,070 tests with a Compose "multithreaded access" crash.
+It hit two unrelated PRs on 17 Dec, and a fix is in progress on its own branch. Until it lands, one re-run is
+sometimes needed.
+
+**Next.**
+1. When web ships a rulebook, sync it (`scripts/sync-rulebook-from-web.sh`, PR "Sync rulebook x.y.z") and switch on what it unblocks.
+2. No tester upload until P1 is synced (Q122).
+3. The owner checks the app on a real phone.
+
+## History
+
 | Phase | What | Status |
 |---|---|---|
 | 0–1 | Read web and iOS; audit report; feature inventory draft | Done 8 Dec 2026 (`docs/reports/PHASE1_AUDIT.md`, `docs/ANDROID_FEATURE_INVENTORY.md`) |
