@@ -1,0 +1,134 @@
+package us.projectplanner.android.ui.leave
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.LeaveDecision
+import us.projectplanner.android.data.LeaveDecisionBasis
+import us.projectplanner.android.data.LeaveDecisionResult
+import us.projectplanner.android.data.LeaveDeciding
+import us.projectplanner.android.data.OrganizationData
+import us.projectplanner.android.data.Session
+
+/**
+ * The decision buttons (parity A62, A63). The writes are a fake [LeaveDeciding] answering each outcome, so these tests
+ * check only what is asked, what the buttons show and what the person is told. The writes are `LeaveDeciderTest`'s.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LeaveDecisionsControllerTest {
+    private class FakeDeciding : LeaveDeciding {
+        override val connection = MutableStateFlow(true)
+        var blockedAnswer: LeaveDecisionResult? = null
+        var answer: LeaveDecisionResult = LeaveDecisionResult.Saved
+        val decided = mutableListOf<Pair<String, LeaveDecision>>()
+        var mayDecide: (JsonObject) -> Boolean? = { true }
+        override suspend fun blocked(): LeaveDecisionResult? = blockedAnswer
+        override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = null
+        override suspend fun canDecide(basis: LeaveDecisionBasis, record: JsonObject): Boolean? = mayDecide(record)
+        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
+            decided += recordId to decision
+            return answer
+        }
+    }
+
+    private val session = Session(
+        uid = "boss", email = null, organizationId = "org1", organizationName = "Test organisation",
+        timeZone = "Europe/London", permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+    private val basis = LeaveDecisionBasis(JsonObject(mapOf("id" to JsonPrimitive("boss"))), emptyList())
+
+    private fun TestScope.controller(deciding: FakeDeciding, withBasis: Boolean = true) =
+        LeaveDecisionsController(deciding, backgroundScope, session) { if (withBasis) basis else null }
+
+    @Test fun approveDeclineAndApproveCancellationAreAskedOfTheDecider() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        c.approve("h1")
+        c.approveCancellation("h2")
+        c.declineNow("h3")
+        assertEquals(
+            listOf("h1" to LeaveDecision.Approve, "h2" to LeaveDecision.ApproveCancellation, "h3" to LeaveDecision.Decline("")),
+            deciding.decided,
+        )
+        assertEquals(LeaveDecisionAlert.Done(approved = false), c.alert.value)
+        assertNull(c.ui.value.busyId)
+    }
+
+    @Test fun theDeclineSheetCarriesTheReasonTyped() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        c.openDecline("h1", "Ollie Op", "18 Dec 2026")
+        assertEquals(DeclineDraft("h1", "Ollie Op", "18 Dec 2026"), c.decline.value)
+        c.changeReason("Busy week")
+        c.confirmDecline()
+        assertNull(c.decline.value)
+        assertEquals(listOf("h1" to LeaveDecision.Decline("Busy week")), deciding.decided)
+    }
+
+    @Test fun cancellingTheSheetDecidesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        c.openDecline("h1", "Ollie Op", "18 Dec 2026")
+        c.cancelDecline()
+        assertNull(c.decline.value)
+        assertTrue(deciding.decided.isEmpty())
+    }
+
+    @Test fun offlineTheButtonsAreGreyedOutWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding().apply { blockedAnswer = LeaveDecisionResult.OnlineOnly("Connect to the internet to change this") }
+        val c = controller(deciding)
+        assertEquals("Connect to the internet to change this", c.ui.value.blocked)
+        assertFalse(c.ui.value.enabled)
+        c.approve("h1")
+        assertTrue(deciding.decided.isEmpty())
+        // Back online: asked again.
+        deciding.blockedAnswer = null
+        deciding.connection.value = false
+        deciding.connection.value = true
+        assertTrue(c.ui.value.enabled)
+    }
+
+    @Test fun whatADecisionSaysWhenItDoesNotGoThrough() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding().apply { answer = LeaveDecisionResult.NoLongerWaiting }
+        val c = controller(deciding)
+        c.approve("h1")
+        assertEquals(LeaveDecisionAlert.NoLongerWaiting, c.alert.value)
+        c.alertShown()
+        deciding.answer = LeaveDecisionResult.Failed("Missing or insufficient permissions.")
+        c.approve("h1")
+        assertEquals(LeaveDecisionAlert.Failed("Missing or insufficient permissions."), c.alert.value)
+    }
+
+    @Test fun withoutTheViewerAndRosterNothingIsDecided() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding, withBasis = false)
+        c.approve("h1")
+        assertTrue(deciding.decided.isEmpty())
+        assertEquals(LeaveDecisionAlert.RulesUnavailable, c.alert.value)
+    }
+
+    @Test fun whoMayDecideIsAskedOncePerRecord() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding().apply { mayDecide = { r -> if ((r["userId"] as JsonPrimitive).content == "kim") false else if ((r["userId"] as JsonPrimitive).content == "x") null else true } }
+        val c = controller(deciding)
+        fun rec(user: String) = JsonObject(mapOf("userId" to JsonPrimitive(user)))
+        c.check(mapOf("h1" to rec("u1"), "h2" to rec("kim"), "h3" to rec("x")))
+        assertEquals(mapOf("h1" to true, "h2" to false), c.ui.value.decidable)
+        assertEquals(setOf("h3"), c.ui.value.undecided)
+    }
+
+    @Test fun theFeedbackFollowsIos() {
+        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_APPROVED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.Approve))
+        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_DECLINED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.Decline("")))
+        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_REMOVED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.ApproveCancellation))
+        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.ACTION_REFUSED, LeaveDecisionsController.feedback(LeaveDecisionResult.NoLongerWaiting, LeaveDecision.Approve))
+    }
+}

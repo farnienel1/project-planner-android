@@ -163,8 +163,11 @@ fun AnnualLeaveScreen(
     shared: SessionDataViewModel,
     viewModel: AnnualLeaveViewModel,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "leave.refresh"),
+    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "leave.decisions"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
+    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
+    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
     // iOS `HolidayView` `.refreshable`: the leave, operatives and inbox are live listeners here and are kept (known issue
@@ -187,7 +190,9 @@ fun AnnualLeaveScreen(
         onTooltipClosed = viewModel::tooltipShown,
         message = message,
         onMessageShown = viewModel::messageShown,
+        decisions = decisions?.let { leaveDecisionsBinding(it) },
     )
+    decisions?.let { LeaveDecisionDialogs(it) }
 }
 
 /** What Book time off's controls call (iOS `HolidayView`'s day buttons, `FlowDayChips` and Submit). */
@@ -212,6 +217,8 @@ internal fun AnnualLeaveContent(
     onTooltipClosed: () -> Unit = {},
     message: BookMessage? = null,
     onMessageShown: () -> Unit = {},
+    /** Approve / Decline on "Waiting for you"; null draws the cards without buttons. */
+    decisions: LeaveDecisionsBinding? = null,
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -233,7 +240,7 @@ internal fun AnnualLeaveContent(
                         if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
-                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book)
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }
@@ -358,13 +365,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onPerson: (String) -> Unit, onDay: (String) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.team(
+    ui: LeaveUi.Ready,
+    onTeamMonth: (Int) -> Unit,
+    selectedDay: String?,
+    onPerson: (String) -> Unit,
+    decisions: LeaveDecisionsBinding?,
+    onDay: (String) -> Unit,
+) {
     item { TeamHero(ui) }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
     } else {
-        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}") }
+        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}", decisions) }
     }
     item { SectionTitle(stringResource(R.string.leave_team_calendar_title)) }
     item {
@@ -821,12 +835,12 @@ internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
 private val dayCount = DecimalFormat("0.#")
 
 /**
- * iOS `teamRequestCard` (read only): initials, name, a violet "Cancellation" tag, the dates and day count in a soft box,
- * and a left stripe (amber for a request, violet for a cancellation). No Approve / Decline yet (decisions are wave 4);
- * no trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
+ * iOS `teamRequestCard`: initials, name, a violet "Cancellation" tag, the dates and day count in a soft box, a left
+ * stripe (amber for a request, violet for a cancellation) and the decision buttons ([WaitingDecisionButtons], when
+ * [decisions] is given). No trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
  */
 @Composable
-private fun WaitingCard(row: LeaveRow, tag: String) {
+private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBinding? = null) {
     val cancellation = row.status == "cancellation"
     val name = row.name.orEmpty()
     Row(
@@ -855,6 +869,7 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Soft).padding(10.dp).testTag("$tag.dates"),
             )
+            decisions?.let { WaitingDecisionButtons(row, tag, it) }
         }
     }
 }

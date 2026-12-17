@@ -1,0 +1,212 @@
+package us.projectplanner.android.ui.leave
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.LeaveDecider
+import us.projectplanner.android.data.LeaveDecision
+import us.projectplanner.android.data.LeaveDecisionBasis
+import us.projectplanner.android.data.LeaveDecisionResult
+import us.projectplanner.android.data.LeaveDeciding
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.session.SessionDataViewModel
+import javax.inject.Inject
+
+/**
+ * Where the decision buttons stand (iOS `.onlineOnly(isOnline:)` on the "Waiting for you" buttons and the pending-day
+ * panel): [busyId] the record being decided (every button greyed out meanwhile), [blocked] the rulebook's
+ * `OFFLINE_ONLINE_ONLY_MESSAGE` when offline (buttons greyed out, the words under them), [rulesUnavailable] when the
+ * rulebook gave no answer for whether a decision may be made now.
+ */
+data class LeaveDecisionsUi(
+    val busyId: String? = null,
+    val blocked: String? = null,
+    val rulesUnavailable: Boolean = false,
+    /** `canDecideLeave` per record id for the pending-day panel; a record with no answer is missing (asked again). */
+    val decidable: Map<String, Boolean> = emptyMap(),
+    /** Record ids `canDecideLeave` gave no answer for: the panel says "Couldn't load the rules — try again". */
+    val undecided: Set<String> = emptySet(),
+) {
+    /** A decision may be made now. */
+    val enabled: Boolean get() = busyId == null && blocked == null && !rulesUnavailable
+}
+
+/** What a decision tells the person once it has its answer. */
+sealed interface LeaveDecisionAlert {
+    /** Saved: the pending-day panel's toast (iOS "Request approved." / "Request declined."). */
+    data class Done(val approved: Boolean) : LeaveDecisionAlert
+
+    /** Read again, the record no longer waits for this person's decision (decided, withdrawn or changed elsewhere). */
+    data object NoLongerWaiting : LeaveDecisionAlert
+
+    /** Offline, or the server refused it: [message] the rulebook's or Firestore's words. */
+    data class Failed(val message: String) : LeaveDecisionAlert
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
+    data object RulesUnavailable : LeaveDecisionAlert
+}
+
+/** The Decline sheet (iOS `HolidayView` `declineDraft`): whose request, its dates, and the optional reason typed. */
+data class DeclineDraft(val id: String, val name: String, val dates: String, val reason: String = "")
+
+/**
+ * Approve, Decline and Approve Cancellation on Annual leave → Team → "Waiting for you" (iOS `teamRequestCard`) and the
+ * pending-day panel of a Team person's calendar (iOS `OperativeAnnualLeaveCalendarView.requestPanel`). It keeps what
+ * was tapped and typed and passes it to [LeaveDeciding]; who may decide, what is written and online only are the
+ * rulebook's, asked there.
+ *
+ * Not here (left off, as the rulebook has no export yet): Keep Booking (web proposal P275, known issue #185) and the
+ * notices a decision sends (P274, known issue #184).
+ */
+class LeaveDecisionsController(
+    private val deciding: LeaveDeciding,
+    private val scope: CoroutineScope,
+    private val session: Session,
+    /** The viewer and roster the decision is judged with ([LeaveDeciding.basis]); null without an answer. */
+    private val basis: suspend () -> LeaveDecisionBasis?,
+) {
+    private val _ui = MutableStateFlow(LeaveDecisionsUi())
+    val ui: StateFlow<LeaveDecisionsUi> = _ui.asStateFlow()
+
+    private val _alert = MutableStateFlow<LeaveDecisionAlert?>(null)
+    val alert: StateFlow<LeaveDecisionAlert?> = _alert.asStateFlow()
+
+    private val _decline = MutableStateFlow<DeclineDraft?>(null)
+    /** Non-null while the Decline sheet is open. */
+    val decline: StateFlow<DeclineDraft?> = _decline.asStateFlow()
+
+    init {
+        // Whether a decision may be made now, asked again when the connection changes.
+        scope.launch { deciding.connection.collectLatest { refreshBlocked() } }
+    }
+
+    private suspend fun refreshBlocked() {
+        val blocked = deciding.blocked()
+        _ui.update {
+            it.copy(
+                blocked = (blocked as? LeaveDecisionResult.OnlineOnly)?.message,
+                rulesUnavailable = blocked == LeaveDecisionResult.RulesUnavailable,
+            )
+        }
+    }
+
+    /** Try again on "Couldn't load the rules — try again" under the buttons. */
+    fun retry() {
+        scope.launch { refreshBlocked() }
+    }
+
+    /**
+     * `canDecideLeave` for each of [records] (id → parsed record) not answered yet (iOS `canDecide(booking)` on the
+     * pending-day panel). Asked once per record; one with no answer is asked again on the next call.
+     */
+    fun check(records: Map<String, JsonObject>) {
+        val known = _ui.value.decidable.keys
+        val asks = records.filterKeys { it !in known }
+        if (asks.isEmpty()) return
+        scope.launch {
+            val b = basis()
+            val answers = asks.mapValues { (_, record) -> b?.let { deciding.canDecide(it, record) } }
+            _ui.update { ui ->
+                ui.copy(
+                    decidable = ui.decidable + answers.mapNotNull { (id, a) -> a?.let { id to it } },
+                    undecided = ui.undecided - answers.keys + answers.filterValues { it == null }.keys,
+                )
+            }
+        }
+    }
+
+    /** "Approve" (a pending request). */
+    fun approve(id: String) = run(id, LeaveDecision.Approve)
+
+    /** "Approve Cancellation" (a request to cancel approved leave): the record is removed. */
+    fun approveCancellation(id: String) = run(id, LeaveDecision.ApproveCancellation)
+
+    /** The pending-day panel's "Decline" (iOS `declinePending`: no reason asked). */
+    fun declineNow(id: String) = run(id, LeaveDecision.Decline())
+
+    /** "Waiting for you" › "Decline": the sheet with an optional reason (iOS `declineDraft`). */
+    fun openDecline(id: String, name: String, dates: String) {
+        _decline.value = DeclineDraft(id, name, dates)
+    }
+
+    fun changeReason(reason: String) = _decline.update { it?.copy(reason = reason) }
+
+    fun cancelDecline() {
+        _decline.value = null
+    }
+
+    /** The sheet's "Decline": closes it and declines with the reason typed (blank clears the note, the rulebook's rule). */
+    fun confirmDecline() {
+        val draft = _decline.value ?: return
+        _decline.value = null
+        run(draft.id, LeaveDecision.Decline(draft.reason))
+    }
+
+    fun alertShown() {
+        _alert.value = null
+    }
+
+    private fun run(id: String, decision: LeaveDecision) {
+        if (!_ui.value.enabled) return
+        _ui.update { it.copy(busyId = id) }
+        scope.launch {
+            // Runs to its end even if the page closes, so a decision is never left half made.
+            val result = try {
+                withContext(NonCancellable) {
+                    val b = basis() ?: return@withContext LeaveDecisionResult.RulesUnavailable
+                    deciding.decide(session, b, id, decision)
+                }
+            } finally {
+                _ui.update { it.copy(busyId = null) }
+            }
+            Feedback.play(feedback(result, decision))
+            _alert.value = alertFor(result, decision)
+        }
+    }
+
+    companion object {
+        /** iOS `Feedback.play(result, success:)`: `.leaveApproved`, `.leaveDeclined`, `.leaveRemoved`; a refusal's sound otherwise. */
+        internal fun feedback(result: LeaveDecisionResult, decision: LeaveDecision): FeedbackEvent? = when (result) {
+            LeaveDecisionResult.Saved -> when (decision) {
+                LeaveDecision.Approve -> FeedbackEvent.LEAVE_APPROVED
+                is LeaveDecision.Decline -> FeedbackEvent.LEAVE_DECLINED
+                LeaveDecision.ApproveCancellation -> FeedbackEvent.LEAVE_REMOVED
+            }
+            else -> FeedbackEvent.ACTION_REFUSED
+        }
+
+        internal fun alertFor(result: LeaveDecisionResult, decision: LeaveDecision): LeaveDecisionAlert = when (result) {
+            LeaveDecisionResult.Saved -> LeaveDecisionAlert.Done(approved = decision !is LeaveDecision.Decline)
+            LeaveDecisionResult.NoLongerWaiting -> LeaveDecisionAlert.NoLongerWaiting
+            LeaveDecisionResult.RulesUnavailable -> LeaveDecisionAlert.RulesUnavailable
+            is LeaveDecisionResult.OnlineOnly -> LeaveDecisionAlert.Failed(result.message)
+            is LeaveDecisionResult.Failed -> LeaveDecisionAlert.Failed(result.message)
+        }
+    }
+}
+
+/** The decisions of the page it is opened on (Annual leave's Team page, or a Team person's leave page). */
+@HiltViewModel
+class LeaveDecisionsViewModel @Inject constructor(private val decider: LeaveDecider) : ViewModel() {
+    private val _controller = MutableStateFlow<LeaveDecisionsController?>(null)
+    /** Null until the page is open. */
+    val controller: StateFlow<LeaveDecisionsController?> = _controller.asStateFlow()
+
+    fun open(session: Session, shared: SessionDataViewModel) {
+        if (_controller.value != null) return
+        val org = shared.organization(session)
+        _controller.value = LeaveDecisionsController(decider, viewModelScope, session) { decider.basis(session, org) }
+    }
+}
