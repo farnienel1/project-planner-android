@@ -97,6 +97,7 @@ import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
@@ -705,6 +706,20 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
     ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * My Profile's photo Change (parity A18, RULEBOOK §12 P58; iOS `UserStore.updateUserProfilePhoto`): the shared upload
+     * helper to `profilePhotoStoragePath`, its download link, then `profilePhotoWriteFields` on `users/{uid}`. Online only.
+     */
+    @Provides @Singleton
+    fun provideProfilePhotoSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): ProfilePhotoSaver = ProfilePhotoSaver(engine, writer, uploader, links, gate, connectivity.isOnline)
 
     /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
     @Provides @Singleton
