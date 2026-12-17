@@ -1,0 +1,184 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+import java.io.File
+
+/**
+ * My Profile's photo change ([ProfilePhotoSaver], parity A18) against hand-canned rulebook answers copied from web
+ * `lib/canonical/profilePhoto.ts` and `uploadPolicy.ts` for the cases used here: online only; the JPEG goes to
+ * `profilePhotoStoragePath` after `uploadAllowed('profile_photo')`; then its download link is written on `users/{uid}`
+ * as `profilePhotoWriteFields` says (partial update, server times, write metadata), in iOS's order. A failed upload
+ * writes nothing. The real answers: core/rulebook `ProfilePhotoRulesTest`.
+ */
+class ProfilePhotoSaverTest {
+    private class FakeStore : ObjectStore {
+        val puts = mutableListOf<Pair<String, String>>()
+        val deletes = mutableListOf<String>()
+        var fail: Exception? = null
+        override suspend fun put(path: String, file: File, contentType: String) {
+            fail?.let { throw it }
+            puts += path to contentType
+        }
+        override suspend fun delete(path: String) { deletes += path }
+    }
+
+    private val path = "organizations/org1/userProfiles/u1/profile.jpg"
+    private val url = "https://firebasestorage.googleapis.com/v0/b/x/o/p?alt=media&token=t"
+    private val tooLarge = "Profile photo is too large. It must be 2 MB or smaller."
+
+    private fun answers(availability: String = "onlineOnly"): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
+        "offlineAvailability" to { _ -> JsonPrimitive(availability) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("You're offline. This needs the internet.") },
+        "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "imageDimensionsFromHeader" to { _ -> JsonObject(mapOf("width" to JsonPrimitive(2560), "height" to JsonPrimitive(1920))) },
+        "photoPrepareRefusal" to { a ->
+            if (a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > 40) {
+                JsonObject(mapOf("reason" to JsonPrimitive("bytes"), "message" to JsonPrimitive("This photo is too large to prepare.")))
+            } else JsonNull
+        },
+        "uploadAllowed" to { a ->
+            val input = a[0].jsonObject
+            when {
+                input["kind"]!!.jsonPrimitive.content != "profile_photo" -> error("wrong kind")
+                input["fileName"]!!.jsonPrimitive.content != "profile.jpg" -> error("wrong name")
+                input["sizeBytes"]!!.jsonPrimitive.long > 20 -> JsonObject(mapOf("allowed" to JsonPrimitive(false), "reason" to JsonPrimitive("too_large"), "message" to JsonPrimitive(tooLarge)))
+                else -> JsonObject(mapOf("allowed" to JsonPrimitive(true), "contentType" to JsonPrimitive("image/jpeg")))
+            }
+        },
+        "uploadFileExtension" to { _ -> JsonPrimitive("jpg") },
+        "profilePhotoStoragePath" to { a ->
+            val org = a[0].jsonPrimitive.content
+            val uid = a[1].jsonPrimitive.content
+            JsonPrimitive(if (org.isBlank() || uid.isBlank()) "" else "organizations/$org/userProfiles/$uid/profile.jpg")
+        },
+        "profilePhotoWriteFields" to { a ->
+            val value = a[0].jsonPrimitive.content.trim()
+            JsonObject(mapOf(
+                "set" to JsonObject(if (value.isEmpty()) emptyMap() else mapOf("profilePhotoURL" to JsonPrimitive(value))),
+                "remove" to JsonArray(if (value.isEmpty()) listOf(JsonPrimitive("profilePhotoURL")) else emptyList()),
+                "serverTimeFields" to JsonArray(listOf(JsonPrimitive("profilePhotoUpdatedAt"), JsonPrimitive("updatedAt"))),
+                "withWriteMetadata" to JsonPrimitive(true),
+            ))
+        },
+    )
+
+    private val session = Session(
+        uid = "u1", email = "ann@example.test", organizationId = "org1", organizationName = "Acme", timeZone = "Europe/London",
+        permissionLevel = "operative", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+    private val sink = FakeSink()
+    private val store = FakeStore()
+    private val online = MutableStateFlow(true)
+    private val linksAsked = mutableListOf<String>()
+    private var linkFails = false
+
+    private fun saver(engine: CannedEngine = CannedEngine(answers())) = ProfilePhotoSaver(
+        engine,
+        FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, serverAnswerMillis = 1_000),
+        StorageUploader(engine, store, Dispatchers.Unconfined),
+        FileLinks { p ->
+            linksAsked += p
+            if (linkFails) throw IllegalStateException("Object does not exist") else url
+        },
+        OfflineGate(engine),
+        online,
+    )
+
+    private fun jpeg(size: Int = 10): File = File.createTempFile("profile", ".jpg").apply {
+        deleteOnExit()
+        writeBytes(ByteArray(size) { if (it == 0) 0xFF.toByte() else 1 })
+    }
+
+    @Test fun thePhotoIsUploadedThenItsLinkIsWrittenAsTheRulebookSays() = runTest {
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session, jpeg()))
+        assertEquals(listOf(path to "image/jpeg"), store.puts)
+        assertEquals(listOf(path), linksAsked)
+        val (doc, fields) = sink.written.single()
+        assertEquals("users/u1", doc)
+        assertEquals(
+            mapOf(
+                "profilePhotoURL" to url,
+                "profilePhotoUpdatedAt" to "SERVER_TIME",
+                "updatedAt" to "SERVER_TIME",
+                "updatedBy" to "u1",
+                "updatedFrom" to "android",
+            ),
+            fields,
+        )
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    @Test fun offlineNothingIsSentAndTheRulebooksWordsAreShown() = runTest {
+        online.value = false
+        assertEquals(ProfilePhotoOutcome.Offline("You're offline. This needs the internet."), saver().save(session, jpeg()))
+        assertTrue(store.puts.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aRefusedPhotoIsNotUploadedOrWritten() = runTest {
+        assertEquals(ProfilePhotoOutcome.Refused(tooLarge), saver().save(session, jpeg(size = 30)))
+        assertTrue(store.puts.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aFailedUploadWritesNothing() = runTest {
+        store.fail = IllegalStateException("User does not have permission to access this object.")
+        assertEquals(ProfilePhotoOutcome.Failed("User does not have permission to access this object."), saver().save(session, jpeg()))
+        assertTrue(linksAsked.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aFailedLinkLeavesTheStoredPhotoAsItWas() = runTest {
+        linkFails = true
+        assertEquals(ProfilePhotoOutcome.Failed("Object does not exist"), saver().save(session, jpeg()))
+        assertEquals(1, store.puts.size)
+        assertTrue(store.deletes.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aRefusedWriteIsNotSaved() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val outcome = saver().save(session, jpeg())
+        assertTrue(outcome is ProfilePhotoOutcome.Failed)
+        assertTrue(store.deletes.isEmpty())
+    }
+
+    @Test fun withoutAPathOrAnAnswerNothingIsSent() = runTest {
+        assertEquals(ProfilePhotoOutcome.RulesUnavailable, saver().save(session.copy(organizationId = ""), jpeg()))
+        val noBuilder = CannedEngine(answers() - "profilePhotoWriteFields")
+        assertEquals(ProfilePhotoOutcome.RulesUnavailable, saver(noBuilder).save(session, jpeg()))
+        assertTrue(sink.written.isEmpty())
+        val noGate = CannedEngine(answers() - "offlineAvailability")
+        store.puts.clear()
+        assertEquals(ProfilePhotoOutcome.RulesUnavailable, saver(noGate).save(session, jpeg()))
+        assertTrue(store.puts.isEmpty())
+    }
+
+    @Test fun aPickedPhotoOverThePrepareLimitIsRefusedBeforeItIsDecoded() = runTest {
+        assertEquals(ProfilePhotoOutcome.Refused("This photo is too large to prepare."), saver().checkPicked(jpeg(size = 50)))
+        assertNull(saver().checkPicked(jpeg(size = 30)))
+        assertEquals(ProfilePhotoOutcome.RulesUnavailable, saver(CannedEngine(answers() - "photoPrepareRefusal")).checkPicked(jpeg()))
+    }
+}
