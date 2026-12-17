@@ -42,6 +42,27 @@ class AccountWrappersTest {
         assertEquals(Answered<String>(null), engine.payePaydayBanner(objOf("{}"), loaded = false, viewerIsAdmin = true))
     }
 
+    /** P43: the Settings header (iOS `SettingsView` header). Expected values are node's answers at rulebook 1.125.0. */
+    @Test fun theSettingsHeaderIsOneRulebookAnswer() = runTest {
+        assertEquals(
+            SettingsHeaderText("Sam Jones", "Acme Ltd", "Admin", "SJ"),
+            engine.settingsHeaderText("Sam", "Jones", "sam@x.com", "Acme Ltd", level = "admin", isSuperAdmin = false),
+        )
+        // No name: the email before "@" capitalised; no company: "No organisation linked".
+        assertEquals(
+            SettingsHeaderText("Jo.smith", "No organisation linked", "Manager", "JO"),
+            engine.settingsHeaderText("", "", "jo.smith@x.com", "", level = "manager", isSuperAdmin = false),
+        )
+        // Neither: "Account"; a single word gives its first two letters.
+        assertEquals(
+            SettingsHeaderText("Account", "No organisation linked", "Operative", "AC"),
+            engine.settingsHeaderText(null, null, null, "  ", level = "operative", isSuperAdmin = false),
+        )
+        // The platform owner is "Admin" whatever the level; a level the rule does not know has no badge.
+        assertEquals("Admin", engine.settingsHeaderText("Ana", "", null, "Acme", level = "member", isSuperAdmin = true)?.roleBadge)
+        assertEquals(SettingsHeaderText("Ana", "Acme", null, "AN"), engine.settingsHeaderText("Ana", "", null, "Acme", level = "member", isSuperAdmin = false))
+    }
+
     @Test fun theDataCheckPanelSwitchIsReadFromThePlatformConfig() = runTest {
         assertEquals(true, engine.dataCheckPanelEnabled(objOf("""{"dataCheckPanel":true}"""), "org-1"))
         assertEquals(true, engine.dataCheckPanelEnabled(objOf("""{"dataCheckPanel":false,"dataCheckPanelOrganizationIds":["org-1"]}"""), "org-1"))

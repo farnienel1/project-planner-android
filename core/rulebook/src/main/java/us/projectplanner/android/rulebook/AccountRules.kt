@@ -48,6 +48,48 @@ suspend fun RulebookEngine.displayOrganizationName(name: String?): String? =
     answer("displayOrganizationName", str(name)).asText()
 
 /**
+ * The Settings hub header as `settingsHeaderText` answers it (RULEBOOK §36, P43): the name (else the email before "@"
+ * capitalised, else "Account"), the company line (else "No organisation linked"), the role badge by level (null: no
+ * pill) and the avatar initials (`nameInitials` of the name).
+ */
+data class SettingsHeaderText(
+    val displayName: String,
+    val organizationLine: String,
+    val roleBadge: String?,
+    val initials: String,
+)
+
+/**
+ * `settingsHeaderText({ firstName, surname, email, organizationName, level, isSuperAdmin })`. iOS: `SettingsView`
+ * `settingsHubDisplayName` / `settingsHubOrgLine` / `settingsHubRoleBadge` / `settingsHubInitials`, which this export
+ * replaces (P43).
+ */
+suspend fun RulebookEngine.settingsHeaderText(
+    firstName: String?,
+    surname: String?,
+    email: String?,
+    organizationName: String?,
+    level: String,
+    isSuperAdmin: Boolean,
+): SettingsHeaderText? {
+    val o = answer("settingsHeaderText", JsonObject(mapOf(
+        "firstName" to str(firstName),
+        "surname" to str(surname),
+        "email" to str(email),
+        "organizationName" to str(organizationName),
+        "level" to JsonPrimitive(level),
+        "isSuperAdmin" to JsonPrimitive(isSuperAdmin),
+    ))) as? JsonObject ?: return null
+    val badge = o["roleBadge"]
+    return SettingsHeaderText(
+        displayName = o["displayName"].asText() ?: return null,
+        organizationLine = o["organizationLine"].asText() ?: return null,
+        roleBadge = if (badge == null || badge is JsonNull) null else badge.asText() ?: return null,
+        initials = o["initials"].asText() ?: return null,
+    )
+}
+
+/**
  * `payePaydayBanner({ organization, loaded, viewerIsAdmin })`: the banner text while no PAYE payday is set, or none.
  * iOS: `CanonicalBusinessEngine.payePaydayBanner` (`Rulebook+Release1320.swift`).
  */
