@@ -8,7 +8,13 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,7 +24,9 @@ import us.projectplanner.android.data.write.CannedEngine
 /*
  * Delete my account is sent once at a time, outside the page's scope (review of PR #60): leaving the page and coming
  * back while the first press is still being sent cannot send it again, and the clean-up after a 200 runs even if the
- * page's scope has gone. The canned word copies web lib/canonical `ORGANIZATION_DELETE_CONFIRMATION`.
+ * page's scope has gone. The canned word and sentences copy web lib/canonical (`ORGANIZATION_DELETE_CONFIRMATION`,
+ * `ACCOUNT_DELETION_*_MESSAGE`); the canned `accountDeletionOutcome` copies its answers to the two cases used here
+ * (`{ ok: true }` is deleted; a 403 shows the server's sentence).
  */
 class AccountDeletionRunnerTest {
     /** A backend whose POST waits until the test answers it. */
@@ -31,7 +39,30 @@ class AccountDeletionRunnerTest {
     }
 
     private val backend = SlowBackend()
-    private val deleter = AccountDeleter(CannedEngine(mapOf("ORGANIZATION_DELETE_CONFIRMATION" to { _ -> JsonPrimitive("DELETE") })), backend)
+    private val timeout = "The delete timed out. Try again."
+    private val deleter = AccountDeleter(
+        CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
+            "ORGANIZATION_DELETE_CONFIRMATION" to { _: JsonArray -> JsonPrimitive("DELETE") },
+            "ACCOUNT_DELETION_CONFIRM_MESSAGE" to { _: JsonArray -> JsonPrimitive("Type DELETE and enter your current password.") },
+            "ACCOUNT_DELETION_PASSWORD_REJECTED_MESSAGE" to { _: JsonArray -> JsonPrimitive("That password was not accepted.") },
+            "ACCOUNT_DELETION_SIGN_IN_AGAIN_MESSAGE" to { _: JsonArray -> JsonPrimitive("You need to sign in again.") },
+            "ACCOUNT_DELETION_GENERIC_MESSAGE" to { _: JsonArray -> JsonPrimitive("The account could not be deleted.") },
+            "ACCOUNT_DELETION_TIMEOUT_MESSAGE" to { _: JsonArray -> JsonPrimitive(timeout) },
+            "accountDeletionOutcome" to { a: JsonArray ->
+                val input = a[0].jsonObject
+                if (input["status"]!!.jsonPrimitive.int == 200) {
+                    JsonObject(mapOf("kind" to JsonPrimitive("deleted")))
+                } else {
+                    JsonObject(mapOf(
+                        "kind" to JsonPrimitive("error"),
+                        "message" to input["body"]!!.jsonObject["error"]!!,
+                        "ambiguous" to JsonPrimitive(false),
+                    ))
+                }
+            },
+        )),
+        backend,
+    )
     private val events = mutableListOf<String>()
 
     private fun TestScope.runner() = AccountDeletionRunner(
@@ -81,6 +112,6 @@ class AccountDeletionRunnerTest {
         advanceUntilIdle()
         backend.posts.single().complete(DeletionHttpAnswer.TimedOut)
         advanceUntilIdle()
-        assertEquals(listOf("outcome Refused(message=${AccountDeleter.TIMED_OUT}) (deleting=true)"), events)
+        assertEquals(listOf("outcome Refused(message=$timeout) (deleting=true)"), events)
     }
 }
