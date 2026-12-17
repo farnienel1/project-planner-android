@@ -5,6 +5,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.atomic.AtomicReference
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -69,7 +70,16 @@ interface WriteSink {
 
     /** The Firestore error code as text (`not-found`, `permission-denied`, …), or null when [error] has none. */
     fun errorCode(error: Throwable): String?
+
+    /**
+     * Firestore's remove-these-from-the-array value (`FieldValue.arrayRemove(...)`), for [FirestoreWriter.deviceOwnedArrayRemove]
+     * only. Fakes keep the default marker.
+     */
+    fun arrayRemove(values: List<String>): Any = ArrayRemoveMarker(values)
 }
+
+/** [WriteSink.arrayRemove]'s default: what a fake sink records in place of `FieldValue.arrayRemove`. */
+data class ArrayRemoveMarker(val values: List<String>)
 
 /** One operation of a [WriteSink.commitBatch], its fields already in Firestore form ([FirestoreWriter.batch] builds them). */
 sealed interface SinkOp {
@@ -430,6 +440,57 @@ class FirestoreWriter(
     suspend fun <T> transaction(uid: String, trigger: String, body: suspend TransactionWriter.() -> T): TransactionResult<T> {
         val allowed = engine.syncWriteAllowed(trigger) ?: return TransactionResult.RulesUnavailable
         if (!allowed) return TransactionResult.NotAllowed
+        return runTransaction(uid, body)
+    }
+
+    /**
+     * The one write a launch, a sign-in or Firebase's new-token callback may make: a field this device itself owns.
+     * RULEBOOK §1 "Never re-save what you didn't change": launch, return to the foreground, reconnect, a background sync
+     * and a listener never write records — "the only exceptions are writes of a field the device itself owns (the
+     * signed-in user's `lastSeenAt`, this device's push token)". `syncWriteAllowed` refuses every launch trigger and the
+     * rulebook has no export naming those fields, so this entry point keeps them as a fixed list, [DEVICE_OWNED_FIELDS]
+     * (web proposal P257 asks for `deviceOwnedWriteAllowed(field)` so apps stop hard-coding §1's list).
+     *
+     * Runs [body] as one transaction on `users/{uid}` only, the signed-in account's own document ([DeviceOwnedWrites]):
+     * it may read that document and merge-set [DEVICE_OWNED_FIELDS], nothing else; any other field ends the transaction
+     * with nothing written ([TransactionResult.NotAllowed]). Every write carries `writeMetadataFields(uid, 'android')`
+     * and the server `updatedAt` (RULEBOOK §1 "Writes carry metadata"). iOS twin: `FirebaseBackend.writePushTokens`
+     * (`db.runTransaction`, merge-set of `pushTokens` and `pushTokenUpdatedAt`; iOS adds no metadata there).
+     *
+     * [uid] is the Firebase Auth uid signed in on this phone; the caller checks it is not a placeholder id.
+     */
+    suspend fun <T> deviceOwnedTransaction(uid: String, body: suspend DeviceOwnedWrites.() -> T): TransactionResult<T> {
+        if (uid.isBlank() || '/' in uid) return TransactionResult.NotAllowed
+        val path = "users/$uid"
+        return runTransaction(uid) { DeviceOwnedWrites(this, path).body() }
+    }
+
+    /**
+     * Removes [values] from the device-owned array [field] of `users/{uid}` (Firestore `arrayRemove`, a partial update:
+     * the document must exist). For sign-out: RULEBOOK §13 "signing out removes this device's token" with
+     * `pushTokensToRemoveOnSignOut`. Allowed only for [DEVICE_OWNED_FIELDS] ([WriteResult.NotAllowed] otherwise, nothing
+     * written), with the write metadata as [deviceOwnedTransaction]. Waits for the server as [update] does. iOS twin:
+     * `FirebaseBackend.removePushToken` (`updateData(["pushTokens": FieldValue.arrayRemove(tokens)])`, no metadata).
+     */
+    suspend fun deviceOwnedArrayRemove(
+        uid: String,
+        field: String,
+        values: List<String>,
+        wait: Long? = waitMillis,
+    ): WriteResult {
+        if (uid.isBlank() || '/' in uid || field !in DEVICE_OWNED_FIELDS) return WriteResult.NotAllowed
+        if (values.isEmpty()) return WriteResult.NothingToWrite
+        val path = "users/$uid"
+        val fields = LinkedHashMap<String, Any?>()
+        fields[field] = sink.arrayRemove(values)
+        if (!addMetadata(fields, uid)) return WriteResult.RulesUnavailable
+        return send(paths = listOf(path), isCreate = false, wait = wait, onSettledAfterTimeout = null) { done ->
+            sink.update(path, fields, done)
+        }
+    }
+
+    /** [transaction]'s run, once the trigger is allowed (or the write is device-owned). */
+    private suspend fun <T> runTransaction(uid: String, body: suspend TransactionWriter.() -> T): TransactionResult<T> {
         val metadata = engine.writeMetadataFields(uid) ?: return TransactionResult.RulesUnavailable
         val lastRun = AtomicReference<TransactionWriter?>(null)
         val answer = AtomicReference<Any?>(null)
@@ -758,6 +819,44 @@ class FirestoreWriter(
          * delete of one in [batch] is refused.
          */
         val DELETED_WITH_TOMBSTONE: Set<String> = setOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")
+
+        /**
+         * The fields [deviceOwnedTransaction] and [deviceOwnedArrayRemove] may write on `users/{uid}`: this device's push
+         * token list and its time (RULEBOOK §1's "this device's push token", §13 "Push tokens (P41)": "Written with
+         * `pushTokenUpdatedAt` only when the list changes"). §1's other device-owned field, `lastSeenAt`, is not written
+         * by Android yet, so it is not listed. Not a business rule of Android's own: a copy of §1's exception list until
+         * the rulebook exports it (web proposal P257).
+         */
+        val DEVICE_OWNED_FIELDS: Set<String> = setOf("pushTokens", "pushTokenUpdatedAt")
+    }
+}
+
+/**
+ * What a [FirestoreWriter.deviceOwnedTransaction] body may do: read the signed-in account's own users document and
+ * merge-set [FirestoreWriter.DEVICE_OWNED_FIELDS] on it. Nothing else can be reached from here.
+ */
+class DeviceOwnedWrites internal constructor(private val tx: TransactionWriter, val path: String) {
+    /** The account's users document as rulebook JSON, or null when it is missing. */
+    fun read(): JsonObject? = tx.read(path)
+
+    /**
+     * Merge-sets [fields] (rulebook JSON) and [timestampFields] (each written as the SDK Timestamp of its epoch
+     * milliseconds) on [path], with the write metadata and the server `updatedAt`. A field outside
+     * [FirestoreWriter.DEVICE_OWNED_FIELDS] ends the transaction with nothing written.
+     */
+    fun setMerge(fields: JsonObject, timestampFields: Map<String, Long> = emptyMap()) {
+        if ((fields.keys + timestampFields.keys).any { it !in FirestoreWriter.DEVICE_OWNED_FIELDS }) tx.notAllowed()
+        // Each timestamp goes in as a placeholder text the writer's token map turns into the SDK Timestamp.
+        val tokens = timestampFields.entries.associate { (key, ms) -> TIMESTAMP_TOKEN + key to tx.timestampOf(ms) }
+        val all = JsonObject(fields + timestampFields.keys.associateWith { JsonPrimitive(TIMESTAMP_TOKEN + it) })
+        tx.setMerge(path, all, withMetadata = true, tokens = tokens)
+    }
+
+    /** The rulebook did not answer: the transaction ends and nothing is written ([TransactionResult.RulesUnavailable]). */
+    fun noAnswer(): Nothing = tx.noAnswer()
+
+    private companion object {
+        const val TIMESTAMP_TOKEN = "\u0000deviceOwnedTimestamp:"
     }
 }
 
@@ -797,6 +896,9 @@ class TransactionWriter internal constructor(
 
     /** [WriteSink.timestamp] to the nanosecond: a stored instant written back exactly as it was read ([StoredRows]). */
     fun timestamp(seconds: Long, nanoseconds: Int): Any = sink.timestamp(seconds, nanoseconds)
+
+    /** [WriteSink.timestamp] of epoch milliseconds ([DeviceOwnedWrites.setMerge]). */
+    internal fun timestampOf(epochMs: Long): Any = sink.timestamp(epochMs)
 
     /**
      * A new document at [path], written whole (never a merge). With [withMetadata], `writeMetadataFields(uid,

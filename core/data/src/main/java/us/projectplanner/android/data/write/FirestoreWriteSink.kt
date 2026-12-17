@@ -75,6 +75,8 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
         batch.commit().addOnCompleteListener { done -> onComplete(done.exception) }
     }
 
+    override fun arrayRemove(values: List<String>): Any = FieldValue.arrayRemove(*values.toTypedArray())
+
     /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */
     override fun errorCode(error: Throwable): String? =
         (error as? FirebaseFirestoreException)?.code?.name?.lowercase()?.replace('_', '-')

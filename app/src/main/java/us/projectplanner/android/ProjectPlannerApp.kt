@@ -5,12 +5,14 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.OutboxSync
+import us.projectplanner.android.data.push.PushTokenRegistrar
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackCenter
@@ -25,6 +27,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var auth: AuthRepository
     @Inject lateinit var authClaims: AuthClaimsMarker
     @Inject lateinit var feedback: FeedbackCenter
+    @Inject lateinit var pushTokens: PushTokenRegistrar
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -43,6 +46,14 @@ class ProjectPlannerApp : Application() {
         // newer claims (iOS `watchAuthClaimsMarker`, from its auth state listener): replaced on another account, stopped
         // on sign-out, kept across a switch of organisation.
         authClaims.start(appScope, auth.user.map { it?.uid })
+        // RULEBOOK §1 / §13 (parity A15): at launch with an account signed in and on every sign-in, save this phone's
+        // push token to that account's own users document (iOS `reregisterPushTokenIfAvailable` on the signed-in user
+        // loading). A device-owned field, so a launch may write it; a save that changes nothing writes nothing.
+        appScope.launch {
+            auth.user.map { it?.uid }.distinctUntilChanged().collect { uid ->
+                if (uid != null) pushTokens.reregisterIfAvailable()
+            }
+        }
         // ... and each time the app comes back to the foreground (iOS `willEnterForegroundNotification`, parity A81).
         registerActivityLifecycleCallbacks(
             AppForegroundCallbacks(AppForegroundTracker(processStartedInForeground(), outboxSync::appForegrounded)),
