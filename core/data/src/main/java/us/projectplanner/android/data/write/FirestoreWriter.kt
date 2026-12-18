@@ -680,21 +680,37 @@ class FirestoreWriter(
      * and [ChunkedWriteResult.written] counts the operations of the chunks before it, which stay written. A caller that
      * needs all-or-nothing over more than one batch must not use this. An operation larger than [MAX_BATCH_BYTES] on its
      * own is sent alone (Firestore then judges it).
+     *
+     * [onProgress] hears [ChunkedWriteResult.written] after each chunk that went (iOS `writeMaterialCatalogue`'s
+     * `onProgress` after each `batch.commit()`), so a screen can show "N of M".
+     *
+     * With [stopOnPendingSync], a chunk the server did not confirm within [wait] stops the run there, as iOS awaits each
+     * `batch.commit()` before the next: [ChunkedWriteResult.stoppedWith] is [WriteResult.PendingSync], the later chunks
+     * are never sent, and [ChunkedWriteResult.written] counts only the confirmed chunks (the held one is still sent by
+     * Firestore and shows Pending sync). For a run whose later chunks must not go before the earlier ones are confirmed,
+     * such as deletes after the writes that replace them.
      */
     suspend fun batchInChunks(
         ops: List<BatchWrite>,
         uid: String,
         trigger: String,
         wait: Long? = waitMillis,
+        stopOnPendingSync: Boolean = false,
+        onProgress: ((Int) -> Unit)? = null,
     ): ChunkedWriteResult {
         var written = 0
         var pending = false
         for (chunk in chunks(ops)) {
             when (val result = batch(chunk, uid, trigger, wait)) {
                 WriteResult.Saved, WriteResult.NothingToWrite -> written += chunk.size
-                WriteResult.PendingSync -> { written += chunk.size; pending = true }
+                WriteResult.PendingSync -> {
+                    if (stopOnPendingSync) return ChunkedWriteResult(written, ops.size, pendingSync = true, stoppedWith = WriteResult.PendingSync)
+                    written += chunk.size
+                    pending = true
+                }
                 else -> return ChunkedWriteResult(written, ops.size, pending, result)
             }
+            onProgress?.invoke(written)
         }
         return ChunkedWriteResult(written, ops.size, pending, null)
     }
