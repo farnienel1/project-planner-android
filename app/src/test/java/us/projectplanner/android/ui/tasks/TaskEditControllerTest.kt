@@ -166,6 +166,50 @@ class TaskEditControllerTest {
         assertEquals("2026-12-12", editing.created.last().dueDayKey)
     }
 
+    @Test fun aFullJobRefusesTheNewTaskInTheRulebooksWordsBeforeAnyWrite() = runTest {
+        // P209: 500 tasks on the job (`JOB_TASK_LIMIT`). The answer is the packed rule's message for them; the rule
+        // itself runs against the real engine in `HomeQuickActionRulesTest` (`:core:rulebook`).
+        val full = (1..500).map { JsonObject(mapOf("id" to JsonPrimitive("t$it"), "projectId" to JsonPrimitive("J1"))) }
+        val message = "Task limit reached. Please delete the first 50 completed tasks to clear some space."
+        val calls = canned["calls"]!!.jsonArray.map { it.jsonObject } + JsonObject(mapOf(
+            "function" to JsonPrimitive("jobTaskLimitError"),
+            "args" to JsonArray(listOf(JsonPrimitive("J1"), JsonArray(full))),
+            "answer" to JsonPrimitive(message),
+        ))
+        val editing = FakeEditing()
+        val c = TaskEditController(Canned(calls), editing, this, session, nowMs = { clock })
+        c.openNew(board().copy(allTasks = full), "J1")
+        advanceUntilIdle()
+        c.change(c.form.value!!.draft.copy(title = "Fix gate"))
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(TaskAlert.Failed(message), c.alert.value)
+        assertTrue("nothing is written", editing.created.isEmpty())
+        assertFalse(c.form.value!!.busy)
+    }
+
+    @Test fun theLimitCountsTheTasksHeldWhenCreateIsPressedNotWhenTheFormOpened() = runTest {
+        // iOS `ProjectTaskStore.addTask` counts its live store: the job filled up while the form was open.
+        val full = (1..500).map { JsonObject(mapOf("id" to JsonPrimitive("t$it"), "projectId" to JsonPrimitive("J1"))) }
+        val message = "Task limit reached. Please delete the first 50 completed tasks to clear some space."
+        val calls = canned["calls"]!!.jsonArray.map { it.jsonObject } + JsonObject(mapOf(
+            "function" to JsonPrimitive("jobTaskLimitError"),
+            "args" to JsonArray(listOf(JsonPrimitive("J1"), JsonArray(full))),
+            "answer" to JsonPrimitive(message),
+        ))
+        var live: List<JsonObject> = emptyList()
+        val editing = FakeEditing()
+        val c = TaskEditController(Canned(calls), editing, this, session, nowMs = { clock }, latestTasks = { live })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        c.change(c.form.value!!.draft.copy(title = "Fix gate"))
+        live = full
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(TaskAlert.Failed(message), c.alert.value)
+        assertTrue("nothing is written", editing.created.isEmpty())
+    }
+
     @Test fun cancelAsksFirstOnlyWhenSomethingChanged() = runTest {
         val c = TaskEditController(engine(), FakeEditing(), this, session, nowMs = { clock })
         c.openNew(board(), "J1")

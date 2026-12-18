@@ -127,8 +127,7 @@ internal fun HomeOverviewTitle(
 
 /**
  * The light sheet's read-only sections below the admin cards, in iOS order: Up next, the Site map card (admins), the
- * Maintenance teaser (not operative mode). Quick actions are not built (their tiles and gates are Swift-only on iOS and
- * web `lib/home`, proposal P207).
+ * Maintenance teaser (not operative mode). Quick actions sit above them ([HomeQuickActionsGrid], RULEBOOK §38).
  */
 @Composable
 internal fun HomeSheetSections(

@@ -159,8 +159,8 @@ internal fun HomeFiguresUnavailable(onRetry: () -> Unit, modifier: Modifier = Mo
 
 /**
  * iOS `homeSecondaryStatusRow`: the Warnings chip (only for people who may open Warnings, `canViewStaffWarnings`; the
- * rulebook's words, `homeWarningsStatusLabel`) and the Tasks chip, side by side, 8 apart, 18 below the figures. The
- * Tasks chip shows no number: iOS's "N pending" has no rule yet (proposal P208), so none is counted here.
+ * rulebook's words, `homeWarningsStatusLabel`) and the Tasks chip ("N pending", `homePendingTasks`, P208), side by side,
+ * 8 apart, 18 below the figures.
  */
 @Composable
 internal fun HomeStatusChips(figures: HomeFiguresState, onWarnings: () -> Unit, onTasks: () -> Unit, modifier: Modifier = Modifier) {
@@ -180,7 +180,7 @@ internal fun HomeStatusChips(figures: HomeFiguresState, onWarnings: () -> Unit, 
         HomeChip(
             icon = { FamilyTile(Icons.Rounded.Checklist, PPFamily.Plan, size = 30.dp) },
             title = stringResource(R.string.home_chip_tasks),
-            words = null,
+            words = ready.tasksChip,
             hint = stringResource(R.string.home_chip_tasks_a11y),
             tag = "home.tasks",
             onClick = onTasks,
