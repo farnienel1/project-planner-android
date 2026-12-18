@@ -53,10 +53,26 @@ class JobGridEditContentTest {
         val taps = mutableListOf<String>()
         rule.setContent { JobSchedulingContent(grid(), onClose = {}, onShift = {}, onTile = { row, day -> taps += "$row/$day" }) }
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-08").assert(hasClick).performClick()
-        // Not editable, and empty: no tap at all (quick add is a later slice).
+        // Not editable, and empty with no Quick Add: no tap at all.
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-09").assert(!hasClick)
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-10").assert(!hasClick)
         assertEquals(listOf("ollie/2026-12-08"), taps)
+    }
+
+    @Test fun anEmptyTileQuickAddMayOpenIsAButtonReadAsOnTheIphone() {
+        val taps = mutableListOf<String>()
+        val ready = grid().let { g ->
+            g.copy(people = g.people.map { row ->
+                row.copy(tiles = row.tiles.map { t -> if (t.dayKey == "2026-12-10") t.copy(quickAdd = true, emptyLabel = "Ollie Op, Thursday 10 December, not booked. Quick add a booking.") else t })
+            })
+        }
+        rule.setContent { JobSchedulingContent(ready, onClose = {}, onShift = {}, onTile = { row, day -> taps += "$row/$day" }) }
+        // The rulebook's `scheduleEmptyDayLabel` (1.127.0, P203; iOS `SchedulingV2BookingCell`).
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-10").assert(hasClick)
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription, listOf("Ollie Op, Thursday 10 December, not booked. Quick add a booking.")))
+            .performClick()
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(!hasClick)
+        assertEquals(listOf("ollie/2026-12-10"), taps)
     }
 
     private val chooser = GridChooserUi(

@@ -51,6 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +98,7 @@ fun JobSchedulingScreen(
     val ui = if (shown == visit) latest else JobSchedulingUi.Loading
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val chooser by viewModel.chooser.collectAsStateWithLifecycle()
+    val quickAdd by viewModel.quickAdd.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     // An empty day of a firm's row asked for Schedule subcontractor (each new count opens it once).
     val bookSub by viewModel.bookSub.collectAsStateWithLifecycle()
@@ -121,6 +124,8 @@ fun JobSchedulingScreen(
         val job = (ui as? JobSchedulingUi.Ready)?.let { r -> listOf(r.jobNumber, r.siteName).filter(String::isNotBlank).joinToString(" ") }.orEmpty()
         GridChooserSheet(c, job, onPick = viewModel::choose, onCancel = viewModel::closeChooser)
     }
+    // Quick Add over the grid (iOS `.sheet(item: $quickAddRequest)`), from an empty tile.
+    quickAdd?.let { QuickAddSheet(it) }
 }
 
 @Composable
@@ -297,9 +302,16 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (tile in row.tiles) {
                     // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
-                    // `ScheduleGridTapGate`); an empty tile of a firm's row opens Schedule subcontractor when a new firm
-                    // booking is allowed (S8); a person's empty tile does nothing yet (quick add is a later slice).
-                    val tap = if (tile.opens) Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) } else Modifier
+                    // `ScheduleGridTapGate`); an empty tile of a person's row opens Quick Add (S6) when the rulebook books
+                    // them from it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
+                    // allowed (S8, through [GridTileUi.opens]). An empty tile draws no text: TalkBack reads the rulebook's
+                    // `scheduleEmptyDayLabel` (iOS `SchedulingV2BookingCell`).
+                    val spoken = tile.emptyLabel?.let { label -> Modifier.semantics { contentDescription = label } } ?: Modifier
+                    val tap = when {
+                        tile.opens -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
+                        tile.quickAdd -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
+                        else -> Modifier
+                    }.then(spoken)
                     Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}").then(tap))
                 }
             }

@@ -113,7 +113,8 @@ data class RateOption(val value: Double?, val title: String, val clockHours: Str
 /** "HOW THE HOURS ADD UP" (`bookingHoursBreakdownDays`). */
 data class Breakdown(val headerDetail: String, val rows: List<BreakdownRow>)
 
-data class BreakdownRow(val kind: String, val label: String, val details: List<String>, val value: String)
+/** [accessibilityLabel]: the rulebook's spoken row (`accessibilityLabel`), where the screen reads it (Quick Add). */
+data class BreakdownRow(val kind: String, val label: String, val details: List<String>, val value: String, val accessibilityLabel: String? = null)
 
 /** The unpaid-break warning sheet (`customHoursBreakWarning`). */
 data class BreakWarning(
