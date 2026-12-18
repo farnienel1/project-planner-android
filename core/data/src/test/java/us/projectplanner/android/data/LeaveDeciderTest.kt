@@ -53,6 +53,8 @@ class LeaveDeciderTest {
         waiting: Boolean = true,
         silent: Set<String> = emptySet(),
         unreadable: Boolean = false,
+        /** The refusal answer's `withWriteMetadata`; null leaves it out. */
+        refusalMetadata: JsonElement? = JsonPrimitive(true),
     ) = CannedEngine(
         (cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
             "offlineAvailability" to { _: JsonArray -> JsonPrimitive(availability) },
@@ -82,10 +84,10 @@ class LeaveDeciderTest {
             "holidayDecisionWriteFields" to { a: JsonArray -> decisionFields(a[0].jsonObject) },
             "HOLIDAY_DECISION_SERVER_TIME_FIELDS" to { _: JsonArray -> JsonArray(listOf(JsonPrimitive("approvedAt"))) },
             "holidayCancellationRefusalWriteFields" to { _: JsonArray ->
-                JsonObject(mapOf(
-                    "set" to JsonObject(mapOf("cancellationRequestedAt" to JsonNull, "cancellationRequestedByUserId" to JsonNull)),
-                    "withWriteMetadata" to JsonPrimitive(true),
-                ))
+                JsonObject(
+                    mapOf("set" to JsonObject(mapOf("cancellationRequestedAt" to JsonNull, "cancellationRequestedByUserId" to JsonNull))) +
+                        (refusalMetadata?.let { mapOf("withWriteMetadata" to it) } ?: emptyMap()),
+                )
             },
             // The notice's rules (canned): the record's person, told unless they decided it; the decider's roster name.
             "leaveDecisionRequester" to { a: JsonArray -> JsonObject(mapOf("id" to a[0].jsonObject["userId"]!!)) },
@@ -258,6 +260,16 @@ class LeaveDeciderTest {
         val result = decider(engine(silent = setOf("holidayCancellationRefusalWriteFields")), sink).decide(session, basis, "h1", LeaveDecision.KeepBooking)
         assertEquals(LeaveDecisionResult.RulesUnavailable, result)
         assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun keepBookingWithoutABooleanWriteMetadataIsNoAnswer() = runTest {
+        // Missing, a string or null: no answer, never "false" (review #270 Low 1).
+        for (metadata in listOf(null, JsonPrimitive("true"), JsonNull)) {
+            val sink = sink(cancellation = true)
+            val result = decider(engine(refusalMetadata = metadata), sink).decide(session, basis, "h1", LeaveDecision.KeepBooking)
+            assertEquals("withWriteMetadata = $metadata", LeaveDecisionResult.RulesUnavailable, result)
+            assertTrue(sink.committedUpdates.isEmpty())
+        }
     }
 
     // MARK: - The requester's notice (P274)

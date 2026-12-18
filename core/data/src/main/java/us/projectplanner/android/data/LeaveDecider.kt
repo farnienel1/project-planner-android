@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
@@ -222,11 +223,15 @@ class LeaveDecider(
         return DecisionWrite.Update(RulebookWrite(fields), withMetadata = true, serverTimeFields = serverTime)
     }
 
-    /** `holidayCancellationRefusalWriteFields()` (`{ set, withWriteMetadata }`), as given. Null without an answer. */
+    /**
+     * `holidayCancellationRefusalWriteFields()` (`{ set, withWriteMetadata }`), as given. Null without an answer, or when
+     * `withWriteMetadata` is missing or not a boolean.
+     */
     private suspend fun refusalWrite(): DecisionWrite? {
         val answer = engine.holidayCancellationRefusalWriteFields() ?: return null
         val fields = RulebookWrite.fromAnswer(answer) ?: return null
-        val withMetadata = (answer["withWriteMetadata"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
+        // Missing or not a boolean: no answer, never "false" (review #270 Low 1).
+        val withMetadata = (answer["withWriteMetadata"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
         return DecisionWrite.Update(fields, withMetadata, serverTimeFields = emptyList())
     }
 
