@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,10 +27,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonArray
@@ -85,6 +84,7 @@ internal fun breakdownOf(group: JsonElement?): Breakdown? {
  * Total paid hours (`bookingHoursBreakdownDays`' rows, words and figures as the rulebook gives them). One card for every
  * screen that shows it, as iOS (Edit booking, Quick Add). TalkBack reads a row as the rulebook's `accessibilityLabel`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HoursBreakdownCard(breakdown: Breakdown, modifier: Modifier = Modifier) {
     Column(
@@ -95,23 +95,23 @@ internal fun HoursBreakdownCard(breakdown: Breakdown, modifier: Modifier = Modif
             .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("booking.hoursBreakdownCard"),
     ) {
-        // iOS joins the title and the day's detail into one Text, so they wrap together word by word.
-        val title = stringResource(R.string.booking_edit_how_hours_add_up).uppercase()
-        val detailSize = MaterialTheme.typography.bodySmall.fontSize
-        val header = buildAnnotatedString {
-            append(title)
+        // iOS joins the title and the day's detail into one Text; here they are two texts that flow together (each wraps
+        // only between words), so the day's detail stays its own text for TalkBack and tests.
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).semantics(mergeDescendants = true) { heading() },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                stringResource(R.string.booking_edit_how_hours_add_up).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = RevampColors.Muted,
+            )
             if (breakdown.headerDetail.isNotBlank()) {
-                withStyle(SpanStyle(fontWeight = FontWeight.Normal, letterSpacing = 0.sp, fontSize = detailSize)) { append("  " + breakdown.headerDetail) }
+                Text(breakdown.headerDetail, style = MaterialTheme.typography.bodySmall, color = RevampColors.Muted)
             }
         }
-        Text(
-            header,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-            color = RevampColors.Muted,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).semantics { heading() },
-        )
         breakdown.rows.forEachIndexed { index, row ->
             val overtime = row.kind == "overtime"
             val total = row.kind == "total"
