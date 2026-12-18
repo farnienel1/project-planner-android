@@ -4372,7 +4372,7 @@ Opened from the hub, or from the Warnings "Set up payment runs" link. Title "Pay
   - A cache "document missing" before the switches are known is ignored.
   - The same document carries the security switches `enforcedReads` and `privatePay` (`SecuritySwitchContext`).
   - After the check, post `jobReadPlanDidChange` (replan).
-  - **Gap:** the rulebook's `appUpdateRequired` only knows `ios` (`minimumIosBuild`) and `web` (`minimumWebVersion`). Android needs `minimumAndroidBuild` added on web first; until then the answer is always false.
+  - **Gap:** the rulebook's `appUpdateRequired` only knows `ios` (`minimumIosBuild`) and `web` (`minimumWebVersion`). ~~Android needs `minimumAndroidBuild` added on web first.~~ **Closed 18 Dec 2026:** rulebook 1.129.0 (P1) added `minimumAndroidBuild`; the gate is live (`ReleaseReadinessRulesTest.anOlderAndroidBuildIsBlocked`).
 - [x] **App lock** (`Core/AppLockService.swift`) is per user and per device and never synced: *(Android `ui/applock/AppLockService.kt`, `AppLockPolicy.kt`; differences in known issue #63)*
   - Keys: `appLock.enabled.{uid}`, `appLock.offered.{uid}`.
   - Grace period: 30 min in the background before it locks.

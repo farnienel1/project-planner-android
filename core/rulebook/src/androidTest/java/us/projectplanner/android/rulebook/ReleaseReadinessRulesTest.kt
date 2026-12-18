@@ -48,7 +48,7 @@ class ReleaseReadinessRulesTest {
     )
 
     /** iOS `testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks`: the configs that never block an Android build. */
-    @Test fun noConfigBlocksAndroidToday() = runTest {
+    @Test fun anUnknownOrOtherPlatformMinimumNeverBlocksAndroid() = runTest {
         for ((name, config) in configs) {
             for (build in listOf(1, 119, 120, 121, Int.MAX_VALUE)) {
                 assertFalse("$name, build $build", engine.appUpdateRequired(build, config))
