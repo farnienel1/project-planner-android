@@ -163,9 +163,11 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
         is SessionUi.SignedIn -> when (val gate = s.gate) {
             SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
             SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
-            // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again.
-            is SessionGate.OrganizationRefused ->
-                AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message)
+            // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again, and
+            // Switch organisation so a person offline with a remembered other company can go back to another one.
+            is SessionGate.OrganizationRefused -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, _ ->
+                AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message, onSwitch = switch)
+            }
             // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
             is SessionGate.Deactivated -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, delete ->
                 val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
@@ -210,6 +212,7 @@ private fun gateScopeKey(uid: String, gate: SessionGate): String? = when (gate) 
     is SessionGate.Deactivated -> "deactivated/${gate.organizationId}"
     is SessionGate.OrganizationDeleted -> "deleted/${gate.organizationId}"
     is SessionGate.SubscriptionLapsed -> "lapsed/${gate.organizationId}"
+    is SessionGate.OrganizationRefused -> "refused/${gate.organizationId}"
     SessionGate.NoOrganization -> "noOrganisation/"
     is SessionGate.LegalTerms -> "legalTerms/${gate.session.organizationId}"
     else -> null

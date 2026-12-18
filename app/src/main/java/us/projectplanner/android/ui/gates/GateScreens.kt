@@ -81,12 +81,17 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
 }
 
 @Composable
-fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null) {
+fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null) {
     Centered {
         Text(message ?: stringResource(R.string.account_unreadable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
         Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
         Spacer(Modifier.height(12.dp))
+        onSwitch?.let {
+            TextButton(onClick = it, modifier = Modifier.testTag("accountUnreadable.switchOrganisation")) {
+                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+            }
+        }
         SignOutButton("accountUnreadable", onSignOut)
     }
 }

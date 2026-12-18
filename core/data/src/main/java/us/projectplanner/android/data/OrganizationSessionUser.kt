@@ -58,8 +58,9 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
      * `creatorUserId` are passed to the rulebook as stored).
      */
     suspend fun load(uid: String, organizationId: String, user: JsonObject, organization: Map<String, Any?>): Result {
-        // How the membership read went, in the rulebook's words: "loaded" when the server answered (a document or
-        // none), "cached" for this phone's copy (used at any age, RULEBOOK §14), "failed" when neither answered. Android
+        // How the membership read went, in the rulebook's words: "loaded" when the server answered, and also for "no
+        // document" (DocumentRead.Missing does not say whether the server or this phone's cache answered; with no
+        // membership the rulebook refuses either way), "cached" for this phone's copy of a membership (used at any age, RULEBOOK §14), "failed" when neither answered. Android
         // waits for the read before it decides, so it never asks with "pending".
         val read = reader.serverThenCache("users/$uid/orgMemberships/$organizationId")
         val membership = (read as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }

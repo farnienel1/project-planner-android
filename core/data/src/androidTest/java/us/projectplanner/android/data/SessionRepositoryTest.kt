@@ -259,7 +259,7 @@ class SessionRepositoryTest {
 
     @Test fun anotherCompanyIsNotJudgedByTheHomeDocumentsActiveFlag() = runTest(timeout = 60.seconds) {
         // Deactivated in her home company only: in orgB the home document's isActive is not hers (no membership, so
-        // `organizationSessionProfile` says active), and orgB opens.
+        // `organizationSessionUser` says active), and orgB opens.
         store.setOwner("alice-uid")
         store.rememberOrganization("orgB")
         docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false, *accepted)
@@ -272,7 +272,7 @@ class SessionRepositoryTest {
 
     @Test fun anAccountWithNoOrganisationIdOpensACompanyWithThatCompanysRights() = runTest(timeout = 60.seconds) {
         // Known issue #40: with no organisationId on users/{uid} there is no home company, so every company is opened
-        // with `organizationSessionProfile` (here her `members` entry, admin); the users document's rights are never used.
+        // with `organizationSessionUser` (here her `members` entry, admin); the users document's rights are never used.
         store.setOwner("alice-uid")
         store.rememberOrganization("orgB")
         docs["users/alice-uid"] = found("displayName" to "Alice", *accepted)
