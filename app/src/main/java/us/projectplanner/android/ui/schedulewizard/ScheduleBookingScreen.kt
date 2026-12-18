@@ -492,7 +492,9 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                 Text(stringResource(R.string.schedule_booking_set_hours), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.setHours"))
             }
             r.firstDay?.let { day ->
-                val line = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
+                // iOS `bulkHoursConfirmationText`: the hours, "9h on site" (`bookingOnSiteHours`, P211), then the break.
+                val withOnSite = r.firstDayOnSite?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
+                val line = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, withOnSite, it) } ?: withOnSite
                 Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
             }
         }
@@ -579,9 +581,10 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
                                 Icon(Icons.Rounded.Warning, stringResource(R.string.schedule_booking_has_clash), tint = colour, modifier = Modifier.size(16.dp).testTag("scheduleOperative.row.${person.key}.triangle"))
                             }
                         }
-                        // iOS adds the person's hours (`operativeHoursSubtitle`); no rule gives that line yet (web P210), so only
-                        // the role is shown.
-                        Text(person.role, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.line"))
+                        // iOS `Text("\(person.roleLabel) · \(operativeHoursSubtitle(for:))")`: the role, then the rulebook's
+                        // hours line (`bookingPersonHoursText`, 1.127.0 P210); the role alone when there is none.
+                        val line = person.hoursLine?.let { stringResource(R.string.schedule_booking_hours_line, person.role, it) } ?: person.role
+                        Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.line"))
                     } }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             person.hours?.let { Text(stringResource(R.string.schedule_booking_hours_figure, it), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, softWrap = false) }

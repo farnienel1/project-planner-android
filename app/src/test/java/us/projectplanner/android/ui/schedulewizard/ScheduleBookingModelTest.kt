@@ -64,7 +64,7 @@ import us.projectplanner.android.ui.dates.OrganizationCalendar
 @OptIn(ExperimentalCoroutinesApi::class)
 open class ScheduleBookingModelTest {
     /** The rulebook: the packed script's recorded answers (a missing call answers nothing, as a broken engine would). */
-    protected open fun engine(): RulebookEngine = Canned(SCHEDULE_WIZARD_ANSWERS)
+    protected open fun engine(): RulebookEngine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS)
 
     protected class Canned(answers: Map<String, String>) : RulebookEngine {
         private val parsed = answers.mapValues { Json.parseToJsonElement(it.value) }
@@ -486,7 +486,7 @@ open class ScheduleBookingModelTest {
             plan = { input -> plan(input, rows = input.requests.filter { it.personId == "OP-1" && it.dayKey == MONDAY }.map { clash(input, it.dayKey) }) },
             report = { BookingSaveReport(CONFIRMED) },
         )
-        val h = backgroundScope.harness(source, saver, engine = Canned(SCHEDULE_WIZARD_ANSWERS.filterKeys { !it.startsWith("bookingClashRowText ") }))
+        val h = backgroundScope.harness(source, saver, engine = Canned((SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS).filterKeys { !it.startsWith("bookingClashRowText ") }))
         h.model.toggleDay(MONDAY)
         advanceUntilIdle()
         h.model.openPicker()
@@ -828,18 +828,59 @@ open class ScheduleBookingModelTest {
     }
 
     @Test
-    fun aPrefillTimeTheWheelsCannotHoldIsNoAnswerNotAMadeUpTime() = runTest(UnconfinedTestDispatcher()) {
+    fun aTimeOffTheQuarterHourOpensOnTheNearestQuarterHour() = runTest(UnconfinedTestDispatcher()) {
         val source = Source().apply { weekdayStart = "07:20" }
         val h = backgroundScope.harness(source, noClash())
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.selectSlot(WizardSlot.CUSTOM)
         advanceUntilIdle()
-        val ui = h.model.sheet.value!!.ui.value
-        // iOS clamps it to its own 08:00 (`clampToQuarterHour`); Android shows "Couldn't load the rules" (web P212).
-        assertTrue(ui.rulesUnavailable)
-        assertEquals("", ui.startText)
-        assertEquals("", ui.endText)
-        assertNull(ui.glance)
+        val ui = h.model.sheet.value!!.ui.first { !it.loading }
+        // `bookingWheelTimes` (1.127.0, P212): 07:20 opens on 07:15 (iOS before 1.127.0: its own 08:00). The figures for
+        // 07:15 are not canned here, so the sheet says it has no answer for them, but on the rulebook's wheels.
+        assertEquals("07:15", ui.startText)
+        assertEquals("16:00", ui.endText)
+    }
+
+    @Test
+    fun theSheetShowsTheRulebooksTimeOnSite() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val (sheet, ui) = h.model.openSheet()
+        // `bookingOnSiteHours` (1.127.0, P211; iOS `onSiteHours`): "8.5h on site" for 07:30–16:00.
+        assertEquals("8.5h on site", ui.glance?.onSiteHours)
+        sheet.setStart(7 * 60)
+        advanceUntilIdle()
+        assertEquals("9h on site", sheet.ui.value.glance?.onSiteHours)
+    }
+
+    /** Each person's line under their name is `bookingPersonHoursText` (1.127.0, P210; iOS `operativeHoursSubtitle`). */
+    @Test
+    fun eachPersonsHoursLineIsTheRulebooks() = runTest(UnconfinedTestDispatcher()) {
+        val fullDay = ScheduleHoursChoice(WizardSlot.FULL_DAY).json()
+        val input = JsonObject(mapOf(
+            "days" to JsonArray(listOf(MONDAY, TUESDAY).map { JsonObject(mapOf("dayKey" to JsonPrimitive(it), "choice" to fullDay)) }),
+            "policy" to POLICY,
+            "timeZone" to JsonPrimitive(ZONE),
+        ))
+        // The packed script's answer for Full day on two weekdays of the default working hours (checked on the emulator by
+        // core:rulebook `BookingWizardHoursRulesTest`).
+        val line = "bookingPersonHoursText ${JsonArray(listOf(input))}" to "\"FULL DAY · 07:30–16:00\""
+        val answered = backgroundScope.harness(Source(), noClash(), engine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + line))
+        choose(answered, listOf(MONDAY, TUESDAY), listOf(ann, max))
+        val ready = answered.model.ready()
+        assertEquals(listOf("FULL DAY · 07:30–16:00", "FULL DAY · 07:30–16:00"), ready.people.map { it.hoursLine })
+        // The green hours line's "9h on site" for Full day's 07:30–16:30 (`bookingOnSiteHours`, P211).
+        assertEquals("9h on site", ready.firstDayOnSite)
+    }
+
+    /** No `bookingPersonHoursText` answer: the role shows alone (an extra line, never one worked out here). */
+    @Test
+    fun noPersonLineAnswerLeavesTheRoleAlone() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(), noClash())
+        choose(h, listOf(MONDAY, TUESDAY), listOf(ann))
+        assertEquals(listOf<String?>(null), h.model.ready().people.map { it.hoursLine })
     }
 
     @Test

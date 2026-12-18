@@ -13,7 +13,6 @@
     <string name="booking_edit_save">Save</string>
     <string name="booking_edit_delete_a11y">Delete booking</string>
     <string name="booking_edit_at_a_glance">This booking at a glance</string>
-    <string name="booking_edit_on_site">%1$sh on site</string>
     <string name="booking_edit_the_day">The day</string>
     <string name="booking_edit_times">%1$s – %2$s</string>
     <string name="booking_edit_times_break">· %1$s</string>

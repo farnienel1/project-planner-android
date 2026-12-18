@@ -83,6 +83,10 @@ class BookingEditorControllerTest {
                 "payrollBreakOnDay" -> byKey("dayBreak", day(args, 1))
                 "weekendBookingNotes" -> byKey("notes", day(args, 1))
                 "customHoursPrefillForDays" -> byKey("prefill", day(args, 1))
+                // `bookingWheelTimes` / `bookingOnSiteHours` (1.127.0, P212 / P211), per times asked (the canned `wheel` /
+                // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
+                "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
+                "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
                 "halfDayWindows" -> section("windows")
                 "formatClockMinutes" -> byKey("clock", text(args[0])!!)
                 "payrollHoursResult" -> section("result")
@@ -184,11 +188,11 @@ class BookingEditorControllerTest {
         assertEquals(null, save.rate)
     }
 
-    /** 08:00–16:30 with the break on is a time `customHoursBreakWarning` warns about; untouched, it is not asked. */
+    /** 09:10–17:20 with the break on covers lunch; untouched, `customHoursBreakWarning` is not asked. */
     @Test fun noLunchQuestionForAnUntouchedBookingThatCoversLunch() = runTest {
         val c = editor("custom")
         advanceUntilIdle()
-        assertEquals("08:00" to "16:30", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
         c.save()
         advanceUntilIdle()
         assertEquals(null, c.ui.value.breakWarning)
@@ -201,7 +205,8 @@ class BookingEditorControllerTest {
         c.setStart(7 * 60 + 30)
         c.save()
         advanceUntilIdle()
-        // 07:30–16:30 with the break on: `customHoursBreakWarning` answers its text, and nothing is saved yet.
+        // 07:30 and the untouched stored 17:20 with the break on: `customHoursBreakWarning` answers its text, and nothing
+        // is saved yet.
         assertEquals(
             "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
             c.ui.value.breakWarning?.message,
@@ -240,13 +245,30 @@ class BookingEditorControllerTest {
 
     // MARK: - Hours are written by the rulebook (`formatOverviewHours`, known issue #115)
 
-    /** "8.5h on site" for 08:00–16:30: the text is the rulebook's answer for the on-screen span, not Kotlin's rounding. */
+    /** "8h on site" for the wheels' 09:15–17:15: `bookingOnSiteHours`' line (1.127.0, P211), not Kotlin's subtraction. */
     @Test fun onSiteHoursAreTheRulebooksText() = runTest {
         val c = editor("custom")
         advanceUntilIdle()
-        assertEquals("08:00" to "16:30", c.ui.value.startText to c.ui.value.endText)
-        assertEquals("8.5", c.ui.value.glance?.onSiteHours)
-        assertTrue("asked with the on-site span", 8.5 in askedHours)
+        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("8h on site", c.ui.value.glance?.onSiteHours)
+        c.setStart(7 * 60 + 30)
+        advanceUntilIdle()
+        assertEquals("9.75h on site", c.ui.value.glance?.onSiteHours)
+    }
+
+    /** No `bookingOnSiteHours` answer: "Couldn't load the rules — try again", never a span worked out here. */
+    @Test fun noOnSiteAnswerMeansRulesUnavailable() = runTest {
+        val c = editor("custom", noAnswer = setOf("bookingOnSiteHours"))
+        advanceUntilIdle()
+        assertTrue(c.ui.value.rulesUnavailable)
+        assertNull(c.ui.value.glance)
+    }
+
+    /** No `bookingWheelTimes` answer: the editor does not open on times of its own making. */
+    @Test fun noWheelAnswerMeansRulesUnavailable() = runTest {
+        val c = editor("custom", noAnswer = setOf("bookingWheelTimes"))
+        advanceUntilIdle()
+        assertTrue(c.ui.value.rulesUnavailable)
     }
 
     /** The lunch question's two totals are `formatOverviewHours` of each `totalPaidHours` (canned 8.375 → "8.38"). */
@@ -262,21 +284,26 @@ class BookingEditorControllerTest {
         assertTrue("asked with the result's totalPaidHours", 8.375 in askedHours)
     }
 
-    /** No `formatOverviewHours` answer: "Couldn't load the rules — try again", never a number Kotlin rounded. */
+    /** No `formatOverviewHours` answer for the lunch question's totals: "Couldn't load the rules — try again". */
     @Test fun noHoursTextMeansRulesUnavailable() = runTest {
         val c = editor("custom", noAnswer = setOf("formatOverviewHours"))
         advanceUntilIdle()
-        assertTrue(c.ui.value.rulesUnavailable)
-        assertNull(c.ui.value.glance)
+        c.setStart(7 * 60 + 30)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
+        assertNull(c.ui.value.breakWarning)
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
     }
 
     // MARK: - Untouched times are never re-saved
 
     @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {
-        // Stored 09:10–17:20: the wheels hold quarter hours, so they open on 08:00–16:30 (iOS `clampToQuarterHour`).
+        // Stored 09:10–17:20: the wheels open on the nearest quarter hours, 09:15–17:15 (`bookingWheelTimes`, 1.127.0
+        // P212; iOS before 1.127.0 opened on 08:00–16:30). Untouched, they keep the stored times: only the break is sent.
         val c = editor("custom")
         advanceUntilIdle()
-        assertEquals("08:00" to "16:30", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
         c.setBreak(false)
         c.save()
         advanceUntilIdle()
@@ -284,6 +311,18 @@ class BookingEditorControllerTest {
         assertEquals(JsonObject(mapOf("isBreakRemoved" to JsonPrimitive(true))), save.next)
         // The rate was not touched: `overtimeMultiplierMoveFields` answered keep.
         assertEquals(null, save.rate)
+    }
+
+    /** One wheel moved: its quarter hour is sent, and the untouched one keeps the stored 17:20 (RULEBOOK §37, P212). */
+    @Test fun anUntouchedWheelKeepsTheStoredTimeOffTheQuarterHour() = runTest {
+        val c = editor("custom")
+        advanceUntilIdle()
+        c.setStart(7 * 60 + 30)
+        c.keepBreak()
+        advanceUntilIdle()
+        val save = requests.single() as BookingEditRequest.Save
+        assertEquals(JsonObject(mapOf("workStartTime" to JsonPrimitive("07:30"))), save.next)
+        assertEquals("17:20", save.summary.endTime)
     }
 
     // MARK: - Delete once

@@ -292,7 +292,8 @@ private fun GlanceBlock(glance: Glance, create: Boolean, perDay: Boolean) {
             letterSpacing = 1.1.sp,
         )
         Text(if (perDay) stringResource(R.string.booking_create_per_day, glance.primary) else glance.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("bookingEditor.total"))
-        glance.onSiteHours?.let { Text(stringResource(R.string.booking_edit_on_site, it), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption) }
+        // "9h on site" as the rulebook words it (`bookingOnSiteHours`); no line when it gives none.
+        glance.onSiteHours?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption, modifier = Modifier.testTag("bookingEditor.onSite")) }
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             glance.tiles.forEach { tile ->
                 Column(Modifier.weight(1f)) {

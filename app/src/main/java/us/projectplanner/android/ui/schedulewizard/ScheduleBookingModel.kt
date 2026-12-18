@@ -33,6 +33,7 @@ import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingLeaveConflict
+import us.projectplanner.android.rulebook.BookingPersonHoursDay
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.OfflineAvailability
@@ -42,6 +43,8 @@ import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookingAlreadyBookedLabel
 import us.projectplanner.android.rulebook.bookingClashRowText
 import us.projectplanner.android.rulebook.bookingConflictsHeading
+import us.projectplanner.android.rulebook.bookingOnSiteHours
+import us.projectplanner.android.rulebook.bookingPersonHoursText
 import us.projectplanner.android.rulebook.canBookStandardDayWindow
 import us.projectplanner.android.rulebook.scheduleBookingHoursTotals
 import us.projectplanner.android.rulebook.bookingDaysMixWeekdayAndWeekend
@@ -102,6 +105,12 @@ data class WizardPersonUi(
     val hours: String?,
     /** Their rows, in day order. */
     val rows: List<WizardConflictRow>,
+    /**
+     * Their hours under their name (`bookingPersonHoursText`, 1.127.0 P210; iOS `operativeHoursSubtitle`): "FULL DAY ·
+     * 07:30–16:00", "07:00–16:00 · no break · OT 2×", "Varies by day · tap to edit". Null: no line (none to show, or no
+     * answer; the role is shown alone).
+     */
+    val hoursLine: String? = null,
 )
 
 /** Why Confirm is greyed out (iOS `confirmDisabledReason`), in iOS's order. The screen words each one. */
@@ -207,6 +216,11 @@ sealed interface ScheduleBookingUi {
         val blocked: ConfirmBlocked?,
         val saving: Boolean,
         val offline: Boolean,
+        /**
+         * "9h on site" for [firstDay]'s times (`bookingOnSiteHours`, 1.127.0 P211; iOS `bulkHoursConfirmationText`), shown
+         * on the green hours line; null leaves it out (no finish after the start, or no answer).
+         */
+        val firstDayOnSite: String? = null,
     ) : ScheduleBookingUi {
         val readyToReview: Boolean get() = selectedDays.isNotEmpty() && people.isNotEmpty()
     }
@@ -404,8 +418,20 @@ class ScheduleBookingModel(
             "timeZone" to JsonPrimitive(session.timeZone),
         ))) ?: return unavailable
         val shifts = totals.shifts
+        // Each person's hours line (`bookingPersonHoursText`, 1.127.0 P210; iOS `operativeHoursSubtitle`): their hours on
+        // every chosen day (today with none chosen, as iOS), everyone's where they have none of their own, and Custom
+        // with no times set yet as custom hours without times (the rulebook gives no line for those). An extra line: with
+        // no answer it is left out and the role shows alone.
+        val lineDays = d.days.ifEmpty { listOf(snap.todayKey) }
+        val unsetCustom = if (shared == null) customWord()?.let { ScheduleHoursChoice(it) } else null
         val people = picked.map { person ->
             val theirs = totals.people.firstOrNull { it.personId == person.key } ?: return unavailable
+            val lineChoices = lineDays.map { day ->
+                val choice = overrides[ScheduleBookingData.requestId(person.key, day)] ?: shared ?: unsetCustom
+                choice?.let { BookingPersonHoursDay(day, it.json()) }
+            }
+            val line = if (lineChoices.any { it == null }) null
+            else engine.bookingPersonHoursText(lineChoices.filterNotNull(), policyState, session.timeZone)?.ifEmpty { null }
             WizardPersonUi(
                 key = person.key,
                 name = person.name,
@@ -413,8 +439,11 @@ class ScheduleBookingModel(
                 effectiveDays = theirs.shifts,
                 hours = theirs.hoursText,
                 rows = rows.filter { it.personKey == person.key },
+                hoursLine = line,
             )
         }
+        // "9h on site" on the green hours line (`bookingOnSiteHours`, 1.127.0 P211); no answer: left out.
+        val firstDayOnSite = first?.let { engine.bookingOnSiteHours(it.start, it.end)?.value?.text }
         val blocks = plan?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return unavailable }, b.message) }
         val unacknowledged = plan != null && plan.unresolvedRequestIds.isNotEmpty()
         val blocked = when {
@@ -480,6 +509,7 @@ class ScheduleBookingModel(
             blocked = blocked,
             saving = d.saving,
             offline = snap.failedSources > 0,
+            firstDayOnSite = firstDayOnSite,
         )
     }
 

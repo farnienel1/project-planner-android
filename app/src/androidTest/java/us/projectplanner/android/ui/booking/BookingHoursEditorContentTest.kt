@@ -70,7 +70,7 @@ class BookingHoursEditorContentTest {
         endMinutes = 1080,
         glance = Glance(
             primary = "11.75 hours",
-            onSiteHours = "10.5",
+            onSiteHours = "10.5h on site",
             tiles = listOf(Tile("8", "Standard", null, false), Tile("2.5", "Overtime", "×1.5 → 3.75h", true)),
         ),
         dayBreakLabel = "30 min unpaid break 12:00–12:30",
