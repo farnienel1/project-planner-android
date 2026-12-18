@@ -470,15 +470,17 @@ object DataModule {
     ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
-     * A manager's leave decisions (parity A62, A63): Approve, Decline and Approve Cancellation through the rulebook
-     * (`leaveDecisionQueue` with the reader's status, `holidayDecisionWriteFields`), online only.
+     * A manager's leave decisions (parity A62, A63): Approve, Decline, Approve Cancellation and Keep Booking through the
+     * rulebook (`leaveDecisionActions`, `holidayDecisionWriteFields`, `holidayCancellationRefusalWriteFields`), online
+     * only; the requester told with `holidayDecisionNotice` through [BookingLeaveNotices].
      */
     @Provides @Singleton
     fun provideLeaveDecider(
         engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
-    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline)
+        notices: BookingLeaveNotices,
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, notices)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,

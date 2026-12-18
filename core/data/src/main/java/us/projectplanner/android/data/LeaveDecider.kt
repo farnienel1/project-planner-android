@@ -9,16 +9,25 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.HolidayDecisionNoticeKind
 import us.projectplanner.android.rulebook.HolidayDecisionStatus
+import us.projectplanner.android.rulebook.LeaveDecisionAction
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
+import us.projectplanner.android.rulebook.holidayCancellationRefusalWriteFields
+import us.projectplanner.android.rulebook.holidayDecisionNotice
+import us.projectplanner.android.rulebook.holidayDecisionRecipients
+import us.projectplanner.android.rulebook.holidayDecisionServerTimeFields
 import us.projectplanner.android.rulebook.holidayDecisionWriteFields
-import us.projectplanner.android.rulebook.leaveDecisionQueue
+import us.projectplanner.android.rulebook.leaveDecisionActions
+import us.projectplanner.android.rulebook.leaveDecisionRequester
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHolidays
+import us.projectplanner.android.rulebook.text
 
 /** What a manager decides on a waiting leave record (iOS `HolidayView.approveRequest` / `declineRequest`). */
 sealed interface LeaveDecision {
@@ -30,6 +39,9 @@ sealed interface LeaveDecision {
 
     /** Accept a request to cancel approved leave ("Approve Cancellation"): the record is removed (RULEBOOK §9). */
     data object ApproveCancellation : LeaveDecision
+
+    /** Refuse a request to cancel approved leave ("Keep Booking"): the leave stays approved (`holidayCancellationRefusalWriteFields`). */
+    data object KeepBooking : LeaveDecision
 }
 
 /** What one decision came to. The screen words each one; none is a guess. */
@@ -44,7 +56,7 @@ sealed interface LeaveDecisionResult {
     data object RulesUnavailable : LeaveDecisionResult
 
     /**
-     * Read again from the server, the record is no longer waiting for this person's decision (`leaveDecisionQueue`
+     * Read again from the server, the record is no longer waiting for this person's decision (`leaveDecisionActions`
      * leaves it out: decided, withdrawn or removed elsewhere), or it changed between a request and a cancellation
      * request. Nothing was written.
      */
@@ -55,16 +67,15 @@ sealed interface LeaveDecisionResult {
 }
 
 /**
- * Which decisions a waiting record offers, from rulebook answers only: `leaveDecisionQueue` keeps a record that is
- * `pending`, or `approved` with a cancellation request, and this viewer may decide (`leaveDecisionRequester` +
- * `canDecideLeave`); the reader's `status` (`parseHolidayDocument`) then says which of the two it is. No Kotlin check of
- * the record's fields. A rulebook export that names the actions itself is asked for in web proposal P274.
+ * Which pair of buttons a record offers, named from `leaveDecisionActions(viewer, record, roster)` (rulebook 1.131.0,
+ * P274): `approve` / `decline` is a [REQUEST], `approveCancellation` / `keepBooking` a [CANCELLATION]. The rulebook picks
+ * them (only for someone `canDecideLeave` allows); no Kotlin check of the record's fields.
  */
 enum class LeaveDecisionKind {
     /** A pending request: Approve / Decline. */
     REQUEST,
 
-    /** Approved leave its owner asked to cancel: Approve Cancellation (Keep Booking waits on P275). */
+    /** Approved leave its owner asked to cancel: Approve Cancellation / Keep Booking. */
     CANCELLATION,
 }
 
@@ -99,25 +110,32 @@ interface LeaveDeciding {
  * `FirebaseBackend.decideHolidayBooking` / `deleteHolidayBooking`. Every decision is the rulebook's:
  *
  * - **Offline**: `offlineAvailability('approvals.annual_leave')` (online only in the rulebook; iOS `.onlineOnly`).
- * - **Who and which**: [offers] — `leaveDecisionQueue(viewer, [record], roster)` (pending, or approved with a
- *   cancellation request, and this viewer may decide it: `leaveDecisionRequester` + `canDecideLeave` inside it) and the
- *   reader's `status` — for the buttons, and again at the write on the record read from the server in the transaction
- *   (`parseHolidayDocument`). iOS does not read it again (it writes from its copy); Firestore's rules (`hbCanDecide`)
- *   hold the same either way.
+ * - **Who and which**: [offers] — `leaveDecisionActions(viewer, record, roster)` (rulebook 1.131.0, P274: approve /
+ *   decline for a pending request, approveCancellation / keepBooking for approved leave with a cancellation asked
+ *   (`holidayCancellationRequested`), only when `canDecideLeave` allows) — for the buttons, and again at the write on
+ *   the record read from the server in the transaction (`parseHolidayDocument`): the decision is made only when the
+ *   rulebook still lists its action. iOS does not read it again (it writes from its copy); Firestore's rules
+ *   (`hbCanDecide`) hold the same either way.
  * - **Approve / Decline**: one partial update, `holidayDecisionWriteFields({ status, approverUid, decisionNote })` with
- *   the server `approvedAt` and `writeMetadataFields(uid, 'android')` (iOS `decideHolidayBooking`, web
- *   `decideBooking`). Only for a record that is not a cancellation request.
+ *   `HOLIDAY_DECISION_SERVER_TIME_FIELDS` (`approvedAt`) as the server time and `writeMetadataFields(uid, 'android')`
+ *   (iOS `decideHolidayBooking`, web `decideBooking`).
  * - **Approve Cancellation**: the record is removed (RULEBOOK §9 "an approver accepts (the record is removed)"; iOS
  *   `deleteHolidayBooking`, web `deleteBooking`: a bare delete, no tombstone — `TOMBSTONED_BOOKING_COLLECTIONS` does not
- *   list `holidayBookings`). One delete in the same transaction. Only for a cancellation request.
- * - **Not here**: Keep Booking (refusing a cancellation: no rulebook write builder, iOS clears the two request fields in
- *   Swift; web proposal P275, known issue #185) and the notices of a decision (the words, ids and type are Swift-only
- *   on iOS; web proposal P274, known issue #184).
+ *   list `holidayBookings`). One delete in the same transaction.
+ * - **Keep Booking**: `holidayCancellationRefusalWriteFields()` (P275: both request fields null, with write metadata
+ *   when it says so; nothing else), one partial update (iOS `HolidayStore.refuseCancellation`).
+ * - **The requester's notice** (P274, RULEBOOK §13): once the server has the decision, `holidayDecisionNotice` for each
+ *   of `holidayDecisionRecipients(leaveDecisionRequester(record), decider, roster)`, written through [notices] as every
+ *   other rulebook-worded row ([BookingLeaveNotices.companyActivity]: `notificationCreateDocument` at the rulebook's id).
+ *   Best effort, as iOS: a notice that fails never undoes the decision. The line managers' peer notice is not sent
+ *   (no rulebook words; known issue #203, web P300).
  */
 class LeaveDecider(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
+    /** Where the requester's notice is written ([BookingLeaveNotices]; a fake in tests). */
+    private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
     /** How long [basis] waits for the viewer and roster the open page has already loaded. */
     private val basisWaitMs: Long = 5_000,
 ) : LeaveDeciding {
@@ -138,14 +156,12 @@ class LeaveDecider(
     }
 
     override suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>? {
-        val waiting = engine.leaveDecisionQueue(basis.viewer, listOf(record), basis.roster) ?: return null
-        if (waiting.isEmpty()) return Answered(null)
-        // The queue keeps only `pending`, and `approved` with a cancellation request (its own rule); the reader's status
-        // names which. Any other answer offers nothing.
+        val actions = engine.leaveDecisionActions(basis.viewer, record, basis.roster) ?: return null
+        // The pair the rulebook listed names the card's buttons; anything else offers none.
         return Answered(
-            when ((record["status"] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
-                STATUS_PENDING -> LeaveDecisionKind.REQUEST
-                STATUS_APPROVED -> LeaveDecisionKind.CANCELLATION
+            when {
+                LeaveDecisionAction.APPROVE in actions && LeaveDecisionAction.DECLINE in actions -> LeaveDecisionKind.REQUEST
+                LeaveDecisionAction.APPROVE_CANCELLATION in actions && LeaveDecisionAction.KEEP_BOOKING in actions -> LeaveDecisionKind.CANCELLATION
                 else -> null
             },
         )
@@ -159,60 +175,117 @@ class LeaveDecider(
         blocked()?.let { return it }
         val id = recordId.trim()
         if (id.isEmpty() || '/' in id) return LeaveDecisionResult.NoLongerWaiting
-        // The decision's fields are the rulebook's, worked out before the transaction (they depend on nothing stored).
-        val fields: JsonObject? = when (decision) {
-            LeaveDecision.ApproveCancellation -> null
-            LeaveDecision.Approve -> decisionFields(HolidayDecisionStatus.APPROVED, session.uid, null) ?: return LeaveDecisionResult.RulesUnavailable
-            is LeaveDecision.Decline -> decisionFields(HolidayDecisionStatus.REJECTED, session.uid, decision.note) ?: return LeaveDecisionResult.RulesUnavailable
+        // The decision's write is the rulebook's, worked out before the transaction (it depends on nothing stored).
+        val write: DecisionWrite = when (decision) {
+            LeaveDecision.ApproveCancellation -> DecisionWrite.Remove
+            LeaveDecision.Approve -> decisionWrite(HolidayDecisionStatus.APPROVED, session.uid, null) ?: return LeaveDecisionResult.RulesUnavailable
+            is LeaveDecision.Decline -> decisionWrite(HolidayDecisionStatus.REJECTED, session.uid, decision.note) ?: return LeaveDecisionResult.RulesUnavailable
+            LeaveDecision.KeepBooking -> refusalWrite() ?: return LeaveDecisionResult.RulesUnavailable
         }
         val path = path(session, id)
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction false
+        val result = writer.transaction<JsonObject?>(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path) ?: return@transaction null
             val parsed = engine.parseHolidays(listOf(StoredDocument(id, stored)), session.timeZone) ?: noAnswer()
             // The reader could not read the stored record (no days, say): it is not waiting for anyone. Left alone.
-            val record = parsed.singleOrNull() ?: return@transaction false
-            // Still waiting for this viewer, and still the kind the button was for ([offers]); otherwise left alone.
-            val kind = offers(basis, record) ?: noAnswer()
-            val wanted = if (decision == LeaveDecision.ApproveCancellation) LeaveDecisionKind.CANCELLATION else LeaveDecisionKind.REQUEST
-            if (kind.value != wanted) return@transaction false
-            // A removal also needs the reader's own word that a cancellation was asked for on the record just read, so
-            // approved leave with no request is never deleted, whatever the queue says (web proposal P274 asks for one
-            // export naming the action).
-            if (fields == null && !readerSaysCancellationRequested(record)) return@transaction false
-            if (fields == null) delete(path)
-            else update(path, RulebookWrite(fields), withMetadata = true, serverTimeFields = listOf(APPROVED_AT))
-            true
+            val record = parsed.singleOrNull() ?: return@transaction null
+            // Still offered to this viewer on the record just read (`leaveDecisionActions`); otherwise left alone. So
+            // approved leave with no cancellation asked is never removed or kept, whatever the card showed.
+            val actions = engine.leaveDecisionActions(basis.viewer, record, basis.roster) ?: noAnswer()
+            if (actionOf(decision) !in actions) return@transaction null
+            when (write) {
+                DecisionWrite.Remove -> delete(path)
+                is DecisionWrite.Update -> update(path, write.fields, withMetadata = write.withMetadata, serverTimeFields = write.serverTimeFields)
+            }
+            record
         }
         return when (result) {
-            is TransactionResult.Committed -> if (result.value) LeaveDecisionResult.Saved else LeaveDecisionResult.NoLongerWaiting
+            is TransactionResult.Committed -> {
+                val record = result.value ?: return LeaveDecisionResult.NoLongerWaiting
+                tell(session, basis, record, decision)
+                LeaveDecisionResult.Saved
+            }
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> LeaveDecisionResult.RulesUnavailable
             is TransactionResult.Failed -> LeaveDecisionResult.Failed(result.message)
         }
     }
 
-    /**
-     * The reader's (`parseHolidayDocument`) answer on a cancellation request: its `cancellationRequested` flag, or its
-     * `cancellationRequestedByUserId`. Only the reader's fields, never the stored document's.
-     */
-    private fun readerSaysCancellationRequested(record: JsonObject): Boolean {
-        val flag = (record["cancellationRequested"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
-        val by = (record["cancellationRequestedByUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        return flag || !by.isNullOrBlank()
+    /** What a decision writes: a partial update ([Update]) or the record's removal ([Remove]). */
+    private sealed interface DecisionWrite {
+        data class Update(val fields: RulebookWrite, val withMetadata: Boolean, val serverTimeFields: List<String>) : DecisionWrite
+        data object Remove : DecisionWrite
     }
 
-    /** `holidayDecisionWriteFields`' answer; null without one, or when the rulebook refused the decision. */
-    private suspend fun decisionFields(status: String, approverUid: String, note: String?): JsonObject? =
-        engine.holidayDecisionWriteFields(status, approverUid, note)?.value
+    /** `holidayDecisionWriteFields` with `HOLIDAY_DECISION_SERVER_TIME_FIELDS`; null without an answer or when refused. */
+    private suspend fun decisionWrite(status: String, approverUid: String, note: String?): DecisionWrite? {
+        val fields = engine.holidayDecisionWriteFields(status, approverUid, note)?.value ?: return null
+        val serverTime = engine.holidayDecisionServerTimeFields() ?: return null
+        return DecisionWrite.Update(RulebookWrite(fields), withMetadata = true, serverTimeFields = serverTime)
+    }
+
+    /** `holidayCancellationRefusalWriteFields()` (`{ set, withWriteMetadata }`), as given. Null without an answer. */
+    private suspend fun refusalWrite(): DecisionWrite? {
+        val answer = engine.holidayCancellationRefusalWriteFields() ?: return null
+        val fields = RulebookWrite.fromAnswer(answer) ?: return null
+        val withMetadata = (answer["withWriteMetadata"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
+        return DecisionWrite.Update(fields, withMetadata, serverTimeFields = emptyList())
+    }
+
+    /**
+     * The requester's notice of a decision the server has (iOS `notifyDecision` / `notifyAnnualLeaveCancellationRefused`
+     * → `notifyHolidayRequestDecisionToUser`): `holidayDecisionRecipients(leaveDecisionRequester(record), decider,
+     * roster)`, then one `holidayDecisionNotice` row each, named after the decider as the adjustment card names its
+     * author (`annualLeaveAdjustmentAuthorName` on the roster, as the job notices do). Best effort: nothing here undoes
+     * the decision, and no answer writes nothing.
+     */
+    private suspend fun tell(session: Session, basis: LeaveDecisionBasis, record: JsonObject, decision: LeaveDecision) {
+        try {
+            val holidayId = record.text("id") ?: return
+            val requester = engine.leaveDecisionRequester(record, basis.roster)?.value ?: return
+            val decider = JsonObject(mapOf("id" to JsonPrimitive(session.uid)))
+            val recipients = engine.holidayDecisionRecipients(requester, decider, basis.roster) ?: return
+            if (recipients.isEmpty()) return
+            val name = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(session.uid))), basis.roster) ?: return
+            val rows = recipients.mapNotNull { recipient ->
+                val row = engine.holidayDecisionNotice(
+                    kind = noticeKindOf(decision),
+                    holidayId = holidayId,
+                    recipientUserId = recipient,
+                    decidedByName = name,
+                    startDayKey = record.text("startDayKey"),
+                    endDayKey = record.text("endDayKey"),
+                    timeSlot = record.text("timeSlot"),
+                    reason = (decision as? LeaveDecision.Decline)?.note,
+                )?.value ?: return@mapNotNull null
+                // Where and by whom the row is written: the organisation the decision was made in, the decider.
+                JsonObject(row + mapOf("organizationId" to JsonPrimitive(session.organizationId), "actorUserId" to JsonPrimitive(session.uid)))
+            }
+            if (rows.isNotEmpty()) notices.companyActivity(rows, session.uid)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // As iOS: the decision is saved; its notice is not retried.
+        }
+    }
 
     companion object {
         /** `OFFLINE_ACTIONS`' id for deciding annual leave (online only). */
         const val ACTION = "approvals.annual_leave"
-        /** Written as the server time beside the decision (RULEBOOK §9; iOS and web add it to the builder's answer). */
-        private const val APPROVED_AT = "approvedAt"
 
-        /** The reader's status words (`normalizeHolidayStatus`), as the queue keeps them. */
-        private const val STATUS_PENDING = "pending"
-        private const val STATUS_APPROVED = "approved"
+        /** The rulebook's name (`leaveDecisionActions`) of the button [decision] is. */
+        internal fun actionOf(decision: LeaveDecision): String = when (decision) {
+            LeaveDecision.Approve -> LeaveDecisionAction.APPROVE
+            is LeaveDecision.Decline -> LeaveDecisionAction.DECLINE
+            LeaveDecision.ApproveCancellation -> LeaveDecisionAction.APPROVE_CANCELLATION
+            LeaveDecision.KeepBooking -> LeaveDecisionAction.KEEP_BOOKING
+        }
+
+        /** The `holidayDecisionNotice` kind of [decision]. */
+        internal fun noticeKindOf(decision: LeaveDecision): String = when (decision) {
+            LeaveDecision.Approve -> HolidayDecisionNoticeKind.APPROVED
+            is LeaveDecision.Decline -> HolidayDecisionNoticeKind.DECLINED
+            LeaveDecision.ApproveCancellation -> HolidayDecisionNoticeKind.CANCELLATION_APPROVED
+            LeaveDecision.KeepBooking -> HolidayDecisionNoticeKind.CANCELLATION_DECLINED
+        }
 
         fun path(session: Session, id: String) = "organizations/${session.organizationId}/holidayBookings/$id"
     }
