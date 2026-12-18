@@ -25,7 +25,7 @@ the person is the one the rulebook picked), screen tests running.
 
 | Waiting on web | What it unlocks | Where |
 |---|---|---|
-| P1 `minimumAndroidBuild` | the forced-update screen; **needed before any tester build** | gate, not built yet |
+| P1 `minimumAndroidBuild` | the forced-update screen; **needed before any tester build** | gate built; live since rulebook 1.129.0 (PR #268) |
 | P264, P265 | Opening another company (A8, P46) | held draft PR #248 |
 | P272 (then P274, P275, P280, P281) | Request cancellation of your own leave (A61) and the leave notices | `LeaveRow.canRequestCancellation` |
 | P282–P287, P290, P295, P296 | small gaps left by today's PRs (see known issues #148–#151, #165, #201) | `docs/reports/WEB_PROMPT_P282_P285.md` and the known-issue rows |
@@ -62,7 +62,7 @@ whole iPhone screen matches.
 
 | Waiting on web | What it unlocks | Where |
 |---|---|---|
-| P1 `minimumAndroidBuild` | the forced-update screen for old Android builds; the owner then sets the number in Firebase (release guide O7). **Needed before any tester build** | gate, not built yet |
+| P1 `minimumAndroidBuild` | the forced-update screen for old Android builds; the owner then sets the number in Firebase (release guide O7). **Needed before any tester build** | gate built; live since rulebook 1.129.0 (PR #268) |
 | P226 | Edit user and the line managers picker (A56, A60) | `PeopleFeatures.editUser` |
 | P229 | email invites in Add user (A57; ghosts already work) | `UserAdder.INVITES_ON` |
 | P264 | Opening another company (A8, P46): held draft PR #248, which also waits on P265 | not merged |
