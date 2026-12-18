@@ -16,22 +16,24 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.mergeStoredRows
+import us.projectplanner.android.rulebook.WholesalerFieldsAnswer
+import us.projectplanner.android.rulebook.canManageWholesalers
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseWholesaler
+import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.wholesalerFields
 import us.projectplanner.android.rulebook.wholesalerWriteFields
 import java.util.UUID
 
 /**
- * One contact as the editor holds it (iOS `WholesalerContact` in `WholesalerEditorSheet`), as typed.
+ * One contact as the editor holds it (iOS `WholesalerContact` in `WholesalerEditorSheet`), as typed. Which contacts are
+ * saved, the primary and the stored id and `createdAt` are `wholesalerFields`' answer (1.128.0, P68 a), never decided
+ * here.
  *
  * @param id the reader's id (stored case, or the one it derived) for a contact read from the firm, a new id for one
  *   added here.
- * @param idStored the reader's `idStored`: the stored row has this id, so `mergeStoredRows` lays the contact over it and
- *   its stored `createdAt` and any field another app wrote on it are kept.
- * @param createdAtMs the reader's `createdAtMs` for a contact read from the firm; null for one added here (stamped now).
  */
 data class WholesalerContactInput(
     val id: String,
@@ -39,16 +41,7 @@ data class WholesalerContactInput(
     val email: String = "",
     val phone: String = "",
     val isPrimary: Boolean = false,
-    val idStored: Boolean = false,
-    val createdAtMs: Long? = null,
-) {
-    /**
-     * Named and with an email: the contacts iOS and web save (`WholesalerEditorSheet.save`, web `WholesalerEditor.submit`
-     * filter the others out). A form check both apps make on their screens with no rulebook export yet (web proposal
-     * P68(a) `wholesalerFields`), so the editor is switched off until P68 ships (`WholesalerEditFlags.ENABLED`).
-     */
-    val complete: Boolean get() = name.isNotBlank() && email.isNotBlank()
-}
+)
 
 /** The firm as the editor holds it (iOS `WholesalerEditorSheet`'s fields), as typed. */
 data class WholesalerInput(
@@ -57,21 +50,18 @@ data class WholesalerInput(
     val address: String = "",
     val accountNumber: String = "",
     val contacts: List<WholesalerContactInput> = emptyList(),
-) {
-    /**
-     * Save may be pressed: a name and at least one complete contact (iOS `canSave`, web `canSave`; "Add at least one
-     * contact with name and email."). The same form check as [WholesalerContactInput.complete] (web proposal P68(a)).
-     */
-    val canSave: Boolean get() = name.isNotBlank() && contacts.any { it.complete }
-}
+)
 
 /** What one wholesaler save or delete came to. The screen words each one; none of them is a guess. */
 sealed interface WholesalerSave {
     /** The server confirmed it. */
     data object Saved : WholesalerSave
 
-    /** No name, or no contact with a name and an email: nothing was written. The screen words it. */
-    data object Incomplete : WholesalerSave
+    /**
+     * `wholesalerFields` refused it (no name, or no contact with a name and an email): nothing was written. [message] is
+     * the rulebook's words.
+     */
+    data class Incomplete(val message: String) : WholesalerSave
 
     /** Nothing had changed, so nothing was written (RULEBOOK §1 "Never re-save what you didn't change"). */
     data object NothingToSave : WholesalerSave
@@ -99,7 +89,15 @@ sealed interface WholesalerSave {
 interface WholesalerEditing {
     /** The phone's connection: [blocked] is asked again when it changes. */
     val connection: StateFlow<Boolean>
+    /** `canManageWholesalers` for the signed-in person: whether "+", Add wholesaler, Edit and Delete show. Null without an answer. */
+    suspend fun mayManage(session: Session): Boolean?
     suspend fun blocked(): WholesalerSave?
+    /**
+     * Whether Save may be pressed for what is typed (`wholesalerFields`' form check, iOS `canSave`): null when it may,
+     * [WholesalerSave.Incomplete] with the rulebook's words when not, [WholesalerSave.RulesUnavailable] without an
+     * answer. [storedContacts] are the reader's contacts for the firm being edited (null for a new one).
+     */
+    suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave?
     /** A new contact's id (iOS `WholesalerContact()`'s `UUID()`). */
     fun newContactId(): String
     /** [id] null: Add Wholesaler; otherwise Edit Wholesaler of that stored firm. */
@@ -114,20 +112,15 @@ interface WholesalerEditing {
  * `FirebaseBackend.saveWholesaler` / `deleteWholesaler`): Add Wholesaler, Edit Wholesaler and Delete Wholesaler, each
  * one document `organizations/{orgId}/wholesalers/{id}`.
  *
- * - **Who**: no rulebook check, as iOS (whoever reaches the Wholesalers page sees "+" and Edit); web `firestore.rules`
- *   allows the write to managers and admins (`isOrgManagerOrAdmin`) and Firestore's refusal is shown as it comes.
- * - **Offline**: `offlineAvailability('wholesalers.save')` / `('wholesalers.delete')`. The rulebook lists neither, so it
- *   answers `onlineOnly` (its answer for an unknown id); iOS reads the server copy first (`writeOperationsDocument`), so
- *   it cannot save offline either. Web proposal P71 lists `wholesalers.save`; P255 adds `wholesalers.delete`.
- * - **Which contacts**: the complete ones ([WholesalerContactInput.complete], as iOS and web; P68(a)).
- * - **Switched off** until web proposal P68(a) ships `wholesalerFields` (the form check, which contacts, the primary,
- *   the stored rows): no screen reaches this while `WholesalerEditFlags.ENABLED` is false (known issue #165).
- * - **Primary**: `parseWholesalerDocument` over what was typed decides it (the contact flagged, else the first), as
- *   iOS `ensurePrimary` does; each contact's `isPrimary` and `primaryContactId` are the reader's answer.
- * - **The fields**: as iOS `wholesalerPayload`: `id`, `name` trimmed, `trade` / `address` / `accountNumber` trimmed or
- *   null when blank, `contacts` (`id`, `name`, `email`, `isPrimary`, `phone` trimmed or '' when cleared, `createdAt`)
- *   laid over the stored rows with `mergeStoredRows`, `primaryContactId`. Then `wholesalerWriteFields(stored, next)`:
- *   only what changed, the contacts with the primary together.
+ * - **Who**: `canManageWholesalers(taskViewerRole(users/{uid}))` (1.128.0, P256: admins, and managers outside
+ *   operative mode, as web `firestore.rules` `isOrgManagerOrAdmin`). Asked before every write and by the screens before
+ *   showing "+", Add wholesaler, Edit and Delete; never a Kotlin role check. iOS asks nothing yet (known issue #165).
+ * - **Offline**: `offlineAvailability('wholesalers.save')` / `('wholesalers.delete')`: both listed online only in
+ *   1.128.0 (P71, P255); iOS reads the server copy first (`writeOperationsDocument`), so it cannot save offline either.
+ * - **The fields**: `wholesalerFields(typed, stored contacts as stored, { nowIso })` (1.128.0, P68 a): the form check
+ *   (its words when refused), which contacts are kept, the primary, each contact's stored id and `createdAt` (now for a
+ *   new one) and the fields another app wrote on a stored contact. `id` is the document's id, as iOS writes it. Then
+ *   `wholesalerWriteFields(stored, next)`: only what changed, the contacts with the primary together.
  * - **New firm**: `wholesalerWriteFields(null, next).set` written whole on a new id ([FirestoreWriter.create]) with
  *   `writeMetadataFields(uid, 'android')`, the server `updatedAt` and the server `createdAt` (iOS writes the phone's time).
  * - **Edit**: the stored document read from the server only (iOS `getDocument(source: .server)`), then a partial update
@@ -152,6 +145,44 @@ class WholesalerEditor(
 
     override fun newContactId(): String = newId()
 
+    override suspend fun mayManage(session: Session): Boolean? {
+        val role = engine.taskViewerRole(session.userDocument) ?: return null
+        return engine.canManageWholesalers(role)
+    }
+
+    override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? {
+        val answer = fields(input, storedContacts) ?: return WholesalerSave.RulesUnavailable
+        return answer.error?.let { WholesalerSave.Incomplete(it) }
+    }
+
+    private suspend fun fields(input: WholesalerInput, storedContacts: JsonElement?): WholesalerFieldsAnswer? {
+        // The sheet as typed: nothing trimmed, dropped or picked here (`wholesalerFields` does it).
+        val typed = JsonObject(mapOf(
+            "name" to JsonPrimitive(input.name),
+            "trade" to JsonPrimitive(input.trade),
+            "address" to JsonPrimitive(input.address),
+            "accountNumber" to JsonPrimitive(input.accountNumber),
+            "contacts" to JsonArray(input.contacts.map { c ->
+                JsonObject(mapOf(
+                    "id" to JsonPrimitive(c.id), "name" to JsonPrimitive(c.name), "email" to JsonPrimitive(c.email),
+                    "phone" to JsonPrimitive(c.phone), "isPrimary" to JsonPrimitive(c.isPrimary),
+                ))
+            }),
+        ))
+        return engine.wholesalerFields(typed, storedContacts, DailyOverviewInput.iso(nowMs()))
+    }
+
+    /** Who may, then whether it may be done now. */
+    private suspend fun gate(session: Session, action: String): WholesalerSave? {
+        when (mayManage(session)) {
+            null -> return WholesalerSave.RulesUnavailable
+            // Said no between opening and saving: the rulebook's "you no longer have permission" words.
+            false -> return WholesalerSave.Failed(engine.textConstant(PERMISSION_MESSAGE) ?: return WholesalerSave.RulesUnavailable)
+            true -> Unit
+        }
+        return blocked(action)
+    }
+
     /** Null when a save may be made now; otherwise why not ([WholesalerSave.OnlineOnly] offline, or no answer). */
     override suspend fun blocked(): WholesalerSave? = blocked(SAVE_ACTION)
 
@@ -175,8 +206,7 @@ class WholesalerEditor(
     }
 
     override suspend fun save(session: Session, id: String?, input: WholesalerInput): WholesalerSave {
-        blocked(SAVE_ACTION)?.let { return it }
-        if (!input.canSave) return WholesalerSave.Incomplete
+        gate(session, SAVE_ACTION)?.let { return it }
         val creating = id == null
         val docId = id ?: newId()
         val path = path(session, docId)
@@ -189,32 +219,12 @@ class WholesalerEditor(
             is DocumentRead.Failed -> return WholesalerSave.Failed(read.error.localizedMessage?.ifBlank { null } ?: RETRY_MESSAGE)
         }
 
-        val contacts = input.contacts.filter { it.complete }
-        val primary = primaryContactId(contacts) ?: return WholesalerSave.RulesUnavailable
-        val now = nowMs()
-        val rows = contacts.map { c ->
-            JsonObject(mapOf(
-                "id" to JsonPrimitive(c.id),
-                "name" to JsonPrimitive(c.name),
-                "email" to JsonPrimitive(c.email),
-                // A contact stored with this id keeps its stored time (null keeps it in `mergeStoredRows`); one stored
-                // without an id gets the time the reader read (iOS `Timestamp(date: contact.createdAt)`); a new one now.
-                "createdAt" to if (c.idStored) JsonNull else storedTime(c.createdAtMs ?: now),
-                "isPrimary" to JsonPrimitive(c.id == primary),
-                // iOS: a cleared mobile is written '' (a null would keep the stored one through `mergeStoredRows`).
-                "phone" to JsonPrimitive(c.phone.trim()),
-            ))
-        }
-        val merged = engine.mergeStoredRows(stored?.get("contacts"), rows) ?: return WholesalerSave.RulesUnavailable
-        val next = JsonObject(mapOf(
-            "id" to JsonPrimitive(docId),
-            "name" to JsonPrimitive(input.name.trim()),
-            "contacts" to JsonArray(merged),
-            "primaryContactId" to JsonPrimitive(primary),
-            "address" to blankToNull(input.address),
-            "trade" to blankToNull(input.trade),
-            "accountNumber" to blankToNull(input.accountNumber),
-        ))
+        // The stored contacts exactly as stored, so a field another app wrote on one is kept (RULEBOOK §28).
+        val answer = fields(input, stored?.get(CONTACTS)) ?: return WholesalerSave.RulesUnavailable
+        answer.error?.let { return WholesalerSave.Incomplete(it) }
+        val fields = answer.fields ?: return WholesalerSave.RulesUnavailable
+        val contacts = storedTimes(fields[CONTACTS], answer.contactTimestampFields) ?: return WholesalerSave.RulesUnavailable
+        val next = JsonObject(fields + mapOf("id" to JsonPrimitive(docId), CONTACTS to contacts))
         val write = RulebookWrite.fromAnswer(engine.wholesalerWriteFields(stored, next)) ?: return WholesalerSave.RulesUnavailable
         val (set, tokens) = contactTimestamps(write.set) ?: return WholesalerSave.RulesUnavailable
         val late = LateServerAnswer()
@@ -234,7 +244,7 @@ class WholesalerEditor(
     }
 
     override suspend fun delete(session: Session, id: String): WholesalerSave {
-        blocked(DELETE_ACTION)?.let { return it }
+        gate(session, DELETE_ACTION)?.let { return it }
         val path = path(session, id)
         return when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
             is TransactionResult.Committed -> WholesalerSave.Saved
@@ -244,9 +254,27 @@ class WholesalerEditor(
     }
 
     /**
-     * The contacts' `createdAt` in [set] as Firestore Timestamps: the rulebook's answer carries each as the stored
-     * `{ seconds, nanoseconds }` (a stored contact's, read by [FirestoreJson]) or as the one made by [storedTime] (a new
-     * contact's), which are swapped for tokens that the writer turns into Timestamps. Plain conversion, no rule: iOS
+     * `wholesalerFields`' contacts with each field it names in `contactTimestampFields` (epoch milliseconds) in the
+     * stored Timestamp shape `{ seconds, nanoseconds }` ([storedTime]), so `wholesalerWriteFields` compares them with the
+     * stored ones as moments and [contactTimestamps] writes them as Timestamps. Plain conversion, no rule. Null when a
+     * named field is not a number (never written as a guess).
+     */
+    private fun storedTimes(contacts: JsonElement?, timestampFields: List<String>): JsonArray? {
+        val rows = contacts as? JsonArray ?: return null
+        return JsonArray(rows.map { row ->
+            val contact = row as? JsonObject ?: return null
+            JsonObject(contact.mapValues { (key, value) ->
+                if (key !in timestampFields || value is JsonNull) return@mapValues value
+                val ms = (value as? JsonPrimitive)?.takeUnless { it.isString }?.let { it.longOrNull ?: it.content.toDoubleOrNull()?.toLong() }
+                    ?: return null
+                storedTime(ms)
+            })
+        })
+    }
+
+    /**
+     * The contacts' `createdAt` in [set] as Firestore Timestamps: each is the stored `{ seconds, nanoseconds }` shape
+     * (made by [storedTimes]), swapped for a token that the writer turns into a Timestamp. Plain conversion, no rule: iOS
      * writes `Timestamp(date: contact.createdAt)`. Null when a contact's `createdAt` is a map without `seconds` (never
      * written as a guess).
      */
@@ -277,8 +305,6 @@ class WholesalerEditor(
         "nanoseconds" to JsonPrimitive(Math.floorMod(ms, 1_000L) * 1_000_000L),
     ))
 
-    private fun blankToNull(value: String): JsonElement = value.trim().takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull
-
     private fun outcome(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): WholesalerSave =
         if (result != WriteResult.PendingSync) outcome(result)
         else WholesalerSave.WaitingForServer(ServerConfirmation { late.await()?.let { outcome(writer.outcomeOf(it, isCreate)) } ?: WholesalerSave.Saved })
@@ -293,12 +319,13 @@ class WholesalerEditor(
     }
 
     companion object {
-        /** Not in the rulebook's `OFFLINE_ACTIONS` yet (web proposals P71, P255), so the rulebook answers `onlineOnly`. */
+        /** Online only in the rulebook's `OFFLINE_ACTIONS` (1.128.0, P71, P255). */
         const val SAVE_ACTION = "wholesalers.save"
         const val DELETE_ACTION = "wholesalers.delete"
         private const val CONTACTS = "contacts"
         private const val CREATED_AT = "createdAt"
         private const val MISSING_MESSAGE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
+        private const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
         /** The writer's own fallback words when Firestore gives none ([FirestoreWriter]). */
         private const val RETRY_MESSAGE = "Please try again."
         /** The draft the reader is asked about for the primary contact only (a document id and a name it needs). */

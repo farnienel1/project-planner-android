@@ -28,12 +28,12 @@ import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
  * The wholesaler editor's writes (parity A51) against canned rulebook answers. `wholesaler-editor-canned.json` was
- * produced by running the packed `canonical-business.js` 1.125.0 with node: each entry of `calls` is a function, the
+ * produced by running the packed `canonical-business.js` 1.128.0 with node: each entry of `calls` is a function, the
  * exact arguments Android must pass and the rulebook's answer. The fake engine answers only a call whose arguments match
- * exactly, so these tests also prove the input Android builds is the one iOS `FirebaseBackend.wholesalerPayload`
- * passes (`parseWholesalerDocument` for the primary contact, `mergeStoredRows`, `wholesalerWriteFields`). Nothing here
- * decides what is stored: the tests check the editor writes what the answers say, where they say, and nothing when it
- * may not. The real engine is tested on the emulator (`WholesalerRulesTest`).
+ * exactly, so these tests also prove the input Android builds: the sheet as typed and the stored contacts exactly as
+ * stored to `wholesalerFields` (P68 a), the role to `canManageWholesalers` (P256), then `wholesalerWriteFields`. Nothing
+ * here decides what is stored: the tests check the editor writes what the answers say, where they say, and nothing when
+ * it may not. The real engine is tested on the emulator (`WholesalerRulesTest`).
  */
 class WholesalerEditorTest {
     private val canned: JsonObject =
@@ -66,10 +66,14 @@ class WholesalerEditorTest {
 
     private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
 
+    /** A manager (`taskViewerRole` of an empty user document): `canManageWholesalers` allows. */
     private val session = Session(
         uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
-        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+        timeZone = "Europe/London", permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
+
+    /** An operative: `canManageWholesalers` says no. */
+    private val operative = session.copy(permissionLevel = "operative", userDocument = JsonObject(mapOf("role" to JsonPrimitive("operative"))))
 
     @Suppress("UNCHECKED_CAST")
     private fun plain(value: JsonElement): Any? = when (value) {
@@ -91,7 +95,7 @@ class WholesalerEditorTest {
         name = " Acme Supplies ", trade = "Electrical", address = "  ", accountNumber = " 123 ",
         contacts = listOf(
             WholesalerContactInput("n1", "Sam Supplies", "sam@acme.test", " 07700 900123 ", isPrimary = true),
-            // No email: left out, as iOS and web.
+            // No email: `wholesalerFields` leaves it out, as iOS and web.
             WholesalerContactInput("n9", "Bob", "", ""),
         ),
     )
@@ -99,8 +103,8 @@ class WholesalerEditorTest {
     private val bolt = WholesalerInput(
         name = "Bolt Trade", trade = "Fixings", address = "1 High Street", accountNumber = "ACC-9",
         contacts = listOf(
-            WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true, idStored = true, createdAtMs = 1_700_000_100_123),
-            WholesalerContactInput("C2", "Bea", "bea@bolt.test", "", isPrimary = false, idStored = true, createdAtMs = 1_700_000_200_000),
+            WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true),
+            WholesalerContactInput("C2", "Bea", "bea@bolt.test", "", isPrimary = false),
         ),
     )
 
@@ -147,7 +151,7 @@ class WholesalerEditorTest {
         assertEquals(setOf("contacts", "primaryContactId", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
         assertEquals("C2", fields["primaryContactId"])
         val (al, bea, cy) = contacts(fields)
-        // The stored row's time and the field web wrote are kept; a cleared mobile is ''.
+        // The stored row's time and the field web wrote are kept; a cleared mobile is '' (`wholesalerFields`).
         assertEquals(mapOf(
             "id" to "C1", "name" to "Al", "email" to "al@bolt.test", "isPrimary" to false, "phone" to "",
             "createdAt" to "TIMESTAMP(1700000100123)", "webNote" to "kept",
@@ -157,6 +161,23 @@ class WholesalerEditorTest {
         assertEquals("TIMESTAMP(1700000200000)", bea["createdAt"])
         assertEquals("TIMESTAMP($now)", cy["createdAt"])
         assertEquals(false, cy["isPrimary"])
+    }
+
+    @Test fun whoMayIsTheRulebooks() = runTest {
+        val e = editor(engine(), FakeSink())
+        assertEquals(true, e.mayManage(session))
+        assertEquals(false, e.mayManage(operative))
+        assertEquals(null, editor(engine(setOf("canManageWholesalers")), FakeSink()).mayManage(session))
+    }
+
+    @Test fun someoneTheRulebookRefusesWritesNothing() = runTest {
+        val sink = FakeSink()
+        val e = editor(engine(), sink)
+        val refused = WholesalerSave.Failed("you no longer have permission")
+        assertEquals(refused, e.save(operative, null, newFirm))
+        assertEquals(refused, e.delete(operative, "w2"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.committed.isEmpty())
     }
 
     @Test fun anEditOfTheTradeAloneLeavesTheContactsAsStored() = runTest {
@@ -202,7 +223,7 @@ class WholesalerEditorTest {
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
-        for (silent in listOf("parseWholesalerDocument", "mergeStoredRows", "wholesalerWriteFields", "offlineAvailability")) {
+        for (silent in listOf("taskViewerRole", "canManageWholesalers", "wholesalerFields", "wholesalerWriteFields", "offlineAvailability")) {
             val sink = FakeSink()
             assertEquals(silent, WholesalerSave.RulesUnavailable, editor(engine(setOf(silent)), sink).save(session, null, newFirm))
             assertTrue(silent, sink.written.isEmpty())
@@ -215,15 +236,19 @@ class WholesalerEditorTest {
         assertEquals("C2", e.primaryContactId(left))
     }
 
-    @Test fun saveNeedsANameAndAContactWithNameAndEmail() {
-        assertTrue(newFirm.canSave)
-        assertFalse(newFirm.copy(name = " ").canSave)
-        assertFalse(newFirm.copy(contacts = listOf(WholesalerContactInput("n9", "Bob", " "))).canSave)
+    @Test fun theFormCheckIsTheRulebooks() = runTest {
+        val e = editor(engine(), FakeSink())
+        assertEquals(null, e.formCheck(newFirm, null))
+        assertEquals(WholesalerSave.Incomplete("Add the wholesaler’s name."), e.formCheck(newFirm.copy(name = " "), null))
+        assertEquals(WholesalerSave.RulesUnavailable, editor(engine(setOf("wholesalerFields")), FakeSink()).formCheck(newFirm, null))
     }
 
-    @Test fun anIncompleteFirmIsNotWritten() = runTest {
+    @Test fun anIncompleteFirmIsNotWrittenAndTheRulebookSaysWhy() = runTest {
         val sink = FakeSink()
-        assertEquals(WholesalerSave.Incomplete, editor(engine(), sink).save(session, null, newFirm.copy(name = " ")))
+        assertEquals(
+            WholesalerSave.Incomplete("Add the wholesaler’s name."),
+            editor(engine(), sink).save(session, null, newFirm.copy(name = " ")),
+        )
         assertTrue(sink.written.isEmpty())
     }
 }
