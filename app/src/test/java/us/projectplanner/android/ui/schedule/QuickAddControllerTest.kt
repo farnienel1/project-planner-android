@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -204,12 +205,18 @@ class QuickAddControllerTest {
     }
 
     /** The save plan and the save, scripted. */
-    private class Saver(var plan: (BookingSaveInput) -> BookingSavePlan?, var report: (BookingSaveInput) -> BookingSaveReport) : BookingSaving {
+    private class Saver(
+        var plan: (BookingSaveInput) -> BookingSavePlan?,
+        var report: (BookingSaveInput) -> BookingSaveReport,
+        /** While not completed, a save waits (still writing). */
+        val gate: CompletableDeferred<Unit>? = null,
+    ) : BookingSaving {
         val saved = mutableListOf<BookingSaveInput>()
         override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?) = plan(input)
         override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? = null
         override suspend fun save(session: Session, input: BookingSaveInput): BookingSaveReport {
             saved += input
+            gate?.await()
             return report(input)
         }
     }
@@ -284,6 +291,22 @@ class QuickAddControllerTest {
         assertNull(request.workStartTime)
         assertEquals("Bring ladder", request.notes)
         // Confirmed: the sheet closes with nothing to show (iOS buzzes only).
+        assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
+    }
+
+    @Test
+    fun aSecondTapOnSaveWhileSavingWritesNothingMore() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) }, gate = gate)
+        val h = backgroundScope.harness(saver = saver)
+        h.controller.ready()
+        // Both taps land before the first save has finished.
+        h.controller.save()
+        h.controller.save()
+        assertEquals(1, saver.saved.size)
+        assertTrue(h.closed.isEmpty())
+        gate.complete(Unit)
+        assertEquals(1, saver.saved.size)
         assertEquals(listOf(QuickAddClosed(null, null)), h.closed)
     }
 

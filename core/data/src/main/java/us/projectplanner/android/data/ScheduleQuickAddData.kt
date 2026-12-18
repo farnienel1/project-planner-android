@@ -117,14 +117,7 @@ class ScheduleQuickAddData(
             "jobCollection" to JsonPrimitive(snapshot.jobCollection),
         ))) ?: return null
         val target = answer.value ?: return Answered(null)
-        var found: SchedulablePerson? = null
-        for (p in snapshot.people) {
-            if (personIds.any { id -> sources.idIn(id, p.personIds) ?: return null }) {
-                found = p
-                break
-            }
-        }
-        return Answered(found?.let { QuickAddPerson(target, it) })
+        return Answered(quickAddEntry(target, snapshot.people)?.let { QuickAddPerson(target, it) })
     }
 
     override suspend fun settings(snapshot: ScheduleBookingSnapshot, dayKey: String): JsonObject? =
@@ -228,3 +221,13 @@ class ScheduleQuickAddData(
 /** The working hours a quick add's rules read for a day ([settings] is `dailyOverviewSettings`' answer). */
 fun quickAddWorkingHours(settings: JsonObject): JsonElement =
     settings["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: settings["payrollPolicy"] ?: JsonNull
+
+/**
+ * The people-list entry the rulebook's [target] names: the first whose ids hold `target.personId` exactly, else
+ * `target.accountId` exactly. No id comparison of Kotlin's own: the ids are the rulebook's (`scheduleQuickAddTarget`,
+ * `schedulablePeople`' `bookingIds`), taken as given. Null: the list has no such entry (the sheet says the person
+ * cannot be booked from here).
+ */
+fun quickAddEntry(target: ScheduleQuickAddTarget, people: List<SchedulablePerson>): SchedulablePerson? =
+    people.firstOrNull { target.personId == it.personId || target.personId in it.personIds }
+        ?: target.accountId?.let { account -> people.firstOrNull { account == it.personId || account in it.personIds } }

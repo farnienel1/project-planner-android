@@ -379,8 +379,10 @@ class QuickAddController(
         }
         // iOS: the only day was dropped, so nothing is booked.
         if (p.plan.droppedDays.isNotEmpty()) return cancel()
+        // One save at a time: a second tap before the sheet rebuilds does nothing (as the wizard's `confirm`).
         val d = draft.value
-        draft.update { it.copy(saving = true, message = null) }
+        if (d.saving) return
+        if (!draft.compareAndSet(d, d.copy(saving = true, message = null))) return
         saveScope.launch {
             val input = source.input(p.snapshot, session, p.person, dayKey, p.choice, d.notes, d.decisions, saver)
             val report = if (input == null) BookingSaveReport(BookingSaveOutcome.RulesUnavailable) else saver.save(session, input)

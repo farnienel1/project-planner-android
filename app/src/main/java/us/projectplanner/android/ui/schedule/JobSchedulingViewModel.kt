@@ -441,7 +441,7 @@ class JobSchedulingViewModel @Inject constructor(
         if (_editor.value != null || _chooser.value != null || _quickAdd.value != null || leaveGate.isOpen || opening.get()) return
         val (s, row, cell) = find(rowKey, dayKey) ?: return
         if (QuickAddTiles.opens(_quickAdd.value != null, s.quickAddPeople, row, cell)) {
-            openQuickAdd(s, row, dayKey)
+            openQuickAdd(row, dayKey)
             return
         }
         // A firm's row with no booking that day opens Schedule subcontractor when `canWriteBooking` allows a new firm
@@ -491,8 +491,7 @@ class JobSchedulingViewModel @Inject constructor(
      * save plan sees every booking that could overlap. A save runs in the page's scope, so it carries on if the sheet
      * closes meanwhile.
      */
-    @Suppress("UNUSED_PARAMETER")
-    private fun openQuickAdd(s: Shown, row: GridRow, dayKey: String) {
+    private fun openQuickAdd(row: GridRow, dayKey: String) {
         val session = session ?: return
         val source = data.value?.quick ?: return
         val parent = visits.scope
