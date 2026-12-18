@@ -50,6 +50,13 @@ class WholesalerEditorControllerTest {
             }
         }
         val checkedStored = mutableListOf<JsonElement?>()
+        /** The firm's contacts exactly as stored (null: the document could not be read). */
+        var raw: JsonElement? = RAW_CONTACTS
+        val loaded = mutableListOf<String>()
+        override suspend fun storedContacts(session: Session, id: String): JsonElement? {
+            loaded += id
+            return raw
+        }
         private var ids = 0
         override suspend fun mayManage(session: Session): Boolean? = may
         override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? {
@@ -72,6 +79,11 @@ class WholesalerEditorControllerTest {
     private companion object {
         const val NAME_REQUIRED = "Add the wholesaler’s name."
         const val CONTACT_REQUIRED = "Add at least one contact with name and email."
+        /** Bolt Trade's contacts as stored: C2 without an id, as the reader's derived id says. */
+        val RAW_CONTACTS: JsonElement = Json.parseToJsonElement(
+            """[{"id":"C1","name":"Al","email":"al@bolt.test","isPrimary":true,"phone":"07700 900001"},
+               {"name":"Bea","email":"bea@bolt.test","isPrimary":false}]""",
+        )
     }
 
     private val session = Session(
@@ -159,16 +171,35 @@ class WholesalerEditorControllerTest {
         )
     }
 
-    /** The form check is asked with the reader's contacts for the firm being edited, and none for a new one. */
-    @Test fun theFormCheckIsGivenTheStoredContacts() = runTest(UnconfinedTestDispatcher()) {
+    /**
+     * The form check is asked with the stored contacts exactly as stored (the rows Save gives `wholesalerFields`), never
+     * the reader's view, and with none for a new firm.
+     */
+    @Test fun theFormCheckIsGivenTheStoredContactsAsStored() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing()
         val c = controller(editing)
         c.openEdit(bolt)
-        assertEquals(boltRow["contacts"], editing.checkedStored.last())
+        assertEquals(listOf("w2"), editing.loaded)
+        assertEquals(RAW_CONTACTS, editing.checkedStored.last())
+        assertTrue(editing.checkedStored.none { it == boltRow["contacts"] })
         assertTrue(c.ui().saveEnabled)
         c.cancel()
         c.openNew()
         assertNull(editing.checkedStored.last())
+    }
+
+    @Test fun storedContactsNotReadKeepSaveOffUntilTryAgainReadsThem() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { raw = null }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        assertTrue(c.ui().formUnavailable)
+        assertFalse(c.ui().saveEnabled)
+        assertTrue("nothing asked without the stored rows", editing.checkedStored.isEmpty())
+        editing.raw = RAW_CONTACTS
+        c.retryBlocked()
+        assertEquals(listOf("w2", "w2"), editing.loaded)
+        assertFalse(c.ui().formUnavailable)
+        assertTrue(c.ui().saveEnabled)
     }
 
     @Test fun withoutAFormAnswerSaveIsOffAndTryAgainAsksAgain() = runTest(UnconfinedTestDispatcher()) {

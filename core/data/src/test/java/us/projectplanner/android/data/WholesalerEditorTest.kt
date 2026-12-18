@@ -243,6 +243,36 @@ class WholesalerEditorTest {
         assertEquals(WholesalerSave.RulesUnavailable, editor(engine(setOf("wholesalerFields")), FakeSink()).formCheck(newFirm, null))
     }
 
+    /**
+     * A firm whose only contact is stored without an id and with a name only. The sheet's form check is given the
+     * stored contacts exactly as stored ([WholesalerEditor.storedContacts]), the same rows the save passes, so both ask
+     * `wholesalerFields` the same question and give the same answer: Save is never on for a save that is refused.
+     */
+    @Test fun theFormCheckAndTheSaveAgreeOnAContactStoredWithoutAnId() = runTest {
+        val refs = canned["refs"]!!.jsonObject
+        @Suppress("UNCHECKED_CAST")
+        val noId = DocumentRead.Found(plain(refs["storedNoId"]!!) as Map<String, Any?>, fromCache = false)
+        val sink = FakeSink()
+        val engine = engine()
+        val e = editor(engine, sink, FakeReader(noId))
+        val input = WholesalerInput(
+            name = "Old Firm",
+            contacts = listOf(WholesalerContactInput(refs["derivedNoId"]!!.jsonPrimitive.content, "Old", "", "", isPrimary = true)),
+        )
+        val stored = e.storedContacts(session, "w3")
+        assertEquals(refs["storedNoId"]!!.jsonObject["contacts"], stored)
+        val refused = WholesalerSave.Incomplete("Add at least one contact with name and email.")
+        assertEquals(engine.missed.toString(), refused, e.formCheck(input, stored))
+        assertEquals(engine.missed.toString(), refused, e.save(session, "w3", input))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun storedContactsThatCannotBeReadAreNoAnswer() = runTest {
+        val e = editor(engine(), FakeSink(), FakeReader(DocumentRead.Failed(RuntimeException("offline"))))
+        assertEquals(null, e.storedContacts(session, "w2"))
+        assertEquals(JsonNull, editor(engine(), FakeSink(), FakeReader(DocumentRead.Missing)).storedContacts(session, "w2"))
+    }
+
     @Test fun anIncompleteFirmIsNotWrittenAndTheRulebookSaysWhy() = runTest {
         val sink = FakeSink()
         assertEquals(

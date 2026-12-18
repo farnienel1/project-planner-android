@@ -38,6 +38,17 @@
         }
       ]
     },
+    "storedNoId": {
+      "id": "w3",
+      "name": "Old Firm",
+      "contacts": [
+        {
+          "name": "Old",
+          "isPrimary": true
+        }
+      ]
+    },
+    "derivedNoId": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
     "now": 1765900000000,
     "nowIso": "2025-12-16T15:46:40Z"
   },
@@ -674,6 +685,40 @@
         "remove": [
           "address"
         ]
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "args": [
+        {
+          "name": "Old Firm",
+          "trade": "",
+          "address": "",
+          "accountNumber": "",
+          "contacts": [
+            {
+              "id": "D6D2D6B7-C770-8E11-847F-E0393418BE47",
+              "name": "Old",
+              "email": "",
+              "phone": "",
+              "isPrimary": true
+            }
+          ]
+        },
+        [
+          {
+            "name": "Old",
+            "isPrimary": true
+          }
+        ],
+        {
+          "nowIso": "2025-12-16T15:46:40Z"
+        }
+      ],
+      "answer": {
+        "fields": null,
+        "contactTimestampFields": [],
+        "error": "Add at least one contact with name and email."
       }
     },
     {

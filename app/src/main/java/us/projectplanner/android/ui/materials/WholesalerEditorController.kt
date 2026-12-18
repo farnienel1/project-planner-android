@@ -33,8 +33,13 @@ data class WholesalerEditorUi(
     val rulesUnavailable: Boolean = false,
     /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out, Cancel closes it. */
     val serverWait: ServerWaitState? = null,
-    /** The firm's contacts as the reader read them (Edit), for `wholesalerFields`' form check; null for a new firm. */
+    /**
+     * The firm's stored contacts exactly as stored (Edit), the rows Save passes to `wholesalerFields`, for its form
+     * check; null for a new firm or while they load.
+     */
     val storedContacts: JsonElement? = null,
+    /** [storedContacts] are in (always for a new firm): the form check waits for them. */
+    val storedReady: Boolean = true,
     /** The input `wholesalerFields` last answered for; Save waits until it is [input]. */
     val checked: WholesalerInput? = null,
     /** `wholesalerFields`' words for [checked] when it may not be saved yet; null when it may. */
@@ -98,6 +103,7 @@ class WholesalerEditorController(
     private var sheet = 0
     private var watching: Job? = null
     private var checking: Job? = null
+    private var loading: Job? = null
 
     /** "+": an empty Add Wholesaler sheet with one empty contact, primary (iOS `loadInitial`). */
     fun openNew() = open(null, WholesalerInput(contacts = listOf(WholesalerContactInput(editing.newContactId(), isPrimary = true))))
@@ -108,23 +114,43 @@ class WholesalerEditorController(
      */
     fun openEdit(w: WholesalerUi) {
         val row = w.row ?: return
-        open(w.id, wholesalerInput(row), row["contacts"])
+        open(w.id, wholesalerInput(row))
     }
 
-    private fun open(id: String?, input: WholesalerInput, storedContacts: JsonElement? = null) {
+    private fun open(id: String?, input: WholesalerInput) {
         sheet++
-        _editor.value = WholesalerEditorUi(id, input, storedContacts = storedContacts)
+        _editor.value = WholesalerEditorUi(id, input, storedReady = id == null)
         watching?.cancel()
         // Whether a save may be made now, asked again when the connection changes.
         watching = scope.launch {
             editing.connection.collectLatest { refreshBlocked() }
         }
-        recheck()
+        if (id == null) recheck() else loadStored(id)
+    }
+
+    /**
+     * Edit: the stored contacts exactly as stored, the same rows Save gives `wholesalerFields`, so Save is on only when
+     * the save would be accepted. Not read: "Couldn't load the rules — try again", whose Try again reads them again.
+     */
+    private fun loadStored(id: String) {
+        val mine = sheet
+        loading?.cancel()
+        loading = scope.launch {
+            val stored = editing.storedContacts(session, id)
+            if (sheet != mine) return@launch
+            if (stored == null) {
+                _editor.update { it?.copy(formUnavailable = true) }
+                return@launch
+            }
+            _editor.update { it?.copy(storedContacts = stored, storedReady = true) }
+            recheck()
+        }
     }
 
     /** Asks `wholesalerFields` whether what is typed may be saved (iOS `canSave`); only the latest answer counts. */
     private fun recheck() {
         val ui = _editor.value ?: return
+        if (!ui.storedReady) return
         val input = ui.input
         val mine = sheet
         checking?.cancel()
@@ -155,7 +181,8 @@ class WholesalerEditorController(
     /** Try again on the sheet's "Couldn't load the rules — try again". */
     fun retryBlocked() {
         scope.launch { refreshBlocked() }
-        recheck()
+        val ui = _editor.value ?: return
+        if (!ui.storedReady && ui.editingId != null) loadStored(ui.editingId) else recheck()
     }
 
     /** A firm field changed (name, trade, address, account number). The contacts are changed below. */
@@ -208,6 +235,8 @@ class WholesalerEditorController(
         watching = null
         checking?.cancel()
         checking = null
+        loading?.cancel()
+        loading = null
         _editor.value = null
     }
 

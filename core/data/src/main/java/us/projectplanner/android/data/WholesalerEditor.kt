@@ -93,9 +93,16 @@ interface WholesalerEditing {
     suspend fun mayManage(session: Session): Boolean?
     suspend fun blocked(): WholesalerSave?
     /**
+     * The stored `contacts` of firm [id] exactly as stored (the server copy, else this phone's), for [formCheck]: the
+     * same rows [save] passes to `wholesalerFields`, so the sheet and the save ask the same question. [JsonNull] when
+     * the firm or its contacts are not stored; null when the document could not be read.
+     */
+    suspend fun storedContacts(session: Session, id: String): JsonElement?
+    /**
      * Whether Save may be pressed for what is typed (`wholesalerFields`' form check, iOS `canSave`): null when it may,
      * [WholesalerSave.Incomplete] with the rulebook's words when not, [WholesalerSave.RulesUnavailable] without an
-     * answer. [storedContacts] are the reader's contacts for the firm being edited (null for a new one).
+     * answer. [storedContacts] are [WholesalerEditing.storedContacts]' rows for the firm being edited (null for a new
+     * one).
      */
     suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave?
     /** A new contact's id (iOS `WholesalerContact()`'s `UUID()`). */
@@ -149,6 +156,13 @@ class WholesalerEditor(
         val role = engine.taskViewerRole(session.userDocument) ?: return null
         return engine.canManageWholesalers(role)
     }
+
+    override suspend fun storedContacts(session: Session, id: String): JsonElement? =
+        when (val read = reader.serverThenCache(path(session, id))) {
+            is DocumentRead.Found -> FirestoreJson.document(read.data)[CONTACTS] ?: JsonNull
+            DocumentRead.Missing -> JsonNull
+            is DocumentRead.Failed -> null
+        }
 
     override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? {
         val answer = fields(input, storedContacts) ?: return WholesalerSave.RulesUnavailable
