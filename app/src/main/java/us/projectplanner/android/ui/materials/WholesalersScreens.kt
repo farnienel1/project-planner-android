@@ -120,10 +120,17 @@ private fun contactsText(count: Int) =
 fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalersViewModel, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
-    // Off until web proposal P68 ([WholesalerEditFlags]): no "+" and no "Add wholesaler".
-    if (!wholesalerEditorHost(c)) WholesalersContent(ui, onBack, onWholesaler, onAdd = if (WholesalerEditFlags.ENABLED) c::openNew else null)
+    // "+" and "Add wholesaler" only for whom `canManageWholesalers` allows ([WholesalerEditFlags] switches the editor off).
+    if (!wholesalerEditorHost(c)) {
+        WholesalersContent(
+            ui, onBack, onWholesaler,
+            onAdd = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.Allowed) c::openNew else null,
+            onRetryManage = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.RulesUnavailable) viewModel::retryManage else null,
+        )
+    }
 }
 
 /**
@@ -148,9 +155,19 @@ internal fun wholesalerEditorHost(c: WholesalerEditorController): Boolean {
     return open != null
 }
 
-/** "+" and the "Add wholesaler" row open Add Wholesaler ([onAdd]; null leaves both out). No search or city yet (P24). */
+/**
+ * "+" and the "Add wholesaler" row open Add Wholesaler ([onAdd]; null leaves both out). [onRetryManage] non-null: no
+ * rulebook answer for who may, so "Couldn't load the rules — try again" stands where the row would be. No search or city
+ * yet (P24).
+ */
 @Composable
-internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () -> Unit, onWholesaler: (String) -> Unit, onAdd: (() -> Unit)? = null) {
+internal fun WholesalersContent(
+    ui: PageState<List<WholesalerUi>>,
+    onBack: () -> Unit,
+    onWholesaler: (String) -> Unit,
+    onAdd: (() -> Unit)? = null,
+    onRetryManage: (() -> Unit)? = null,
+) {
     val list = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.wholesalers_title),
@@ -179,6 +196,7 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
                     MenuRow(stringResource(R.string.wholesaler_add), Icons.Rounded.Add, "wholesalers.addRow", onAdd, family = PPFamily.People)
                 }
             }
+            if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
             if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {
@@ -261,6 +279,7 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
 fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalerViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
     val deleted by c.deleted.collectAsState()
@@ -268,18 +287,24 @@ fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: 
     LaunchedEffect(deleted) { if (deleted) onBack() }
     if (!wholesalerEditorHost(c)) {
         val w = (ui as? PageState.Ready)?.value
-        // Off until web proposal P68 ([WholesalerEditFlags]): no Edit.
-        WholesalerContent(ui, onBack, onEdit = w?.takeIf { WholesalerEditFlags.ENABLED }?.let { row -> { c.openEdit(row) } })
+        // Edit (and the sheet's Delete) only for whom `canManageWholesalers` allows.
+        val enabled = WholesalerEditFlags.ENABLED
+        WholesalerContent(
+            ui, onBack,
+            onEdit = w?.takeIf { enabled && manage == WholesalerManage.Allowed }?.let { row -> { c.openEdit(row) } },
+            onRetryManage = if (enabled && w != null && manage == WholesalerManage.RulesUnavailable) viewModel::retryManage else null,
+        )
     }
 }
 
 /**
- * iOS `WholesalerDetailView`: Edit in the bar ([onEdit]; null leaves it out) opens Edit Wholesaler. Left out: Total
- * orders / Last order, Recent activity and the Quote & order history row (iOS matches sends to a wholesaler in Swift,
- * P24), the city and the tidied address (Swift, P23/P24).
+ * iOS `WholesalerDetailView`: Edit in the bar ([onEdit]; null leaves it out) opens Edit Wholesaler. [onRetryManage]
+ * non-null: no rulebook answer for who may edit, so "Couldn't load the rules — try again" shows above the contacts.
+ * Left out: Total orders / Last order, Recent activity and the Quote & order history row (iOS matches sends to a
+ * wholesaler in Swift, P24), the city and the tidied address (Swift, P23/P24).
  */
 @Composable
-internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit, onEdit: (() -> Unit)? = null) {
+internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit, onEdit: (() -> Unit)? = null, onRetryManage: (() -> Unit)? = null) {
     val w = (ui as? PageState.Ready)?.value
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -311,6 +336,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit,
                 item { EmptyCard(stringResource(R.string.wholesaler_gone), "wholesaler.gone") }
                 return@stateItems
             }
+            if (onRetryManage != null) item { RulesRetry("wholesaler.actions", onRetryManage) }
             item { GroupTitle(stringResource(R.string.wholesaler_contacts_header, row.contacts.size)) }
             item {
                 PPCard(tag = "wholesaler.contactList") {

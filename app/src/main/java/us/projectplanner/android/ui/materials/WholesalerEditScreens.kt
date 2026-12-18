@@ -127,7 +127,7 @@ internal fun WholesalerEditorContent(
         },
     ) {
         ui.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "wholesalerEditor.offline") } } }
-        if (ui.rulesUnavailable) item { RulesRetry("wholesalerEditor", onRetry) }
+        if (ui.rulesUnavailable || ui.formUnavailable) item { RulesRetry("wholesalerEditor", onRetry) }
         ui.serverWait?.let { item { ServerWaitNote(it, "wholesalerEditor", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         item { EditorSection(stringResource(R.string.wholesaler_editor_details)) }
         item {
@@ -307,11 +307,11 @@ internal fun WholesalerAlertDialog(alert: WholesalerAlert, onDismiss: () -> Unit
             },
             dismissButton = { if (alert.retry != null) TextButton(onClick = onDismiss) { Text(stringResource(R.string.catalogue_cancel)) } },
         )
-        is WholesalerAlert.SaveFailed, is WholesalerAlert.DeleteFailed, WholesalerAlert.Incomplete -> {
+        is WholesalerAlert.SaveFailed, is WholesalerAlert.DeleteFailed, is WholesalerAlert.Incomplete -> {
             val (title, message) = when (alert) {
                 is WholesalerAlert.SaveFailed -> R.string.wholesaler_could_not_save to alert.message
                 is WholesalerAlert.DeleteFailed -> R.string.wholesaler_could_not_delete to alert.message
-                WholesalerAlert.Incomplete -> R.string.wholesaler_could_not_save to stringResource(R.string.wholesaler_editor_need_contact)
+                is WholesalerAlert.Incomplete -> R.string.wholesaler_could_not_save to alert.message
                 else -> return
             }
             AlertDialog(
