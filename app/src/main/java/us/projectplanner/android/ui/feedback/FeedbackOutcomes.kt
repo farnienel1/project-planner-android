@@ -94,7 +94,7 @@ object FeedbackOutcomes {
         WholesalerSave.Saved -> saved
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
-        is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, WholesalerSave.Incomplete -> refused
+        is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, is WholesalerSave.Incomplete -> refused
     }
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */

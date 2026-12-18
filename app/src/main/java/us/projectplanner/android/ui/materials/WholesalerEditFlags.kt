@@ -1,13 +1,12 @@
 package us.projectplanner.android.ui.materials
 
 /**
- * Add, Edit and Delete Wholesaler are built (parity A51) but **off**: which contacts are saved, the "name and email"
- * form check, the primary contact and the stored contact rows (iOS `wholesalerPayload` / `canSave`) are not in the
- * rulebook yet, and Android writes no business rule of its own, not even for a while. They come on when web adds
- * `wholesalerFields` (proposal P68(a), known issue #165) and Android calls it.
+ * Add, Edit and Delete Wholesaler (parity A51) are **on** since rulebook 1.128.0: the form check, which contacts are
+ * saved, the primary contact and the stored contact rows are `wholesalerFields` (web P68(a)), and who may is
+ * `canManageWholesalers` (P256). Known issue #165 lists what still differs from the iPhone.
  *
- * While off, no way in is shown: the Wholesalers "+", the "Add wholesaler" row and the detail page's Edit.
+ * Off (false) hides every way in: the Wholesalers "+", the "Add wholesaler" row and the detail page's Edit.
  */
 object WholesalerEditFlags {
-    val ENABLED: Boolean = false
+    val ENABLED: Boolean = true
 }

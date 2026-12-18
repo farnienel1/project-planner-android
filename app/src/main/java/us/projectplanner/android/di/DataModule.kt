@@ -455,8 +455,8 @@ object DataModule {
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
-     * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through the rulebook's reader,
-     * `mergeStoredRows`, `wholesalerWriteFields` and the writer.
+     * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
+     * `wholesalerFields`, `wholesalerWriteFields` and the writer.
      */
     @Provides @Singleton
     fun provideWholesalerEditor(
