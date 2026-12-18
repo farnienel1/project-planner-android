@@ -51,6 +51,12 @@ internal object RevampColors {
     val BlueTint: Color get() = ppDynamic(Color(0xFFE6F1FB), Color(0xFF1C2C3F))
     val UpcomingAmber: Color get() = ppDynamic(Color(0xFF854F0B), Color(0xFFF4C460))
     val DisabledFill: Color get() = ppDynamic(Color(0xFFD1D6DE), Color(0xFF434857))
+    /** iOS `activeGreen` (#0F6E56 / #4AD3A7): Quick Add's "New booking" line. */
+    val ActiveGreen: Color get() = ppDynamic(Color(0xFF0F6E56), Color(0xFF4AD3A7))
+    /** iOS `requiredPillFg` (#A32D2D / #F88181): Quick Add's error line. */
+    val RequiredPillFg: Color get() = ppDynamic(Color(0xFFA32D2D), Color(0xFFF88181))
+    /** iOS `blueFill` (#185FA5 / #2968B0): Quick Add's Save, white words. */
+    val BlueFill: Color get() = ppDynamic(Color(0xFF185FA5), Color(0xFF2968B0))
 }
 
 /**

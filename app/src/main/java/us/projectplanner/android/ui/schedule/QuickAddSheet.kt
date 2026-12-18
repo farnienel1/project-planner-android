@@ -24,11 +24,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -49,9 +57,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.HoursBreakdownCard
+import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.schedulewizard.conflictRowUi
 import us.projectplanner.android.ui.theme.PPSystem
 
 /*
@@ -68,6 +79,17 @@ private fun IosFixed(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f), content = content)
 }
 
+/** What the sheet's controls do (tests pass their own). */
+data class QuickAddActions(
+    val onSelect: (String) -> Unit = {},
+    val onStart: (Int) -> Unit = {},
+    val onEnd: (Int) -> Unit = {},
+    val onNotes: (String) -> Unit = {},
+    val onDecide: (String, String) -> Unit = { _, _ -> },
+    val onSave: () -> Unit = {},
+    val onCancel: () -> Unit = {},
+)
+
 /** The sheet over the grid (iOS `.sheet(item: $quickAddRequest)`); a swipe down is Cancel. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,17 +104,28 @@ fun QuickAddSheet(controller: QuickAddController) {
         dragHandle = null,
         modifier = Modifier.testTag("scheduleQuickAdd.sheet"),
     ) {
-        QuickAddContent(ui, onSelect = controller::select, onCancel = controller::cancel)
+        QuickAddContent(
+            ui,
+            QuickAddActions(
+                onSelect = controller::select,
+                onStart = controller::pickStart,
+                onEnd = controller::pickEnd,
+                onNotes = controller::notes,
+                onDecide = controller::decide,
+                onSave = controller::save,
+                onCancel = controller::cancel,
+            ),
+        )
     }
 }
 
 /** The sheet's content for one state (tests host it): the navy bar, then the page. */
 @Composable
-fun QuickAddContent(ui: QuickAddUi, onSelect: (String) -> Unit, onCancel: () -> Unit) {
+fun QuickAddContent(ui: QuickAddUi, actions: QuickAddActions) {
     Column(Modifier.fillMaxWidth().testTag("scheduleQuickAdd")) {
         // iOS `.navigationTitle("Quick Add")` inline on the navy bar, white "Cancel" on the leading side.
         Box(Modifier.fillMaxWidth().background(PPColor.Navy).heightIn(min = 52.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-            TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterStart).testTag("scheduleQuickAdd.cancel")) {
+            TextButton(onClick = actions.onCancel, modifier = Modifier.align(Alignment.CenterStart).testTag("scheduleQuickAdd.cancel")) {
                 Text(stringResource(R.string.quick_add_cancel), color = Color.White, maxLines = 1)
             }
             Text(
@@ -123,14 +156,21 @@ fun QuickAddContent(ui: QuickAddUi, onSelect: (String) -> Unit, onCancel: () -> 
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("scheduleQuickAdd.rulesUnavailable"),
                 )
-                is QuickAddUi.Ready -> ReadyPage(ui, onSelect)
+                // iOS `commitQuickAdd`: "This person cannot be booked from here."
+                QuickAddUi.NotBookable -> Text(
+                    stringResource(R.string.quick_add_not_bookable),
+                    color = RevampColors.Ink,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("scheduleQuickAdd.notBookable"),
+                )
+                is QuickAddUi.Ready -> ReadyPage(ui, actions)
             }
         }
     }
 }
 
 @Composable
-private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
+private fun ReadyPage(ui: QuickAddUi.Ready, actions: QuickAddActions) {
     IosFixed {
         Text(ui.dateText, fontSize = 12.sp, color = RevampColors.Muted, modifier = Modifier.testTag("scheduleQuickAdd.date"))
     }
@@ -139,7 +179,7 @@ private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (row in listOf(ui.firstRow, ui.secondRow)) if (row.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { chip -> SlotChip(chip, chip.word == ui.selected, Modifier.weight(1f), onSelect) }
+                    row.forEach { chip -> SlotChip(chip, chip.word == ui.selected, Modifier.weight(1f), actions.onSelect) }
                 }
             }
         }
@@ -153,29 +193,140 @@ private fun ReadyPage(ui: QuickAddUi.Ready, onSelect: (String) -> Unit) {
             }
         }
     }
-    if (ui.customNotBuilt) {
-        Text(
-            stringResource(R.string.schedule_booking_custom_not_built),
-            style = MaterialTheme.typography.bodySmall,
-            color = RevampColors.Muted,
-            modifier = Modifier.testTag("scheduleQuickAdd.customNotBuilt"),
-        )
-    }
-    ui.breakdown?.let { breakdown ->
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SectionLabel(stringResource(R.string.quick_add_hours_breakdown))
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(RevampColors.Surface)
-                    .border(0.5.dp, RevampColors.Border, RoundedCornerShape(12.dp))
-                    .padding(12.dp)
-                    .testTag("scheduleQuickAdd.breakdown"),
-            ) { HoursBreakdownCard(breakdown) }
+    if (ui.custom) {
+        // iOS `customClocks`: Start and End menus side by side.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TimeMenu(stringResource(R.string.quick_add_start), "start", ui.start, ui.times, Modifier.weight(1f), actions.onStart)
+            TimeMenu(stringResource(R.string.quick_add_end), "end", ui.end, ui.times, Modifier.weight(1f), actions.onEnd)
         }
     }
-    SaveButton()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel(stringResource(R.string.quick_add_hours_breakdown))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(RevampColors.Surface)
+                .border(0.5.dp, RevampColors.Border, RoundedCornerShape(12.dp))
+                .padding(12.dp)
+                .testTag("scheduleQuickAdd.breakdown"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ui.breakdown?.let { HoursBreakdownCard(it) }
+            // `personDayHours`: Existing booked (muted), New booking (green), Total booked (ink), then the shortfall.
+            ui.lines.forEach { line ->
+                val colour = when (line.key) {
+                    "existing" -> RevampColors.Muted
+                    "new" -> RevampColors.ActiveGreen
+                    else -> RevampColors.Ink
+                }
+                BreakdownLine(line.label, line.value, colour, "scheduleQuickAdd.line.${line.key}")
+            }
+            ui.shortfall?.let { (label, value) -> BreakdownLine(label, value, RevampColors.UpcomingAmber, "booking.shortfall") }
+        }
+    }
+    if (ui.showNotes) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionLabel(stringResource(R.string.quick_add_notes))
+            OutlinedTextField(
+                value = ui.notes,
+                onValueChange = actions.onNotes,
+                placeholder = { Text(stringResource(R.string.quick_add_notes_placeholder)) },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = RevampColors.Surface,
+                    unfocusedContainerColor = RevampColors.Surface,
+                    unfocusedBorderColor = RevampColors.Border,
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("scheduleQuickAdd.notes"),
+            )
+        }
+    }
+    ui.check?.let { check ->
+        InlineConflictRows(
+            CheckDaysUi(
+                heading = check.heading,
+                rows = check.rows.map { conflictRowUi(it) },
+                decisions = check.decisions,
+                canBook = ui.canSave,
+                replaceEnabled = check.replaceEnabled,
+                replaceLabel = check.replaceLabel,
+                replaceHelp = check.replaceHelp,
+                replaceChosenText = check.replaceChosenText,
+                bookedLegend = check.bookedLegend,
+            ),
+            actions.onDecide,
+            Modifier.testTag("scheduleQuickAdd.conflicts"),
+        )
+    }
+    ui.message?.let { message ->
+        IosFixed {
+            Text(
+                when (message) {
+                    is QuickAddMessage.Text -> message.text
+                    QuickAddMessage.RulesUnavailable -> stringResource(R.string.engine_failed)
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = RevampColors.RequiredPillFg,
+                modifier = Modifier.testTag("scheduleQuickAdd.message"),
+            )
+        }
+    }
+    SaveButton(ui, actions.onSave)
+}
+
+/** iOS `breakdownLine`: title and value at 12 medium, in the line's colour. */
+@Composable
+private fun BreakdownLine(title: String, value: String, colour: Color, tag: String) {
+    IosFixed {
+        Row(Modifier.fillMaxWidth().testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colour, modifier = Modifier.weight(1f))
+            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colour)
+        }
+    }
+}
+
+/** iOS `timeMenu`: the caption (9 medium, muted) over the time (15 medium) in a bordered box; a tap opens the menu. */
+@Composable
+private fun TimeMenu(title: String, id: String, value: QuickAddTime?, times: List<QuickAddTime>, modifier: Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        IosFixed { Text(title.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Medium, color = RevampColors.Muted) }
+        Box {
+            val shown = value?.label ?: stringResource(R.string.quick_add_choose_time)
+            IosFixed {
+                Text(
+                    shown,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = RevampColors.Ink,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(RevampColors.Surface)
+                        .border(0.5.dp, RevampColors.Border, shape)
+                        .clickable(role = Role.Button) { open = true }
+                        .semantics { contentDescription = "$title, $shown" }
+                        .heightIn(min = 48.dp)
+                        .padding(10.dp)
+                        .testTag("scheduleQuickAdd.$id"),
+                )
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                times.forEach { time ->
+                    DropdownMenuItem(
+                        text = { Text(time.label) },
+                        onClick = { open = false; onPick(time.minutes) },
+                        modifier = Modifier.testTag("scheduleQuickAdd.$id.${time.minutes}"),
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** iOS `sectionLabel`: upper case, .footnote semibold, secondary, tracking 0.8. */
@@ -232,33 +383,27 @@ private fun SlotChip(chip: QuickAddChip, selected: Boolean, modifier: Modifier, 
     }
 }
 
-/**
- * iOS's Save (15 semibold, white on the blue fill, grey when off). Off on Android: where Quick Add saves has no rulebook
- * function yet (web proposal P201, known issue #140), so the note under it says so.
- */
+/** iOS's Save (15 semibold, white on the blue fill, grey when off; "Saving…" while busy). */
 @Composable
-private fun SaveButton() {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        IosFixed {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(RevampColors.DisabledFill)
-                    .heightIn(min = 48.dp)
-                    .clickable(enabled = false, role = Role.Button) {}
-                    .padding(vertical = 12.dp)
-                    .testTag("scheduleQuickAdd.save"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(stringResource(R.string.quick_add_save), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            }
+private fun SaveButton(ui: QuickAddUi.Ready, onSave: () -> Unit) {
+    IosFixed {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (ui.canSave) RevampColors.BlueFill else RevampColors.DisabledFill)
+                .heightIn(min = 48.dp)
+                .clickable(enabled = ui.canSave, role = Role.Button, onClick = onSave)
+                .padding(vertical = 12.dp)
+                .testTag("scheduleQuickAdd.save"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(if (ui.saving) R.string.quick_add_saving else R.string.quick_add_save),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
         }
-        Text(
-            stringResource(R.string.quick_add_save_not_built),
-            style = MaterialTheme.typography.bodySmall,
-            color = RevampColors.Muted,
-            modifier = Modifier.testTag("scheduleQuickAdd.saveNotBuilt"),
-        )
     }
 }

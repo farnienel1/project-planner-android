@@ -2,66 +2,63 @@ package us.projectplanner.android.ui.schedule
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.data.GridCell
 import us.projectplanner.android.data.GridRow
+import us.projectplanner.android.data.ScheduleBookingSnapshot
+import us.projectplanner.android.data.ScheduleQuickAddSource
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.canWriteBooking
-import us.projectplanner.android.rulebook.isBookablePeople
-import us.projectplanner.android.rulebook.labourBookingKinds
-import us.projectplanner.android.rulebook.taskViewerRoles
-import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.scheduleEmptyDayLabels
 
 /**
- * Which empty grid tiles open Quick Add (slice S6; iOS `ProjectDetailView.openSchedulingBooking` with
- * `ScheduleWeekGrid.saveTarget` and `ScheduleGridTapGate`). Every answer is the rulebook's; with no answer no tile opens.
+ * Which empty grid tiles open Quick Add, and what TalkBack says on an empty tile (slice S6; iOS
+ * `ProjectDetailView.openSchedulingBooking` with `ScheduleGridTapGate`, and `SchedulingV2BookingCell`). Every answer is
+ * the rulebook's; with no answer no tile opens and no label is read.
  */
 internal object QuickAddTiles {
-    /** `canWriteBooking` for a labour booking on this job (iOS `ScheduleGridTapGate`, `.booking("bookings")`). */
-    suspend fun mayBookLabour(engine: RulebookEngine, viewer: JsonObject?, job: JsonObject, managers: List<JsonObject>, jobId: String): Boolean {
-        viewer ?: return false
-        val booking = JsonObject(mapOf("collection" to JsonPrimitive(BookingCollection.LABOUR), "projectId" to JsonPrimitive(jobId)))
-        return engine.canWriteBooking(viewer, booking, job, managers) == true
+    /** The row's ids `scheduleQuickAddTarget` looks the person up by: their account, Operatives row and manager ids. */
+    fun rowIds(row: GridRow): List<String> = listOfNotNull(row.accountId, row.operativeId, row.managerId).distinct()
+
+    /**
+     * The person rows whose empty tiles open Quick Add: `scheduleQuickAddTarget` (1.127.0, P201) books the row's person
+     * in a collection `canWriteBooking` lets this viewer write on this job ([mayWrite], by collection: `bookings` or
+     * `managerSiteBookings`). An unresolved row (no person) never opens. Empty with no answer.
+     */
+    suspend fun people(source: ScheduleQuickAddSource, snapshot: ScheduleBookingSnapshot, rows: List<GridRow>, mayWrite: Map<String, Boolean>): Set<String> {
+        val resolved = rows.filter { !it.unresolved }.associate { it.key to rowIds(it) }.filterValues { it.isNotEmpty() }
+        if (resolved.isEmpty() || mayWrite.values.none { it }) return emptySet()
+        val collections = source.collections(snapshot, resolved) ?: return emptySet()
+        return collections.filter { (_, collection) -> mayWrite[collection] == true }.keys
     }
 
     /**
-     * The person rows whose empty tiles open Quick Add: a row `scheduleRowPerson` resolved whose person
-     * `isBookablePerson` allows (iOS `saveTarget`: nobody pending, inactive or deleted). A row with an account opens when
-     * `labourBookingKind` (from `taskViewerRole`, as the S5 people list asks it) calls it "operative"; a manager or admin
-     * row stays closed, because where their quick add is saved (`managerSiteBookings`, which location type) has no rule
-     * yet (web proposal P201). A catalogue row with no account is a row of the Operatives list and is asked
-     * `isBookablePerson` on that row. Null when the rulebook gave no answer.
+     * `scheduleEmptyDayLabel` (1.127.0, P203) for every empty tile of the resolved person [rows] (iOS
+     * `SchedulingV2BookingCell`): "Pat Lee, Wednesday 16 December, not booked", with ". Quick add a booking." on a tile
+     * that opens Quick Add ([quickAdd]). Keyed by row key, then day. Empty with no answer (no label is read).
      */
-    suspend fun people(engine: RulebookEngine, rows: List<GridRow>, users: List<JsonObject>, operatives: List<JsonObject>): Set<String>? {
-        val resolved = rows.filter { !it.unresolved }
-        val accounts = resolved.mapNotNull { row ->
-            val id = row.accountId ?: return@mapNotNull null
-            users.firstOrNull { it.text("id") == id }?.let { row to it }
-        }
-        val catalogue = resolved.filter { it.accountId == null }.mapNotNull { row ->
-            val id = row.operativeId ?: return@mapNotNull null
-            operatives.firstOrNull { it.text("id") == id }?.let { row to it }
-        }
-        val accountBookable = engine.isBookablePeople(accounts.map { it.second }) ?: return null
-        val roles = engine.taskViewerRoles(accounts.map { it.second }) ?: return null
-        val kinds = engine.labourBookingKinds(
-            roles.mapIndexed { i, role -> JsonObject(role + ("isActive" to JsonPrimitive(accountBookable[i]))) },
-        ) ?: return null
-        val catalogueBookable = engine.isBookablePeople(catalogue.map { it.second }) ?: return null
-        return accounts.indices.filter { accountBookable[it] && kinds[it] == OPERATIVE }.map { accounts[it].first.key }.toSet() +
-            catalogue.indices.filter { catalogueBookable[it] }.map { catalogue[it].first.key }
+    suspend fun labels(engine: RulebookEngine, rows: List<GridRow>, quickAdd: Set<String>): Map<String, Map<String, String>> {
+        val tiles = rows.filter { !it.unresolved }.flatMap { row -> row.cells.filter { emptyTile(it) }.map { row to it.dayKey } }
+        val answers = engine.scheduleEmptyDayLabels(tiles.map { (row, day) ->
+            JsonObject(mapOf(
+                "personName" to JsonPrimitive(row.name),
+                "dayKey" to JsonPrimitive(day),
+                "canQuickAdd" to JsonPrimitive(row.key in quickAdd),
+            ))
+        }) ?: return emptyMap()
+        val out = LinkedHashMap<String, MutableMap<String, String>>()
+        tiles.forEachIndexed { i, (row, day) -> out.getOrPut(row.key) { LinkedHashMap() }[day] = answers[i] }
+        return out
     }
 
     /**
-     * A tap opens Quick Add: nothing else is open, the viewer may book labour here, the row is one [people] allows,
-     * and the tile is empty.
+     * A tap opens Quick Add: nothing else is open, the row is one [people] allows, and the tile is empty.
      */
-    fun opens(somethingOpen: Boolean, mayBook: Boolean, people: Set<String>, row: GridRow, cell: GridCell): Boolean =
-        !somethingOpen && mayBook && row.key in people && emptyTile(cell)
+    fun opens(somethingOpen: Boolean, people: Set<String>, row: GridRow, cell: GridCell): Boolean =
+        !somethingOpen && row.key in people && emptyTile(cell)
 
     /** iOS `SchedulingV2CellKind.empty`: a tile with no booking and no leave mark (both as the rulebook gave them). */
     fun emptyTile(cell: GridCell): Boolean = cell.bookings.isEmpty() && cell.cell == null && cell.leave == null
 
-    /** `labourBookingKind`'s word for a person booked in `bookings`. */
-    private const val OPERATIVE = "operative"
+    /** The collections a quick add can be written to, for `canWriteBooking`. */
+    val COLLECTIONS = listOf(BookingCollection.LABOUR, BookingCollection.MANAGER_SCHEDULE)
 }

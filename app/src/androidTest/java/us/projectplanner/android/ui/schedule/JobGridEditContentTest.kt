@@ -63,13 +63,13 @@ class JobGridEditContentTest {
         val taps = mutableListOf<String>()
         val ready = grid().let { g ->
             g.copy(people = g.people.map { row ->
-                row.copy(tiles = row.tiles.map { t -> if (t.dayKey == "2026-12-10") t.copy(quickAdd = true, spokenDay = "10 Dec 2026") else t })
+                row.copy(tiles = row.tiles.map { t -> if (t.dayKey == "2026-12-10") t.copy(quickAdd = true, emptyLabel = "Ollie Op, Thursday 10 December, not booked. Quick add a booking.") else t })
             })
         }
         rule.setContent { JobSchedulingContent(ready, onClose = {}, onShift = {}, onTile = { row, day -> taps += "$row/$day" }) }
-        // iOS `SchedulingV2BookingCell` label for an empty tile: person, day, "Not booked".
+        // The rulebook's `scheduleEmptyDayLabel` (1.127.0, P203; iOS `SchedulingV2BookingCell`).
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-10").assert(hasClick)
-            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription, listOf("Ollie Op, 10 Dec 2026, Not booked")))
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription, listOf("Ollie Op, Thursday 10 December, not booked. Quick add a booking.")))
             .performClick()
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(!hasClick)
         assertEquals(listOf("ollie/2026-12-10"), taps)

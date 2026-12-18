@@ -302,19 +302,16 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (tile in row.tiles) {
                     // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
-                    // `ScheduleGridTapGate`); an empty tile of a person's row opens Quick Add (S6), read by TalkBack as iOS
-                    // reads it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
-                    // allowed (S8, through [GridTileUi.opens]).
+                    // `ScheduleGridTapGate`); an empty tile of a person's row opens Quick Add (S6) when the rulebook books
+                    // them from it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
+                    // allowed (S8, through [GridTileUi.opens]). An empty tile draws no text: TalkBack reads the rulebook's
+                    // `scheduleEmptyDayLabel` (iOS `SchedulingV2BookingCell`).
+                    val spoken = tile.emptyLabel?.let { label -> Modifier.semantics { contentDescription = label } } ?: Modifier
                     val tap = when {
                         tile.opens -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
-                        tile.quickAdd && tile.spokenDay != null -> {
-                            val label = stringResource(R.string.quick_add_tile_a11y, row.name, tile.spokenDay)
-                            // An empty tile draws no text: the label is all TalkBack reads.
-                            Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
-                                .semantics { contentDescription = label }
-                        }
+                        tile.quickAdd -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
                         else -> Modifier
-                    }
+                    }.then(spoken)
                     Tile(tile, tile.dayKey == todayKey, Modifier.weight(1f).testTag("jobgrid.row.${row.key}.${tile.dayKey}").then(tap))
                 }
             }
