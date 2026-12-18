@@ -22,6 +22,7 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
+import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -48,6 +49,8 @@ class EditUserContentTest {
         summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
         stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
         level = "operative", isSelf = false, viewerIsAdmin = viewerIsAdmin, ghost = false, superAdmin = false, canEdit = canEdit,
+        // `editUserAccess(...).sections` as the rulebook answers an admin on an operative, or View only.
+        sections = if (canEdit) EditUserSections(canChangeLineManager, true, true, true, viewerIsAdmin, true, viewerIsAdmin) else EditUserSections.NONE,
         canChangeLineManager = canChangeLineManager, canWriteName = true,
         permissionRows = listOf(
             PermissionToggleRow("materials", "Materials", "Request materials for their jobs.", true, true, true, null),

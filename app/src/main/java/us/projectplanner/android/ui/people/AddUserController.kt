@@ -31,14 +31,17 @@ import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
+import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.addUserDefaultLineManagers
+import us.projectplanner.android.rulebook.addUserLeaveDays
 import us.projectplanner.android.rulebook.addUserPermissionDefaults
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
 import us.projectplanner.android.rulebook.canChangeLineManager
 import us.projectplanner.android.rulebook.duplicateNameWords
-import us.projectplanner.android.rulebook.emailHasValidShape
 import us.projectplanner.android.rulebook.ghostAddFormRows
 import us.projectplanner.android.rulebook.ghostCreateError
 import us.projectplanner.android.rulebook.ghostWords
+import us.projectplanner.android.rulebook.inviteDetailsError
 import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
 import us.projectplanner.android.rulebook.leaveYearEndMonth
 import us.projectplanner.android.rulebook.lineManagerCandidates
@@ -51,6 +54,8 @@ import us.projectplanner.android.rulebook.payRateRequiredMessage
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.rosterStatusLabel
 import us.projectplanner.android.rulebook.sameNamePersonContactLabel
+import us.projectplanner.android.rulebook.staffTradeComplete
+import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.components.PageState
 
@@ -85,6 +90,10 @@ data class AddUserForm(
     val seeded: Boolean = false,
     val vat: String = "",
     val utr: String = "",
+    /** The trade chosen (a `STAFF_TRADE_TYPES` value); "" for none. */
+    val tradePreset: String = "",
+    /** "Other"'s own words. */
+    val tradeCustom: String = "",
     val saving: Boolean = false,
     /** A refused or failed save's message, shown above the buttons. */
     val errorMessage: String? = null,
@@ -135,6 +144,12 @@ data class AddUserUi(
     val lineManagerRequired: Boolean,
     /** The rulebook's line-manager message on the details step (iOS `lineManagerInlineMessage`). */
     val lineManagerMessage: String?,
+    /** `STAFF_TRADE_TYPES`: the trade picker's list (1.128.0, P227). */
+    val tradeTypes: List<StaffTradeType> = emptyList(),
+    /** The trade picker shows: the ghost form, or an invite of an operative or a manager (iOS `StaffTradeTypeFormSection`). */
+    val tradeShown: Boolean = false,
+    /** The chosen trade needs its own words (`staffTradeComplete(preset, "")` is false): the "Other" text field shows. */
+    val tradeCustomShown: Boolean = false,
     /** The adder may set this person's pay (`canChangePersonPay`); the rate field shows only then. */
     val maySetPay: Boolean,
     /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
@@ -190,11 +205,12 @@ object NoAddUserActions : AddUserActions {
  * rulebook answer (`ghostAddFormRows`, `permissionToggleRows`, `addUserPermissionDefaults`, `lineManagerCandidates`,
  * `lineManagerOptions`, `lineManagerSummary`, `lineManagerRequiredError`, `lineManagerSelectionAfterLevelChange`,
  * `canChangeLineManager`, `ghostCreateError`, `payRateRequiredError`, `leaveYearEndMonth`, `usersWithSameName`,
- * `sameNamePersonContactLabel`); the writes are [UserAdder]'s.
+ * `sameNamePersonContactLabel`; 1.128.0: `inviteDetailsError`, `STAFF_TRADE_TYPES`, `staffTradeComplete`,
+ * `addUserLeaveDays`, `addUserDefaultLineManagers`); the writes are [UserAdder]'s.
  *
  * @param operativeOnly opened from Operatives (iOS `AddUserMode.managerAddingOperative`); also whenever the viewer is not an admin.
  * @param startAsGhost opened with the Ghost account toggle on (iOS Home "new operative").
- * @param invitesOn adding by email ([UserAdder.INVITES_ON], off until web P229). While off the page is the ghost form only.
+ * @param invitesOn adding by email ([UserAdder.INVITES_ON], on since 1.128.0). While off the page is the ghost form only.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AddUserController(
@@ -235,16 +251,21 @@ class AddUserController(
 
     private fun operativeOnly(c: AddUserContext) = operativeOnly || !c.viewerIsAdmin
 
-    /** iOS `onAppear`: the organisation's leave year, the level's toggles and, for an operative-only add, the adder as line manager. */
+    /**
+     * iOS `onAppear`: the organisation's leave year, the level's toggles and the starting line managers
+     * (`addUserDefaultLineManagers`, 1.128.0 P231: a manager adding an operative, a ghost included, starts with themself).
+     */
     private suspend fun seed(c: AddUserContext): Boolean {
         val f = form.value
         val level = if (operativeOnly(c)) AddUserData.OPERATIVE else f.level
         val toggles = engine.addUserPermissionDefaults(level) ?: return false
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val lineManagers = if (f.lineManagerIds.isEmpty()) engine.addUserDefaultLineManagers(viewer, level, f.ghost) ?: return false else f.lineManagerIds
         form.value = f.copy(
             level = level,
             toggles = toggles,
             seededLevel = level,
-            lineManagerIds = if (operativeOnly(c) && !f.ghost && f.lineManagerIds.isEmpty()) listOf(session.uid) else f.lineManagerIds,
+            lineManagerIds = lineManagers,
             leaveEnabled = true,
             leaveDays = days(c.leaveDefaults.daysPerYear),
             leaveStart = c.leaveDefaults.startMonth,
@@ -280,22 +301,27 @@ class AddUserController(
         val maySetPay = if (operative) c.canSetOperativePay else c.canSetOtherPay
         val rateRequired = maySetPay && (engine.payRateRequiredError(f.employmentType, DAY, null) ?: return null).value != null
         val copy = engine.annualLeaveAllowanceCopy() ?: return null
-        // The invite path's own checks (off until P229; web P230 / P231 to move them into the rulebook).
-        val names = f.firstName.isNotBlank() && f.surname.isNotBlank()
+        // The trade picker (1.128.0, P227): the list, and whether the choice needs its own words ("Other").
+        val tradeTypes = engine.staffTradeTypes() ?: return null
+        val tradeCustomShown = f.tradePreset.isNotBlank() && (engine.staffTradeComplete(f.tradePreset, "") ?: return null) == false
 
-        // The details step's rule (iOS `footerBlockingMessage` / `canProceed`).
-        val ghostError = if (ghostMode) (engine.ghostCreateError(UserAdder.ghostDraft(ghostOf(f)), c.roster) ?: return null).value else null
+        // The details step's rule (iOS `footerBlockingMessage` / `canProceed`): a ghost's `ghostCreateError`; an invite's
+        // `inviteDetailsError` (names, the email, a trade for a non-admin; 1.128.0 P230) and its line manager.
+        val ghost = if (ghostMode) (ghostOf(f) ?: return null) else null
+        val ghostError = if (ghost != null) (engine.ghostCreateError(UserAdder.ghostDraft(ghost), c.roster) ?: return null).value else null
         val inviteLineManagerError = if (ghostMode) null else (engine.lineManagerRequiredError(picked, c.roster) ?: return null).value
-        val emailValid = ghostMode || (engine.emailHasValidShape(f.email) ?: return null)
+        val detailsError = if (ghostMode || nothingToAdd || f.step != 2) null else {
+            (engine.inviteDetailsError(f.firstName, f.surname, f.email, f.level, f.tradePreset, f.tradeCustom) ?: return null).value
+        }
         val lineManagerMessage = when {
             f.errorMessage != null || f.step != 2 -> null
             ghostMode -> ghostError?.takeIf { it == ghostWords.lineManagerRequired || it == ghostWords.lineManagerInvalid }
-            !names || f.email.isBlank() -> null
+            detailsError != null -> null
             else -> inviteLineManagerError
         }
         val canProceed = when {
             nothingToAdd -> false
-            f.step == 2 -> if (ghostMode) ghostError == null else names && f.email.isNotBlank() && emailValid && inviteLineManagerError == null
+            f.step == 2 -> if (ghostMode) ghostError == null else detailsError == null && inviteLineManagerError == null
             else -> true
         }
         val sameNameLines = mutableListOf<String>()
@@ -333,6 +359,9 @@ class AddUserController(
             lineManagerOptions = options,
             lineManagerLabel = label,
             mayChangeLineManager = mayChange,
+            tradeTypes = tradeTypes,
+            tradeShown = ghostMode || f.level != AddUserData.ADMIN,
+            tradeCustomShown = tradeCustomShown,
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
             maySetPay = maySetPay,
@@ -456,9 +485,9 @@ class AddUserController(
         form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
         scope.launch {
             val result = if (ui.ghostMode) {
-                adding.createGhost(session, c, ghostOf(f), nameConfirmed)
+                ghostOf(f)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
             } else {
-                adding.invite(session, c, inviteOf(f, c), nameConfirmed)
+                inviteOf(f, c)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
             }
             form.update { now ->
                 val done = now.copy(saving = false)
@@ -474,7 +503,7 @@ class AddUserController(
         }
     }
 
-    private fun inviteOf(f: AddUserForm, c: AddUserContext): NewInvite {
+    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext): NewInvite? {
         val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
         return NewInvite(
             firstName = f.firstName.trim(),
@@ -487,28 +516,33 @@ class AddUserController(
             lineManagerIds = if (f.hasNoLineManager) emptyList() else f.lineManagerIds.sorted(),
             hasNoLineManager = f.hasNoLineManager,
             dayRate = rate(if (operative) f.operativeRate else f.managerRate).takeIf { if (operative) c.canSetOperativePay else c.canSetOtherPay },
-            leave = leaveOf(f, orgDefault = true),
+            leave = leaveOf(f, c) ?: return null,
             vatNumber = if (c.canEnterTaxIds) f.vat else "",
             utrNumber = if (c.canEnterTaxIds) f.utr else "",
+            // An admin is asked for no trade (the picker does not show): a trade picked for another level is not sent.
+            tradeTypePreset = if (operative || f.level != AddUserData.ADMIN) f.tradePreset else "",
+            tradeTypeCustom = if (operative || f.level != AddUserData.ADMIN) f.tradeCustom else "",
         )
     }
 
-    private fun ghostOf(f: AddUserForm): NewGhost = NewGhost(
+    private suspend fun ghostOf(f: AddUserForm): NewGhost? = NewGhost(
         firstName = f.firstName.trim(),
         surname = f.surname.trim(),
         payBasis = f.ghostBasis,
         rate = rate(if (f.ghostBasis == AddUserForm.HOURLY) f.ghostHourly else f.operativeRate),
         lineManagerIds = f.lineManagerIds,
-        leave = leaveOf(f, orgDefault = false),
+        leave = leaveOf(f, context ?: return null) ?: return null,
+        tradeTypePreset = f.tradePreset,
+        tradeTypeCustom = f.tradeCustom,
     )
 
     /**
-     * The leave fields as typed. [orgDefault]: the invite path's iOS fallback to the organisation's figure (P231); a ghost
-     * sends only the typed number, and `ghostCreateWrites` decides what is stored.
+     * The leave fields as typed, the days from `addUserLeaveDays(typed, orgDefaults)` (1.128.0, P231: blank, 0 or words
+     * are the organisation's default; at most 366), for an invite and a ghost alike (iOS `parseAnnualLeaveDaysForInvite`).
      */
-    private fun leaveOf(f: AddUserForm, orgDefault: Boolean): NewLeave = NewLeave(
+    private suspend fun leaveOf(f: AddUserForm, c: AddUserContext): NewLeave? = NewLeave(
         enabled = f.leaveEnabled,
-        daysPerYear = if (orgDefault) leaveDays(f.leaveDays) ?: context?.leaveDefaults?.daysPerYear else rate(f.leaveDays),
+        daysPerYear = engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null,
         startMonth = f.leaveStart,
         endMonth = f.leaveEnd,
         carriesOver = f.leaveCarries,
@@ -528,9 +562,6 @@ class AddUserController(
 
         /** iOS `parseDayRate`: the typed number, a comma read as a decimal point; null when blank or not a number. */
         fun rate(text: String): Double? = text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-
-        /** iOS `parseAnnualLeaveDaysForInvite`: a typed number above 0, else null (the organisation's default). */
-        fun leaveDays(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
 
         /** The days figure as iOS shows it: whole numbers without a decimal point. */
         fun days(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.UK, "%.1f", value)

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.InvitePlaceholder
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SameNamePerson
@@ -38,11 +39,12 @@ import us.projectplanner.android.rulebook.ghostCreateWrites
 import us.projectplanner.android.rulebook.ghostToggleVisible
 import us.projectplanner.android.rulebook.invitationCreateFields
 import us.projectplanner.android.rulebook.invitationIsOperativeOnly
-import us.projectplanner.android.rulebook.invitationProfileFields
+import us.projectplanner.android.rulebook.inviteDetailsError
 import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
 import us.projectplanner.android.rulebook.inviteEmailOrgLookup
-import us.projectplanner.android.rulebook.invitePlaceholderUserWriteFields
+import us.projectplanner.android.rulebook.invitePlaceholderUserCreateFields
 import us.projectplanner.android.rulebook.leaveYearEndMonth
+import us.projectplanner.android.rulebook.operativeCreatedNotices
 import us.projectplanner.android.rulebook.lineManagerRequiredError
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
@@ -187,7 +189,7 @@ class AddUserData(
 /** The leave year typed on Add user (iOS `annualLeaveInvitationSection`). */
 data class NewLeave(
     val enabled: Boolean,
-    /** As typed; null when it is not a number (a ghost then stores none: `ghostCreateWrites` keeps only a number). */
+    /** `addUserLeaveDays(typed, orgDefaults)`: the days to store (1.128.0, P231). */
     val daysPerYear: Double?,
     val startMonth: Int,
     val endMonth: Int,
@@ -212,6 +214,10 @@ data class NewInvite(
     val leave: NewLeave,
     val vatNumber: String,
     val utrNumber: String,
+    /** The trade chosen (`STAFF_TRADE_TYPES` value, stored as `tradeTypePreset`); "" for none. */
+    val tradeTypePreset: String = "",
+    /** "Other"'s own words (`tradeTypeCustom`); "" for none. */
+    val tradeTypeCustom: String = "",
 )
 
 /** A ghost as the wizard typed it (the rulebook's `GhostDraft`). */
@@ -223,7 +229,18 @@ data class NewGhost(
     val rate: Double?,
     val lineManagerIds: List<String>,
     val leave: NewLeave,
+    /** The trade chosen (optional for a ghost), as [NewInvite.tradeTypePreset] / [NewInvite.tradeTypeCustom]. */
+    val tradeTypePreset: String = "",
+    val tradeTypeCustom: String = "",
 )
+
+/**
+ * Writes the "Operative added" inbox rows `operativeCreatedNotices` gives (each a `notificationCreateDocument` input):
+ * [BookingLeaveNotices.companyActivity]. Best effort: the person is added whatever it reports.
+ */
+fun interface CompanyActivityNotices {
+    suspend fun companyActivity(rows: List<JsonObject>, actorUid: String): NoticeReport
+}
 
 sealed interface AddUserResult {
     /**
@@ -256,18 +273,17 @@ interface UserAdding {
 /**
  * The Add user writes, as iOS `UserStore.inviteUser` → `FirebaseBackend.createUserInvitation` and
  * `UserStore.createGhost`, and web `inviteUserCore`. Every check and every stored field is a rulebook answer:
- * `validateLeaveYearMonths`, `payRateRequiredError`, `permissionsWriteMap`, `userMissingLevel`,
+ * `inviteDetailsError`, `validateLeaveYearMonths`, `payRateRequiredError`, `permissionsWriteMap`, `userMissingLevel`,
  * `lineManagerRequiredError`, `usersWithSameName`, `invitationIsOperativeOnly`, `inviteEmailOrgLookupConstraints`,
- * `resolveInviteEmailClaim`, `userCreateRequiresAgeConfirmation`, `invitationCreateFields`, `invitationProfileFields`,
- * `invitePlaceholderUserWriteFields`, `defaultTimesheetsEnabled`, `sharedDocumentPayWrite`,
- * `payProfileWriteFieldsFromProfileWrite`, `sensitiveProfileWriteFields`; a ghost `ghostCreateError` and
- * `ghostCreateWrites`. Online only (RULEBOOK §2: creating a user sends the invitation).
+ * `resolveInviteEmailClaim`, `userCreateRequiresAgeConfirmation`, `invitationCreateFields`,
+ * `invitePlaceholderUserCreateFields`, `defaultTimesheetsEnabled`, `sharedDocumentPayWrite`,
+ * `payProfileWriteFieldsFromProfileWrite`, `sensitiveProfileWriteFields`, `operativeCreatedNotices`; a ghost
+ * `ghostCreateError` and `ghostCreateWrites`. Online only (RULEBOOK §2: creating a user sends the invitation).
  *
  * The invitation, the placeholder users document and the email claim are one batch (web 1.31.0 §11); the pay profile
- * and the tax ids follow, then the set-up email. The placeholder is the invitation's own profile fields
- * (`invitationProfileFields`) with the identity and leave fields the invitation stores and the pending-invite flags —
- * the fields web `buildInvitedUserPayload` and iOS `saveUser(newUser)` write; no rulebook builder names the whole
- * document yet (known issue #151, web proposal P229).
+ * and the tax ids follow, then the set-up email. The placeholder is the rulebook's whole document
+ * (`invitePlaceholderUserCreateFields(invitation, { userId })`, 1.128.0 P229), so web, iOS and Android write the same
+ * person. Adding an operative, by invite or as a ghost, tells the admins (`operativeCreatedNotices`, P231; best effort).
  */
 class UserAdder(
     private val engine: RulebookEngine,
@@ -277,8 +293,10 @@ class UserAdder(
     private val email: InviteEmailSender,
     private val newId: () -> String,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
-    /** Invites by email: off until web P229 ([INVITES_ON]); the tests switch them on to check the built code. */
+    /** Invites by email ([INVITES_ON]); a test may switch them off to check the off path. */
     private val invitesOn: Boolean = INVITES_ON,
+    /** "Operative added" ([CompanyActivityNotices]); none in tests that do not check it. */
+    private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
 ) : UserAdding {
 
     override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
@@ -288,6 +306,11 @@ class UserAdder(
         val operative = invite.level == AddUserData.OPERATIVE
         // Who may add at all: an admin, or a manager with the Operatives permission (operatives only, checked below).
         if (!context.viewerIsAdmin && !context.canManageOperatives) return AddUserResult.Refused(NOT_ALLOWED_MESSAGE)
+        // 0. The details step's check (`inviteDetailsError`, 1.128.0 P230): names, the email, a trade for a non-admin.
+        val details = engine.inviteDetailsError(
+            invite.firstName, invite.surname, invite.email, invite.level, invite.tradeTypePreset, invite.tradeTypeCustom,
+        ) ?: return rules
+        details.value?.let { return AddUserResult.Refused(it) }
 
         // 1. The leave year and the rate (iOS `createUser` before the name check).
         if (invite.leave.enabled) {
@@ -349,6 +372,8 @@ class UserAdder(
                         put("payBasis", JsonPrimitive(DAY))
                         put("dayRate", JsonPrimitive(dayRate))
                     }
+                    if (invite.tradeTypePreset.isNotBlank()) put("tradeTypePreset", JsonPrimitive(invite.tradeTypePreset.trim()))
+                    if (invite.tradeTypeCustom.isNotBlank()) put("tradeTypeCustom", JsonPrimitive(invite.tradeTypeCustom.trim()))
                     put("timesheetsEnabled", JsonPrimitive(timesheets))
                     put("annualLeaveEnabled", JsonPrimitive(invite.leave.enabled))
                     invite.leave.daysPerYear?.let { put("annualLeaveDaysPerYear", JsonPrimitive(it)) }
@@ -371,11 +396,13 @@ class UserAdder(
         val userId = claim.reuseUserId ?: newId()
         if (engine.userCreateRequiresAgeConfirmation(session.uid, userId) ?: return rules) return AddUserResult.Refused(PLACEHOLDER_MESSAGE)
 
-        // 7. The placeholder users document.
-        val profile = engine.invitationProfileFields(invitation) ?: return rules
-        val flags = engine.invitePlaceholderUserWriteFields() ?: return rules
-        val identity = invitation.filterKeys { it in PLACEHOLDER_FROM_INVITATION }
-        val placeholder = JsonObject(identity + profile + flags)
+        // 7. The placeholder users document: the rulebook's whole document (`invitePlaceholderUserCreateFields`, P229).
+        val plan = when (val built = engine.invitePlaceholderUserCreateFields(invitation, userId)) {
+            null -> return rules
+            is InvitePlaceholder.Refused -> return AddUserResult.Refused(LOOKUP_MESSAGE)
+            is InvitePlaceholder.Fields -> built
+        }
+        val placeholder = plan.set
         val shared = engine.sharedDocumentPayWrite(placeholder, context.privatePay) ?: return rules
         val payFields = if (context.privatePay) engine.payProfileWriteFieldsFromProfileWrite(userId, placeholder) ?: return rules else null
         val payPath = if (payFields?.value != null) engine.payProfilePath(organizationId, userId) ?: return rules else null
@@ -392,7 +419,7 @@ class UserAdder(
         val invitationId = newId()
         val batch = listOf(
             BatchWrite.SetDocument("$INVITATIONS/$invitationId", invitation, withMetadata = false, serverTimeFields = listOf(CREATED_AT)),
-            BatchWrite.SetDocument("$USERS/$userId", shared, withMetadata = true, serverTimeFields = listOf(CREATED_AT)),
+            BatchWrite.SetDocument(plan.path, shared, withMetadata = plan.withWriteMetadata, serverTimeFields = plan.serverTimeFields),
             BatchWrite.SetDocument("organizations/$organizationId/$CLAIMS/$emailLower", JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
         )
         failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return it }
@@ -409,7 +436,24 @@ class UserAdder(
         }
 
         // 9. The set-up email. The invitation stands either way; a failed send is shown (Resend from Manage Users).
-        return AddUserResult.Created(email.send(organizationId, emailLower, invitationId), notSaved)
+        val emailProblem = email.send(organizationId, emailLower, invitationId)
+        // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
+        // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
+        if (engine.invitationIsOperativeOnly(invitation) == true) {
+            tellAdmins(session, organizationId, context, JsonObject(mapOf(
+                "id" to JsonPrimitive(userId),
+                "firstName" to JsonPrimitive(invite.firstName),
+                "surname" to JsonPrimitive(invite.surname),
+                "email" to JsonPrimitive(emailLower),
+            )))
+        }
+        return AddUserResult.Created(emailProblem, notSaved)
+    }
+
+    /** `operativeCreatedNotices` written through [notices]; best effort (no answer or a failed row changes nothing saved). */
+    private suspend fun tellAdmins(session: Session, organizationId: String, context: AddUserContext, person: JsonObject) {
+        val rows = engine.operativeCreatedNotices(person, organizationId, session.uid, session.email, context.roster) ?: return
+        if (rows.isNotEmpty()) notices.companyActivity(rows, session.uid)
     }
 
     override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
@@ -427,7 +471,8 @@ class UserAdder(
         val error = engine.ghostCreateError(draft, context.roster) ?: return rules
         error.value?.let { return AddUserResult.Refused(it) }
         sameName(context, ghost.firstName, ghost.surname, nameConfirmed)?.let { return it }
-        val plan = engine.ghostCreateWrites(session.organizationId, newId(), draft, session.uid, context.privatePay, context.roster) ?: return rules
+        val ghostId = newId()
+        val plan = engine.ghostCreateWrites(session.organizationId, ghostId, draft, session.uid, context.privatePay, context.roster) ?: return rules
         // `users/{ghostId}` first: the pay profile's rules read it.
         val user = writer.setDocument(plan.user.path, plan.user.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = plan.user.serverTimeFields)
         failure(user, partly = false)?.let { return it }
@@ -436,6 +481,12 @@ class UserAdder(
             val result = writer.setDocument(pay.path, pay.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = pay.serverTimeFields)
             (failure(result, partly = true) as? AddUserResult.Failed)?.message
         }
+        // A ghost is an operative: the admins are told (iOS `UserStore+Ghosts`, web `createGhostOperative`).
+        tellAdmins(session, session.organizationId, context, JsonObject(mapOf(
+            "id" to JsonPrimitive(ghostId),
+            "firstName" to JsonPrimitive(ghost.firstName),
+            "surname" to JsonPrimitive(ghost.surname),
+        )))
         return AddUserResult.Created(null, notSaved)
     }
 
@@ -494,10 +545,12 @@ class UserAdder(
         const val READ_WAIT_MILLIS = 8_000L
 
         /**
-         * Invites by email (known issue #151): off until web P229 gives the whole placeholder users document
-         * (`invitePlaceholderUserCreateFields`). Android would otherwise put it together in Kotlin. Ghosts are on.
+         * Invites by email (parity A57): on since rulebook 1.128.0, which gives the whole placeholder users document
+         * (`invitePlaceholderUserCreateFields`, P229), the details check (`inviteDetailsError`, P230) and the trade list
+         * (`STAFF_TRADE_TYPES`, P227). The set-up email is the `sendEmail` function's `invite_setup` template, rendered by
+         * the function from the stored invitation ([FirebaseInviteEmailSender]). What still differs: known issue #151.
          */
-        const val INVITES_ON: Boolean = false
+        const val INVITES_ON: Boolean = true
         const val INVITES_OFF_MESSAGE = "Adding someone by email is done on the iPhone or web for now."
 
         private const val DAY = "day"
@@ -507,16 +560,6 @@ class UserAdder(
         private const val CLAIMS = "userEmails"
         private const val CREATED_AT = "createdAt"
         private const val UPDATED_AT = "updatedAt"
-
-        /**
-         * The invitation's identity, trade, timesheet and leave fields the placeholder also stores (web
-         * `buildInvitedUserPayload`, iOS `createUserInvitation`'s `AppUser`). Copied as the rulebook built them.
-         */
-        val PLACEHOLDER_FROM_INVITATION = setOf(
-            "email", "organizationId", "firstName", "surname", "mobileNumber", "tradeTypePreset", "tradeTypeCustom",
-            "timesheetsEnabled", "annualLeaveEnabled", "annualLeaveDaysPerYear", "annualLeaveYearStartMonth",
-            "annualLeaveYearEndMonth", "annualLeaveCarriesOver",
-        )
 
         // iOS and web wording.
         const val MISSING_LEVEL_MESSAGE = "Choose a user level (admin, manager or operative) before inviting this person."
@@ -552,6 +595,8 @@ class UserAdder(
                 put("firstName", JsonPrimitive(ghost.firstName))
                 put("surname", JsonPrimitive(ghost.surname))
                 put("payBasis", JsonPrimitive(ghost.payBasis))
+                if (ghost.tradeTypePreset.isNotBlank()) put("tradeTypePreset", JsonPrimitive(ghost.tradeTypePreset.trim()))
+                if (ghost.tradeTypeCustom.isNotBlank()) put("tradeTypeCustom", JsonPrimitive(ghost.tradeTypeCustom.trim()))
                 if (ghost.rate != null) put(if (ghost.payBasis == "hourly") "hourlyRate" else "dayRate", JsonPrimitive(ghost.rate))
                 put("lineManagerIds", JsonArray(ghost.lineManagerIds.sorted().map(::JsonPrimitive)))
                 put(

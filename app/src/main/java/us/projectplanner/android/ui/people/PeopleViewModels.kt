@@ -169,10 +169,10 @@ private fun platformConfigSnapshots(shared: SessionDataViewModel, config: Platfo
         }
 
 /**
- * Whether the Add entry shows (Manage Users "Add", Operatives "+"), from the rulebook. While invites are off
- * ([UserAdder.INVITES_ON], web P229) only a ghost can be added, so it is `ghostToggleVisible(canCreateGhost(viewer),
- * ghostAccountsEnabled(platformConfig, org))`, iOS `canShowGhostToggle`; with invites on, an admin or
- * `canManageOperatives(viewer)` (iOS `canAddUsers`). No answer: no entry.
+ * Whether the Add entry shows (Manage Users "Add", Operatives "+"), from the rulebook. Invites are on
+ * ([UserAdder.INVITES_ON], since 1.128.0, web P229): an admin or `canManageOperatives(viewer)` (iOS `canAddUsers`).
+ * Were they switched off, only a ghost could be added, so it would be `ghostToggleVisible(canCreateGhost(viewer),
+ * ghostAccountsEnabled(platformConfig, org))`, iOS `canShowGhostToggle`. No answer: no entry.
  */
 internal fun addEntryAvailable(session: Session, shared: SessionDataViewModel, config: PlatformConfigRepository): Flow<Boolean> {
     val engine = shared.engine

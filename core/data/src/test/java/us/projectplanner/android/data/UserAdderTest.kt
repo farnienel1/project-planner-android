@@ -32,12 +32,12 @@ import us.projectplanner.android.rulebook.StoredDocument
 
 /**
  * The Add user wizard's writes (parity A57) against canned rulebook answers. `add-user-canned.json` was produced by
- * running the packed `canonical-business.js` 1.125.0 with node for exactly the calls these tests make: the fake engine
- * answers only a call whose arguments match exactly, so the tests also prove the input Android builds. The tests check
- * that the adder writes what the builders answer (`invitationCreateFields`, `invitationProfileFields`,
- * `invitePlaceholderUserWriteFields`, `ghostCreateWrites`, `sharedDocumentPayWrite`), where and in the order web and iOS
- * write them, and nothing when a rule refuses. Invites are off in the app until web P229 ([UserAdder.INVITES_ON]); these
- * tests switch them on to keep the built code checked. The real engine is tested on the emulator (`AddUserRulesTest`).
+ * running the packed `canonical-business.js` (1.125.0; the 1.128.0 calls added with 1.128.0) with node for exactly the
+ * calls these tests make: the fake engine answers only a call whose arguments match exactly, so the tests also prove
+ * the input Android builds. The tests check that the adder writes what the builders answer (`invitationCreateFields`,
+ * `invitePlaceholderUserCreateFields`, `ghostCreateWrites`, `sharedDocumentPayWrite`, `operativeCreatedNotices`), where
+ * and in the order web and iOS write them, and nothing when a rule refuses (`inviteDetailsError` first). The real engine
+ * is tested on the emulator (`AddUserRulesTest`, `PeopleFormRulesTest`).
  */
 class UserAdderTest {
     private val canned: JsonArray = Json.parseToJsonElement(javaClass.getResource("/add-user-canned.json")!!.readText()).jsonArray
@@ -82,6 +82,15 @@ class UserAdderTest {
         }
     }
 
+    /** The "Operative added" rows handed to the notices writer. */
+    private class Notices : CompanyActivityNotices {
+        val rows = mutableListOf<JsonObject>()
+        override suspend fun companyActivity(rows: List<JsonObject>, actorUid: String): NoticeReport {
+            this.rows += rows
+            return NoticeReport(written = rows.size)
+        }
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private val admin = json("""{"id":"a1","email":"a@x.test","firstName":"Ada","surname":"Admin","organizationId":"org1","role":"admin","adminAccess":true,"isActive":true,"passwordSet":true}""")
@@ -100,8 +109,9 @@ class UserAdderTest {
         operatives: Boolean = true,
         ghostSwitch: Boolean = true,
         operativePay: Boolean = true,
+        people: List<JsonObject> = roster,
     ) = AddUserContext(
-        roster = roster, claimedEmails = listOf("a@x.test", "m1@x.test", "o1@x.test"), viewerIsAdmin = admin,
+        roster = people, claimedEmails = listOf("a@x.test", "m1@x.test", "o1@x.test"), viewerIsAdmin = admin,
         canManageOperatives = operatives, canCreateGhost = operatives, ghostAccountsEnabled = ghostSwitch, privatePay = privatePay,
         canEnterTaxIds = admin, canSetOperativePay = operativePay, canSetOtherPay = admin,
         leaveDefaults = LeaveDefaults(25.0, 1, 12, false), sensitiveMax = 20,
@@ -124,13 +134,21 @@ class UserAdderTest {
         lineManagers: List<String> = listOf("m1"),
         dayRate: Double? = 150.0,
         vat: String = "",
+        trade: String = "Electrician",
     ) = NewInvite(
         firstName = firstName, surname = "New", email = email, mobileNumber = "", level = level,
         employmentType = "self_employed", toggles = toggles, lineManagerIds = lineManagers, hasNoLineManager = false,
-        dayRate = dayRate, leave = leave, vatNumber = vat, utrNumber = "",
+        dayRate = dayRate, leave = leave, vatNumber = vat, utrNumber = "", tradeTypePreset = trade,
     )
 
-    private class Setup(val engine: Canned, val sink: FakeSink, val emails: Emails, val adder: UserAdder, val online: MutableStateFlow<Boolean>)
+    private class Setup(
+        val engine: Canned,
+        val sink: FakeSink,
+        val emails: Emails,
+        val adder: UserAdder,
+        val online: MutableStateFlow<Boolean>,
+        val notices: Notices,
+    )
 
     private fun setup(
         users: List<StoredDocument> = emptyList(),
@@ -143,8 +161,12 @@ class UserAdderTest {
         val emails = Emails()
         val online = MutableStateFlow(true)
         val ids = ArrayDeque(listOf("id1", "id2", "id3"))
-        val adder = UserAdder(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Server(users, docs, unreadable), online, emails, { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn)
-        return Setup(engine, sink, emails, adder, online)
+        val notices = Notices()
+        val adder = UserAdder(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), Server(users, docs, unreadable), online, emails,
+            { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn, notices = notices,
+        )
+        return Setup(engine, sink, emails, adder, online, notices)
     }
 
     private fun Map<String, Any?>.text(key: String): String? = this[key] as? String
@@ -154,6 +176,7 @@ class UserAdderTest {
         val s = setup()
         val result = s.adder.invite(session(), context(), invite(), nameConfirmed = false)
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        assertTrue("every call is the rulebook's: ${s.engine.missed}", s.engine.missed.isEmpty())
         assertEquals(1, s.sink.batches.size)
         val ops = s.sink.batches.single().map { it as SinkOp.SetDoc }
         // The placeholder id comes first (`resolveInviteEmailClaim` found none to reuse), then the invitation's.
@@ -179,6 +202,9 @@ class UserAdderTest {
         assertEquals("day", placeholder.text("payBasis"))
         assertEquals(25.0, (placeholder["annualLeaveDaysPerYear"] as Number).toDouble(), 0.0)
         assertEquals("SERVER_TIME", placeholder["createdAt"])
+        assertEquals("SERVER_TIME", placeholder["updatedAt"])
+        assertEquals("Electrician", placeholder.text("tradeTypePreset"))
+        assertEquals("Electrician", invitation.text("tradeTypePreset"))
         assertEquals("a1", placeholder.text("lastModifiedBy") ?: placeholder.text("updatedBy"))
         assertEquals(mapOf("userId" to "id1"), ops[2].fields)
         assertEquals(listOf(Triple("org1", "nia@x.test", "id2")), s.emails.sent)
@@ -295,7 +321,29 @@ class UserAdderTest {
     }
 
     @Test
-    fun invitesAreOffUntilP229() = runTest {
+    fun anOperativeOrManagerWithNoTradeIsRefusedBeforeAnythingIsRead() = runTest {
+        val s = setup()
+        val result = s.adder.invite(session(), context(), invite(trade = ""), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Refused("Trade is required."), result)
+        assertTrue(s.sink.written.isEmpty())
+        assertTrue(s.emails.sent.isEmpty())
+    }
+
+    @Test
+    fun anAddedGhostTellsTheOtherAdmins() = runTest {
+        val s = setup()
+        val other = json("""{"id":"a2","email":"a2@x.test","firstName":"Abe","surname":"Admin","organizationId":"org1","role":"admin","adminAccess":true,"isActive":true,"passwordSet":true}""")
+        val result = s.adder.createGhost(session(), context(people = roster + other), ghost, nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
+        val row = s.notices.rows.single()
+        assertEquals(JsonPrimitive("a2"), row["userId"])
+        assertEquals(JsonPrimitive("operative_created"), row["type"])
+        assertEquals(JsonPrimitive("Gus Ghost was added as an operative."), row["message"])
+        assertEquals(JsonPrimitive("id1"), row["relatedId"])
+    }
+
+    @Test
+    fun invitesCanBeSwitchedOff() = runTest {
         val s = setup(invitesOn = false)
         assertEquals(AddUserResult.Refused(UserAdder.INVITES_OFF_MESSAGE), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
         assertTrue(s.sink.written.isEmpty())

@@ -1,0 +1,131 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Edit user's access and the Add user form's wrappers (PeopleFormRules.kt; rulebook 1.128.0, web P226, P227, P229–P231)
+ * against the real packed rulebook. Expected values are node's answers for the same inputs.
+ */
+@RunWith(AndroidJUnit4::class)
+class PeopleFormRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private val admin = objOf("""{"id":"a1","email":"a@x.test","role":"admin","permissions":{"adminAccess":true},"adminAccess":true,"organizationId":"o1"}""")
+    private val creator = objOf("""{"id":"c1","email":"c@x.test","role":"manager","permissions":{"manager":true},"manager":true,"organizationId":"o1"}""")
+    private val operativesManager = objOf("""{"id":"m1","email":"m@x.test","role":"manager","permissions":{"manager":true,"operatives":true},"manager":true,"operatives":true,"organizationId":"o1"}""")
+    private val manager = objOf("""{"id":"m2","email":"m2@x.test","role":"manager","permissions":{"manager":true},"manager":true,"organizationId":"o1"}""")
+    private val operative = objOf("""{"id":"o9","email":"o@x.test","role":"operative","permissions":{"operativeMode":true},"operativeMode":true,"organizationId":"o1","assignedManagerUserIds":["m1"]}""")
+    private val ghost = objOf("""{"id":"g1","email":"","role":"operative","permissions":{"operativeMode":true},"operativeMode":true,"organizationId":"o1","ghost":true}""")
+
+    @Test fun anAdminEditsAManagerAndEverySectionShows() = runTest {
+        val access = answered(engine.editUserAccess(admin, manager, "c1", "o1"))
+        assertTrue(access.canEdit)
+        assertEquals(EditUserSections(true, true, true, true, true, true, true), access.sections)
+    }
+
+    @Test fun theCreatorCountsAsTheSuperAdminWithoutTheFlag() = runTest {
+        val byAdmin = answered(engine.editUserAccess(admin, creator, "c1", "o1"))
+        assertFalse(byAdmin.canEdit)
+        assertEquals(EditUserSections.NONE, byAdmin.sections)
+        val self = answered(engine.editUserAccess(creator, creator, "c1", "o1"))
+        assertTrue(self.canEdit)
+        assertFalse("never their own line manager", self.sections.lineManagers)
+        assertFalse(self.sections.permissions)
+        assertFalse(self.sections.changeUserType)
+        assertFalse("never deactivates themself", self.sections.activeAction)
+    }
+
+    @Test fun anOperativesManagerEditsOperativesOnly() = runTest {
+        val onOperative = answered(engine.editUserAccess(operativesManager, operative, "c1", "o1"))
+        assertTrue(onOperative.canEdit)
+        assertEquals(EditUserSections(false, true, false, true, false, true, false), onOperative.sections)
+        assertFalse(answered(engine.editUserAccess(operativesManager, manager, "c1", "o1")).canEdit)
+    }
+
+    @Test fun anOperativeEditsNobodyAndAGhostHasNoChangeUserType() = runTest {
+        assertFalse(answered(engine.editUserAccess(operative, manager, "c1", "o1")).canEdit)
+        val onGhost = answered(engine.editUserAccess(admin, ghost, null, "o1"))
+        assertTrue(onGhost.canEdit)
+        assertFalse(onGhost.sections.changeUserType)
+        assertFalse(onGhost.sections.sensitive)
+        assertFalse(onGhost.sections.permissions)
+    }
+
+    @Test fun theTradeListAndItsCheck() = runTest {
+        val trades = answered(engine.staffTradeTypes())
+        assertEquals(25, trades.size)
+        assertEquals(StaffTradeType("Electrician", "Electrician"), trades.first())
+        assertEquals(StaffTradeType("Other", "Other"), trades.last())
+        assertEquals(false, engine.staffTradeComplete("Other", ""))
+        assertEquals(true, engine.staffTradeComplete("Other", "Rigger"))
+        assertEquals(false, engine.staffTradeComplete("", ""))
+        assertEquals(true, engine.staffTradeComplete("Electrician", ""))
+    }
+
+    @Test fun theDetailsStepIsTheIPhonesCheck() = runTest {
+        assertEquals("[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,64}", engine.inviteEmailPattern())
+        assertEquals(false, engine.inviteEmailValid("a@b"))
+        assertEquals(true, engine.inviteEmailValid("a@b.co"))
+        assertEquals(true, engine.inviteEmailValid("  a@b.co  "))
+        assertEquals(false, engine.inviteEmailValid("o'n@b.co"))
+        assertEquals("First name and surname are required.", answered(engine.inviteDetailsError("", "", "", "operative", "", "")).value)
+        assertEquals("Enter a valid email address.", answered(engine.inviteDetailsError("N", "M", "a@b", "operative", "", "")).value)
+        assertEquals("Trade is required.", answered(engine.inviteDetailsError("N", "M", "a@b.co", "operative", "", "")).value)
+        assertNull("an admin is asked for no trade", answered(engine.inviteDetailsError("N", "M", "a@b.co", "admin", "", "")).value)
+        assertNull(answered(engine.inviteDetailsError("N", "M", "a@b.co", "manager", "Electrician", "")).value)
+    }
+
+    @Test fun leaveDaysAndTheStartingLineManager() = runTest {
+        assertEquals(25.0, answered(engine.addUserLeaveDays("", 25.0)), 0.0)
+        assertEquals(25.0, answered(engine.addUserLeaveDays("0", 25.0)), 0.0)
+        assertEquals(40.0, answered(engine.addUserLeaveDays("40", 25.0)), 0.0)
+        assertEquals(366.0, answered(engine.addUserLeaveDays("400", 25.0)), 0.0)
+        assertEquals(2.5, answered(engine.addUserLeaveDays("2,5", 25.0)), 0.0)
+        assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "operative", ghost = false))
+        assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "manager", ghost = true))
+        assertEquals(emptyList<String>(), engine.addUserDefaultLineManagers(admin, "operative", ghost = false))
+    }
+
+    @Test fun thePlaceholderIsTheRulebooksWholeDocument() = runTest {
+        val invitation = answered(
+            engine.invitationCreateFields(
+                objOf("""{"email":"N@x.com","organizationId":"o1","invitedBy":"a1","firstName":"Nia","surname":"New","employmentType":"self_employed","permissions":{"operativeMode":true},"role":"operative","createdAt":null,"assignedManagerUserIds":["m1"],"hasNoLineManager":false,"payBasis":"day","dayRate":150,"tradeTypePreset":"Electrician","timesheetsEnabled":true,"annualLeaveEnabled":true,"annualLeaveDaysPerYear":25}"""),
+            ),
+        )
+        val plan = answered(engine.invitePlaceholderUserCreateFields(invitation, "u1")) as InvitePlaceholder.Fields
+        assertEquals("users/u1", plan.path)
+        assertEquals("u1", plan.documentId)
+        assertEquals(listOf("createdAt", "updatedAt"), plan.serverTimeFields)
+        assertTrue(plan.withWriteMetadata)
+        assertEquals(JsonPrimitive("operative"), plan.set["role"])
+        assertEquals(JsonPrimitive(false), plan.set["passwordSet"])
+        assertEquals(JsonPrimitive("Electrician"), plan.set["tradeTypePreset"])
+        assertEquals(JsonPrimitive("m1"), plan.set["assignedManagerUserId"])
+        assertEquals(InvitePlaceholder.Refused(listOf("missing_id")), engine.invitePlaceholderUserCreateFields(invitation, ""))
+    }
+
+    @Test fun operativeAddedGoesToTheAdminsNeverTheAdder() = runTest {
+        val roster = objsOf(
+            """[{"id":"a1","email":"a@x.test","role":"admin","permissions":{"adminAccess":true},"adminAccess":true,"organizationId":"o1","isActive":true},
+               {"id":"m1","email":"m@x.test","role":"manager","permissions":{"manager":true,"operatives":true},"manager":true,"organizationId":"o1","isActive":true}]""",
+        )
+        val person = objOf("""{"id":"u1","firstName":"Nia","surname":"New","email":"n@x.com"}""")
+        val rows = answered(engine.operativeCreatedNotices(person, "o1", "m1", "m@x.test", roster))
+        assertEquals(1, rows.size)
+        val row = rows.single()
+        assertEquals(JsonPrimitive("a1"), row["userId"])
+        assertEquals(JsonPrimitive("operative_created"), row["type"])
+        assertEquals(JsonPrimitive("Operative added"), row["title"])
+        assertEquals(JsonPrimitive("Nia New was added as an operative."), row["message"])
+        assertEquals(JsonPrimitive("u1"), row["relatedId"])
+        assertEquals(emptyList<Any>(), answered(engine.operativeCreatedNotices(person, "o1", "a1", "a@x.test", roster)))
+    }
+}
