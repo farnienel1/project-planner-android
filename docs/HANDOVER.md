@@ -249,3 +249,4 @@ Read this first in every new chat. Update it before a chat gets long.
 - Progress: `docs/ANDROID_PROGRESS.md`
 - Known issues: `docs/ANDROID_KNOWN_ISSUES.md`
 - Phase reports and web briefs: `docs/reports/` (what to paste, in order: `PARITY_ROADMAP.md`; the newest prompts: `WEB_PROMPT_P172_P176.md`, `IOS_PROMPT_P177_P182.md`)
+- **18 Dec 2026: rulebook 1.128.0 synced** (web 1.126.0 P206–P209, 1.127.0 P201–P213, 1.128.0 P68a, P71, P222–P231, P255, P256). 67 exports added, none removed. Features switch on in their own PRs.
