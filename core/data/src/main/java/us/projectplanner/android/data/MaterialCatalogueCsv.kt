@@ -43,7 +43,7 @@ sealed interface CatalogueCsvRead {
  *   `parseMaterialCatalogueCsv(text)`. iOS checks NUL and UTF-8 in Swift before the same two calls; the outcome is the
  *   same rulebook sentence.
  *
- * Saving an upload (`materialCatalogueWrites`) is not here: it waits for the batch writer (wave 4 slice 2).
+ * Saving an upload is [MaterialCatalogueUpload] (`materialCatalogueImportPlan`), which takes the parsed rows as they are.
  */
 class MaterialCatalogueCsv(private val engine: RulebookEngine) {
     /** The catalogue's CSV, items A to Z by name as iOS `csvString(for:)` sorts them. [items] are `parseMaterialCatalogueDocument` rows. */
