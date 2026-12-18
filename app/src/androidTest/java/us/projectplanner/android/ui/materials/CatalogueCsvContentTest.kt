@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.CatalogueStopReason
 import us.projectplanner.android.data.CatalogueUploadCounts
 import us.projectplanner.android.data.CatalogueUploadMode
 import us.projectplanner.android.data.CatalogueUploadOutcome
@@ -195,11 +196,26 @@ class CatalogueCsvContentTest {
         show(upload = CatalogueUploadRunner.Run.Finished("org1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(500, 1_201, "Missing or insufficient permissions.")))
         rule.onNodeWithText("Import error").assertIsDisplayed()
         rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals(
-            "Missing or insufficient permissions.\n\n500 of 1201 changes were saved. The other 701 were not saved. " +
+            "Missing or insufficient permissions.\n\n500 of 1201 changes (items added, updated or removed) were made. The other 701 were not. " +
                 "Upload the same file again to finish: rows already saved keep their items.",
         )
         rule.onNodeWithTag("catalogueCsv.importError.ok").performClick()
         assertEquals(listOf("close"), taps)
+    }
+
+    @Test fun aBatchTheServerDidNotConfirmSaysTheUploadStoppedThere() {
+        show(
+            upload = CatalogueUploadRunner.Run.Finished(
+                "org1", CatalogueUploadMode.Replace,
+                CatalogueUploadOutcome.Stopped(500, 610, null, CatalogueStopReason.NotConfirmed),
+            ),
+        )
+        rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals(
+            "The server did not confirm the last batch in time, so the upload stopped there and nothing after it was sent. " +
+                "Check your connection, then upload the same file again.\n\n" +
+                "500 of 610 changes (items added, updated or removed) were made. The other 110 were not. " +
+                "Upload the same file again to finish: rows already saved keep their items.",
+        )
     }
 
     @Test fun aCatalogueThatCouldNotBeReadFromTheServerSavesNothing() {

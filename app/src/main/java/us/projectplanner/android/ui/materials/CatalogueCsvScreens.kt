@@ -60,6 +60,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.data.CatalogueStopReason
 import us.projectplanner.android.data.CatalogueUploadCounts
 import us.projectplanner.android.data.CatalogueUploadOutcome
 import us.projectplanner.android.data.CatalogueUploadPhase
@@ -410,7 +411,13 @@ private fun UploadResult(outcome: CatalogueUploadOutcome, onClose: () -> Unit, o
         is CatalogueUploadOutcome.Done -> Summary(outcome.counts, onDone)
         is CatalogueUploadOutcome.Stopped -> ImportError(
             listOf(
-                outcome.message ?: stringResource(R.string.engine_failed),
+                outcome.message ?: stringResource(
+                    when (outcome.reason) {
+                        CatalogueStopReason.RulesUnavailable -> R.string.engine_failed
+                        CatalogueStopReason.NotConfirmed -> R.string.catalogue_csv_not_confirmed
+                        CatalogueStopReason.Refused, CatalogueStopReason.NotAllowed -> R.string.catalogue_csv_retry
+                    },
+                ),
                 stringResource(R.string.catalogue_csv_stopped_detail, outcome.written, outcome.total, outcome.total - outcome.written),
             ).joinToString("\n\n"),
             onClose,

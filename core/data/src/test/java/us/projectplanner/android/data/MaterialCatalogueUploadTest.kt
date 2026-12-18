@@ -219,7 +219,7 @@ class MaterialCatalogueUploadTest {
             val result = upload(engine(setOf(silent)), sink).save(session(), rows, 0, 1, CatalogueUploadMode.Replace) {}
             if (silent == "writeMetadataFields") {
                 // Asked by the writer before the first batch: nothing was written, and the screen says so.
-                assertEquals(silent, CatalogueUploadOutcome.Stopped(0, 4, null), result)
+                assertEquals(silent, CatalogueUploadOutcome.Stopped(0, 4, null, CatalogueStopReason.RulesUnavailable), result)
             } else {
                 assertEquals(silent, CatalogueUploadOutcome.RulesUnavailable, result)
             }
@@ -277,6 +277,15 @@ class MaterialCatalogueUploadTest {
         assertEquals(560, firstDelete)
         assertTrue("the first batch is writes only", sink.batches[0].none { it is SinkOp.DeleteDoc })
         assertEquals((10 until 60).map { "${base}s" + it.toString().padStart(2, '0') }.toSet(), all.filterIsInstance<SinkOp.DeleteDoc>().map { it.path }.toSet())
+    }
+
+    @Test fun aBatchTheServerDoesNotConfirmStopsTheRunBeforeAnyDelete() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null } // the server never answers the first batch
+        val result = upload(bigEngine(), sink, Reads(CatalogueRead.Found(bigServerDocs))).save(session(), bigRows, 0, 0, CatalogueUploadMode.Replace) {}
+        assertEquals(CatalogueUploadOutcome.Stopped(0, 610, null, CatalogueStopReason.NotConfirmed), result)
+        // Only the first batch (writes) was handed over; the second, with every delete, was never sent.
+        assertEquals(1, sink.batches.size)
+        assertTrue(sink.batches.flatten().none { it is SinkOp.DeleteDoc })
     }
 
     @Test fun aRunStoppedBetweenBatchesHasDeletedNothing() = runTest {

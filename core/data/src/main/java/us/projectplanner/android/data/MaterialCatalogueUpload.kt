@@ -67,17 +67,37 @@ data class CatalogueUploadCounts(val added: Int, val updated: Int, val removed: 
     val touched: Int get() = added + updated + removed
 }
 
+/** Why an upload stopped part way ([CatalogueUploadOutcome.Stopped]). */
+enum class CatalogueStopReason {
+    /** The server refused a batch or it could not be sent ([CatalogueUploadOutcome.Stopped.message], when Firestore gave words). */
+    Refused,
+
+    /** The server did not confirm a batch in time: nothing after it was sent, so no delete went before its writes. */
+    NotConfirmed,
+
+    /** The writer refused the batch itself (its create guard or `syncWriteAllowed`). */
+    NotAllowed,
+
+    /** No rulebook answer mid-way ("Couldn't load the rules — try again"). */
+    RulesUnavailable,
+}
+
 /** What an upload came to. The screen words each one; none of them is a guess. */
 sealed interface CatalogueUploadOutcome {
     /** Every write and delete went ("Catalogue updated", or "No changes needed" when [counts] touched nothing). */
     data class Done(val counts: CatalogueUploadCounts) : CatalogueUploadOutcome
 
     /**
-     * A batch was refused or could not be sent: [written] of [total] writes and deletes are in Firestore (the batches
-     * before it, each all or nothing), the rest were not made. [message] is Firestore's or the rulebook's reason; null
-     * when the rulebook gave no answer mid-way ("Couldn't load the rules — try again").
+     * A batch was refused, could not be sent or was not confirmed: [written] of [total] writes and deletes are confirmed
+     * by the server (the batches before it, each all or nothing), the rest were not made. [message] is Firestore's or
+     * the rulebook's reason when there is one; the screen words [reason] otherwise.
      */
-    data class Stopped(val written: Int, val total: Int, val message: String?) : CatalogueUploadOutcome
+    data class Stopped(
+        val written: Int,
+        val total: Int,
+        val message: String?,
+        val reason: CatalogueStopReason = CatalogueStopReason.Refused,
+    ) : CatalogueUploadOutcome
 
     /** Offline: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing was read or written. */
     data class OnlineOnly(val message: String) : CatalogueUploadOutcome
@@ -200,23 +220,27 @@ class MaterialCatalogueUpload(
 
         val first = if (mode == CatalogueUploadMode.Replace) CatalogueUploadPhase.Uploading else CatalogueUploadPhase.Saving
         onProgress(CatalogueUploadProgress(first, 0, ops.size))
-        val result = writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null) { written ->
+        // Each batch must be confirmed by the server before the next is sent (iOS awaits each `batch.commit()`): a batch
+        // still waiting would otherwise let the deletes go first, and a later refusal of the writes would leave items
+        // removed without their replacements.
+        val result = writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION, wait = null, stopOnPendingSync = true) { written ->
             onProgress(CatalogueUploadProgress(CatalogueUploadPhase.Saving, written, ops.size))
         }
-        return when (val stopped = result.stoppedWith) {
+        fun stopped(message: String?, reason: CatalogueStopReason) =
+            CatalogueUploadOutcome.Stopped(result.written, result.total, message, reason)
+        return when (val stop = result.stoppedWith) {
             null -> CatalogueUploadOutcome.Done(counts)
-            WriteResult.RulesUnavailable -> CatalogueUploadOutcome.Stopped(result.written, result.total, null)
-            is WriteResult.Refused -> CatalogueUploadOutcome.Stopped(result.written, result.total, stopped.message)
-            is WriteResult.Failed -> CatalogueUploadOutcome.Stopped(result.written, result.total, stopped.message)
-            else -> CatalogueUploadOutcome.Stopped(result.written, result.total, RETRY_MESSAGE)
+            WriteResult.PendingSync -> stopped(null, CatalogueStopReason.NotConfirmed)
+            WriteResult.RulesUnavailable -> stopped(null, CatalogueStopReason.RulesUnavailable)
+            is WriteResult.Refused -> stopped(stop.message, CatalogueStopReason.Refused)
+            is WriteResult.Failed -> stopped(stop.message, CatalogueStopReason.Refused)
+            WriteResult.NotAllowed, WriteResult.Saved, WriteResult.NothingToWrite -> stopped(null, CatalogueStopReason.NotAllowed)
         }
     }
 
     private companion object {
         const val CREATED_AT = "createdAt"
         const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
-        /** The writer's own fallback words when Firestore gives none ([FirestoreWriter]). */
-        const val RETRY_MESSAGE = "Please try again."
     }
 }
 
@@ -269,7 +293,8 @@ class CatalogueUploadRunner(private val upload: CatalogueUploading, private val 
                 CatalogueUploadOutcome.Stopped(
                     if (last.phase == CatalogueUploadPhase.Preparing) 0 else last.completed,
                     if (last.phase == CatalogueUploadPhase.Preparing) 0 else last.total,
-                    e.localizedMessage?.ifBlank { null } ?: "Please try again.",
+                    // No words of its own: the screen says "Please try again." (a string resource).
+                    e.localizedMessage?.ifBlank { null },
                 )
             }
             _run.value = Run.Finished(org, mode, outcome)
