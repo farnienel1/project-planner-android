@@ -7,8 +7,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-// The material catalogue editor and its CSV download and upload preview (parity A50, RULEBOOK §1 "Partial writes only",
-// §28; web `lib/canonical/operationsDocuments.ts`, `materialQuantity.ts`, `materialCatalogueCsv.ts`). iOS: the
+// The material catalogue editor, its CSV download and the CSV upload (parity A50, RULEBOOK §1 "Partial writes only",
+// §28; web `lib/canonical/operationsDocuments.ts`, `materialQuantity.ts`, `materialCatalogueCsv.ts`,
+// `materialCatalogueImport.ts`). iOS: the
 // `CanonicalBusinessEngine` wrappers of the same names (`Rulebook+OperationsDocuments.swift`,
 // `Rulebook+MaterialQuantity.swift`, `Rulebook+PeopleDocuments.swift`). Kotlin passes the typed values in and returns
 // the answers; it checks no value, builds no field and reads no CSV cell itself.
@@ -125,4 +126,93 @@ suspend fun RulebookEngine.parseMaterialCatalogueCsv(text: String): MaterialCata
         (it as? JsonPrimitive)?.takeUnless { p -> p.isString }?.content?.toDoubleOrNull()?.toInt() ?: return null
     } ?: return null
     return MaterialCatalogueCsvParse(rows, errors, duplicates)
+}
+
+// MARK: - Saving an upload (§28 "Uploading a catalogue file", 1.127.0 P83; §1 "Partial writes only")
+
+/**
+ * One item the upload writes: the document [id] (the stored id when a row matched a stored item, else one of the new
+ * ids passed in), whether it is a new document ([create]: [set] written whole) or a partial update of a stored one
+ * ([set] and [remove], the `{ set, remove }` of `materialCatalogueItemWriteFields`). An unchanged item is never listed.
+ */
+data class MaterialCatalogueWriteRow(val id: String, val create: Boolean, val set: JsonObject, val remove: List<String>)
+
+/**
+ * `materialCatalogueImportPlan`'s answer. [error] is the rulebook's sentence when nothing may be written
+ * (`MATERIAL_CATALOGUE_IMPORT_NOT_LOADED_MESSAGE`, `MATERIAL_CATALOGUE_IMPORT_EMPTY_MESSAGE`), else null. [write] are the
+ * items to write, [remove] the stored ids to delete; [added], [updated] and [unchanged] are its counts.
+ */
+data class MaterialCatalogueImportPlan(
+    val error: String?,
+    val write: List<MaterialCatalogueWriteRow>,
+    val remove: List<String>,
+    val added: Int,
+    val updated: Int,
+    val unchanged: Int,
+)
+
+private fun JsonElement?.asCount(): Int? =
+    (this as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt()
+
+/**
+ * `materialCatalogueImportPlan({ rows, stored, loaded, newIds, createdByUserId, createdByName, unreadRows })`: what a
+ * catalogue upload writes, Update and "Replace entire catalogue" alike. Each row keeps the item it names, by Catalogue
+ * ID (without case), else by name and product code (`materialIdentityKey`); a row nobody matches is a new item on one of
+ * [newIds]; only changed items are written (`materialCatalogueWrites`), and items missing from the file are removed,
+ * except when any row could not be read ([unreadRows] above 0) or the stored catalogue was not just read in full
+ * ([loaded]).
+ *
+ * [rows] are `parseMaterialCatalogueCsv`'s rows as it gave them; [stored] every stored item as `(document id, its data
+ * as rulebook JSON)`; [newIds] one fresh id per row. `createdAt` is left out: the writer stamps the server's time on a
+ * new item. Null without an answer.
+ *
+ * iOS: no wrapper yet in the iOS checkout read for this change (iOS matches rows in Swift,
+ * `MaterialCatalogStore.makeImportPlan`, then calls `CanonicalBusinessEngine.materialCatalogueWrites(stored:next:loaded:)`).
+ * Web: `lib/canonical/materialCatalogueImport.ts` (1.127.0).
+ */
+suspend fun RulebookEngine.materialCatalogueImportPlan(
+    rows: List<JsonObject>,
+    stored: List<Pair<String, JsonObject>>,
+    loaded: Boolean,
+    newIds: List<String>,
+    createdByUserId: String,
+    createdByName: String,
+    unreadRows: Int,
+): MaterialCatalogueImportPlan? {
+    val input = JsonObject(
+        mapOf(
+            "rows" to JsonArray(rows),
+            "stored" to JsonArray(stored.map { (id, data) -> JsonObject(mapOf("id" to JsonPrimitive(id), "data" to data)) }),
+            "loaded" to JsonPrimitive(loaded),
+            "newIds" to JsonArray(newIds.map(::JsonPrimitive)),
+            "createdByUserId" to JsonPrimitive(createdByUserId),
+            "createdByName" to JsonPrimitive(createdByName),
+            "unreadRows" to JsonPrimitive(unreadRows),
+        ),
+    )
+    val answer = call("materialCatalogueImportPlan", args(input)).valueOrNull() as? JsonObject ?: return null
+    val error = when (val e = answer["error"]) {
+        null, JsonNull -> null
+        else -> e.asText() ?: return null
+    }
+    val write = (answer["write"] as? JsonArray)?.map { entry ->
+        val row = entry as? JsonObject ?: return null
+        val id = row["id"].asText() ?: return null
+        val create = (row["create"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull() ?: return null
+        val set = row["set"] as? JsonObject ?: return null
+        val remove = when (val r = row["remove"]) {
+            null, JsonNull -> emptyList()
+            else -> r.asTexts() ?: return null
+        }
+        MaterialCatalogueWriteRow(id, create, set, remove)
+    } ?: return null
+    val remove = answer["remove"].asTexts() ?: return null
+    return MaterialCatalogueImportPlan(
+        error = error,
+        write = write,
+        remove = remove,
+        added = answer["added"].asCount() ?: return null,
+        updated = answer["updated"].asCount() ?: return null,
+        unchanged = answer["unchanged"].asCount() ?: return null,
+    )
 }

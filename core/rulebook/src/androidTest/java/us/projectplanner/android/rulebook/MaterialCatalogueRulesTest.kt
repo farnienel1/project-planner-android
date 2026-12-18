@@ -17,8 +17,8 @@ import org.junit.runner.RunWith
 /**
  * The catalogue editor and CSV wrappers (MaterialCatalogueRules.kt, parity A50) answer from the real packed rulebook:
  * RULEBOOK §28 (`materialCatalogueItemFields`, `materialCatalogueItemWriteFields`, `materialContentError`, the CSV
- * export, file and text checks and parser) and §16 (`canManageMaterialCatalogue`). Each expected value is what the
- * packed `canonical-business.js` 1.122.2 answered under node.
+ * export, file and text checks and parser, `materialCatalogueImportPlan`) and §16 (`canManageMaterialCatalogue`). Each expected value is what the
+ * packed `canonical-business.js` 1.122.2 answered under node (the upload plan: 1.128.0).
  */
 @RunWith(AndroidJUnit4::class)
 class MaterialCatalogueRulesTest {
@@ -114,5 +114,60 @@ class MaterialCatalogueRulesTest {
         // A cell a spreadsheet would run as a formula gets the rulebook's apostrophe.
         val formula = engine.materialCatalogueCsvExport(listOf(obj("""{"id":"f1","name":"=1+1","category":"Other","orderUnit":"Each"}""")))!!
         assertTrue(formula.contains(",'=1+1,"))
+    }
+
+    // MARK: - Saving an upload (`materialCatalogueImportPlan`, 1.127.0 P83; 1.128.0 parser)
+
+    private val storedItems = listOf(
+        "A1" to obj("""{"name":"Cable","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Electrical"}"""),
+        "old" to obj("""{"name":"Old item","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Other"}"""),
+        "B2" to obj("""{"name":"Box","productCode":"BX1","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Other"}"""),
+    )
+    private val uploadText = "Catalogue ID,Name,Category,Product Code,Order unit,Contents amount,Contents measure\n" +
+        "a1,Cable,Electrical,,Drum,50,m\n,Tape,Electrical,,Each,,\n,box,Other,BX1,Each,,\n"
+
+    private suspend fun plan(unreadRows: Int = 0, loaded: Boolean = true, rows: List<JsonObject>? = null): MaterialCatalogueImportPlan {
+        val parsed = rows ?: engine.parseMaterialCatalogueCsv(uploadText)!!.rows
+        return engine.materialCatalogueImportPlan(parsed, storedItems, loaded, listOf("n1", "n2", "n3"), "u1", "Admin", unreadRows)!!
+    }
+
+    @Test fun anUploadKeepsEachRowsItemByIdThenByNameAndCode() = runTest {
+        val plan = plan()
+        assertNull(plan.error)
+        assertEquals(
+            listOf(
+                // `a1` names the stored `A1` (Catalogue ID without case): only the quantity changes.
+                MaterialCatalogueWriteRow(
+                    "A1", create = false,
+                    set = obj("""{"orderUnit":"Drum","contentAmount":50,"contentMeasure":"m","defaultUnit":"Drum","length":"50","sizeOrLength":"50","lengthUnit":"M"}"""),
+                    remove = emptyList(),
+                ),
+                // No id and no stored match: a new item on the first new id, the creator fields included, no createdAt.
+                MaterialCatalogueWriteRow(
+                    "n1", create = true,
+                    set = obj("""{"id":"n1","name":"Tape","brand":"","orderUnit":"Each","defaultUnit":"Number","category":"Electrical","createdByUserId":"u1","createdByName":"Admin"}"""),
+                    remove = emptyList(),
+                ),
+                // No id, but "box" + "BX1" is the stored `B2` (case ignored): it keeps its id; only the name's case changes.
+                MaterialCatalogueWriteRow("B2", create = false, set = obj("""{"name":"box"}"""), remove = emptyList()),
+            ),
+            plan.write,
+        )
+        assertEquals(listOf("old"), plan.remove)
+        assertEquals(Triple(1, 2, 0), Triple(plan.added, plan.updated, plan.unchanged))
+    }
+
+    @Test fun nothingIsRemovedWhenARowCouldNotBeRead() = runTest {
+        assertEquals(emptyList<String>(), plan(unreadRows = 1).remove)
+    }
+
+    @Test fun nothingIsWrittenWithoutAFullReadOrWithNoRows() = runTest {
+        val notLoaded = plan(loaded = false)
+        assertEquals(
+            "Your catalogue could not be read, so nothing was changed. Check your connection and try again.",
+            notLoaded.error,
+        )
+        assertTrue(notLoaded.write.isEmpty() && notLoaded.remove.isEmpty())
+        assertEquals("That CSV has no materials. The current catalogue was left unchanged.", plan(rows = emptyList()).error)
     }
 }
