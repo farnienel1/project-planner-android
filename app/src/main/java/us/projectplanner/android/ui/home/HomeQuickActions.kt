@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -189,6 +191,7 @@ internal fun spokenTitle(title: String): String = title.replace("-\n", "").repla
  * can be added, "Main Menu" (opens the More sheet) and "Customise" / "Done". iOS sets no line limit on those two
  * labels (HomeView.swift `quickActionsHeaderRow`), so neither has one here: at the largest text they keep their words.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeQuickActionsHeader(
     customising: Boolean,
@@ -197,10 +200,13 @@ internal fun HomeQuickActionsHeader(
     onMainMenu: (() -> Unit)?,
     onCustomise: () -> Unit,
 ) {
-    Row(
+    // The title on the left and the buttons on the right, as iOS. At the largest text on a small phone the buttons go
+    // under the title, and then one under another, rather than squeezing a label until it breaks mid-word.
+    FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 24.dp, bottom = 12.dp).testTag("home.quickActions.header"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             stringResource(R.string.home_quick_actions),
@@ -210,40 +216,46 @@ internal fun HomeQuickActionsHeader(
             color = PPInk.Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.padding(end = 14.dp),
         )
-        if (customising && canAdd) {
-            val label = stringResource(R.string.home_quick_add_a11y)
-            Icon(
-                Icons.Rounded.AddCircle,
-                contentDescription = label,
-                tint = PPColor.Brand,
-                modifier = Modifier.clickable(role = Role.Button, onClick = onAdd).minimumInteractiveComponentSize().size(24.dp).testTag("home.addQuickAction"),
-            )
-        }
-        if (onMainMenu != null) {
-            Row(
-                Modifier.clickable(role = Role.Button, onClick = onMainMenu).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.mainMenu"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.OpenInFull, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    stringResource(R.string.home_main_menu),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PPColor.Brand,
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (customising && canAdd) {
+                val label = stringResource(R.string.home_quick_add_a11y)
+                Icon(
+                    Icons.Rounded.AddCircle,
+                    contentDescription = label,
+                    tint = PPColor.Brand,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onAdd).minimumInteractiveComponentSize().size(24.dp).testTag("home.addQuickAction"),
                 )
             }
+            if (onMainMenu != null) {
+                Row(
+                    Modifier.clickable(role = Role.Button, onClick = onMainMenu).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.mainMenu"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(R.string.home_main_menu),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPColor.Brand,
+                    )
+                }
+            }
+            Text(
+                stringResource(if (customising) R.string.home_customise_done else R.string.home_customise),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                // iOS `.foregroundStyle(.secondary)`: Ink2 (small text, 4.5:1).
+                color = PPInk.Ink2,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onCustomise).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.done2"),
+            )
         }
-        Text(
-            stringResource(if (customising) R.string.home_customise_done else R.string.home_customise),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            // iOS `.foregroundStyle(.secondary)`: Ink2 (small text, 4.5:1).
-            color = PPInk.Ink2,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onCustomise).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.done2"),
-        )
     }
 }
 
