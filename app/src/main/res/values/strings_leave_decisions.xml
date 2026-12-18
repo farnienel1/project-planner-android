@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A manager's leave decisions (parity A62, A63; iOS HolidayView teamRequestCard and declineDraft sheet,
+         OperativeAnnualLeaveCalendarView requestPanel; words as iOS). Cancel, OK and Try again are the app's. -->
+    <string name="leave_decision_approve">Approve</string>
+    <string name="leave_decision_decline">Decline</string>
+    <string name="leave_decision_approve_cancellation">Approve Cancellation</string>
+    <!-- Android only: Keep Booking needs a rulebook write (web proposal P275, known issue #185). -->
+    <string name="leave_decision_keep_booking_missing">Keep Booking isn\'t on Android yet. Use the iPhone or web app to refuse a cancellation.</string>
+    <string name="leave_decline_title">Decline request</string>
+    <string name="leave_decline_message">Decline %1$s\'s request for %2$s. A reason is optional.</string>
+    <string name="leave_decline_reason">Reason</string>
+    <!-- Android only: the record was read again and no longer waits for this decision. -->
+    <string name="leave_decision_not_saved">Not saved</string>
+    <string name="leave_decision_no_longer_waiting">This request has already been decided or changed on another device. Look at it again.</string>
+    <string name="leave_pending_request">Pending request</string>
+    <string name="leave_pending_goes_to_approvers">This request goes to the people who approve this person\'s leave.</string>
+    <string name="leave_request_approved">Request approved.</string>
+    <string name="leave_request_declined">Request declined.</string>
+</resources>

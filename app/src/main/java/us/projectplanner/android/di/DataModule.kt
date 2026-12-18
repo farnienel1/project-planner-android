@@ -2,6 +2,7 @@ package us.projectplanner.android.di
 
 import android.content.Context
 import com.google.firebase.Firebase
+import com.google.firebase.appcheck.appCheck
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.firestore
 import dagger.Module
@@ -12,17 +13,27 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.push.PushRegistrationStatus
+import us.projectplanner.android.data.push.PushTestSender
+import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
+import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
+import us.projectplanner.android.data.FirebaseInviteEmailSender
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
+import us.projectplanner.android.ui.home.HomeMetricsStore
+import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -64,9 +75,15 @@ import us.projectplanner.android.data.NagerDateSource
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.LegalPackWriter
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.WholesalerEditor
+import us.projectplanner.android.data.LeaveDecider
+import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.UserAdder
+import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
@@ -80,15 +97,18 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
+import us.projectplanner.android.data.TimesheetEntryReviewer
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
+import us.projectplanner.android.data.ProfilePhotoSaver
 import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.BookingReplaceFollowUps
 import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
@@ -113,8 +133,57 @@ private const val AFTERWARDS_LOG_TAG = "ProjectPlanner"
 @Module
 @InstallIn(SingletonComponent::class)
 object DataModule {
+    /**
+     * The one sign-out path (RULEBOOK §13): this phone's push token is removed from the signed-in account first
+     * ([PushTokenRegistrar.removeBeforeSignOut], bounded by `WRITE_TIMINGS.signOutCleanupSeconds`).
+     */
     @Provides @Singleton
-    fun provideAuthRepository(): AuthRepository = AuthRepository(Firebase.auth)
+    fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
+        AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+
+    /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
+    @Provides @Singleton
+    fun providePushRegistrationStatus(): PushRegistrationStatus = PushRegistrationStatus()
+
+    /**
+     * Saves this phone's FCM token to the signed-in Firebase Auth account and removes it on sign-out (parity A15,
+     * RULEBOOK §13 / P41; iOS `FirebaseBackend.registerPushToken`). The uid is read from Firebase Auth directly, so the
+     * sign-out path above can depend on this without a cycle.
+     */
+    @Provides @Singleton
+    fun providePushTokenRegistrar(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        status: PushRegistrationStatus,
+        reader: DocumentReader,
+    ): PushTokenRegistrar = PushTokenRegistrar(
+        engine = engine,
+        writer = writer,
+        memory = SharedPreferencesPushTokenMemory(context),
+        status = status,
+        currentUid = { Firebase.auth.currentUser?.uid },
+        deviceToken = { firebaseMessagingToken() },
+        reader = reader,
+    )
+
+    /**
+     * "Send test notification" on the Notifications check (parity A19, RULEBOOK §13 `push_test`; iOS
+     * `NotificationService.sendTemporaryPushDiagnosticToCurrentUser`).
+     */
+    @Provides @Singleton
+    fun providePushTestSender(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        registrar: PushTokenRegistrar,
+        connectivity: Connectivity,
+    ): PushTestSender = PushTestSender(
+        engine = engine,
+        writer = writer,
+        registrar = registrar,
+        online = connectivity.isOnline,
+        currentUid = { Firebase.auth.currentUser?.uid },
+    )
 
     @Provides @Singleton
     fun provideDocumentReader(): DocumentReader = FirestoreDocumentReader(Firebase.firestore)
@@ -159,7 +228,8 @@ object DataModule {
 
     @Provides @Singleton
     fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
-        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending)
+        // The signed-in uid is read only by the device-owned writes (this phone's push token, RULEBOOK §1 / §13).
+        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending, authUid = { Firebase.auth.currentUser?.uid })
 
     /** The phone's connection (parity A16), one listener for the whole app. */
     @Provides @Singleton
@@ -231,6 +301,42 @@ object DataModule {
         notices: BookingLeaveNotices,
     ): LeaveRequester = LeaveRequester(engine, writer, store, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    /**
+     * The manager's annual leave adjustment (parity A63; iOS `addAnnualLeaveAdjustment` + `notifyAnnualLeaveAdjusted`):
+     * online through the writer when the rulebook allows it, the admins told through [BookingLeaveNotices].
+     */
+    @Provides @Singleton
+    fun provideAnnualLeaveAdjuster(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
+    ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        notices = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        lateRefusal = lateRefusals::refused,
+    )
+
+    /**
+     * Your own leave changes (web P57, rulebook 1.124.0; iOS `HolidayView.requestCancellation`,
+     * `HalfDayHolidayBookingEditorSheet`): Request cancellation and a booked day's slot, online only as the rulebook says.
+     */
+    @Provides @Singleton
+    fun provideOwnLeaveChanger(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
+    ): OwnLeaveChanger = OwnLeaveChanger(
+        engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        lateRefused = lateRefusals::refused,
+    )
+
     /** Late refusals of booking writes, for the app-wide "Change not saved" alert (iOS `SDKPendingWrites.lateRefusal`). */
     @Provides @Singleton
     fun provideLateRefusals(): LateRefusals = LateRefusals()
@@ -261,6 +367,25 @@ object DataModule {
         signedSheets = sheets,
         replaceFollowUps = BookingReplaceFollowUps.None,
         openOrganizationId = replayContext::openOrganizationId,
+        lateRefusal = lateRefusals::refused,
+    )
+
+    /**
+     * A new firm booking (S8; iOS `ScheduleSubcontractorView.save` → `SubcontractorStore.saveBooking`): online only
+     * ([OfflineGate], `booking.create_subcontractor`), with a late refusal's alert as [provideBookingSaver].
+     */
+    @Provides @Singleton
+    fun provideSubcontractorBookingSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        gate: OfflineGate,
+        lateRefusals: LateRefusals,
+    ): SubcontractorBookingSaver = SubcontractorBookingSaver(
+        engine = engine,
+        writer = writer,
+        online = connectivity.isOnline,
+        gate = gate,
         lateRefusal = lateRefusals::refused,
     )
 
@@ -329,6 +454,84 @@ object DataModule {
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
 
+    /**
+     * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through the rulebook's reader,
+     * `mergeStoredRows`, `wholesalerWriteFields` and the writer.
+     */
+    @Provides @Singleton
+    fun provideWholesalerEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * A manager's leave decisions (parity A62, A63): Approve, Decline and Approve Cancellation through the rulebook
+     * (`leaveDecisionQueue` with the reader's status, `holidayDecisionWriteFields`), online only.
+     */
+    @Provides @Singleton
+    fun provideLeaveDecider(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline)
+
+    /**
+     * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
+     * `accountTypeChangeWrites`, `userActiveWrites`, `memberLineManagerWriteFields`, `jobManagerRemovalWrites`,
+     * `sensitiveProfileWriteFields`) through the writer, online only, as iOS.
+     */
+    @Provides @Singleton
+    fun provideUserEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        listener: PlannedListener,
+        connectivity: Connectivity,
+    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
+
+    /**
+     * The Add user writes (parity A57): the invitation, placeholder and email claim in one batch, the pay profile and tax
+     * ids, then the set-up email through the `sendEmail` function iOS calls (off until web P229, `UserAdder.INVITES_ON`);
+     * a ghost from `ghostCreateWrites`. Online only.
+     */
+    @Provides @Singleton
+    fun provideUserAdder(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        listener: PlannedListener,
+        connectivity: Connectivity,
+    ): UserAdder = UserAdder(
+        engine, writer, listener, connectivity.isOnline,
+        FirebaseInviteEmailSender(
+            Firebase.auth,
+            projectId = { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
+            // iOS `AppEmailClient`: the App Check token when one comes, else no header.
+            appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+        ),
+        newId = { java.util.UUID.randomUUID().toString() },
+    )
+
+    /**
+     * Create project, Create small works and Edit job (parity A40): the rulebook's `jobWriteFields` plus
+     * `writeMetadataFields(uid, 'android')` through the one writer, online only until `OFFLINE_ACTIONS` lists them (P225).
+     */
+    @Provides @Singleton
+    fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
+        JobEditor(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through
+     * the rulebook's `taskAccess`, `taskFields` / `taskWriteFields` and the writer; online only (`offlineAvailability`).
+     */
+    @Provides @Singleton
+    fun provideTaskEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): TaskEditor = TaskEditor(engine, writer, reader, connectivity.isOnline)
+
     /** The catalogue CSV download and upload preview (parity A50), read on the phone only; writes nothing. */
     @Provides @Singleton
     fun provideMaterialCatalogueCsv(engine: RulebookEngine): MaterialCatalogueCsv = MaterialCatalogueCsv(engine)
@@ -344,6 +547,10 @@ object DataModule {
     /** Each person's Warnings sort on this phone (iOS `WarningsSortPreference`). */
     @Provides @Singleton
     fun provideWarningsSortStore(@ApplicationContext context: Context): WarningsSortStore = SharedPreferencesWarningsSortStore(context)
+
+    /** An admin's chosen Home figures on this phone (iOS `UserDefaults` `homeOverviewMetrics.v1.{uid}`; never Firestore). */
+    @Provides @Singleton
+    fun provideHomeMetricsStore(@ApplicationContext context: Context): HomeMetricsStore = SharedPreferencesHomeMetricsStore(context)
 
     /** Light / Dark / System on this phone (iOS `UserDefaults` `appAppearanceMode`; RULEBOOK §15, device only). */
     @Provides @Singleton
@@ -506,6 +713,14 @@ object DataModule {
     )
 
     /**
+     * A reviewer's ✓ / ✕ on a timesheet's price work and expenses (parity A67; iOS `OperativeTimesheetReviewView`):
+     * `timesheetEntryReviewWriteFields` in one transaction, online only (`approvals.timesheet_signing`).
+     */
+    @Provides @Singleton
+    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
+        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
+
+    /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):
      * the shared upload helper, one new document with server `createdAt`, online only (`personal_site_audits.save`), no notices.
      */
@@ -560,6 +775,20 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
     ): SubcontractorDocumentEditor = SubcontractorDocumentEditor(engine, writer, reader, uploader, gate, connectivity.isOnline)
+
+    /**
+     * My Profile's photo Change (parity A18, RULEBOOK §12 P58; iOS `UserStore.updateUserProfilePhoto`): the shared upload
+     * helper to `profilePhotoStoragePath`, its download link, then `profilePhotoWriteFields` on `users/{uid}`. Online only.
+     */
+    @Provides @Singleton
+    fun provideProfilePhotoSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+    ): ProfilePhotoSaver = ProfilePhotoSaver(engine, writer, uploader, links, gate, connectivity.isOnline)
 
     /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
     @Provides @Singleton

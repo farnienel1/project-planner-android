@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.viewer.FileViewerDialog
@@ -103,6 +104,7 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import java.io.File
 import javax.inject.Inject
+import us.projectplanner.android.ui.theme.PPFamily
 
 /**
  * A job's variations, live (RULEBOOK §22, [VariationsData]), and the Excel export ([VariationsExportController]). One per
@@ -189,7 +191,7 @@ internal object VariationColors {
 }
 
 @Composable
-private fun statusTitle(status: String) = stringResource(
+internal fun statusTitle(status: String) = stringResource(
     when (status) {
         "submitted" -> R.string.variations_status_submitted
         "closed" -> R.string.variations_status_closed
@@ -209,7 +211,16 @@ private fun statusDefinition(status: String) = stringResource(
 // MARK: - List (iOS VariationsListView)
 
 @Composable
-fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, jobId: String, kind: String, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun VariationsListScreen(
+    viewModel: VariationsViewModel,
+    session: Session,
+    shared: SessionDataViewModel,
+    jobId: String,
+    kind: String,
+    onBack: () -> Unit,
+    onTracker: () -> Unit = {},
+    onOpen: (String) -> Unit,
+) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val exportUi by viewModel.exportUi.collectAsStateWithLifecycle()
@@ -224,6 +235,7 @@ fun VariationsListScreen(viewModel: VariationsViewModel, session: Session, share
         onOpen = onOpen,
         export = exportUi,
         onExport = { viewModel.exportWorkbook(session, it) },
+        onTracker = onTracker,
     )
     // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
     LaunchedEffect(exportUi.share) {
@@ -247,6 +259,7 @@ internal fun VariationsListContent(
     onOpen: (String) -> Unit,
     export: VariationsExportUi = VariationsExportUi(),
     onExport: (VariationsPage) -> Unit = {},
+    onTracker: () -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
     // "Open" is the rulebook's `openVariationCount`; the other segments group each variation's own (rulebook) status.
@@ -254,11 +267,18 @@ internal fun VariationsListContent(
     PPPage(
         title = stringResource(R.string.variations_title),
         tag = "variations",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = page?.job?.let { jobLine(it.jobNumber, it.siteName) }?.takeIf { it.isNotEmpty() },
         actions = {
             // iOS toolbar "square.and.arrow.up" ("Export variations to Excel"), greyed with no variations shown.
             if (page != null && page.allowed) ExportButton(export, enabled = page.variations.isNotEmpty()) { onExport(page) }
+            // iOS toolbar "Tracker" (`VariationsListView`), while the tracker is on.
+            if (page != null && page.allowed && page.trackerEnabled) {
+                TextButton(onClick = onTracker, modifier = Modifier.testTag("variations.tracker")) {
+                    Text(stringResource(R.string.variation_tracker_button), color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
         },
         header = {
             Text(stringResource(R.string.variations_subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))
@@ -400,7 +420,8 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
                 val colour = VariationColors.of(variation.status)
                 SitePill(statusTitle(variation.status), colour, colour.copy(alpha = 0.16f), tag = "variations.row.${variation.id}.status")
             }
-            Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            // iOS: `.headline` rounded (semibold) (VariationsListView.swift:283–285).
+            Text(variation.heading.ifEmpty { stringResource(R.string.variations_untitled) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
             if (variation.previousNumbers.isNotEmpty()) {
                 Text(stringResource(R.string.variations_was, variation.previousNumbers.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
@@ -485,7 +506,7 @@ internal fun VariationDetailContent(
                     if (shown.labour.isEmpty()) EmptyLine(stringResource(R.string.variation_no_labour))
                     shown.labour.forEachIndexed { index, line ->
                         if (index > 0) RowDivider()
-                        LineRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, line.trade, null, line.text, null)
+                        LineRow(Icons.Rounded.Person, PPFamily.People, line.trade, null, line.text, null)
                     }
                 }
             }
@@ -495,7 +516,7 @@ internal fun VariationDetailContent(
                     if (shown.materials.isEmpty()) EmptyLine(stringResource(R.string.variation_no_materials))
                     shown.materials.forEachIndexed { index, line ->
                         if (index > 0) RowDivider()
-                        LineRow(Icons.Rounded.Inventory2, PPInk.Amber, PPInk.AmberTint, line.name, null, line.quantity, null)
+                        LineRow(Icons.Rounded.Inventory2, PPFamily.Trade, line.name, null, line.quantity, null)
                     }
                 }
             }
@@ -506,7 +527,7 @@ internal fun VariationDetailContent(
                     PPCard(tag = "variation.costs") {
                         shown.costLines.forEachIndexed { index, line ->
                             if (index > 0) RowDivider()
-                            LineRow(if (line.subcontractor) Icons.Rounded.Groups else Icons.Rounded.EditNote, PPInk.Amber, PPInk.AmberTint, line.title, line.detail.ifEmpty { null }, line.total, line.each)
+                            LineRow(if (line.subcontractor) Icons.Rounded.Groups else Icons.Rounded.EditNote, PPFamily.Trade, line.title, line.detail.ifEmpty { null }, line.total, line.each)
                         }
                     }
                 }
@@ -589,7 +610,8 @@ private fun DetailHeader(variation: VariationView) {
         }
     }
     if (variation.heading.isNotEmpty()) {
-        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(top = 14.dp))
+        // iOS: `.title2` rounded bold (VariationDetailView.swift:213–215).
+        Text(variation.heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.padding(top = 14.dp))
     }
     if (variation.description.isNotEmpty()) {
         Text(variation.description, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.padding(top = 6.dp))
@@ -611,9 +633,9 @@ private fun EmptyLine(text: String) {
 }
 
 @Composable
-private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, tile: Color, title: String, detail: String?, value: String, valueDetail: String?) {
+private fun LineRow(icon: androidx.compose.ui.graphics.vector.ImageVector, family: PPFamily, title: String, detail: String?, value: String, valueDetail: String?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconTile(icon, tint, tile)
+        IconTile(icon, family, size = 31.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
@@ -636,7 +658,7 @@ private fun EvidenceTile(file: VariationFile, report: FileReportTarget, onReport
                 .padding(8.dp).testTag("variation.evidence.${file.id}"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPColor.Brand, PPInk.BlueTint, size = 36.dp)
+            IconTile(if (file.pdf) Icons.Rounded.Description else Icons.Rounded.Image, PPFamily.Plan, size = 36.dp)
             Spacer(Modifier.height(6.dp))
             Text(file.name, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (file.url == null) Text(stringResource(R.string.variation_file_unavailable), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, maxLines = 2)

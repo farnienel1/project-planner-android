@@ -1,0 +1,219 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+
+/**
+ * Your own leave changes with a stand-in engine. The canned answers are the 1.125.0 pack's for these inputs (node run of
+ * canonical-business.js, 17 Dec; web lib/canonical/leaveOwnChanges.ts, offline.ts); core/rulebook LeaveOwnChangeRulesTest
+ * runs the real pack on the emulator.
+ */
+class OwnLeaveChangerTest {
+    private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private var refusal: String? = null
+    private var availability = "onlineOnly"
+    /** What `leaveSlotIncreaseCheck` was given. */
+    private val checked = mutableListOf<JsonObject>()
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "offlineAvailability" to { _ -> JsonPrimitive(availability) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "holidayCancellationRequestWriteFields" to { a ->
+            val i = a[0].jsonObject
+            JsonObject(mapOf(
+                "set" to JsonObject(mapOf("cancellationRequestedAt" to i["requestedAtMs"]!!, "cancellationRequestedByUserId" to i["requestedByUserId"]!!)),
+                "timestampFields" to JsonArray(listOf(JsonPrimitive("cancellationRequestedAt"))),
+                "withWriteMetadata" to JsonPrimitive(true),
+            ))
+        },
+        // As the pack: the new slot only, nothing when it is the stored one.
+        "holidaySlotChangeWriteFields" to { a ->
+            val i = a[0].jsonObject
+            if (text(i["newTimeSlot"]) == text(i["storedTimeSlot"])) JsonNull
+            else JsonObject(mapOf("set" to JsonObject(mapOf("timeSlot" to i["newTimeSlot"]!!)), "withWriteMetadata" to JsonPrimitive(true)))
+        },
+        "leaveSlotIncreaseCheck" to { a ->
+            checked += a[0].jsonObject
+            refusal?.let(::JsonPrimitive) ?: JsonNull
+        },
+    )
+    private val engine = CannedEngine(rules)
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+
+    /** What the changer handed the notices, in order. */
+    private val told = mutableListOf<String>()
+    private val notices = object : LeaveRequestNotices {
+        override suspend fun leaveRequested(notice: DeferredLeaveNotice, pendingSync: Boolean): NoticeReport {
+            told += "requested:${notice.holidayId}:${notice.startDayKey}-${notice.endDayKey}:cancellation=${notice.cancellation}:$pendingSync"
+            return NoticeReport()
+        }
+        override fun settled(entityId: String, organizationId: String, confirmed: Boolean) {
+            told += "settled:$entityId:$organizationId:$confirmed"
+        }
+    }
+
+    private var lateRefusals = 0
+
+    private fun TestScope.changer() = OwnLeaveChanger(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope, now = { 1_797_811_200_000L },
+        lateRefused = { lateRefusals++ },
+    )
+
+    private val record = JsonObject(mapOf(
+        "id" to JsonPrimitive("H1"),
+        "startDayKey" to JsonPrimitive("2026-12-21"),
+        "endDayKey" to JsonPrimitive("2026-12-21"),
+        "timeSlot" to JsonPrimitive("AM"),
+        "status" to JsonPrimitive("approved"),
+    ))
+
+    private fun basis(balance: JsonObject? = JsonObject(mapOf("timeZone" to JsonPrimitive("Europe/London"), "daysPerYear" to JsonPrimitive(1)))) = LeaveRequestBasis(
+        organizationId = "o1",
+        uid = "uid-ann",
+        timeZone = "Europe/London",
+        todayKey = "2026-12-14",
+        person = JsonObject(mapOf("id" to JsonPrimitive("uid-ann"), "assignedManagerUserId" to JsonPrimitive("uid-boss"))),
+        roster = emptyList(),
+        records = listOf(record),
+        nonWorkingDayKeys = emptyList(),
+        balance = balance,
+        selfBooks = false,
+        submitLabel = "Submit request",
+        noLineManagerNotice = false,
+        requesterName = "Ann Lee",
+    )
+
+    @Test fun aCancellationRequestIsAPartialUpdateAndTellsTheApprovers() = runTest {
+        assertEquals(LeaveChangeResult.Saved(pendingSync = false), changer().requestCancellation(basis(), record))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1/holidayBookings/H1", path)
+        assertEquals("TIMESTAMP(1797811200000)", fields["cancellationRequestedAt"])
+        assertEquals("uid-ann", fields["cancellationRequestedByUserId"])
+        assertEquals("uid-ann", fields["updatedBy"])
+        assertEquals("android", fields["updatedFrom"])
+        assertEquals("SERVER_TIME", fields["updatedAt"])
+        assertEquals(setOf("cancellationRequestedAt", "cancellationRequestedByUserId", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+        assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:false"), told)
+    }
+
+    @Test fun offlineNothingIsWrittenAndNobodyIsTold() = runTest {
+        online.value = false
+        val r = changer()
+        assertEquals(LeaveChangeResult.OnlineOnly("Connect to the internet to change this"), r.requestCancellation(basis(), record))
+        assertEquals(LeaveChangeResult.OnlineOnly("Connect to the internet to change this"), r.changeSlot(basis(), record, "PM"))
+        assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun withoutTheOfflineAnswerNothingIsWritten() = runTest {
+        val noOffline = OwnLeaveChanger(
+            CannedEngine(rules - "offlineAvailability"), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope,
+        )
+        assertEquals(LeaveChangeResult.RulesUnavailable, noOffline.requestCancellation(basis(), record))
+        assertEquals(LeaveChangeResult.RulesUnavailable, noOffline.changeSlot(basis(), record, "PM"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aServerRefusalOfTheCancellationTellsNobody() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(LeaveChangeResult.Failed("refused: permission-denied"), changer().requestCancellation(basis(), record))
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun aSlowServerHoldsTheNoticeUntilTheServerConfirms() = runTest {
+        sink.answerAtOnce = null
+        val r = changer()
+        val save = async { r.requestCancellation(basis(), record) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
+        sink.finish!!(null)
+        testScheduler.runCurrent()
+        assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:true", "settled:H1:o1:true"), told)
+    }
+
+    @Test fun aLateRefusalDropsTheHeldNoticeAndRaisesTheAppAlert() = runTest {
+        sink.answerAtOnce = null
+        val r = changer()
+        val save = async { r.requestCancellation(basis(), record) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals(1, lateRefusals)
+        assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:true", "settled:H1:o1:false"), told)
+    }
+
+    @Test fun aLateRefusedSlotChangeRaisesTheAppAlert() = runTest {
+        sink.answerAtOnce = null
+        val r = changer()
+        val save = async { r.changeSlot(basis(), record, "PM") }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals(1, lateRefusals)
+    }
+
+    @Test fun aSlotChangeWritesTheSlotOnlyAndTellsNobody() = runTest {
+        assertEquals(LeaveChangeResult.Saved(pendingSync = false), changer().changeSlot(basis(), record, "PM"))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1/holidayBookings/H1", path)
+        assertEquals(setOf("timeSlot", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+        assertEquals("PM", fields["timeSlot"])
+        assertTrue(told.isEmpty())
+        // The check had the record, the new slot, the person's records and the balance input.
+        val asked = checked.single()
+        assertEquals(record, asked["record"])
+        assertEquals("PM", asked["newTimeSlot"]!!.jsonPrimitive.content)
+        assertEquals(JsonArray(listOf(record)), asked["records"])
+        assertEquals(basis().balance, asked["balance"])
+    }
+
+    @Test fun aLongerDayTheRulebookRefusesIsNotWritten() = runTest {
+        refusal = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left; changing to FULL DAY would need 0.5 more days than you have available."
+        assertEquals(LeaveChangeResult.Refused(refusal!!), changer().changeSlot(basis(), record, "FULL DAY"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun theSameSlotWritesNothing() = runTest {
+        assertEquals(LeaveChangeResult.NothingToChange, changer().changeSlot(basis(), record, "AM"))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun whileTheBalanceLoadsTheSlotIsNotChanged() = runTest {
+        assertEquals(LeaveChangeResult.RulesUnavailable, changer().changeSlot(basis(balance = null), record, "FULL DAY"))
+        assertTrue(checked.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aRecordWithoutAnIdIsNeverWritten() = runTest {
+        val noId = JsonObject(record - "id")
+        assertEquals(LeaveChangeResult.RulesUnavailable, changer().requestCancellation(basis(), noId))
+        assertEquals(LeaveChangeResult.RulesUnavailable, changer().changeSlot(basis(), JsonObject(record + ("id" to JsonPrimitive("a/b"))), "PM"))
+        assertTrue(sink.written.isEmpty())
+    }
+}

@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingScreen
+import us.projectplanner.android.ui.booklabour.BookLabourScreen
+import us.projectplanner.android.ui.schedulesub.ScheduleSubcontractorScreen
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
@@ -47,13 +49,19 @@ import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
 import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.jobedit.JobFormScreen
 import us.projectplanner.android.ui.leave.LeaveReportScreen
 import us.projectplanner.android.ui.leave.PersonLeaveScreen
 import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.people.AddUserScreen
+import us.projectplanner.android.ui.people.AddUserViewModel
+import us.projectplanner.android.ui.people.EditUserScreen
+import us.projectplanner.android.ui.people.EditUserViewModel
 import us.projectplanner.android.ui.people.ManageUsersScreen
+import us.projectplanner.android.ui.people.PeopleFeatures
 import us.projectplanner.android.ui.people.ManageUsersViewModel
 import us.projectplanner.android.ui.people.PersonScreen
 import us.projectplanner.android.ui.people.PersonViewModel
@@ -87,6 +95,7 @@ import us.projectplanner.android.ui.site.SiteAuditHubScreen
 import us.projectplanner.android.ui.site.SiteAuditJobsScreen
 import us.projectplanner.android.ui.site.SiteMapScreen
 import us.projectplanner.android.ui.site.VariationDetailScreen
+import us.projectplanner.android.ui.site.VariationTrackerScreen
 import us.projectplanner.android.ui.site.VariationsListScreen
 import us.projectplanner.android.ui.warnings.WarningsScreen
 import us.projectplanner.android.ui.compliance.InsuranceAccreditationsScreen
@@ -118,21 +127,42 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
-        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.OVERTIME_LINES, Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
+        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.PAYE_PAST_PAYRUNS, Routes.PAYE_CUSTOM_RANGE, Routes.OVERTIME_LINES,
+        Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
         // People and sub contractors (read only). One view model per page (`key`), so two pages of the same
         // kind on the stack (Operatives, then a person) never share their state.
         Routes.MANAGERS, Routes.OPERATIVES -> {
             val vm: RosterViewModel = hiltViewModel(key = page.encode())
             val kind = if (page.route == Routes.MANAGERS) "managers" else "operatives"
-            RosterScreen(session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+            RosterScreen(
+                session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                onAdd = { nav.open(Routes.ADD_USER, "mode" to "operative") },
+            )
         }
         Routes.MANAGE_USERS -> {
             val vm: ManageUsersViewModel = hiltViewModel(key = page.encode())
-            ManageUsersScreen(session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+            ManageUsersScreen(
+                session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                onAdd = { nav.open(Routes.ADD_USER) },
+            )
         }
         Routes.PERSON -> {
             val vm: PersonViewModel = hiltViewModel(key = page.encode())
-            PersonScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
+            val id = page.arg("id").orEmpty()
+            PersonScreen(session, shared, vm, id, onBack = nav::back, onEdit = { nav.open(Routes.EDIT_USER, "id" to id) })
+        }
+        // Add user (A57): the menu and Manage Users open it as the admin wizard; Operatives' "+" opens it for an
+        // operative only ("mode" = "operative", iOS `managerAddingOperative`). AddUserController also keeps a non-admin to
+        // operatives (the session's level as the rulebook reads it). While invites are off (`UserAdder.INVITES_ON`, web
+        // P229) it is the ghost form, and the "Add" and "+" entries show only when `ghostToggleVisible` (`addEntryAvailable`).
+        Routes.ADD_USER -> {
+            val vm: AddUserViewModel = hiltViewModel(key = page.encode())
+            AddUserScreen(session, shared, vm, operativeOnly = page.arg("mode") == "operative", startAsGhost = page.arg("ghost") == "true", onClose = nav::back)
+        }
+        // Off until web P226 (`PeopleFeatures.editUser`, known issue #150): the page is built but not opened.
+        Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
+            val vm: EditUserViewModel = hiltViewModel(key = page.encode())
+            EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }
         // Clients, a client and Job types stay "not built yet": iOS hides Clients from operative-mode users and shows
         // Job types to admins only, gates that are Swift-only (no rulebook function). Kotlin never gates on its own,
@@ -146,9 +176,15 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             FirmScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
         }
         Routes.JOB_VARIATIONS -> jobArgs(page)?.let { (id, kind) ->
-            VariationsListScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back) { variation ->
+            VariationsListScreen(
+                hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back,
+                onTracker = { nav.open(Routes.VARIATION_TRACKER, "id" to id, "kind" to kind) },
+            ) { variation ->
                 nav.open(Routes.VARIATION, "id" to variation, "job" to id, "kind" to kind)
             }
+        } ?: NotBuiltYet(page)
+        Routes.VARIATION_TRACKER -> jobArgs(page)?.let { (id, kind) ->
+            VariationTrackerScreen(hiltViewModel(key = page.encode()), session, shared, id, kind, onBack = nav::back)
         } ?: NotBuiltYet(page)
         Routes.VARIATION -> {
             val id = page.arg("id")
@@ -227,6 +263,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             JobSchedulingScreen(
                 session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back,
                 onBookPeople = { nav.open(Routes.SCHEDULE_BOOKING, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
+                onBookSub = { nav.open(Routes.SCHEDULE_SUBCONTRACTOR, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
             )
         }
         Routes.SCHEDULE_BOOKING -> {
@@ -235,6 +272,20 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             val jobId = page.arg("id").orEmpty()
             val grid: JobSchedulingViewModel = hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}")
             ScheduleBookingScreen(
+                session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
+                onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
+            )
+        }
+        Routes.BOOK_LABOUR -> {
+            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
+            BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
+        }
+        Routes.SCHEDULE_SUBCONTRACTOR -> {
+            // A new firm booking from the job's Scheduling page (iOS `ScheduleSubcontractorView`); once something is
+            // kept, the Scheduling page below moves to the week of the first day booked (iOS `onBooked`).
+            val jobId = page.arg("id").orEmpty()
+            val grid: JobSchedulingViewModel = hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}")
+            ScheduleSubcontractorScreen(
                 session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
                 onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
             )
@@ -295,8 +346,17 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                     }
                 },
                 onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
+                onEdit = { nav.open(Routes.JOB_EDIT, "id" to id, "kind" to kind) },
             )
         }
+        Routes.JOB_CREATE -> JobFormScreen(
+            session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
+            onClose = nav::back,
+        )
+        Routes.JOB_EDIT -> JobFormScreen(
+            session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
+            onClose = nav::back,
+        )
         Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)
         Routes.JOB_TASKS -> JobTasksScreen(

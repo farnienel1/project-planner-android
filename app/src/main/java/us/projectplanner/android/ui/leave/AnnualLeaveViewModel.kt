@@ -30,6 +30,7 @@ import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.PendingWrites
@@ -67,6 +68,8 @@ data class LeaveDayCell(
     val spokenDate: String? = null,
     /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected]. */
     val selectedSlot: String? = null,
+    /** `leaveDayKind`'s `recordId`: the person's record on this day (a half day opens its slot editor), or null. */
+    val recordId: String? = null,
 )
 
 /** One picked day under the calendar (iOS `FlowDayChips`): "Mon 14 Dec" and its slot (`FULL DAY`, `AM`, `PM`). */
@@ -134,6 +137,12 @@ data class LeaveRow(
     val status: String,
     val days: Double?,
     /**
+     * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action). Always false until the rulebook
+     * says which row offers it (web proposal P272 `ownLeaveRowAction`; iOS decides it in Swift, `leaveRowAction(for:)`),
+     * so Kotlin never decides who may ask to cancel (known issue #182). The button and [OwnLeaveChanger] are built.
+     */
+    val canRequestCancellation: Boolean = false,
+    /**
      * The manager's decision note as `parseHolidayDecisionNote` gives it, shown as "Note: …" on My leave (iOS
      * `HolidayRowView`), whatever the status: iOS's Swift-only "not pending" check is not copied (known issue #96, P159).
      * Null when there is none.
@@ -180,24 +189,24 @@ data class BalanceHero(
 )
 
 /**
- * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), display only. [reason] null shows "No reason
- * given", [date] null "Saving…" (iOS's words for a row with no creation time); [author] only on a Team person's page.
+ * One row of the adjustments card (iOS `AnnualLeaveAdjustmentsCard`), display only, as `annualLeaveAdjustmentsCard`
+ * answered it: [reason] ("No reason given" when none), [caption] (the organisation's day or "Saving…", and " · by
+ * {name}" on a Team person's page).
  */
 data class AdjustmentRowUi(
     val id: String,
-    val reason: String?,
+    val reason: String,
     val amount: String,
-    /** The amount takes days off (red), else adds them (green), as iOS colours it by the sign of the days. */
+    /** The rule's `negative`: the amount takes days off (red), else adds them (green), as iOS colours it. */
     val takesOff: Boolean,
-    val date: String?,
-    val author: String?,
+    val caption: String,
 )
 
 /**
- * The adjustments card under the balance (iOS `AnnualLeaveAdjustmentsCard`): this leave year's adjustments, oldest first.
- * [notCounted] when the person has no paid allowance (iOS "Kept, but not counted while there is no paid allowance.").
+ * The adjustments card under the balance (iOS `AnnualLeaveAdjustmentsCard`): [title] and this leave year's rows, oldest
+ * first; [notCountedNote] while the person has no paid allowance. Every word is `annualLeaveAdjustmentsCard`'s (P50).
  */
-data class AdjustmentsCardUi(val notCounted: Boolean, val rows: List<AdjustmentRowUi>)
+data class AdjustmentsCardUi(val title: String, val notCountedNote: String?, val rows: List<AdjustmentRowUi>)
 
 /** The balance part of My leave. */
 sealed interface BalanceUi {
@@ -247,6 +256,8 @@ sealed interface LeaveUi {
         val book: BookTimeOffUi? = null,
         /** Book time off's rules had no answer: "Couldn't load the rules — try again" under the calendar. */
         val bookUnavailable: Boolean = false,
+        /** The reader's records behind [waiting] (id → record), for the decisions they offer (`LeaveDecider.offers`). */
+        val waitingRecords: Map<String, JsonObject> = emptyMap(),
     ) : LeaveUi
 }
 
@@ -260,6 +271,7 @@ class AnnualLeaveViewModel @Inject constructor(
     private val requester: LeaveRequester,
     private val outbox: OutboxStore,
     pendingWrites: PendingWrites,
+    changer: OwnLeaveChanger,
 ) : ViewModel() {
     private val data = MutableStateFlow<AnnualLeaveData?>(null)
     private val monthOffset = MutableStateFlow(0)
@@ -281,6 +293,9 @@ class AnnualLeaveViewModel @Inject constructor(
     private val state: StateFlow<AnnualLeaveState> = combine(data, monthOffset, teamMonthOffset) { d, offset, team -> Triple(d, offset, team) }
         .flatMapLatest { (d, offset, team) -> d?.state(offset, team) ?: flowOf(AnnualLeaveState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnnualLeaveState.Loading)
+
+    /** Request cancellation and the half-day slot editor (web P57; [OwnLeaveChanges]). */
+    val changes = OwnLeaveChanges(changer, viewModelScope) { state.value as? AnnualLeaveState.Ready }
 
     /** The picks' summary, asked again when the picks or the person's leave change. */
     private val preview: Flow<BookPreviewUi> = combine(state.map { (it as? AnnualLeaveState.Ready)?.request }.distinctUntilChanged(), picks) { basis, p -> basis to p }
@@ -319,6 +334,7 @@ class AnnualLeaveViewModel @Inject constructor(
         val tooltip = tap(cell)
         if (tooltip != null) tooltipState.value = tooltip
         else if (picksTheDay(cell)) picks.update { if (cell.dayKey in it) it - cell.dayKey else it + (cell.dayKey to HolidayTimeSlot.FULL_DAY) }
+        else editsTheSlot(cell)?.let(changes::openEditor)
     }
 
     /** A chip's Full / AM / PM. */
@@ -395,6 +411,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
                 ui.copy(
+                    // `canRequestCancellation` stays false until P272 (known issue #182).
                     mine = ui.mine.zip(ready.mine) { row, record -> row.copy(pendingSync = marks.labelFor(row.id, queued = record.pendingSync)) },
                     days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },
                     book = request?.let { basis ->
@@ -429,6 +446,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
                 mine = state.mine.map { row(it.record, null, it.days, it.note) },
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
+                waitingRecords = state.waiting.associateBy { it.text("id").orEmpty() },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
                 teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),
@@ -457,6 +475,8 @@ class AnnualLeaveViewModel @Inject constructor(
 
     companion object {
         private const val KIND_NONE = "none"
+        /** `leaveDayKind`'s half-day kinds (RULEBOOK §9 "The leave calendar"). */
+        private val HALF_DAY_KINDS = setOf("approvedHalf", "pendingHalf")
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
 
         /**
@@ -471,8 +491,16 @@ class AnnualLeaveViewModel @Inject constructor(
             else -> null
         }
 
-        /** A free day ([tap] null and no leave) toggles its pick. A half day opens iOS's slot editor, not on Android yet. */
+        /** A free day ([tap] null and no leave) toggles its pick. A half day opens the slot editor ([editsTheSlot]). */
         internal fun picksTheDay(cell: LeaveDayCell): Boolean = tap(cell) == null && cell.kind == KIND_NONE
+
+        /**
+         * The record whose slot editor a tap opens (iOS `dayCell`: `.approvedHalf(b)`, `.pendingHalf(b)` →
+         * `halfDayBookingEditor = b`): a half day by `leaveDayKind`'s kind and `recordId`, when nothing else answers the
+         * tap ([tap]). Null otherwise.
+         */
+        internal fun editsTheSlot(cell: LeaveDayCell): String? =
+            cell.recordId?.takeIf { tap(cell) == null && cell.kind in HALF_DAY_KINDS }
 
         /**
          * The picks after a save (iOS `clearSelection()` on success): every pick clears once it is saved; when only part
@@ -494,7 +522,7 @@ class AnnualLeaveViewModel @Inject constructor(
         /** The rulebook's summary as shown ([BookPreviewUi.Shown]). Display only. */
         internal fun previewUi(preview: LeaveSelectionPreview): BookPreviewUi = BookPreviewUi.Shown(
             total = preview.total,
-            oneDay = kotlin.math.abs(preview.totalDays - 1) < 0.001,
+            oneDay = preview.oneDay,
             remainingAfter = preview.remainingAfter,
             over = preview.over,
             warning = preview.warning,
@@ -538,12 +566,11 @@ class AnnualLeaveViewModel @Inject constructor(
             val allowance = if (hasAllowance && kotlin.math.abs(adjustment) <= 0.001) days(b.number("allowanceBeforeAdjustments") ?: return null) else null
             val start = b.text("startDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
             val end = b.text("endDayKey")?.let { runCatching { LocalDate.parse(it).format(yearMonthFormat) }.getOrNull() } ?: return null
-            val card = balance.adjustments.takeIf { it.isNotEmpty() }?.let { rows ->
+            val card = balance.adjustments?.takeIf { it.rows.isNotEmpty() }?.let { answer ->
                 AdjustmentsCardUi(
-                    notCounted = !hasAllowance,
-                    rows = rows.map { row ->
-                        AdjustmentRowUi(row.id, row.reason.ifBlank { null }, row.label, takesOff = row.days < 0, date = row.dayText, author = row.author)
-                    },
+                    title = answer.title,
+                    notCountedNote = answer.notCountedNote,
+                    rows = answer.rows.map { row -> AdjustmentRowUi(row.id, row.reason, row.amount, takesOff = row.negative, caption = row.caption) },
                 )
             }
             return BalanceUi.Shown(BalanceHero(
@@ -580,6 +607,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 isWeekend = key in weekendDayKeys,
                 bankHoliday = bankHolidays[key],
                 isLocked = (answer["isLocked"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
+                recordId = answer.text("recordId"),
             )
         }
 

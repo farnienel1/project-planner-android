@@ -87,15 +87,18 @@ object PPSystem {
 /**
  * Fonts that stand in for iOS's. Look only, no rule.
  *
- * [RoundedDigits] is Nunito (SIL Open Font License 1.1, text in `assets/licenses/nunito-OFL.txt`), chosen by the owner
- * on 14 Dec to stand in for iOS's SF Rounded (`.design(.rounded)`), which may not be bundled on Android. Only the digits
- * 0–9 are bundled (subsets of Nunito's static semibold and bold), each 600 units wide, so the figures line up as iOS's
- * `.monospacedDigit()`. Used only for My Schedule's week-strip day numbers (iOS `MyScheduleView.swift:1677–1679`).
+ * [Rounded] is Nunito (SIL Open Font License 1.1, text in `assets/licenses/nunito-OFL.txt`; Copyright 2014 The Nunito
+ * Project Authors), the owner's 14 Dec stand-in for iOS's SF Rounded (`.design(.rounded)`), which is not bundled on
+ * Android. The full static regular (400), semibold (600) and bold (700) instances of Nunito 3.602 (every glyph), the
+ * three weights iOS's rounded texts use; a text asking for another weight gets the nearest of them. Its digits are all
+ * 600 units wide, so figures line up as iOS's `.monospacedDigit()`. Used only where iOS draws `.design(.rounded)`;
+ * everywhere iOS uses the system font, Android keeps its own.
  */
 object PPFont {
-    val RoundedDigits = FontFamily(
-        Font(R.font.nunito_digits_semibold, FontWeight.SemiBold),
-        Font(R.font.nunito_digits_bold, FontWeight.Bold),
+    val Rounded = FontFamily(
+        Font(R.font.nunito_regular, FontWeight.Normal),
+        Font(R.font.nunito_semibold, FontWeight.SemiBold),
+        Font(R.font.nunito_bold, FontWeight.Bold),
     )
 }
 
@@ -115,6 +118,13 @@ object PPColor {
     val DangerLight = Color(0xFFD93A3F)
     val DangerDark = Color(0xFFFF6369)
 
+    /**
+     * The app's tint on the system's own bar (the back chevron of a page with no navy): iOS `.tint(Color.theme.primary)`
+     * (ContentView.swift:386), whose default is #0D67ED (`Theme.swift:55`, the `AccentColor` asset), the same in both modes.
+     * An icon: 4.6:1 on the light page, 4.2:1 on black (3:1 needed).
+     */
+    val Tint = Color(0xFF0D67ED)
+
     /** iOS `PPColor.brand`: `ppDynamic(light: 0x2457D6, dark: 0x5A8BFF)`. */
     val Brand: Color get() = ppDynamic(BrandLight, BrandDark)
 
@@ -123,6 +133,12 @@ object PPColor {
 
     /** Text and fills on the navy header (iOS `PPColor.onNavy*`). */
     val OnNavySecondary = Color.White.copy(alpha = 0.62f)
+    /**
+     * Muted words on a card drawn with `ppNavyBackdrop()` at bleed 0 (Settings' Organisation card, the leave team hero,
+     * the fixed-date Daily Overview), where the glow shows: [OnNavySecondary] there falls to 3.5:1 at the glow's centre,
+     * so these cards use 85 % white (5.0:1 there; known issue #23). iOS keeps `onNavySecondary` (known issue #140).
+     */
+    val OnGlowSecondary = Color.White.copy(alpha = 0.85f)
     val OnNavyCaption = Color.White.copy(alpha = 0.66f)
     val OnNavyFill = Color.White.copy(alpha = 0.10f)
     val OnNavyStroke = Color.White.copy(alpha = 0.18f)

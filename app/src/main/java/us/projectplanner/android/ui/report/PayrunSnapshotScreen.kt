@@ -85,7 +85,7 @@ internal fun PayrunSnapshotContent(
 ) {
     val ready = state as? PayrunSnapshotUiState.Ready
     var picking by rememberSaveable { mutableStateOf(PayrunPicking.None) }
-    PPPage(title = ready?.ui?.label ?: stringResource(R.string.payrun_title), tag = "payrunSnapshot", onBack = onClose, inlineTitle = true) {
+    PPPage(plainBar = true, title = ready?.ui?.label ?: stringResource(R.string.payrun_title), tag = "payrunSnapshot", onBack = onClose, inlineTitle = true) {
         when (state) {
             PayrunSnapshotUiState.Loading, PayrunSnapshotUiState.Locked -> item { LoadingRow("payrunSnapshot") }
             PayrunSnapshotUiState.RulesUnavailable -> item {
@@ -107,7 +107,7 @@ internal fun PayrunSnapshotContent(
                 if (state.offline) item {
                     Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("payrunSnapshot.lastUpdated"))
                 }
-                item { SectionTitle(stringResource(R.string.payrun_period)) }
+                item { SectionTitle(stringResource(R.string.payrun_period), rounded = false) }
                 item {
                     PPCard(tag = "payrunSnapshot.periods") {
                         ui.options.forEachIndexed { i, option ->
@@ -127,7 +127,7 @@ internal fun PayrunSnapshotContent(
                     Text(ui.note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).testTag("payrunSnapshot.periodLabel"))
                 }
                 if (ui.hasPeriod) {
-                    item { SectionTitle(ui.label) }
+                    item { SectionTitle(ui.label, rounded = false) }
                     if (ui.rows.isEmpty()) item {
                         Text(ui.emptyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).testTag("payrunSnapshot.empty"))
                     }
@@ -189,7 +189,7 @@ private fun CustomDayRow(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, Color.White, PPFamily.Plan.bottom)
+        IconTile(icon, PPFamily.Plan)
         Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Text(day, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.day"))
@@ -204,7 +204,7 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
     PPCard(tag = "payrunSnapshot.row.${row.personId}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                IconTile(Icons.Rounded.Person, Color.White, PPFamily.Plan.bottom, size = 38.dp)
+                IconTile(Icons.Rounded.Person, PPFamily.Plan, size = 38.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

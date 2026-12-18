@@ -39,7 +39,7 @@ class BookingLeaveGateContentTest {
 
     private fun show(rows: List<LeaveClashRow>): BookingLeaveGate {
         val gate = BookingLeaveGate()
-        gate.ask(heading, rows) { saves++ }
+        gate.ask(heading, rows, "Already booked") { saves++ }
         rule.setContent {
             val ui by gate.ui.collectAsState()
             ui?.let { shown ->

@@ -7,11 +7,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -81,11 +85,13 @@ class PersonLeaveContentTest {
 
     /** iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`: under the hero, each row with its day and who made it. */
     @Test fun theAdjustmentsCardUnderTheHero() {
+        // The rulebook's answer as `annualLeaveAdjustmentsCard` gives it ("No reason given", "Saving…" are its words).
         val card = AdjustmentsCardUi(
-            notCounted = false,
+            title = "Adjustments this leave year",
+            notCountedNote = null,
             rows = listOf(
-                AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, date = "24 Nov 2025", author = "Ada Admin"),
-                AdjustmentRowUi("adj-2", null, "−0.5 day", takesOff = true, date = null, author = "Someone"),
+                AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, caption = "24 Nov 2025 · by Ada Admin"),
+                AdjustmentRowUi("adj-2", "No reason given", "−0.5 day", takesOff = true, caption = "Saving… · by Someone"),
             ),
         )
         show(withBalance(BalanceUi.Shown(hero, card)))
@@ -94,13 +100,13 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.adjustments.notCounted").assertDoesNotExist()
         rule.onNodeWithTag("personLeave.adjustment.adj-1").assertTextContains("Long service").assertTextContains("24 Nov 2025 · by Ada Admin").assertTextContains("+2 days")
-        // No reason: iOS's "No reason given"; no creation time: "Saving…".
+        // No reason: the rule's "No reason given"; no creation time: "Saving…".
         rule.onNodeWithTag("personLeave.adjustment.adj-2").assertTextContains("No reason given").assertTextContains("Saving… · by Someone").assertTextContains("−0.5 day")
     }
 
     /** No paid allowance: the rows stay, with iOS's "not counted" line. No card when there is nothing to list. */
     @Test fun theAdjustmentsCardWithoutAnAllowanceAndWithoutRows() {
-        val card = AdjustmentsCardUi(notCounted = true, rows = listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", false, "24 Nov 2025", "Ada Admin")))
+        val card = AdjustmentsCardUi("Adjustments this leave year", "Kept, but not counted while there is no paid allowance.", listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", false, "24 Nov 2025 · by Ada Admin")))
         var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(BalanceUi.Shown(hero.copy(hasAllowance = false, adjusted = null), card))
         rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjustments"))
@@ -303,5 +309,79 @@ class PersonLeaveContentTest {
             useUnmergedTree = true,
         )
         repeat(texts.fetchSemanticsNodes().size) { texts[it].assertTextNotCut() }
+    }
+
+    // MARK: The adjustment form (A63, iOS `AnnualLeaveAdjustmentForm`)
+
+    private fun withForm(form: AdjustFormUi) = PageState.Ready(person().value.copy(balance = BalanceUi.Shown(hero), adjust = form))
+
+    private val form = AdjustFormUi(personName = "Ollie Op", note = "Adds or takes off days for this leave year only.")
+
+    @Test fun theClosedFormOpensAndIsOffOffline() {
+        val opened = mutableListOf<Unit>()
+        var ui by androidx.compose.runtime.mutableStateOf(withForm(form))
+        rule.setContent {
+            PersonLeaveContent(ui, onBack = {}, onMonth = {}, onReport = {}, adjust = AdjustActions(onOpen = { opened += Unit }))
+        }
+        rule.onNodeWithText("Adjust leave for this year").assertIsDisplayed().performClick()
+        assertEquals(1, opened.size)
+        // Offline the rulebook says online only: the button is off, with its words under it (iOS `onlineOnlyMessage`).
+        ui = withForm(form.copy(maySave = false, onlineOnlyMessage = "Connect to the internet to change this"))
+        rule.onNodeWithTag("personLeave.adjust.open").assertIsNotEnabled()
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+    }
+
+    @Test fun theOpenFormShowsTheRulebooksWordsAndSaves() {
+        val saved = mutableListOf<Unit>()
+        val steps = mutableListOf<Int>()
+        rule.setContent {
+            PersonLeaveContent(
+                withForm(form.copy(open = true, label = "+1 day", remaining = "-0.5", belowZero = true, error = "Add a reason for this change.")),
+                onBack = {}, onMonth = {}, onReport = {},
+                adjust = AdjustActions(onSave = { saved += Unit }, onStep = { steps += it }),
+                adjustReason = "Long service",
+            )
+        }
+        rule.onNodeWithText("Adjust Ollie Op's leave").assertIsDisplayed()
+        rule.onNodeWithText("Adds or takes off days for this leave year only.").assertIsDisplayed()
+        rule.onNodeWithText("+1 day").assertIsDisplayed()
+        // The rest of the form may sit below the fold on a small screen: scroll to Save first (review L8).
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
+        rule.onNodeWithTag("personLeave.adjust.reason").assertTextContains("Long service")
+        rule.onNodeWithText("Remaining becomes -0.5 days — below zero.").assertIsDisplayed()
+        rule.onNodeWithText("Add a reason for this change.").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.adjust.plus").performClick()
+        assertEquals(listOf(1), steps)
+        rule.onNodeWithTag("personLeave.adjust.save").performClick()
+        assertEquals(1, saved.size)
+    }
+
+    @Test fun aSaveSaysSuccessAsIos() {
+        rule.setContent {
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.Adjusted("Ollie Op"))
+        }
+        rule.onNodeWithText("Success").assertIsDisplayed()
+        rule.onNodeWithText("Annual leave adjusted for Ollie Op.").assertIsDisplayed()
+    }
+
+    /** Review M1: a save held for sync shows the rulebook's `PENDING_SYNC_MESSAGE`, not "Success". */
+    @Test fun aHeldSaveShowsThePendingMessage() {
+        rule.setContent {
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.PendingSync("Saved on this phone. Pending sync"))
+        }
+        rule.onNodeWithText("Saved on this phone. Pending sync").assertIsDisplayed()
+        rule.onAllNodesWithText("Success").assertCountEquals(0)
+    }
+
+    /** Review M2: no answer for the preview or for whether it may be saved says "Couldn't load the rules — try again". */
+    @Test fun aMissingAnswerSaysTheRulesFailed() {
+        var ui by androidx.compose.runtime.mutableStateOf(withForm(form.copy(maySave = null, availabilityMissing = true)))
+        rule.setContent { PersonLeaveContent(ui, onBack = {}, onMonth = {}, onReport = {}) }
+        rule.onNodeWithTag("personLeave.adjust.open").assertIsNotEnabled()
+        rule.onNodeWithTag("personLeave.adjust.rulesMissing").assertTextContains("Couldn't load the rules — try again")
+        ui = withForm(form.copy(open = true, previewMissing = true))
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
+        rule.onNodeWithTag("personLeave.adjust.previewMissing").assertTextContains("Couldn't load the rules — try again")
+        rule.onNodeWithTag("personLeave.adjust.label").assertTextEquals("")
     }
 }

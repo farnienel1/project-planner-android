@@ -159,7 +159,7 @@ internal fun PayeClaimsRoute(vm: PayViewModel, page: Page, person: String, onBac
     val row = claims?.rows?.firstOrNull { it.id == openId }
     if (claims != null && item != null && row != null && ready != null) {
         ClaimDetailDialog(
-            row, item, ready, ui,
+            row, item, ready, ui, kind != "expense",
             onEdit = {
                 openId = null
                 form?.open(item)
@@ -185,6 +185,7 @@ internal fun PayeClaimsContent(
     val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
     val ready = (words as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = title,
         tag = "pay.claims",
         onBack = onBack,
@@ -325,6 +326,7 @@ private fun ClaimDetailDialog(
     item: JsonObject,
     words: ClaimWords,
     ui: ClaimsUi,
+    priceWork: Boolean,
     onEdit: () -> Unit,
     onAskDelete: () -> Unit,
     onCancelDelete: () -> Unit,
@@ -333,7 +335,11 @@ private fun ClaimDetailDialog(
 ) {
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure) {
+        PPPage(
+            systemBar = true, title = row.title, tag = "pay.claims.detail", onBack = onClose, subtitle = row.figure,
+            // iOS's bar says "Price work" or "Expense"; the claim's own title is the first line of the content.
+            systemBarTitle = stringResource(if (priceWork) R.string.pay_claims_detail_bar_price_work else R.string.pay_claims_detail_bar_expense),
+        ) {
             item {
                 PPCard(modifier = Modifier.padding(16.dp), tag = "pay.claims.detail.card") {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -527,7 +533,7 @@ internal fun ClaimFormDialog(
     // Back and Cancel always close the form; during a save that cancels the upload (the editor deletes what it uploaded).
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
-            PPPage(title = title, tag = "pay.claims.form", onBack = onClose) {
+            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
                     item { RulesUnavailableRow("pay.claims.form", onClose) }
                     return@PPPage
@@ -707,7 +713,7 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
     val state by remember { vm.personalAudits() }.collectAsStateWithLifecycle(SiteState.Loading)
     var creating by rememberSaveable { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PPPage(title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
+        PPPage(systemBar = true, title = stringResource(R.string.pay_claims_choose_audit), tag = "pay.claims.audits", onBack = onClose) {
             item { ClaimNote(words.siteAuditNote, "pay.claims.audits.note", PPInk.Ink2) }
             when (val s = state) {
                 SiteState.Loading -> item { ClaimNote("…", "pay.claims.audits.loading", PPInk.Ink2) }
@@ -742,9 +748,12 @@ private fun AuditPickerDialog(vm: PayViewModel, words: ClaimWords, onClose: () -
     }
 }
 
-// MARK: - Saved reports (with Past PAYE payruns)
+// MARK: - Saved reports (on Past PAYE payruns)
 
-/** The saved reports of one kind under the person's payruns (iOS "SAVED REPORTS"); a tap draws the PDF and shares it. */
+/**
+ * The saved reports of one kind under the person's Past PAYE payruns (iOS `PayeClaimsPastPayrunsView` "SAVED REPORTS");
+ * a tap draws the PDF and shares it. When they could not be read: "Saved reports could not be loaded." (iOS's notice).
+ */
 @Composable
 internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: String): (LazyListScope.() -> Unit) {
     val key = "claimReports|$person|$kind"
@@ -753,22 +762,24 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
     val ui by controller.ui.collectAsStateWithLifecycle()
     val (words, retry) = rememberClaimWords(vm, kind)
     ShareWhenReady(ui.share?.file, ui.share?.mimeType, controller::shared)
-    val rows = (state as? PageState.Ready)?.value.orEmpty()
+    val saved = (state as? PageState.Ready)?.value
+    val rows = saved?.items.orEmpty()
     val ready = (words as? PageState.Ready)?.value
     val busy = ui.busy
     val notice = ui.notice
     return {
         if (state == PageState.RulesUnavailable || (rows.isNotEmpty() && words == PageState.RulesUnavailable)) {
-            item { RulesUnavailableRow("pay.ranges.reports", retry) }
+            item { RulesUnavailableRow("pay.past.reports", retry) }
         }
+        if (saved?.failed == true) item { ClaimNote(stringResource(R.string.pay_saved_reports_failed), "pay.past.reports.failed") }
         if (rows.isNotEmpty() && ready != null) {
             item { Text(stringResource(R.string.pay_claims_saved_reports), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, top = 12.dp)) }
             item {
-                PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.ranges.reports") {
+                PPCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), tag = "pay.past.reports") {
                     rows.forEachIndexed { i, row: ClaimReportRow ->
                         if (i > 0) RowDivider()
                         Column(
-                            Modifier.fillMaxWidth().clickable(enabled = !busy) { controller.share(row, ready) }.padding(14.dp).testTag("pay.ranges.reports.${row.id}"),
+                            Modifier.fillMaxWidth().clickable(enabled = !busy) { controller.share(row, ready) }.padding(14.dp).testTag("pay.past.reports.${row.id}"),
                         ) {
                             Text(row.title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                             Text(if (busy) stringResource(R.string.pay_claims_making_pdf) else row.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -777,6 +788,6 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
                 }
             }
         }
-        notice?.let { item { NoticeRow(it, "pay.ranges.reports.notice") } }
+        notice?.let { item { NoticeRow(it, "pay.past.reports.notice") } }
     }
 }

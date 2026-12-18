@@ -54,7 +54,24 @@ internal class FakeSink : WriteSink {
         onUpdate?.invoke(path)
         written += path to fields
         finish = onComplete
-        answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
+        val answer = answerAtOnce
+        if (answer != null) onComplete(answer.exceptionOrNull()) else heldUpdates += onComplete
+    }
+
+    /** Updates handed over while the server did not answer ([answerAtOnce] null), still waiting. */
+    private val heldUpdates = mutableListOf<(Throwable?) -> Unit>()
+
+    /** `waitForPendingWrites` callers waiting for [heldUpdates]. */
+    private val pendingWaiters = mutableListOf<(Throwable?) -> Unit>()
+
+    override fun waitForPendingWrites(onComplete: (Throwable?) -> Unit) {
+        if (heldUpdates.isEmpty()) onComplete(null) else pendingWaiters += onComplete
+    }
+
+    /** The server finally answers every held update (null: accepted); then `waitForPendingWrites` callers hear it. */
+    fun deliverHeld(error: Throwable? = null) {
+        heldUpdates.toList().also { heldUpdates.clear() }.forEach { it(error) }
+        pendingWaiters.toList().also { pendingWaiters.clear() }.forEach { it(null) }
     }
     /** Each `set`: the path, its fields and whether it merged. A set is also listed in [written]. */
     val sets = mutableListOf<Triple<String, Map<String, Any?>, Boolean>>()

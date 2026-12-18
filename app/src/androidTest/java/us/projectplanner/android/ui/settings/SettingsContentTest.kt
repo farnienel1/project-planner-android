@@ -24,7 +24,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -38,8 +40,8 @@ class SettingsContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun hub(admin: Boolean) = SettingsHub(
-        displayName = "Ada Admin", email = "ada@example.test", organizationName = "Acme Build",
-        permissionLevel = if (admin) "admin" else "operative", photoUrl = null, companyWide = admin,
+        header = SettingsHeaderText("Ada Admin", "Acme Build", if (admin) "Admin" else "Operative", "AA"), organizationName = "Acme Build",
+        photoUrl = null, companyWide = admin,
         payeBanner = null, dataHealth = admin, projectDocuments = 2, smallWorksDocuments = 1,
     )
 
@@ -85,6 +87,7 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.signOut").assertTextEquals("Sign out")
         rule.onNodeWithTag("settings.signOut").assertHeightIsAtLeast(52.dp).performClick()
         assertTrue(!signedOut)
+        rule.waitForSignOutQuestion("settings")
         rule.onNodeWithTag("settings.signOutConfirm").performClick()
         assertTrue(signedOut)
     }
@@ -121,6 +124,15 @@ class SettingsContentTest {
         rule.onNodeWithTag("settings.name").assertTextEquals("Ada Admin")
         rule.onNodeWithTag("settings.organisation").assertTextEquals("Acme Build")
         rule.onNodeWithTag("settings.role", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** P43: the header shows `settingsHeaderText`'s answer as given; no badge, no pill (iOS `settingsHubRoleBadge` nil). */
+    @Test fun headerShowsTheRulebookAnswerAndNoPillWithoutABadge() {
+        val header = SettingsHeaderText("Jo.smith", "No organisation linked", null, "JO")
+        show(AccountLoad.Ready(hub(admin = false).copy(header = header)))
+        rule.onNodeWithTag("settings.name").assertTextEquals("Jo.smith")
+        rule.onNodeWithTag("settings.organisation").assertTextEquals("No organisation linked")
+        rule.onNodeWithTag("settings.role", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun companyWideCaptionNamesTheOrganisation() {
@@ -185,6 +197,7 @@ class SettingsContentTest {
             scrollTo("settings.signOut")
             rule.onNodeWithTag("settings.signOut").assertUsable().performClick()
             rule.textOf("settings.signOut").assertTextNotCut()
+            rule.waitForSignOutQuestion("settings")
             rule.onNodeWithTag("settings.signOutConfirm").assertUsable().performClick()
         }
         val times = PhoneCondition.entries.size

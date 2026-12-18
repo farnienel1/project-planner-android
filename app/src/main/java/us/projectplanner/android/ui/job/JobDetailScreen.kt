@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.widthIn
 import android.widget.Toast
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.core.net.toUri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -40,6 +39,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +83,9 @@ import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 
 /** A tile's label and icon (iOS `DetailTile`: SF Symbols stand-ins). */
 @StringRes
@@ -107,13 +111,13 @@ private fun JobTile.icon(): ImageVector = when (this) {
     JobTile.Variations -> Icons.Rounded.LibraryAdd
 }
 
-/** iOS `tileFamily`: plan blue, sites green, people violet, trade amber, system slate. */
-private fun JobTile.colours(): Pair<Color, Color> = when (this) {
-    JobTile.Scheduling, JobTile.Deadlines -> PPInk.Blue to PPInk.BlueTint
-    JobTile.Tasks, JobTile.HealthSafety -> PPInk.Green to PPInk.GreenTint
-    JobTile.Visibility -> PPInk.Violet to PPInk.VioletTint
-    JobTile.Materials, JobTile.Variations -> PPInk.Amber to PPInk.AmberTint
-    JobTile.SiteAudit -> PPInk.Slate to PPInk.SlateTint
+/** iOS `tileFamily` (`ProjectDetailView.swift:654–662`): the tile's gradient family. */
+private fun JobTile.family(): PPFamily = when (this) {
+    JobTile.Scheduling, JobTile.Deadlines -> PPFamily.Plan
+    JobTile.Tasks, JobTile.HealthSafety -> PPFamily.Sites
+    JobTile.Visibility -> PPFamily.People
+    JobTile.Materials, JobTile.Variations -> PPFamily.Trade
+    JobTile.SiteAudit -> PPFamily.System
 }
 
 @StringRes
@@ -141,15 +145,22 @@ fun JobDetailScreen(
     onBack: () -> Unit,
     onOpenTile: (JobTile) -> Unit,
     onOpenLocation: () -> Unit,
+    onEdit: () -> Unit = {},
 ) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    JobDetailContent(ui, onBack, onOpenTile, onOpenLocation)
+    JobDetailContent(ui, onBack, onOpenTile, onOpenLocation, onEdit)
 }
 
 /** The page for one state, with no live data (tests). */
 @Composable
-internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTile) -> Unit, onOpenLocation: () -> Unit) {
+internal fun JobDetailContent(
+    ui: JobUi,
+    onBack: () -> Unit,
+    onOpenTile: (JobTile) -> Unit,
+    onOpenLocation: () -> Unit,
+    onEdit: () -> Unit = {},
+) {
     val ready = ui as? JobUi.Ready
     val title = when {
         ready != null -> ready.jobNumber
@@ -160,7 +171,20 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
         title = title,
         tag = "job",
         onBack = onBack,
+        // iOS `detailHeroCard`: `PPNavyPageTitle` (ProjectDetailView.swift:426).
+        roundedTitle = true,
         subtitle = ready?.siteName?.takeIf { it.isNotBlank() },
+        actions = {
+            // iOS `projectDetail.edit`: the bar's "…" circle, only when `canEditJob` says so (A40).
+            if (ready?.canEdit == true) {
+                val label = stringResource(R.string.job_edit_details)
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onEdit)
+                        .semantics { contentDescription = label }.testTag("job.edit"),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.MoreHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+            }
+        },
         header = { if (ready != null) Hero(ready) },
     ) {
         if (ui == JobUi.NotFound) {
@@ -175,18 +199,18 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                 // iOS `detailSummaryCard`: icon rows in the Home families (plan, people, trade, system, sites).
                 PPCard(tag = "job.details") {
                     if (!job.operativeMode) {
-                        DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPInk.Blue to PPInk.BlueTint, "job.details.client")
+                        DetailRow(stringResource(R.string.job_client), job.client ?: "—", Icons.Rounded.Apartment, PPFamily.Plan, "job.details.client")
                         RowDivider()
-                        DetailRow(stringResource(R.string.job_manager), job.managers ?: "—", Icons.Rounded.HowToReg, PPInk.Violet to PPInk.VioletTint, "job.details.manager")
+                        DetailRow(stringResource(R.string.job_manager), job.managers ?: "—", Icons.Rounded.HowToReg, PPFamily.People, "job.details.manager")
                         RowDivider()
                     }
-                    DetailRow(stringResource(R.string.job_timeline), job.timeline ?: "—", Icons.Rounded.CalendarMonth, PPInk.Amber to PPInk.AmberTint, "job.details.timeline")
+                    DetailRow(stringResource(R.string.job_timeline), job.timeline ?: "—", Icons.Rounded.CalendarMonth, PPFamily.Trade, "job.details.timeline")
                     RowDivider()
                     DetailRow(
                         stringResource(R.string.job_description),
                         job.description ?: stringResource(R.string.job_no_description),
                         Icons.Rounded.Description,
-                        PPInk.Slate to PPInk.SlateTint,
+                        PPFamily.System,
                         "job.details.description",
                         valueColour = if (job.description == null) PPInk.Ink2 else PPInk.Ink,
                         multiline = true,
@@ -196,7 +220,7 @@ internal fun JobDetailContent(ui: JobUi, onBack: () -> Unit, onOpenTile: (JobTil
                         stringResource(R.string.job_location),
                         job.location ?: stringResource(R.string.job_location_hint),
                         Icons.Rounded.LocationOn,
-                        PPInk.Green to PPInk.GreenTint,
+                        PPFamily.Sites,
                         "job.location",
                         valueColour = PPColor.Brand,
                         onClick = onOpenLocation,
@@ -213,7 +237,7 @@ private fun DetailRow(
     title: String,
     value: String,
     icon: ImageVector,
-    colours: Pair<Color, Color>,
+    family: PPFamily,
     tag: String,
     valueColour: Color = PPInk.Ink,
     multiline: Boolean = false,
@@ -225,7 +249,7 @@ private fun DetailRow(
             .padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag),
         verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
     ) {
-        IconTile(icon, colours.first, colours.second)
+        IconTile(icon, family, size = 31.dp)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -301,7 +325,8 @@ private fun ProgressBar(percent: Int, modifier: Modifier) {
 @Composable
 private fun HeroStat(value: String, label: String, tag: String, modifier: Modifier) {
     Column(modifier.testTag(tag)) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        // `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 1)
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
     }
 }
@@ -331,13 +356,12 @@ private val TILE_NAME_SIZE = 12.5.sp
 @Composable
 private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    val (tint, background) = tile.tile.colours()
     Box(
         modifier.clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
             .clickable(role = Role.Button, onClick = onClick).testTag("job.tile.${tile.tile.name}"),
     ) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(tile.tile.icon(), tint, background, size = 40.dp)
+            IconTile(tile.tile.icon(), tile.tile.family(), size = 40.dp)
             Text(
                 stringResource(tile.tile.label(operativeMode)),
                 // iOS's 12.5 pt semibold, growing with the text size (`@ScaledMetric(relativeTo: .caption)`,
@@ -373,13 +397,16 @@ private fun Tile(tile: JobTileUi, operativeMode: Boolean, modifier: Modifier, on
 }
 
 /**
- * The Site Location page (iOS `siteLocationSection`): the address (or the pin), and buttons that hand it to the phone's
- * maps app and to Google Maps (iOS "Apple Maps" / "Google Maps"). No map preview: iOS draws it from a pin-or-geocode
- * choice made in Swift (proposal P49) and Android has no maps SDK or key.
+ * The Site Location page (iOS `siteLocationSection`): the address (or the pin), and buttons that open the rulebook's
+ * map link (`openMapsForProject`, P49: the pin when the job uses one, else the address) in the phone's maps app and in
+ * Google Maps (iOS "Apple Maps" / "Google Maps"). With no link (nothing stored, or an address such as "TBC" that
+ * `isMappableSiteAddress` refuses) the buttons are hidden. No map preview: it needs a maps SDK and an API key the owner
+ * has not given (known issue #44).
  */
 @Composable
 internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (String, Boolean) -> Unit = { _, _ -> }) {
-    PPPage(title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
+    // iOS's location page sits on `ProjectWorksRevampColors.canvas` (#F7F8FA light, #12141A dark), not the page grey.
+    PPPage(systemBar = true, systemBarPage = PPInk.WorksCanvas, title = stringResource(R.string.job_location), tag = "jobLocation", onBack = onBack) {
         stateItems(ui.pageState(), "jobLocation") { job ->
             item {
                 PPCard(tag = "jobLocation.card") {
@@ -394,10 +421,11 @@ internal fun JobLocationContent(ui: JobUi, onBack: () -> Unit, onOpenMaps: (Stri
                         color = if (job.location == null) PPInk.Ink2 else PPInk.Ink,
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = if (job.location == null) 16.dp else 10.dp).testTag("jobLocation.address"),
                     )
-                    job.location?.let { place ->
+                    if (job.location != null && job.mapsUrl == null) Spacer(Modifier.height(6.dp))
+                    job.mapsUrl?.let { url ->
                         Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MapsButton(stringResource(R.string.job_open_maps), Icons.Rounded.Map, filled = true, tag = "jobLocation.maps") { onOpenMaps(place, false) }
-                            MapsButton(stringResource(R.string.job_google_maps), Icons.Rounded.Public, filled = false, tag = "jobLocation.googleMaps") { onOpenMaps(place, true) }
+                            MapsButton(stringResource(R.string.job_open_maps), Icons.Rounded.Map, filled = true, tag = "jobLocation.maps") { onOpenMaps(url, false) }
+                            MapsButton(stringResource(R.string.job_google_maps), Icons.Rounded.Public, filled = false, tag = "jobLocation.googleMaps") { onOpenMaps(url, true) }
                         }
                     }
                 }
@@ -422,24 +450,27 @@ private fun MapsButton(title: String, icon: ImageVector, filled: Boolean, tag: S
 }
 
 /**
- * Hands [place] (the text the page shows) to a maps app: the phone's own (`geo:` search) or Google Maps on the web
- * (iOS's web fallback URL). Platform behaviour only; nothing is decided about the place.
+ * Opens [url], the rulebook's `openMapsForProject` link, exactly as it answered it (an https Google Maps link): "Maps"
+ * hands it to whichever app the phone opens it with, "Google Maps" asks the Google Maps app first and falls back to that.
+ * Platform behaviour only; the place and the link are the rulebook's.
  */
-internal fun openMaps(context: Context, place: String, google: Boolean) {
-    val web = Intent(Intent.ACTION_VIEW, "https://www.google.com/maps/search/?api=1&query=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val intent = if (google) web else Intent(Intent.ACTION_VIEW, "geo:0,0?q=${Uri.encode(place)}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val opened = runCatching { context.startActivity(intent) }.isSuccess ||
-        (!google && runCatching { context.startActivity(web) }.isSuccess)
+internal fun openMaps(context: Context, url: String, google: Boolean) {
+    val view = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = (google && runCatching { context.startActivity(Intent(view).setPackage(GOOGLE_MAPS_PACKAGE)) }.isSuccess) ||
+        runCatching { context.startActivity(view) }.isSuccess
     // Never a silent tap: say so when no app on the phone can open maps.
     if (!opened) Toast.makeText(context, R.string.job_maps_unavailable, Toast.LENGTH_SHORT).show()
 }
+
+/** The Google Maps app (iOS opens `comgooglemaps://` when it is installed). */
+private const val GOOGLE_MAPS_PACKAGE = "com.google.android.apps.maps"
 
 @Composable
 fun JobLocationScreen(session: Session, shared: SessionDataViewModel, viewModel: JobDetailViewModel, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    JobLocationContent(ui, onBack) { place, google -> openMaps(context, place, google) }
+    JobLocationContent(ui, onBack) { url, google -> openMaps(context, url, google) }
 }
 
 /** A Manage section Android has not built yet: its name and a line saying so, never a blank. */

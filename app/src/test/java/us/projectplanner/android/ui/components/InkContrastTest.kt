@@ -10,11 +10,13 @@ import org.junit.Test
 import us.projectplanner.android.ui.booking.LeaveTones
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.settings.ThemeChoice
+import us.projectplanner.android.ui.switchorg.TrialAmber
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.DarkColors
 import us.projectplanner.android.ui.theme.LightColors
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
+import us.projectplanner.android.ui.warnings.WarningsChosenChipFill
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -315,6 +317,64 @@ class InkContrastTest {
         }
     }
 
+    /**
+     * "REV N" on a card (owner ruling 16 Dec, the iPhone's indigo): [PPInk.IndigoTextOnCard] on indigo's 14 % capsule
+     * over [PPInk.Card] in both modes; in light mode it is iOS's `.systemIndigo` itself.
+     */
+    @Test fun revisionBadgeOnACardReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(PPInk.IndigoTextOnCard, over(PPSystem.Indigo.copy(alpha = 0.14f), PPInk.Card))
+            assertTrue("REV badge on a card in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPSystem.Indigo, PPInk.IndigoTextOnCard) }
+    }
+
+    /**
+     * The Warnings chosen filter chip: white words on [WarningsChosenChipFill] reach 4.5:1 in both modes. iOS's dark
+     * `PPColor.brand` (#5A8BFF) gives only about 3.2:1, so dark mode uses [PPInk.BrandFill]; the readability rule wins.
+     */
+    /**
+     * Switch organisation's Trial and Locked pills (iOS `SwitchOrganisationView`): [PPInk.Ink2] words on the amber 18 %
+     * and the danger 12 % tints over a card, in light and dark.
+     */
+    @Test fun switchOrganisationPillsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            for ((name, tint) in listOf("Trial" to TrialAmber.copy(alpha = 0.18f), "Locked" to PPColor.Danger.copy(alpha = 0.12f))) {
+                val ratio = contrast(PPInk.Ink2, over(tint, PPInk.Card))
+                assertTrue("$name pill words in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+    }
+
+    @Test fun warningsChosenChipReachesFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(Color.White, WarningsChosenChipFill)
+            assertTrue("Warnings chosen chip in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+        inMode(ThemeChoice.Light) { assertEquals(PPColor.BrandLight, WarningsChosenChipFill) }
+        inMode(ThemeChoice.Dark) { assertTrue(contrast(Color.White, PPColor.Brand) < 4.5) }
+    }
+
+    /** iOS `PPSegmentedPills`: white words on the chosen pill (`PPBookingColor.selected`) reach 4.5:1 in both modes. */
+    @Test fun segmentedPillsChosenWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            val ratio = contrast(Color.White, PPSegmentedPillsSelected)
+            assertTrue("chosen pill in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+    }
+
+    /**
+     * Dark mode's page and card are iOS `PPColor.page` / `PPColor.card` (black / #1C1C1E; owner ruling 16 Dec), so a card
+     * stands out from the page as on the iPhone (about 1.23:1).
+     */
+    @Test fun darkPageAndCardAreTheIphones() {
+        inMode(ThemeChoice.Dark) {
+            assertEquals(Color.Black, PPInk.Page)
+            assertEquals(Color(0xFF1C1C1E), PPInk.Card)
+            assertTrue(contrast(PPInk.Card, PPInk.Page) in 1.22..1.25)
+        }
+    }
+
     /** The variants keep their hue: a tone maps to its own variant (Slate to Ink2), and white or ink is left alone. */
     @Test fun textForKeepsTheHue() {
         inMode(ThemeChoice.Light) {
@@ -365,6 +425,27 @@ class InkContrastTest {
                 assertTrue("$name on navy: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
             }
         }
+    }
+
+    /**
+     * Muted words on a bleed-0 navy card (`ppNavyBackdrop()`) can sit on the glow's centre: navy under the glow at
+     * 55 % and a grid line at 5.5 %. The team hero's tile labels sit on the 10 % fill at least 60 dp below the centre.
+     */
+    @Test fun onGlowTextReachesFourAndAHalfToOne() {
+        val grid = Color.White.copy(alpha = NAVY_GRID_ALPHA)
+        val centre = over(grid, over(PPColor.Glow.copy(alpha = NAVY_GLOW_ALPHA), PPColor.Navy))
+        val centreRatio = contrast(PPColor.OnGlowSecondary, centre)
+        assertTrue("OnGlowSecondary on the glow's centre: ${"%.2f".format(centreRatio)}:1 < 4.5:1", centreRatio >= 4.5)
+        assertTrue("OnNavySecondary would do there", contrast(PPColor.OnNavySecondary, centre) < 4.5)
+        val tileGlow = NAVY_GLOW_ALPHA * (1f - 60f / NAVY_GLOW_RADIUS_DP)
+        val tile = over(PPColor.OnNavyFill, over(grid, over(PPColor.Glow.copy(alpha = tileGlow), PPColor.Navy)))
+        val tileRatio = contrast(PPColor.OnGlowSecondary, tile)
+        assertTrue("OnGlowSecondary on a hero tile: ${"%.2f".format(tileRatio)}:1 < 4.5:1", tileRatio >= 4.5)
+        // The fixed-date overview's unbooked chip sits on the glow's centre: navy under its amber tint keeps it readable.
+        val amberTint = PPColor.WarningAmber.copy(alpha = 0.14f)
+        assertTrue("amber chip without navy", contrast(PPColor.WarningAmber, over(amberTint, centre)) < 4.5)
+        val chipRatio = contrast(PPColor.WarningAmber, over(amberTint, PPColor.Navy))
+        assertTrue("amber chip on navy: ${"%.2f".format(chipRatio)}:1 < 4.5:1", chipRatio >= 4.5)
     }
 
     /**

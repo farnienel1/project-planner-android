@@ -76,6 +76,7 @@ class BookingLeaveCheckTest {
             LeaveCheck.Ask(
                 "Some selected days clash. Tick to confirm, or ✕ to drop that day.",
                 listOf(LeaveClashRow("op-1|$day|annual_leave", "Ollie Op", "Wed 9 Dec", "Annual leave booked", "AM", pending = false)),
+                "Already booked",
             ),
             check(labour, "Ollie Op", "08:00", "11:00"),
         )

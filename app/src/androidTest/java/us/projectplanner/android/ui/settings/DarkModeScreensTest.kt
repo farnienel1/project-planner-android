@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.ui.applock.AppPrivacyCover
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPAppearance
@@ -31,7 +32,8 @@ class DarkModeScreensTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val lightPage = Color(0xFFF2F4F8)
-    private val darkPage = Color(0xFF0B1220)
+    /** iOS `PPColor.page` in dark mode, `systemGroupedBackground` (owner ruling 16 Dec; was #0B1220). */
+    private val darkPage = Color.Black
 
     @After fun backToDefault() {
         PPAppearance.choice = ThemeChoice.DEFAULT
@@ -88,8 +90,8 @@ class DarkModeScreensTest {
     @Test fun theSignOutCardFollowsTheMode() {
         PPAppearance.choice = ThemeChoice.Dark
         val hub = SettingsHub(
-            displayName = "Ada Admin", email = "ada@example.test", organizationName = "Acme Build",
-            permissionLevel = "operative", photoUrl = null, companyWide = false,
+            header = SettingsHeaderText("Ada Admin", "Acme Build", "Operative", "AA"), organizationName = "Acme Build",
+            photoUrl = null, companyWide = false,
             payeBanner = null, dataHealth = false, projectDocuments = 2, smallWorksDocuments = 1,
         )
         rule.setContent {
@@ -100,7 +102,8 @@ class DarkModeScreensTest {
         rule.onNodeWithTag("settings.page").performScrollToNode(hasTestTag("settings.signOut"))
         // The card's left edge at half height: inside the card, clear of the rounded corners and the label.
         fun cardColour(): Color = rule.onNodeWithTag("settings.signOut").captureToImage().toPixelMap().let { it[2, it.height / 2] }
-        assertEquals(Color(0xFF131C2E), cardColour())
+        // iOS `PPColor.card` in dark mode, `secondarySystemGroupedBackground` (owner ruling 16 Dec; was #131C2E).
+        assertEquals(Color(0xFF1C1C1E), cardColour())
         rule.runOnIdle { PPAppearance.choice = ThemeChoice.Light }
         rule.waitForIdle()
         assertEquals(Color.White, cardColour())

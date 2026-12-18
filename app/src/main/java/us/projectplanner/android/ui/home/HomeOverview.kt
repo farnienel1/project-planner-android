@@ -45,60 +45,90 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.HomeUpNextDay
 import us.projectplanner.android.data.HomeUpNextRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.settings.FamilyTile
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
 /**
- * iOS `PPOverviewTitle` on the navy header: "TODAY'S OVERVIEW", then the count and "active project(s)"
- * (`activeJobsCount`). The eyebrow shows once the sheet is ready; the count and its label only once the rulebook has
- * answered for it (while the tasks or deadline listeners load, or without an answer, no number is shown, never a guess).
- * The Heads up / On track pill, the three figures and the
- * Warnings / Tasks chips are not built: which figures each person sees, the pill and the chips' values are decided in
- * Swift (proposals in the parity checklist, A11).
+ * iOS `todayOverviewCard` on the navy header: `PPOverviewTitle` ("TODAY'S OVERVIEW", then the count and "active
+ * project(s)", `activeJobsCount`), the admin's ⚙ (`isAdminOutsideOperativeMode`) and the Heads up / On track pill
+ * (`homeTodayStatus`), then the three figures (`homeOverviewPills`, [HomeFiguresRow]). The count and its label show only
+ * once the rulebook has answered for it (never a guess); the pill and the figures only once [figures] is ready, and
+ * "Couldn't load the rules — try again" when it had no answer.
  */
 @Composable
-internal fun HomeOverviewTitle(state: HomeOverviewState, modifier: Modifier = Modifier) {
-    val ready = state as? HomeOverviewState.Ready ?: return
-    val count = ready.activeProjects
-    Column(modifier.testTag("home.overview"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            stringResource(R.string.home_overview_eyebrow),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.1.sp,
-            color = PPColor.OnNavySecondary,
-        )
-        if (count != null) Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                count.toString(),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.testTag("home.overview.count"),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                pluralStringResource(R.plurals.home_active_projects, count),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White.copy(alpha = 0.6f),
-                maxLines = 1,
-                modifier = Modifier.testTag("home.overview.label"),
-            )
+internal fun HomeOverviewTitle(
+    state: HomeOverviewState,
+    modifier: Modifier = Modifier,
+    figures: HomeFiguresState = HomeFiguresState.Loading,
+    onCustomise: (() -> Unit)? = null,
+    onRetry: () -> Unit = {},
+) {
+    val ready = state as? HomeOverviewState.Ready
+    val shown = figures as? HomeFiguresState.Ready
+    if (ready == null && figures == HomeFiguresState.Loading) return
+    val count = ready?.activeProjects
+    Column(modifier.testTag("home.overview")) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.home_overview_eyebrow),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                    color = PPColor.OnNavySecondary,
+                )
+                if (count != null) Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        count.toString(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        // iOS `PPOverviewTitle`: count and words in `.title3` rounded bold (PPHomeComponents.swift:164–168).
+                        fontFamily = PPFont.Rounded,
+                        color = Color.White,
+                        modifier = Modifier.testTag("home.overview.count"),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        pluralStringResource(R.plurals.home_active_projects, count),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PPFont.Rounded,
+                        color = Color.White.copy(alpha = 0.6f),
+                        // iOS `PPOverviewTitle`: `.lineLimit(1)`, cut with "…" when the ⚙ and the pill leave no room.
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("home.overview.label"),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            if (shown?.customise != null && onCustomise != null) {
+                HomeCustomiseButton(onCustomise)
+                Spacer(Modifier.width(8.dp))
+            }
+            shown?.let { HomeStatusPill(it.status) }
+        }
+        when (figures) {
+            is HomeFiguresState.Ready -> HomeFiguresRow(figures.figures, Modifier.padding(top = 16.dp))
+            HomeFiguresState.RulesUnavailable -> HomeFiguresUnavailable(onRetry, Modifier.padding(top = 12.dp))
+            HomeFiguresState.Loading -> Unit
         }
     }
 }
 
 /**
  * The light sheet's read-only sections below the admin cards, in iOS order: Up next, the Site map card (admins), the
- * Maintenance teaser (not operative mode). Quick actions are not built (their registry is Swift-only, proposal P24).
+ * Maintenance teaser (not operative mode). Quick actions are not built (their tiles and gates are Swift-only on iOS and
+ * web `lib/home`, proposal P207).
  */
 @Composable
 internal fun HomeSheetSections(
@@ -128,7 +158,7 @@ internal fun HomeSheetSections(
 @Composable
 private fun HomeSectionHeader(title: String, action: String, actionTag: String, onAction: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f))
         Text(
             action,
             style = MaterialTheme.typography.bodyMedium,
@@ -175,7 +205,7 @@ private fun UpNextSection(days: List<HomeUpNextDay>, onOpenSchedule: () -> Unit)
 /** iOS `PPUpNextRowLabel`: the calendar stub (red weekday band), the title, the time line, a chevron. */
 @Composable
 private fun UpNextRow(row: HomeUpNextRow, onClick: () -> Unit) {
-    val title = row.title ?: stringResource(R.string.home_up_next_scheduled_work)
+    val title = row.title
     val hint = stringResource(R.string.home_up_next_open)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PPInk.Card)
@@ -226,7 +256,8 @@ private fun CalendarStub(weekday: String, day: String) {
             modifier = Modifier.fillMaxWidth().background(PPInk.RedFill).padding(vertical = 3.dp),
             textAlign = TextAlign.Center,
         )
-        Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))
+        // iOS: the day number in `.title3` rounded bold (PPHomeComponents.swift:412–414).
+        Text(day, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.padding(vertical = 5.dp))
     }
 }
 

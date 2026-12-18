@@ -1,6 +1,12 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.compose.foundation.background
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +27,15 @@ import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,25 +62,92 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import java.text.DecimalFormat
+import us.projectplanner.android.ui.theme.PPFamily
 
 // MARK: A Team person's leave calendar
 
 @Composable
-fun PersonLeaveScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonLeaveViewModel, personId: String, onBack: () -> Unit, onReport: (String) -> Unit) {
+fun PersonLeaveScreen(
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: PersonLeaveViewModel,
+    personId: String,
+    onBack: () -> Unit,
+    onReport: (String) -> Unit,
+    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "personLeave.decisions.$personId"),
+) {
     LaunchedEffect(session, personId) { viewModel.open(session, shared, personId) }
+    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    PersonLeaveContent(ui, onBack, onMonth = viewModel::moveMonth, onReport = onReport)
+    val adjustDone by viewModel.done.collectAsStateWithLifecycle()
+    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
+    val pendingRecords = ((ui as? PageState.Ready)?.value as? PersonLeavePage.Shown)?.pendingRecords
+    // Which decisions the month's pending requests offer (`leaveDecisionQueue`; iOS `canDecide(booking)` on the panel).
+    LaunchedEffect(decisions, pendingRecords) { if (decisions != null && pendingRecords != null) decisions.check(pendingRecords) }
+    val alert = decisions?.alert?.collectAsStateWithLifecycle()?.value
+    PersonLeaveContent(
+        ui, onBack, onMonth = viewModel::moveMonth, onReport = onReport,
+        decisions = decisions?.let { leaveDecisionsBinding(it) },
+        done = alert as? LeaveDecisionAlert.Done,
+        onDoneShown = { decisions?.alertShown() },
+        adjust = AdjustActions(
+            onOpen = viewModel::openAdjust,
+            onCancel = viewModel::cancelAdjust,
+            onAdds = viewModel::adjustAdds,
+            onStep = viewModel::stepAdjust,
+            onReason = viewModel::adjustReason,
+            onSave = viewModel::saveAdjust,
+        ),
+        adjustDone = adjustDone,
+        onAdjustDoneShown = viewModel::doneShown,
+        adjustReason = viewModel.reason,
+    )
+    decisions?.let { LeaveDecisionDialogs(it, toast = true) }
 }
 
-/** The page for one state, with no live data (tests). Read only: no booking, changing, approving or adjusting. */
+/** What the adjustment form's controls call (iOS `AnnualLeaveAdjustmentForm`). */
+internal data class AdjustActions(
+    val onOpen: () -> Unit = {},
+    val onCancel: () -> Unit = {},
+    val onAdds: (Boolean) -> Unit = {},
+    val onStep: (Int) -> Unit = {},
+    val onReason: (String) -> Unit = {},
+    val onSave: () -> Unit = {},
+)
+
+/**
+ * The page for one state, with no live data (tests). A pending day opens the pending-day panel (Approve / Decline,
+ * [decisions]); the adjustment form (iOS `AnnualLeaveAdjustmentForm`, shown when the rulebook lets the viewer adjust)
+ * sits under the hero; no booking or changing.
+ */
 @Composable
-internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Unit, onMonth: (Int) -> Unit, onReport: (String) -> Unit) {
+internal fun PersonLeaveContent(
+    ui: PageState<PersonLeavePage>,
+    onBack: () -> Unit,
+    onMonth: (Int) -> Unit,
+    onReport: (String) -> Unit,
+    decisions: LeaveDecisionsBinding? = null,
+    /** A pending-day decision was saved: iOS's toast, and the panel closes (iOS `selectedDay = nil`). */
+    done: LeaveDecisionAlert.Done? = null,
+    onDoneShown: () -> Unit = {},
+    adjust: AdjustActions = AdjustActions(),
+    /** An adjustment was saved: "Success" / "Annual leave adjusted for {name}." or the pending-sync words. */
+    adjustDone: AdjustDone? = null,
+    onAdjustDoneShown: () -> Unit = {},
+    /** The reason as typed (Compose state held by the view model, never a flow). */
+    adjustReason: String = "",
+) {
     val shown = (ui as? PageState.Ready)?.value as? PersonLeavePage.Shown
+    var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(done) { if (done != null) selectedDay = null }
+    Box(Modifier.fillMaxSize()) {
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
         tag = "personLeave",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = shown?.email,
     ) {
@@ -75,11 +156,22 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                 PersonLeavePage.NotOnTeam -> item { EmptyCard(stringResource(R.string.person_leave_not_on_team), "personLeave.notOnTeam") }
                 is PersonLeavePage.Shown -> {
                     // iOS: the balance hero first, under the header (`OperativeAnnualLeaveCalendarView` body).
-                    balanceItems(page.balance, BalanceWording.Person, tag = "personLeave")
-                    item { SectionTitle(stringResource(R.string.person_leave_calendar_title)) }
+                    balanceItems(page.balance, BalanceWording.Person, tag = "personLeave") {
+                        page.adjust?.let { form -> item { AdjustForm(form, adjustReason, adjust) } }
+                    }
+                    item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
-                    item { LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave") }
+                    item {
+                        // A pending day is a button that opens its panel (iOS `dayActionPanel`); the other panels (book,
+                        // change, remove) are not on Android yet.
+                        val onDay: ((LeaveDayCell) -> Unit)? = decisions?.let {
+                            { cell: LeaveDayCell -> selectedDay = if (cell.dayKey in page.pendingDays && selectedDay != cell.dayKey) cell.dayKey else null }
+                        }
+                        LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave", onDay = onDay)
+                    }
+                    val panel = selectedDay?.let { page.pendingDays[it] }
+                    if (panel != null && decisions != null) item { PendingDayPanel(panel, decisions) }
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     item {
                         Text(
@@ -87,7 +179,7 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("personLeave.readOnly"),
                         )
                     }
-                    item { SectionTitle(stringResource(R.string.person_leave_records_title)) }
+                    item { SectionTitle(stringResource(R.string.person_leave_records_title), rounded = false) }
                     if (page.records.isEmpty()) {
                         item { EmptyCard(stringResource(R.string.person_leave_records_empty), "personLeave.records.empty") }
                     } else {
@@ -101,6 +193,8 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                                     icon = Icons.Rounded.ShowChart,
                                     tag = "personLeave.report",
                                     onClick = { onReport(page.id) },
+                                    // iOS `ManageUserAccountActionButton`: a purple tint, not a family tile.
+                                    family = null,
                                     tint = PPInk.Violet,
                                     tile = PPInk.VioletTint,
                                 )
@@ -108,6 +202,135 @@ internal fun PersonLeaveContent(ui: PageState<PersonLeavePage>, onBack: () -> Un
                         }
                     }
                 }
+            }
+        }
+    }
+    done?.let { DecisionToast(it, onDoneShown, Modifier.align(Alignment.BottomCenter)) }
+    }
+    adjustDone?.let { AdjustDoneAlert(it, onAdjustDoneShown) }
+}
+
+/**
+ * iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK. A save held for sync shows the rulebook's
+ * `PENDING_SYNC_MESSAGE` in place of "Success" (no answer: "Couldn't load the rules — try again").
+ */
+@Composable
+private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
+    val words = when (done) {
+        is AdjustDone.Adjusted -> stringResource(R.string.person_leave_adjust_success, done.personName)
+        is AdjustDone.PendingSync -> done.message ?: stringResource(R.string.engine_failed)
+    }
+    AlertDialog(
+        onDismissRequest = onShown,
+        title = if (done is AdjustDone.Adjusted) {
+            { Text(stringResource(R.string.person_leave_adjust_success_title)) }
+        } else {
+            null
+        },
+        text = { Text(words, modifier = Modifier.testTag("personLeave.adjust.done.text")) },
+        confirmButton = { TextButton(onClick = onShown, modifier = Modifier.testTag("personLeave.adjust.done.ok")) { Text(stringResource(R.string.ok)) } },
+        modifier = Modifier.testTag("personLeave.adjust.done"),
+    )
+}
+
+/**
+ * iOS `AnnualLeaveAdjustmentForm`: closed, the "Adjust leave for this year" button (disabled offline, with
+ * `OFFLINE_ONLINE_ONLY_MESSAGE` under it); open, the title, the rulebook's note, Add days / Take off days, the days with
+ * − and + and the rulebook's label, the reason, "Remaining becomes …" (red below zero), the error, Cancel and Save.
+ * Tags `personLeave.adjust.*` (iOS `leaveAdjustment.*`).
+ */
+@Composable
+private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustActions) {
+    val canSave = form.maySave == true
+    // No answer for whether it may be saved: the rules' failure, never a silent disabled button.
+    val availabilityProblem = if (form.availabilityMissing) stringResource(R.string.engine_failed) else null
+    if (!form.open) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = actions.onOpen,
+                enabled = canSave,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.open"),
+            ) {
+                Text(stringResource(R.string.person_leave_adjust_open), fontWeight = FontWeight.SemiBold)
+            }
+            form.onlineOnlyMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personLeave.adjust.offline"))
+            }
+            availabilityProblem?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.rulesMissing"))
+            }
+        }
+        return
+    }
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("personLeave.adjust.form"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.person_leave_adjust_title, form.personName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        Text(form.note, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("personLeave.adjust.note"))
+        PPSegmentedControl(
+            segments = listOf(PPSegment("personLeave.adjust.add"), PPSegment("personLeave.adjust.takeOff")),
+            selectedIndex = if (form.adds) 0 else 1,
+            onSelect = { actions.onAdds(it == 0) },
+            modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.direction"),
+        ) { index, selected ->
+            Text(
+                stringResource(if (index == 0) R.string.person_leave_adjust_add else R.string.person_leave_adjust_take_off),
+                style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = LeavePalette.Ink,
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.days")) {
+            // While the rulebook is asked, nothing: never the unsigned amount in place of its label.
+            Text(
+                form.label.orEmpty(),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink,
+                modifier = Modifier.weight(1f).testTag("personLeave.adjust.label"),
+            )
+            OutlinedButton(
+                onClick = { actions.onStep(-1) }, enabled = form.canStepDown && !form.saving,
+                modifier = Modifier.testTag("personLeave.adjust.minus"),
+            ) { Text(stringResource(R.string.person_leave_adjust_minus)) }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = { actions.onStep(1) }, enabled = !form.saving,
+                modifier = Modifier.testTag("personLeave.adjust.plus"),
+            ) { Text(stringResource(R.string.person_leave_adjust_plus)) }
+        }
+        OutlinedTextField(
+            value = reason,
+            onValueChange = actions.onReason,
+            placeholder = { Text(stringResource(R.string.person_leave_adjust_reason)) },
+            minLines = 2,
+            maxLines = 4,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.reason"),
+        )
+        if (form.previewMissing) {
+            Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.previewMissing"))
+        }
+        form.remaining?.let { after ->
+            Text(
+                stringResource(if (form.belowZero) R.string.person_leave_adjust_remaining_below_zero else R.string.person_leave_adjust_remaining, after),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (form.belowZero) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (form.belowZero) PPInk.RedText else LeavePalette.Ink2,
+                modifier = Modifier.testTag("personLeave.adjust.remaining"),
+            )
+        }
+        val error = when {
+            form.notSaved -> stringResource(R.string.person_leave_adjust_not_saved)
+            form.rulesUnavailable -> stringResource(R.string.engine_failed)
+            else -> form.error ?: availabilityProblem
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.error")) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = actions.onCancel, modifier = Modifier.testTag("personLeave.adjust.cancel")) {
+                Text(stringResource(R.string.cancel))
+            }
+            Button(onClick = actions.onSave, enabled = canSave && !form.saving, modifier = Modifier.testTag("personLeave.adjust.save")) {
+                Text(stringResource(if (form.saving) R.string.person_leave_adjust_saving else R.string.person_leave_adjust_save))
             }
         }
     }
@@ -136,6 +359,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
     PPPage(
         title = shown?.name ?: stringResource(R.string.leave_report_title),
         tag = "leaveReport",
+        roundedTitle = true,
         onBack = onBack,
         subtitle = shown?.email,
         header = {
@@ -144,13 +368,14 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                     stringResource(R.string.leave_report_title).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 10.dp),
                 )
-                // iOS year pills: newest first; the chosen one white with navy text.
+                // iOS year pills: newest first; the chosen one white with navy text; `.subheadline` rounded bold with
+                // monospaced digits (HolidayReportView.swift:172–175): Nunito's digits are all one width.
                 Row(Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     shown.years.forEach { year ->
                         val on = year == shown.selected
                         Text(
                             year.title,
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
                             color = if (on) PPColor.Navy else Color.White,
                             modifier = Modifier.height(34.dp).clip(CircleShape).background(if (on) Color.White else PPColor.OnNavyFill)
                                 .then(if (on) Modifier else Modifier.border(0.5.dp, PPColor.OnNavyStroke, CircleShape))
@@ -173,7 +398,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                     item {
                         PPCard(tag = "leaveReport.summary") {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconTile(Icons.Rounded.WbSunny, PPInk.Amber, PPInk.AmberTint, size = 38.dp)
+                                IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 38.dp)
                                 Spacer(Modifier.width(13.dp))
                                 Text(
                                     stringResource(R.string.leave_report_total, daysText(page.totalDays), yearTitle ?: "—"),
@@ -188,7 +413,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                         item {
                             PPCard(tag = "leaveReport.empty") {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconTile(Icons.Rounded.CalendarMonth, PPInk.Slate, PPInk.SlateTint)
+                                    IconTile(Icons.Rounded.CalendarMonth, PPFamily.System, size = 31.dp)
                                     Spacer(Modifier.width(13.dp))
                                     Text(
                                         stringResource(R.string.leave_report_empty, yearTitle ?: stringResource(R.string.leave_report_this_year)),
@@ -201,7 +426,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                         items(page.rows, key = { "row." + it.id }) { row ->
                             PPCard(tag = "leaveReport.row.${row.id}") {
                                 Row(Modifier.defaultMinSize(minHeight = 54.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconTile(Icons.Rounded.WbSunny, PPInk.Amber, PPInk.AmberTint)
+                                    IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 31.dp)
                                     Spacer(Modifier.width(13.dp))
                                     Column {
                                         Text(row.dates, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)

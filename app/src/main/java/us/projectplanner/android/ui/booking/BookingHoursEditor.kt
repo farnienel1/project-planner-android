@@ -75,9 +75,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.components.ppNavyHeader
 
 /** What the editor's controls do (tests pass only the ones they press). */
 data class BookingEditorActions(
@@ -171,24 +173,6 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
                 }
             }
         }
-        ui.banner?.let { banner ->
-            Row(
-                Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("bookingEditor.banner"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = PPColor.WarningAmber, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(banner.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-            }
-        }
     }
     if (ui.confirmDelete) {
         AlertDialog(
@@ -213,9 +197,6 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
 
 @Composable
 private fun EditorMessage.text(): String = when (this) {
-    EditorMessage.EndAfterStart -> stringResource(R.string.booking_edit_end_after_start)
-    EditorMessage.StartAfterEnd -> stringResource(R.string.booking_edit_start_after_end)
-    EditorMessage.EndBeforeStart -> stringResource(R.string.booking_edit_end_before_start)
     EditorMessage.RulesUnavailable -> stringResource(R.string.engine_failed)
     is EditorMessage.Text -> text
 }
@@ -227,7 +208,7 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(PPColor.Navy)
+            .ppNavyHeader()
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
             .padding(top = 8.dp, bottom = 24.dp),
@@ -236,8 +217,8 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             NavyPill(stringResource(R.string.booking_edit_cancel), "bookingEditor.cancel", actions.onCancel)
             Text(
-                stringResource(R.string.booking_edit_title),
-                modifier = Modifier.weight(1f),
+                stringResource(if (ui.create != null && ui.create.personName == null) R.string.booking_create_hours_title else R.string.booking_edit_title),
+                modifier = Modifier.weight(1f).testTag("bookingEditor.title"),
                 textAlign = TextAlign.Center,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
@@ -261,19 +242,25 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 else -> NavyPill(stringResource(R.string.booking_edit_save), "bookingEditor.saveTop", actions.onSave)
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // A create sheet has no person row: only its subtitle (iOS `headerSection` without `headerName`).
+        if (ui.create != null) Text(
+            ui.create.personName?.let { stringResource(R.string.booking_create_subtitle_person, it) } ?: stringResource(R.string.booking_create_subtitle_all),
+            style = MaterialTheme.typography.bodyMedium,
+            color = PPColor.OnNavySecondary,
+            modifier = Modifier.testTag("bookingEditor.subtitle"),
+        ) else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(PPFamily.Plan.gradient), contentAlignment = Alignment.Center) {
                 Text(ui.initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(ui.personName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, modifier = Modifier.testTag("bookingEditor.person"))
+                Text(ui.personName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 2, modifier = Modifier.testTag("bookingEditor.person"))
                 if (ui.subtitle.isNotBlank()) {
                     Text(ui.subtitle, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("bookingEditor.subtitle"))
                 }
             }
         }
-        ui.glance?.let { glance -> GlanceBlock(glance) }
+        ui.glance?.let { glance -> GlanceBlock(glance, create = ui.create != null, perDay = ui.perDay) }
         if (!ui.rulesUnavailable && !ui.loading) TheDayCard(ui)
     }
 }
@@ -295,21 +282,21 @@ private fun NavyPill(text: String, tag: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GlanceBlock(glance: Glance) {
+private fun GlanceBlock(glance: Glance, create: Boolean, perDay: Boolean) {
     Column(Modifier.testTag("bookingEditor.glance")) {
         Text(
-            stringResource(R.string.booking_edit_at_a_glance).uppercase(),
+            stringResource(if (create) R.string.booking_create_at_a_glance else R.string.booking_edit_at_a_glance).uppercase(),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = PPColor.OnNavySecondary,
             letterSpacing = 1.1.sp,
         )
-        Text(glance.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("bookingEditor.total"))
-        Text(stringResource(R.string.booking_edit_on_site, glance.onSiteHours), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption)
+        Text(if (perDay) stringResource(R.string.booking_create_per_day, glance.primary) else glance.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("bookingEditor.total"))
+        glance.onSiteHours?.let { Text(stringResource(R.string.booking_edit_on_site, it), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavyCaption) }
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             glance.tiles.forEach { tile ->
                 Column(Modifier.weight(1f)) {
-                    Text(tile.value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (tile.overtime) PPColor.WarningAmber else Color.White)
+                    Text(tile.value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (tile.overtime) PPColor.WarningAmber else Color.White)
                     Text(tile.label, style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavyCaption)
                     tile.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPColor.WarningAmber) }
                 }
@@ -444,6 +431,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                 }
                 ui.rateCard?.let { RateCardView(it, actions) }
                 ui.breakdown?.let { BreakdownCard(it) }
+                ui.moreBreakdowns.forEach { BreakdownCard(it) }
                 ui.error?.let { error ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
@@ -553,7 +541,8 @@ private fun TimeTile(title: String, value: String, active: Boolean, tag: String,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded)
         }
         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -736,7 +725,7 @@ fun RateSheetContent(sheet: RateSheet, actions: BookingEditorActions) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.booking_edit_overtime_rate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.booking_edit_overtime_rate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
                 if (sheet.organizationLabel != null) {
                     val spans = sheet.overtimeSpans.joinToString(", ") { (a, b) -> "$a – $b" }
                     Text(
@@ -853,12 +842,12 @@ private fun BreakWarningHost(ui: BookingEditorUi, warning: BreakWarning, actions
 fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: BookingEditorActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.booking_edit_heads_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = PPInk.AmberText, letterSpacing = 1.1.sp)
-        Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.booking_edit_runs_through_lunch), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded)
         Text(warning.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.breakWarning.message"))
         ui.timeline?.let { TimelineBar(it, onNavy = false) }
         WarningChoice(
             title = stringResource(R.string.booking_edit_keep_break),
-            subtitle = stringResource(R.string.booking_edit_keep_break_detail, warning.deductedMinutes),
+            subtitle = warning.deductedMinutes?.let { stringResource(R.string.booking_edit_keep_break_detail, it) },
             hours = warning.keepHours,
             prominent = true,
             tag = "bookingEditor.keepBreak",
@@ -879,7 +868,7 @@ fun BreakWarningContent(ui: BookingEditorUi, warning: BreakWarning, actions: Boo
 }
 
 @Composable
-private fun WarningChoice(title: String, subtitle: String, hours: String, prominent: Boolean, tag: String, onClick: () -> Unit) {
+private fun WarningChoice(title: String, subtitle: String?, hours: String, prominent: Boolean, tag: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(15.dp)
     Row(
         Modifier
@@ -894,7 +883,7 @@ private fun WarningChoice(title: String, subtitle: String, hours: String, promin
         val ink = if (prominent) Color.White else MaterialTheme.colorScheme.onSurface
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, color = ink)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (prominent) ink else ink.copy(alpha = 0.8f))
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (prominent) ink else ink.copy(alpha = 0.8f)) }
         }
         Text(stringResource(R.string.booking_edit_choice_hours, hours), fontWeight = FontWeight.Bold, color = ink)
     }

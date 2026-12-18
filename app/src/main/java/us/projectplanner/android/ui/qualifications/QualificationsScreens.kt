@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.time.LocalDate
@@ -174,9 +175,10 @@ internal fun QualificationLibraryContent(ui: PageState<LibraryUi>, query: String
                 item {
                     PPCard(tag = "qualifications.empty") {
                         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.School, Color.White, PPFamily.People.bottom, size = 52.dp)
+                            IconTile(Icons.Rounded.School, PPFamily.People, size = 52.dp)
                             Spacer(Modifier.height(16.dp))
-                            Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                            // iOS: `.title2` rounded bold (QualificationsManagementView.swift:148–150).
+                            Text(stringResource(R.string.qualifications_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(8.dp))
                             Text(stringResource(R.string.qualifications_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
@@ -289,7 +291,7 @@ fun MyQualificationsScreen(session: Session, shared: SessionDataViewModel, viewM
  */
 @Composable
 internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: () -> Unit) {
-    PPPage(title = stringResource(R.string.my_qualifications_title), tag = "myQualifications", onBack = onBack, subtitle = stringResource(R.string.qualifications_title)) {
+    PPPage(plainBar = true, title = stringResource(R.string.my_qualifications_title), tag = "myQualifications", onBack = onBack, subtitle = stringResource(R.string.qualifications_title)) {
         stateItems(ui, "myQualifications") { mine ->
             when (mine) {
                 MyQualificationsUi.NotLinked -> item {
@@ -310,7 +312,7 @@ internal fun MyQualificationsContent(ui: PageState<MyQualificationsUi>, onBack: 
                             PPCard(tag = "myQualifications.list") {
                                 mine.items.forEachIndexed { i, q ->
                                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("myQualifications.row.${q.id}"), verticalAlignment = Alignment.CenterVertically) {
-                                        IconTile(Icons.Rounded.School, Color.White, PPFamily.People.bottom)
+                                        IconTile(Icons.Rounded.School, PPFamily.People)
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(q.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)

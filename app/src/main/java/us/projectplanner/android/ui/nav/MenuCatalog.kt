@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.ui.graphics.vector.ImageVector
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.tabs.MainTab
 
 /** The page names. Each feature's page is drawn by [PageRegistry]. */
@@ -65,10 +66,18 @@ object Routes {
     const val ORGANISATION_SETTINGS = "organisationSettings"
     /** A job's page: args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB = "job"
+    /** Create project / Create small works (A40): arg `kind` (`projects` or `smallWorks`). */
+    const val JOB_CREATE = "jobCreate"
+    /** Edit a project or small work (A40): args `id` and `kind`. */
+    const val JOB_EDIT = "jobEdit"
     /** A job's scheduling week (read only): args `id` and `kind` (`projects` or `smallWorks`). */
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
+    /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
+    const val BOOK_LABOUR = "bookLabour"
+    /** Schedule subcontractor from a job's Scheduling page (S8, iOS `ScheduleSubcontractorView`): args `id` and `kind`. */
+    const val SCHEDULE_SUBCONTRACTOR = "scheduleSubcontractor"
     /** A job's Tasks page: args `id` and `kind`. */
     const val JOB_TASKS = "jobTasks"
     /** A job's Site Location page: args `id` and `kind`. */
@@ -81,6 +90,8 @@ object Routes {
     const val DEADLINE = "deadline"
     /** A person's page: arg `id` (users document id) or `operativeId`. */
     const val PERSON = "person"
+    /** Edit user (parity A56): arg `id` (users document id), opened from the profile summary's Edit profile. */
+    const val EDIT_USER = "editUser"
     /** Pay (ui/pay): My Timesheets. */
     const val MY_TIMESHEETS = "myTimesheets"
     /** One timesheet, read only: args `doc` (a rulebook id), `person`, `start`, `end`. */
@@ -95,6 +106,10 @@ object Routes {
     const val OVERTIME_PERSON = "overtimePerson"
     /** One person's PAYE payruns: args `person`, `kind` (`overtime`, `priceWork`, `expense`). */
     const val PAY_RANGES = "payRanges"
+    /** One person's Past PAYE payruns of one kind and its saved reports: args `person`, `kind`. */
+    const val PAYE_PAST_PAYRUNS = "payePastPayruns"
+    /** One person's Custom date range of one kind: args `person`, `kind`. */
+    const val PAYE_CUSTOM_RANGE = "payeCustomRange"
     /** Overtime lines of a range: args `person`, `start`, `end`. */
     const val OVERTIME_LINES = "overtimeLines"
     /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */
@@ -107,6 +122,8 @@ object Routes {
     const val JOB_VARIATIONS = "jobVariations"
     /** One variation: args `id` (variation id), `job` (job document id) and `kind`. */
     const val VARIATION = "variation"
+    /** A job's variation Tracker (Variations' "Tracker" button): args `id` (job document id) and `kind`. */
+    const val VARIATION_TRACKER = "variationTracker"
     /** A job's Site audits (`JobTile.SiteAudit`): args `id` and `kind`. */
     const val JOB_SITE_AUDITS = "jobSiteAudits"
     /** One submitted site audit: args `id` (audit id), `job` and `kind`. */
@@ -193,6 +210,12 @@ data class MenuEntry(
     val tag: String,
     @StringRes val subtitle: Int? = null,
     val page: String? = null,
+    /**
+     * The row's icon tile colour (iOS `PPMidnightAppearance.menuFamily(rowId:)`, `PPDesign/PPMidnightAppearance.swift:
+     * 88–101`). Look only. Rows iOS's More sheet doesn't have take iOS's Home quick-action family for the same page
+     * (`quickActionFamily`), or iOS's `.system` default.
+     */
+    val family: PPFamily = PPFamily.System,
 )
 
 data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
@@ -216,48 +239,48 @@ object MenuCatalog {
      * hidden in operative mode ([MenuState.Ready.operativeMode]).
      */
     val editBar = MenuEntry(
-        R.string.menu_edit_bar, Icons.Rounded.VerticalAlignBottom, MenuTarget.EditTabBar, "menu.editTabBar", R.string.menu_edit_bar_detail,
+        R.string.menu_edit_bar, Icons.Rounded.VerticalAlignBottom, MenuTarget.EditTabBar, "menu.editTabBar", R.string.menu_edit_bar_detail, family = PPFamily.System
     )
 
     /** iOS `sign_out` (shown to everyone): the button under the cards (`MainMenuMoreSheet.signOutButton`). */
-    val signOut = MenuEntry(R.string.menu_sign_out, Icons.AutoMirrored.Rounded.Logout, MenuTarget.SignOut, "menu.signOut")
+    val signOut = MenuEntry(R.string.menu_sign_out, Icons.AutoMirrored.Rounded.Logout, MenuTarget.SignOut, "menu.signOut", family = PPFamily.System)
 
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
-            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients"),
-            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects"),
-            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks"),
-            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives"),
-            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers"),
-            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave"),
-            MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview"),
-            MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule"),
-            MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings"),
-            MenuEntry(R.string.menu_tasks, Icons.Rounded.Checklist, MenuTarget.Open(Routes.TASKS), "menu.tasks"),
-            MenuEntry(R.string.menu_deadlines, Icons.Rounded.Flag, MenuTarget.Open(Routes.DEADLINES), "menu.deadlines"),
-            MenuEntry(R.string.menu_site_map, Icons.Rounded.Map, MenuTarget.Open(Routes.SITE_MAP), "menu.siteMap"),
-            MenuEntry(R.string.menu_site_audit, Icons.Rounded.DocumentScanner, MenuTarget.Open(Routes.SITE_AUDIT), "menu.siteAudit"),
-            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", R.string.menu_timesheets_subtitle),
-            MenuEntry(R.string.menu_weekly_report, Icons.Rounded.Summarize, MenuTarget.Open(Routes.WEEKLY_REPORT), "menu.weeklyReport"),
+            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives", family = PPFamily.People),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers", family = PPFamily.People),
+            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave", family = PPFamily.Plan),
+            MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview", family = PPFamily.Plan),
+            MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule", family = PPFamily.Plan),
+            MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings", family = PPFamily.Alert),
+            MenuEntry(R.string.menu_tasks, Icons.Rounded.Checklist, MenuTarget.Open(Routes.TASKS), "menu.tasks", family = PPFamily.Plan),
+            MenuEntry(R.string.menu_deadlines, Icons.Rounded.Flag, MenuTarget.Open(Routes.DEADLINES), "menu.deadlines", family = PPFamily.Plan),
+            MenuEntry(R.string.menu_site_map, Icons.Rounded.Map, MenuTarget.Open(Routes.SITE_MAP), "menu.siteMap", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_site_audit, Icons.Rounded.DocumentScanner, MenuTarget.Open(Routes.SITE_AUDIT), "menu.siteAudit", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", R.string.menu_timesheets_subtitle, family = PPFamily.Plan),
+            MenuEntry(R.string.menu_weekly_report, Icons.Rounded.Summarize, MenuTarget.Open(Routes.WEEKLY_REPORT), "menu.weeklyReport", family = PPFamily.Plan),
         )),
         MenuSection(R.string.menu_section_tools, listOf(
-            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications"),
-            MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications"),
-            MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes"),
-            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers"),
-            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle),
-            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Tab(MainTab.SubContractors.name), "menu.subcontractors", page = "subContractors"),
+            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle, family = PPFamily.Trade),
+            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Tab(MainTab.SubContractors.name), "menu.subcontractors", page = "subContractors", family = PPFamily.People),
         )),
         MenuSection(R.string.menu_section_team, listOf(
-            MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser"),
-            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers"),
+            MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser", family = PPFamily.People),
+            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers", family = PPFamily.People),
         )),
         MenuSection(R.string.menu_section_app, listOf(
-            MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications"),
-            MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings"),
-            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings"),
-            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Tab(MainTab.Help.name), "menu.help", page = "help"),
-            MenuEntry(R.string.menu_reset_password, Icons.Rounded.Key, MenuTarget.ResetPassword, "menu.resetPassword"),
+            MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications", family = PPFamily.System),
+            MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings", family = PPFamily.System),
+            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings", family = PPFamily.System),
+            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Tab(MainTab.Help.name), "menu.help", page = "help", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_reset_password, Icons.Rounded.Key, MenuTarget.ResetPassword, "menu.resetPassword", family = PPFamily.System),
         )),
     )
 

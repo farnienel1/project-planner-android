@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Email
@@ -31,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -64,6 +68,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -87,9 +92,12 @@ internal fun monogram(name: String): String {
 }
 
 @Composable
-private fun Monogram(name: String, size: Dp) {
+private fun Monogram(name: String, size: Dp, rounded: Boolean = false) {
+    // The list row's is `.heavy` in the system font (WholesalersRevampViews.swift:259–260); the detail hero's is 20 rounded
+    // bold (:430–431).
     Text(
-        monogram(name), color = Color.White, fontWeight = FontWeight.Black, fontSize = (size.value * 0.37f).sp, textAlign = TextAlign.Center,
+        monogram(name), color = Color.White, fontWeight = if (rounded) FontWeight.Bold else FontWeight.Black, fontFamily = if (rounded) PPFont.Rounded else null,
+        fontSize = (size.value * 0.37f).sp, textAlign = TextAlign.Center,
         modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.29f)).background(PPFamily.People.gradient).padding(top = size * 0.22f),
     )
 }
@@ -112,17 +120,43 @@ private fun contactsText(count: Int) =
 fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalersViewModel, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    WholesalersContent(ui, onBack, onWholesaler)
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    // Off until web proposal P68 ([WholesalerEditFlags]): no "+" and no "Add wholesaler".
+    if (!wholesalerEditorHost(c)) WholesalersContent(ui, onBack, onWholesaler, onAdd = if (WholesalerEditFlags.ENABLED) c::openNew else null)
 }
 
-/** Read only: "+", "Add wholesaler", the editor and delete come with the write layer; search waits for P24. */
+/**
+ * The editor sheet while it is open (true), else nothing (false), and the controller's alerts either way. Shared by the
+ * list ("+") and the detail page (Edit).
+ */
 @Composable
-internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
+internal fun wholesalerEditorHost(c: WholesalerEditorController): Boolean {
+    val editor by c.editor.collectAsState()
+    val alert by c.alert.collectAsState()
+    val confirmDelete by c.confirmDelete.collectAsState()
+    val open = editor
+    if (open != null) {
+        BackHandler(onBack = c::cancel)
+        WholesalerEditorContent(
+            open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onContact = c::changeContact, onAddContact = c::addContact,
+            onMakePrimary = c::makePrimary, onRemoveContact = c::removeContact, onDelete = c::askDelete, onRetry = c::retryBlocked,
+        )
+        if (confirmDelete) WholesalerDeleteConfirm(open.input.name, onDelete = c::delete, onCancel = c::cancelDelete)
+    }
+    alert?.let { WholesalerAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
+    return open != null
+}
+
+/** "+" and the "Add wholesaler" row open Add Wholesaler ([onAdd]; null leaves both out). No search or city yet (P24). */
+@Composable
+internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () -> Unit, onWholesaler: (String) -> Unit, onAdd: (() -> Unit)? = null) {
     val list = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.wholesalers_title),
         tag = "wholesalers",
         onBack = onBack,
+        actions = { onAdd?.let { WholesalerAddAction(it) } },
         header = {
             if (list != null) {
                 Spacer(Modifier.height(14.dp))
@@ -139,13 +173,19 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
     ) {
         stateItems(ui, "wholesalers") { rows ->
             item { Spacer(Modifier.height(12.dp)) }
+            // iOS `addWholesalerButton`: "Add wholesaler" above the search and the list.
+            if (onAdd != null) item {
+                PPCard(tag = "wholesalers.addCard") {
+                    MenuRow(stringResource(R.string.wholesaler_add), Icons.Rounded.Add, "wholesalers.addRow", onAdd, family = PPFamily.People)
+                }
+            }
             if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconTile(Icons.Rounded.Apartment, Color.White, PPFamily.People.bottom, size = 52.dp)
+                            IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 52.dp)
                             Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                            Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
                             Spacer(Modifier.height(6.dp))
                             Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                         }
@@ -161,7 +201,8 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
 @Composable
 private fun HeroStat(value: String, label: String, tag: String) {
     Column {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag(tag))
+        // iOS: `.title2` rounded bold, monospaced digits (WholesalersRevampViews.swift:471–474).
+        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag(tag))
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption)
     }
 }
@@ -220,16 +261,25 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
 fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalerViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    WholesalerContent(ui, onBack)
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    val deleted by c.deleted.collectAsState()
+    // Deleted from its editor: back to the list (iOS closes the sheet and the list no longer holds the firm).
+    LaunchedEffect(deleted) { if (deleted) onBack() }
+    if (!wholesalerEditorHost(c)) {
+        val w = (ui as? PageState.Ready)?.value
+        // Off until web proposal P68 ([WholesalerEditFlags]): no Edit.
+        WholesalerContent(ui, onBack, onEdit = w?.takeIf { WholesalerEditFlags.ENABLED }?.let { row -> { c.openEdit(row) } })
+    }
 }
 
 /**
- * iOS `WholesalerDetailView`, read only. Left out: the edit button (write), Total orders / Last order, Recent activity
- * and the Quote & order history row (iOS matches sends to a wholesaler in Swift, P24), the city and the tidied address
- * (Swift, P23/P24).
+ * iOS `WholesalerDetailView`: Edit in the bar ([onEdit]; null leaves it out) opens Edit Wholesaler. Left out: Total
+ * orders / Last order, Recent activity and the Quote & order history row (iOS matches sends to a wholesaler in Swift,
+ * P24), the city and the tidied address (Swift, P23/P24).
  */
 @Composable
-internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit) {
+internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit, onEdit: (() -> Unit)? = null) {
     val w = (ui as? PageState.Ready)?.value
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -238,14 +288,16 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
         title = stringResource(R.string.wholesaler_title),
         tag = "wholesaler",
         onBack = onBack,
+        actions = { onEdit?.let { WholesalerEditAction(it) } },
         header = {
             if (w != null) {
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Monogram(w.name, 54.dp)
+                    Monogram(w.name, 54.dp, rounded = true)
                     Spacer(Modifier.width(13.dp))
                     Column {
-                        Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
+                        // iOS `PPNavyPageTitle(title: wholesaler.name)` (WholesalersRevampViews.swift:440): rounded bold.
+                        Text(w.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("wholesaler.name"))
                         Text(w.trade ?: stringResource(R.string.wholesaler_title), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
                     }
                 }
@@ -303,7 +355,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                     PPCard(tag = "wholesaler.details") {
                         row.address?.let { address ->
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.address"), verticalAlignment = Alignment.Top) {
-                                IconTile(Icons.Rounded.Place, PPColor.Brand, WholesalersColors.BlueTint)
+                                IconTile(Icons.Rounded.Place, PPFamily.Sites)
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(stringResource(R.string.wholesaler_address), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
@@ -314,7 +366,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                         row.accountNumber?.let { account ->
                             if (row.address != null) RowDivider(62.dp)
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.account"), verticalAlignment = Alignment.Top) {
-                                IconTile(Icons.Rounded.Inventory, Color.White, PPFamily.System.bottom)
+                                IconTile(Icons.Rounded.Inventory, PPFamily.System)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(stringResource(R.string.wholesaler_account_number), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)

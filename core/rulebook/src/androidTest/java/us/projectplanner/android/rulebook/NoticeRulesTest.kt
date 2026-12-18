@@ -53,22 +53,6 @@ class NoticeRulesTest {
         }
     }
 
-    @Test fun bookingCreatedNoticeGivesTheContractsRows() = runTest {
-        val calls = ruleCalls("bookingCreatedNotice")
-        assertTrue("ruleCalls for bookingCreatedNotice", calls.isNotEmpty())
-        for (c in calls) {
-            val input = c.getValue("input").jsonObject
-            val answer = engine.bookingCreatedNotice(
-                recipientUserId = input.getValue("recipientUserId").jsonPrimitive.content,
-                bookedPersonId = input.getValue("bookedPersonId").jsonPrimitive.content,
-                bookedBy = input.getValue("bookedBy").jsonPrimitive.content,
-                job = input["job"] as? JsonObject,
-                dayKeys = input.getValue("dayKeys").jsonArray.map { it.jsonPrimitive.content },
-            )
-            assertEquals(c["name"].toString(), Answered(noticeOf(c.getValue("expected").jsonObject)), answer)
-        }
-    }
-
     @Test fun holidayRequestNoticeGivesTheContractsRows() = runTest {
         val calls = ruleCalls("holidayRequestNotice")
         assertTrue("ruleCalls for holidayRequestNotice", calls.isNotEmpty())
@@ -88,24 +72,11 @@ class NoticeRulesTest {
 
     // MARK: - Owner decisions 14 Dec (P55, P53, P39)
 
-    @Test fun p55OrganisationDaysInElevenDecStyleOneRowPerPersonAndTheJobNumberWithTheSite() = runTest {
-        // Every day of one save in one row, repeats and order ignored, days as the organisation's day keys.
-        val row = answered(engine.bookingCreatedNotice(
-            "uid-ann", "op-ann", "Sam Lee",
-            objOf("""{"id":"job-1","jobNumber":"C123","siteName":"Station Rd"}"""),
-            listOf("2026-12-12", "2026-12-11", "2026-12-11"),
-        )?.value)
-        assertEquals("Sam Lee booked you for C123 Station Rd on 11 Dec 2026, 12 Dec 2026.", row.message)
-        assertEquals("2026-12-11", row.dayKey)
-        assertEquals("job-1", row.relatedId)
+    @Test fun p55TheJobNumberWithTheSite() = runTest {
+        // One row per person per save, in organisation days, is bookingCreatedNotices (below).
         assertEquals("C123 Station Rd", engine.bookingNoticeJobText("C123", "Station Rd"))
         assertEquals("Station Rd", engine.bookingNoticeJobText(null, "Station Rd"))
         assertEquals("a job", engine.bookingNoticeJobText(null, null))
-        // The booked id is part of the key without case (iOS wrote its UUID upper case).
-        assertEquals(
-            engine.bookingCreatedNotice("uid-ann", "op-ann", "Sam Lee", null, listOf("2026-12-11"))?.value?.id,
-            engine.bookingCreatedNotice("uid-ann", "OP-ANN", "Sam Lee", null, listOf("2026-12-11"))?.value?.id,
-        )
     }
 
     @Test fun p53BookedByIsTheNameElseTheEmail() = runTest {
@@ -126,12 +97,12 @@ class NoticeRulesTest {
         assertEquals("Annual Leave Cancellation", engine.holidayCancellationNoticeTitle())
         assertEquals("holiday_request_submitted", engine.holidayRequestSubmittedType())
         // The booking notice's stored type is in the catalogue the rulebook keeps.
-        val row = engine.call("notificationCatalogRow", JsonArray(listOf(JsonPrimitive(NoticeType.BOOKING_CREATED)))).valueOrNull()
+        assertEquals("booking_created", engine.bookingCreatedNoticeType())
+        val row = engine.call("notificationCatalogRow", JsonArray(listOf(JsonPrimitive(engine.bookingCreatedNoticeType()!!)))).valueOrNull()
         assertEquals("bookingCreatedRecipients", (row as JsonObject).textOrNull("recipients"))
     }
 
-    @Test fun noRecipientOrNoRecordGivesNoRow() = runTest {
-        assertEquals(Answered<NoticeText>(null), engine.bookingCreatedNotice(" ", "op", "Sam Lee", null, listOf("2026-12-11")))
+    @Test fun noRecordGivesNoRow() = runTest {
         assertEquals(Answered<NoticeText>(null), engine.holidayRequestNotice("uid-mgr", "", "Ann", "2026-12-11", null, false))
     }
 
@@ -144,14 +115,6 @@ class NoticeRulesTest {
           {"id":"uid-mgr","email":"mgr@x.test","firstName":"Mo","surname":"Green","role":"manager","isActive":true,"passwordSet":true}
         ]""",
     )
-
-    @Test fun bookedPeopleAreToldOnTheirAccountNeverTheBooker() = runTest {
-        val catalogue = objsOf("""[{"id":"OP-ANN","email":"ann@x.test"}]""")
-        val boss = objOf("""{"id":"uid-boss"}""")
-        assertEquals(listOf("uid-ann"), engine.bookingCreatedRecipients(listOf("OP-ANN"), boss, roster, catalogue))
-        assertEquals(listOf("uid-ann"), engine.bookingCreatedRecipients(listOf("uid-ann", "UID-ANN"), boss, roster, catalogue))
-        assertEquals(emptyList<String>(), engine.bookingCreatedRecipients(listOf("uid-boss"), boss, roster, catalogue))
-    }
 
     @Test fun leaveRequestsGoToTheLineManagerElseTheAdmins() = runTest {
         assertEquals(listOf("uid-mgr"), engine.holidayRequestRecipients(objOf("""{"id":"uid-ann"}"""), roster))
@@ -182,5 +145,72 @@ class NoticeRulesTest {
         assertEquals(JsonPrimitive(false), fields["isRead"])
         assertNotNull(engine.notificationCreateFields(input, JsonObject(emptyMap())))
         assertEquals(Answered<JsonObject>(null), engine.notificationCreateFields(input, JsonObject(emptyMap())))
+    }
+
+    // MARK: - 1.125.0 (P189 a, P190, P191 / P192)
+
+    @Test fun bookingCreatedNoticesGivesTheContractsRows() = runTest {
+        val calls = ruleCalls("bookingCreatedNotices")
+        assertTrue("ruleCalls for bookingCreatedNotices", calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val rows = engine.bookingCreatedNotices(
+                booked = input.getValue("booked").jsonArray.map { b ->
+                    b.jsonObject.getValue("personId").jsonPrimitive.content to b.jsonObject.getValue("dayKeys").jsonArray.map { it.jsonPrimitive.content }
+                },
+                booker = input.getValue("booker").jsonObject,
+                roster = input.getValue("roster").jsonArray.map { it.jsonObject },
+                operatives = input["operatives"]?.jsonArray?.map { it.jsonObject },
+                bookedBy = input.getValue("bookedBy").jsonPrimitive.content,
+                job = input["job"] as? JsonObject,
+            )
+            val expected = c.getValue("expected").jsonArray.map { e ->
+                BookingCreatedNoticeRow(e.jsonObject.getValue("recipientUserId").jsonPrimitive.content, noticeOf(e.jsonObject))
+            }
+            assertEquals(c["name"].toString(), expected, rows)
+        }
+    }
+
+    @Test fun withNoRosterNobodyIsTold() = runTest {
+        assertEquals(
+            emptyList<BookingCreatedNoticeRow>(),
+            engine.bookingCreatedNotices(listOf("uid-ann" to listOf("2026-12-14")), objOf("""{"id":"uid-boss"}"""), emptyList(), null, "Sam Lee", null),
+        )
+    }
+
+    @Test fun notificationCreateDocumentGivesTheContractsAnswers() = runTest {
+        val calls = ruleCalls("notificationCreateDocument")
+        assertTrue("ruleCalls for notificationCreateDocument", calls.isNotEmpty())
+        for (c in calls) {
+            val args = c.getValue("args").jsonArray
+            val answer = engine.notificationCreateDocument(args[0].jsonObject, args[1].jsonPrimitive.content)
+            val expected = c.getValue("expected").jsonObject
+            if (expected.getValue("ok").jsonPrimitive.booleanOrNull == true) {
+                val doc = (answer as CreateDocumentAnswer.Ok).document
+                assertEquals(c["name"].toString(), expected.getValue("documentId").jsonPrimitive.content, doc.documentId)
+                assertEquals(c["name"].toString(), expected.getValue("set").jsonObject, doc.set)
+                assertEquals(c["name"].toString(), expected.getValue("serverTimeFields").jsonArray.map { it.jsonPrimitive.content }, doc.serverTimeFields)
+                assertEquals(c["name"].toString(), expected.getValue("timestampFields").jsonArray.map { it.jsonPrimitive.content }, doc.timestampFields)
+                assertEquals(false, doc.withWriteMetadata)
+            } else {
+                assertEquals(c["name"].toString(), expected.getValue("errors").jsonArray.map { it.jsonPrimitive.content }, (answer as CreateDocumentAnswer.Refused).errors)
+            }
+        }
+    }
+
+    @Test fun leaveRequesterNameGivesTheContractsNames() = runTest {
+        val calls = ruleCalls("leaveRequesterName")
+        assertTrue("ruleCalls for leaveRequesterName", calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            assertEquals(
+                c["name"].toString(),
+                c.getValue("expected").jsonPrimitive.content,
+                engine.leaveRequesterName(input["user"] as? JsonObject, input["operatives"]?.jsonArray?.map { it.jsonObject }, input["roster"]?.jsonArray?.map { it.jsonObject }),
+            )
+        }
+        // Node, same pack: the email without a name; "Someone" without a person.
+        assertEquals("ann@x.test", engine.leaveRequesterName(objOf("""{"id":"uid-ann","email":"ann@x.test"}"""), emptyList(), null))
+        assertEquals("Someone", engine.leaveRequesterName(null, null, null))
     }
 }

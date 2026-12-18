@@ -22,8 +22,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.ui.components.LocalOnNavy
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
 import java.time.ZoneId
@@ -96,17 +98,19 @@ fun HeaderStats(stats: List<Triple<String, String, Boolean>>, tag: String) {
     Row(Modifier.fillMaxWidth().padding(top = 18.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         stats.forEach { (value, label, highlight) ->
             Column(Modifier.weight(1f)) {
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
+                // `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
+                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (highlight) PPColor.WarningAmber else Color.White)
                 Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary)
             }
         }
     }
 }
 
-/** A short eyebrow line above a navy page's title ("P100 · Project"). */
+/** A short eyebrow line above a navy page's title ("P100 · Project"); in [PPInk.Ink2] under the system bar ([LocalOnNavy]). */
 @Composable
 fun Eyebrow(text: String) {
-    if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavyCaption, modifier = Modifier.padding(top = 2.dp))
+    val colour = if (LocalOnNavy.current) PPColor.OnNavyCaption else PPInk.Ink2
+    if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = colour, modifier = Modifier.padding(top = 2.dp))
 }
 
 /** "P100 · High Street" (iOS `VariationNumbering.parentName`): display only. */

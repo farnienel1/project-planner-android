@@ -168,6 +168,8 @@ class BookingLeaveGateTest {
         assertEquals(0, out.saved)
         val ui = gate.ui.value!!
         assertEquals("Some selected days clash. Tick to confirm, or ✕ to drop that day.", ui.heading)
+        // The legend's "Already booked" is the rulebook's `BOOKING_ALREADY_BOOKED_LABEL` (1.125.0 P186).
+        assertEquals("Already booked", ui.bookedLabel)
         assertEquals(
             listOf(LeaveClashRow("op-1|$DAY|annual_leave", "Ollie Op", "Wed 9 Dec", "Annual leave booked", "AM", pending = false)),
             ui.rows,
@@ -191,7 +193,7 @@ class BookingLeaveGateTest {
     }
 
     @Test fun noRulebookAnswerSavesNothing() = runTest {
-        for (silent in listOf("bookingLeaveConflicts", "rosterPeople", "resolveBookingPerson", "bookingIdsForPerson", "BOOKING_CONFLICTS_HEADING", "timesheetChangeDayLabel", "parseBookingDocument")) {
+        for (silent in listOf("bookingLeaveConflicts", "rosterPeople", "resolveBookingPerson", "bookingIdsForPerson", "BOOKING_CONFLICTS_HEADING", "BOOKING_ALREADY_BOOKED_LABEL", "timesheetChangeDayLabel", "parseBookingDocument")) {
             val gate = BookingLeaveGate()
             val out = runGate(gate, Canned(silent = setOf(silent)), labour, save("08:00", "11:00"))
             assertEquals(silent, 0, out.saved)
@@ -340,9 +342,9 @@ class BookingLeaveGateTest {
     @Test fun oneQuestionAtATime() {
         val gate = BookingLeaveGate()
         val row = LeaveClashRow("a|$DAY|annual_leave", "A", "Wed 9 Dec", "Annual leave booked", "AM", false)
-        assertTrue(gate.ask("h", listOf(row)) {})
+        assertTrue(gate.ask("h", listOf(row), "Already booked") {})
         assertTrue(gate.isOpen)
-        assertFalse(gate.ask("h", listOf(row)) {})
+        assertFalse(gate.ask("h", listOf(row), "Already booked") {})
     }
 
     @Test fun resolvedNeedsEveryRow() {

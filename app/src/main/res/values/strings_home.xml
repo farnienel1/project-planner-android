@@ -8,11 +8,30 @@
         <item quantity="other">active projects</item>
     </plurals>
 
+    <!-- iOS todayOverviewCard and homeSecondaryStatusRow. The figures' titles, "Heads up" / "On track" and the
+         Warnings chip's words are the rulebook's (homeOverviewPills, homeTodayStatus, homeWarningsStatusLabel). -->
+    <string name="home_customise_a11y">Customize dashboard metrics</string>
+    <string name="home_figure_no_value">–</string>
+    <string name="home_chip_warnings">Warnings</string>
+    <string name="home_chip_tasks">Tasks</string>
+    <string name="home_chip_warnings_a11y">Opens Warnings</string>
+    <string name="home_chip_tasks_a11y">Opens Tasks</string>
+
+    <!-- iOS AdminHomeOverviewCustomizeSheet. The metric titles are the rulebook's (HOME_OVERVIEW_CATALOG_TITLES). -->
+    <string name="home_metrics_title">Dashboard metrics</string>
+    <string name="home_metrics_shown">Shown on home (up to %1$d)</string>
+    <string name="home_metrics_note">These are just organisation metrics.</string>
+    <string name="home_metrics_add">Add metrics</string>
+    <string name="home_metrics_current">Current: %1$s</string>
+    <string name="home_metrics_cancel">Cancel</string>
+    <string name="home_metrics_save">Save</string>
+    <string name="home_metrics_remove">Remove %1$s</string>
+    <string name="home_metrics_add_one">Add %1$s</string>
+
     <!-- iOS upNextSection -->
     <string name="home_up_next">Up next</string>
     <string name="home_see_all">See all</string>
     <string name="home_up_next_empty">No upcoming bookings on your schedule.</string>
-    <string name="home_up_next_scheduled_work">Scheduled work</string>
     <string name="home_up_next_open">Opens My Schedule</string>
 
     <!-- iOS siteMapHomeCard -->

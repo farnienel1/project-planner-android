@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditRouting.MessageKind
@@ -103,13 +104,17 @@ class JobGridEditContentTest {
         assertEquals(1, cancelled)
     }
 
-    private fun notice(outcome: GridEditRouting.Outcome, shown: MutableList<Long>) = rule.setContent {
-        GridNoticeHost(GridEditRouting.Notice(7, outcome), onShownId = { shown += it })
+    private fun notice(outcome: GridEditRouting.Outcome, shown: MutableList<Long>, words: BookingSaveOutcomeText? = null) = rule.setContent {
+        GridNoticeHost(GridEditRouting.Notice(7, outcome, words), onShownId = { shown += it })
     }
+
+    /** `bookingSaveOutcome` with `edit: true` as the packed 1.125.0 script answers it (taken with node). */
+    private fun words(kind: String, title: String, message: String, closes: Boolean = true) =
+        BookingSaveOutcomeText(kind, title, message, clearsSelection = closes, closesScreen = closes)
 
     @Test fun aSaveShowsBookingSaved() {
         val shown = mutableListOf<Long>()
-        notice(GridEditRouting.Outcome.Saved, shown)
+        notice(GridEditRouting.Outcome.Saved, shown, words(BookingSaveOutcomeText.CONFIRMED, "Booking saved", "Booking saved."))
         rule.onNodeWithText("Booking saved").assertIsDisplayed()
         rule.onNodeWithText("Booking saved.").assertIsDisplayed()
         rule.onNodeWithTag("jobgrid.noticeOK").performClick()
@@ -117,20 +122,36 @@ class JobGridEditContentTest {
     }
 
     @Test fun aQueuedSaveShowsPendingSync() {
-        notice(GridEditRouting.Outcome.PendingSync, mutableListOf())
+        val pending = "Saved on this phone. Pending sync — the server has not confirmed it yet."
+        notice(GridEditRouting.Outcome.PendingSync, mutableListOf(), words(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", pending))
         rule.onNodeWithText("Booking saved — Pending sync").assertIsDisplayed()
-        rule.onNodeWithText("Saved on this phone. Pending sync — it will sync when the connection recovers.").assertIsDisplayed()
+        rule.onNodeWithText(pending).assertIsDisplayed()
     }
 
     @Test fun aRefusalShowsBookingNotSavedWithItsText() {
-        notice(GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(MessageKind.TEXT, "Missing or insufficient permissions.")), mutableListOf())
+        notice(
+            GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(MessageKind.TEXT, "Missing or insufficient permissions.")),
+            mutableListOf(),
+            words(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Missing or insufficient permissions.", closes = false),
+        )
         rule.onNodeWithText("Booking not saved").assertIsDisplayed()
         rule.onNodeWithText("Missing or insufficient permissions.").assertIsDisplayed()
     }
 
-    @Test fun aRefusalWithNoTextUsesTheIPhonesWords() {
-        notice(GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(MessageKind.NOT_SAVED)), mutableListOf())
+    @Test fun aRefusalWithNoTextUsesTheRulebooksWords() {
+        notice(
+            GridEditRouting.Outcome.NotSaved(BookingEditRouting.Outcome.Message(MessageKind.NOT_SAVED)),
+            mutableListOf(),
+            words(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "This booking could not be saved.", closes = false),
+        )
         rule.onNodeWithText("This booking could not be saved.").assertIsDisplayed()
+    }
+
+    /** No `bookingSaveOutcome` answer: "Couldn't load the rules — try again", no alert. */
+    @Test fun aSaveWithNoRulebookWordsSaysSo() {
+        notice(GridEditRouting.Outcome.Saved, mutableListOf())
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onAllNodesWithText("Booking saved").assertCountEquals(0)
     }
 
     @Test fun aRefusedDeleteIsBookingNotDeleted() {

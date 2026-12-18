@@ -62,9 +62,12 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * Daily Overview, in the iPhone's layout (iOS `DailyOverviewView`): a navy header with the day picker and the day at a
@@ -106,6 +109,8 @@ fun DailyOverviewScreen(viewModel: DailyOverviewViewModel, onClose: () -> Unit) 
                 onNoticeShown = viewModel::noticeShown,
                 onViewByDate = viewModel::openDateOverview,
                 onOpenJob = openJob,
+                // iOS `showingBookLabour`: Book labour on the day shown (`BookLabourFlowView(bookDate: overviewDate)`).
+                onBookLabour = { day -> nav.open(Routes.BOOK_LABOUR, "dayKey" to day) },
             )
         }
         // Date Overview over the day (iOS presents `HistoricDailyOverviewView` as a sheet); Back or Done closes it.
@@ -145,6 +150,8 @@ internal fun DailyOverviewContent(
     onViewByDate: () -> Unit = {},
     /** A job card's "Open project →" / "Open small works →": the job's id and collection. */
     onOpenJob: (String, String) -> Unit = { _, _ -> },
+    /** "Book labour" on the Unbooked labour and Half-day unbooked cards: the day shown. */
+    onBookLabour: (String) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -157,7 +164,7 @@ internal fun DailyOverviewContent(
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(PPColor.Navy)
+                .ppNavyHeader()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = 32.dp),
@@ -196,7 +203,7 @@ internal fun DailyOverviewContent(
                     stringResource(R.string.engine_failed),
                     modifier = Modifier.padding(top = 24.dp).testTag("dailyOverview.rulesUnavailable"),
                 )
-                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob)
+                is OverviewUi.Ready -> OverviewBody(state.view, onEditRow, onOpenJob, onBookLabour = { onBookLabour(state.view.dayKey) })
             }
         }
     }
@@ -228,6 +235,8 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit,
                     view?.dayLabel.orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    // iOS: `.title2` rounded bold (DailyOverviewView.swift:362–364).
+                    fontFamily = PPFont.Rounded,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -241,9 +250,15 @@ private fun DayNavigator(ui: OverviewUi, onBack: () -> Unit, onNext: () -> Unit,
     }
 }
 
-/** Day at a glance (iOS `todayAtAGlanceHeroCard`). */
+/**
+ * Day at a glance (iOS `todayAtAGlanceHeroCard`). [onGlow]: drawn on a bleed-0 backdrop (the fixed-date overview),
+ * where the glow can sit behind the words: the muted words use [PPColor.OnGlowSecondary] and the unbooked chip keeps
+ * navy under its amber tint, so both stay at 4.5:1 or more (known issue #23).
+ */
 @Composable
-fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
+fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier, onGlow: Boolean = false) {
+    val muted = if (onGlow) PPColor.OnGlowSecondary else PPColor.OnNavySecondary
+    val caption = if (onGlow) PPColor.OnGlowSecondary else PPColor.OnNavyCaption
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
@@ -251,7 +266,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
                     stringResource(if (view.isToday) R.string.overview_today_at_a_glance else R.string.overview_day_at_a_glance).uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = PPColor.OnNavySecondary,
+                    color = muted,
                     letterSpacing = 1.1.sp,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -260,7 +275,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
                     Text(
                         pluralStringResource(R.plurals.overview_people, view.peopleCount),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = PPColor.OnNavyCaption,
+                        color = caption,
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
@@ -273,6 +288,7 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
                     color = PPColor.WarningAmber,
                     modifier = Modifier
                         .clip(CircleShape)
+                        .then(if (onGlow) Modifier.background(PPColor.Navy) else Modifier)
                         .background(PPColor.WarningAmber.copy(alpha = 0.14f))
                         .border(0.5.dp, PPColor.WarningAmber.copy(alpha = 0.4f), CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -280,19 +296,20 @@ fun GlanceCard(view: OverviewView, modifier: Modifier = Modifier) {
             }
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(view.standardHoursText, view.standardLabel, Modifier.weight(1f))
-            Stat(view.overtimeText ?: "—", stringResource(R.string.overview_overtime), Modifier.weight(1f))
-            Stat(view.jobsCount.toString(), pluralStringResource(R.plurals.overview_jobs_active_label, view.jobsCount), Modifier.weight(1f))
+            Stat(view.standardHoursText, view.standardLabel, caption, Modifier.weight(1f))
+            Stat(view.overtimeText ?: "—", stringResource(R.string.overview_overtime), caption, Modifier.weight(1f))
+            Stat(view.jobsCount.toString(), pluralStringResource(R.plurals.overview_jobs_active_label, view.jobsCount), caption, Modifier.weight(1f))
         }
         TeamCard(view, Modifier.padding(top = 18.dp))
     }
 }
 
 @Composable
-private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
+private fun Stat(value: String, label: String, labelColour: Color, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = PPColor.OnNavyCaption)
+        // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, maxLines = 2)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = labelColour)
     }
 }
 
@@ -342,7 +359,14 @@ private fun Legend(count: Int, label: String, colour: Color) {
 }
 
 @Composable
-private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, onOpenJob: (String, String) -> Unit = { _, _ -> }) {
+private fun OverviewBody(
+    view: OverviewView,
+    onEditRow: (String) -> Unit = {},
+    onOpenJob: (String, String) -> Unit = { _, _ -> },
+    /** "Book labour" (iOS `canBookLabour`: `canScheduleOperatives`); null where the card has none (Date Overview). */
+    onBookLabour: (() -> Unit)? = null,
+) {
+    val bookLabour = onBookLabour?.takeIf { view.canBookLabour }
     if (view.offline || view.fromCache) {
         Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp).testTag("dailyOverview.lastUpdated"))
     }
@@ -351,7 +375,9 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     }
     if (view.unbookedNames.isNotEmpty()) {
         OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.unbooked"), border = PPColor.Danger.copy(alpha = 0.35f)) {
-            CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size))
+            CardHeader(R.drawable.ic_person_question, PPFamily.Alert, stringResource(R.string.overview_unbooked_title), pluralStringResource(R.plurals.overview_unbooked_caption, view.unbookedNames.size)) {
+                bookLabour?.let { BookLabourCapsule(PPColor.Danger, "dailyOverview.bookLabour", it) }
+            }
             view.unbookedNames.forEach { name ->
                 HorizontalDivider()
                 PersonLine(name = name, initials = null, subtitle = null, pill = null, family = PPFamily.Alert, icon = R.drawable.ic_person_question)
@@ -360,7 +386,9 @@ private fun OverviewBody(view: OverviewView, onEditRow: (String) -> Unit = {}, o
     }
     if (view.leaveCover.isNotEmpty()) {
         OverviewCard(Modifier.padding(top = 20.dp).testTag("dailyOverview.leaveCover"), border = PPSystem.Orange.copy(alpha = 0.35f)) {
-            CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size))
+            CardHeader(R.drawable.ic_sun, PPFamily.Trade, stringResource(R.string.overview_leave_cover_title), pluralStringResource(R.plurals.overview_leave_cover_caption, view.leaveCover.size)) {
+                bookLabour?.let { BookLabourCapsule(PPSystem.Orange, "dailyOverview.leaveCover.bookLabour", it) }
+            }
             view.leaveCover.forEach { row ->
                 HorizontalDivider()
                 PersonLine(name = row.name, initials = null, subtitle = row.message, pill = null, family = PPFamily.Trade, icon = R.drawable.ic_sun)
@@ -436,9 +464,10 @@ private fun placeIcon(kind: String) = when (kind) {
     else -> R.drawable.ic_place
 }
 
+// iOS `revampSectionHeader` is `PPSectionHeader` (DailyOverviewView.swift:893): rounded, bold.
 @Composable
 private fun SectionHeader(title: String) {
-    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
 }
 
 /**
@@ -458,17 +487,32 @@ internal fun OverviewCard(modifier: Modifier = Modifier, border: Color? = null, 
 }
 
 @Composable
-private fun CardHeader(icon: Int, family: PPFamily, title: String, caption: String) {
+private fun CardHeader(icon: Int, family: PPFamily, title: String, caption: String, trailing: @Composable () -> Unit = {}) {
     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(31.dp).clip(RoundedCornerShape(9.dp)).background(family.gradient), contentAlignment = Alignment.Center) {
             Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(13.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        trailing()
     }
+}
+
+/** iOS's "Book labour" capsule on the Unbooked labour (red) and Half-day unbooked (orange) cards. */
+@Composable
+private fun BookLabourCapsule(fill: Color, tag: String, onClick: () -> Unit) {
+    Text(
+        stringResource(R.string.book_labour_entry),
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+        modifier = Modifier.padding(start = 8.dp).clip(CircleShape).background(fill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 8.dp).testTag(tag),
+    )
 }
 
 /** The row's Edit booking action when the rulebook lets this person edit it (iOS `isEditable`); null: read only. */
@@ -630,7 +674,8 @@ internal fun DateOverviewContent(
                     Modifier
                         .padding(top = 12.dp)
                         .fillMaxWidth()
-                        .background(PPColor.Navy)
+                        // iOS `PPNavyHeaderBackground(bleed: isHistoric ? 0 : 900)`: a fixed date's navy doesn't reach up.
+                        .ppNavyBackdrop()
                         .padding(horizontal = 16.dp)
                         .padding(top = 16.dp, bottom = 32.dp),
                 ) {
@@ -638,17 +683,19 @@ internal fun DateOverviewContent(
                         stringResource(if (view?.isToday == true) R.string.overview_historic_today else R.string.overview_historic_daily_overview).uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = PPColor.OnNavySecondary,
+                        color = PPColor.OnGlowSecondary,
                         letterSpacing = 1.1.sp,
                     )
                     Text(
                         view?.dayLabel.orEmpty(),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
+                        // iOS `PPNavyPageTitle` (DailyOverviewView.swift:342): rounded bold.
+                        fontFamily = PPFont.Rounded,
                         color = Color.White,
                         modifier = Modifier.testTag("dateOverview.dayLabel"),
                     )
-                    if (view != null) GlanceCard(view, Modifier.padding(top = 18.dp))
+                    if (view != null) GlanceCard(view, Modifier.padding(top = 18.dp), onGlow = true)
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
                     when (ui) {

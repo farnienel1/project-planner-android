@@ -86,6 +86,8 @@ fun JobSchedulingScreen(
     onClose: () -> Unit,
     /** "Book people": Schedule booking for this job (S5). */
     onBookPeople: () -> Unit = {},
+    /** "Book a sub", or an empty day of a firm's row: Schedule subcontractor for this job (S8). */
+    onBookSub: () -> Unit = {},
 ) {
     // This visit of the page (kept across rotation and pages above it, new when the page is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -98,10 +100,19 @@ fun JobSchedulingScreen(
     val chooser by viewModel.chooser.collectAsStateWithLifecycle()
     val quickAdd by viewModel.quickAdd.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    // An empty day of a firm's row asked for Schedule subcontractor (each new count opens it once).
+    val bookSub by viewModel.bookSub.collectAsStateWithLifecycle()
+    var bookSubSeen by rememberSaveable { mutableStateOf(bookSub) }
+    LaunchedEffect(bookSub) {
+        if (bookSub != bookSubSeen) {
+            bookSubSeen = bookSub
+            onBookSub()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the grid underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
-            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile, onDayRow = viewModel::tapBooking, onBookPeople = onBookPeople)
+            JobSchedulingContent(ui, onClose = onClose, onShift = viewModel::shift, onTile = viewModel::tapTile, onDayRow = viewModel::tapBooking, onBookPeople = onBookPeople, onBookSub = onBookSub)
         }
         // Edit booking over the grid (iOS presents it as a sheet); its own back closes it first.
         editor?.let { BookingHoursEditor(it) }
@@ -125,6 +136,7 @@ internal fun JobSchedulingContent(
     onTile: (String, String) -> Unit = { _, _ -> },
     onDayRow: (rowKey: String, dayKey: String, key: String) -> Unit = { _, _, _ -> },
     onBookPeople: () -> Unit = {},
+    onBookSub: () -> Unit = {},
 ) {
     val state: PageState<JobSchedulingUi.Ready> = when (ui) {
         is JobSchedulingUi.Ready -> PageState.Ready(ui, ui.offline)
@@ -163,7 +175,7 @@ internal fun JobSchedulingContent(
             JobSchedulingUi.Locked -> item {
                 PPCard(tag = "jobgrid.locked") {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.Lock, Color.White, PPFamily.System.bottom)
+                        IconTile(Icons.Rounded.Lock, PPFamily.System)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(stringResource(R.string.jobgrid_locked_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -174,13 +186,13 @@ internal fun JobSchedulingContent(
             }
             JobSchedulingUi.NotFound -> item { EmptyCard(stringResource(R.string.jobgrid_not_found), "jobgrid.notFound") }
             else -> stateItems(state, "jobgrid") { r ->
-                item { BookingActionCards(r.mayBookPeople, onBookPeople) }
+                item { BookingActionCards(r.mayBookPeople, onBookPeople, r.mayBookSub, onBookSub) }
                 item { DayHeader(r) }
-                item { SectionTitle(stringResource(R.string.jobgrid_people)) }
+                item { SectionTitle(stringResource(R.string.jobgrid_people), rounded = false) }
                 if (r.people.isEmpty()) item { EmptyCard(stringResource(R.string.jobgrid_empty), "jobgrid.empty") }
                 for (row in r.people) item(key = "p-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 if (r.subcontractors.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.jobgrid_subcontractors)) }
+                    item { SectionTitle(stringResource(R.string.jobgrid_subcontractors), rounded = false) }
                     for (row in r.subcontractors) item(key = "s-${row.key}") { GridRowCard(row, r.todayKey, onTile) }
                 }
                 item { Legend(r.legend) }
@@ -188,7 +200,7 @@ internal fun JobSchedulingContent(
                     Text(stringResource(R.string.holidays_not_loaded), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("jobgrid.holidaysMissing"))
                 }
                 // The day list (A29; iOS `schedulingDayCard`): each day's bookings, a row opening its Edit booking.
-                if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList")) }
+                if (r.days.isNotEmpty()) item { SectionTitle(stringResource(R.string.jobdays_title), Modifier.testTag("jobgrid.dayList"), rounded = false) }
                 for (day in r.days) item(key = "d-${day.dayKey}") {
                     JobDayCard(
                         day = day,
@@ -205,10 +217,10 @@ internal fun JobSchedulingContent(
 
 /**
  * iOS `schedulingDualActions`: "Book people" (Schedule booking, S5) where `canWriteBooking` allows a labour booking on
- * this job, else faded; "Book a sub" is faded on Android until its screen is built (S5 PR, owner question).
+ * this job, and "Book a sub" (Schedule subcontractor, S8) where it allows a subcontractor booking; each faded otherwise.
  */
 @Composable
-private fun BookingActionCards(mayBookPeople: Boolean, onBookPeople: () -> Unit) {
+private fun BookingActionCards(mayBookPeople: Boolean, onBookPeople: () -> Unit, mayBookSub: Boolean, onBookSub: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         BookingActionCard(
             title = stringResource(R.string.schedule_book_people),
@@ -225,9 +237,9 @@ private fun BookingActionCards(mayBookPeople: Boolean, onBookPeople: () -> Unit)
             detail = stringResource(R.string.schedule_book_sub_detail),
             icon = Icons.Rounded.Business,
             family = PPFamily.People,
-            enabled = false,
+            enabled = mayBookSub,
             tag = "projectDetail.building2Fill",
-            onClick = {},
+            onClick = onBookSub,
             modifier = Modifier.weight(1f),
         )
     }
@@ -254,7 +266,7 @@ private fun BookingActionCard(
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(icon, Color.White, family.bottom)
+        IconTile(icon, family)
         Spacer(Modifier.width(10.dp))
         Column {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
@@ -290,7 +302,9 @@ private fun GridRowCard(row: GridRowUi, todayKey: String, onTile: (String, Strin
             Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (tile in row.tiles) {
                     // A tile opens Edit booking (or the chooser) only when the rulebook lets this person edit (iOS
-                    // `ScheduleGridTapGate`); an empty tile opens Quick Add (S6), read by TalkBack as iOS reads it.
+                    // `ScheduleGridTapGate`); an empty tile of a person's row opens Quick Add (S6), read by TalkBack as iOS
+                    // reads it; an empty tile of a firm's row opens Schedule subcontractor when a new firm booking is
+                    // allowed (S8, through [GridTileUi.opens]).
                     val tap = when {
                         tile.opens -> Modifier.clickable(role = Role.Button) { onTile(row.key, tile.dayKey) }
                         tile.quickAdd && tile.spokenDay != null -> {
@@ -406,6 +420,9 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
     val message = when (outcome) {
         // Edit booking could not open: the rules message alone, no save title.
         GridEditRouting.Outcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        // A save the rulebook gave no words for (`bookingSaveOutcome`): the rules message alone.
+        GridEditRouting.Outcome.Saved, GridEditRouting.Outcome.PendingSync, is GridEditRouting.Outcome.NotSaved ->
+            if (posted?.words == null) stringResource(R.string.engine_failed) else null
         else -> (deleted as? BookingEditRouting.Outcome.Message)?.takeIf(BookingEditRouting::shows)?.let { messageText(it) }
     }
     LaunchedEffect(posted) {
@@ -421,10 +438,15 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
     }
     SnackbarHost(snackbar, modifier.padding(16.dp).testTag("jobgrid.notice"))
     val alert: Pair<String, String>? = when (outcome) {
-        GridEditRouting.Outcome.Saved -> stringResource(R.string.jobgrid_edit_saved_title) to stringResource(R.string.jobgrid_edit_saved_message)
-        GridEditRouting.Outcome.PendingSync -> stringResource(R.string.jobgrid_edit_pending_title) to stringResource(R.string.booking_pending_sync)
-        is GridEditRouting.Outcome.NotSaved -> stringResource(R.string.jobgrid_edit_not_saved_title) to
-            (if (outcome.reason.kind == BookingEditRouting.MessageKind.NOT_SAVED) stringResource(R.string.jobgrid_edit_not_saved_fallback) else messageText(outcome.reason))
+        // The rulebook's title and message (`bookingSaveOutcome`, `edit: true`); a refusal with words of Android's own
+        // (not allowed, unreadable, no rules) shows those under the rulebook's title.
+        GridEditRouting.Outcome.Saved, GridEditRouting.Outcome.PendingSync -> posted?.words?.let { it.title to it.message }
+        is GridEditRouting.Outcome.NotSaved -> posted?.words?.let { words ->
+            words.title to when (outcome.reason.kind) {
+                BookingEditRouting.MessageKind.NOT_SAVED, BookingEditRouting.MessageKind.TEXT -> words.message
+                else -> messageText(outcome.reason)
+            }
+        }
         is GridEditRouting.Outcome.Deleted -> when (deleted) {
             is BookingEditRouting.Outcome.NotDeleted -> stringResource(R.string.booking_not_deleted) to (deleted.text ?: stringResource(R.string.booking_not_deleted_fallback))
             is BookingEditRouting.Outcome.DeletedWithWarning -> stringResource(R.string.booking_deleted) to deleted.warning

@@ -22,6 +22,8 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
         return Timestamp(seconds, ((epochMs - seconds * 1000L) * 1_000_000L).toInt())
     }
 
+    override fun timestamp(seconds: Long, nanoseconds: Int): Any = Timestamp(seconds, nanoseconds)
+
     override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) {
         db.document(path).update(fields).addOnCompleteListener { task -> onComplete(task.exception) }
     }
@@ -71,6 +73,12 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
             }
         }
         batch.commit().addOnCompleteListener { done -> onComplete(done.exception) }
+    }
+
+    override fun arrayRemove(values: List<String>): Any = FieldValue.arrayRemove(*values.toTypedArray())
+
+    override fun waitForPendingWrites(onComplete: (Throwable?) -> Unit) {
+        db.waitForPendingWrites().addOnCompleteListener { done -> onComplete(done.exception) }
     }
 
     /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */

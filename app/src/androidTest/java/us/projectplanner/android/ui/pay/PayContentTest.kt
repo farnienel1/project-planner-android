@@ -1,6 +1,14 @@
 package us.projectplanner.android.ui.pay
 
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.OvertimeReportItem
+import us.projectplanner.android.data.SavedReports
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -35,6 +43,8 @@ import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetReview
+import us.projectplanner.android.data.SheetReviewer
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
@@ -127,6 +137,71 @@ class PayContentTest {
         rule.onNodeWithText("Signed by Ollie Op on 7 Dec 2026").assertIsDisplayed()
     }
 
+    /** Review Timesheet (A67): a reviewer of a sheet the person signed, as the rulebook answered it. */
+    private fun reviewSheet(canDecide: Boolean = true, managerSigned: Boolean = false, held: Boolean = false) = SheetDetail(
+        documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+        exists = true, bucket = if (managerSigned) "signed" else "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+        managerSigned = managerSigned, managerSignedBy = if (managerSigned) "Mia Manager" else "", managerSignedDayKey = if (managerSigned) "2026-12-08" else null,
+        payVisible = true,
+        priceWork = listOf(
+            SheetEntry("p1", "Extra wall", "", "2026-12-04", "£100.00", "pending", kind = "priceWork", jobNumber = "J-2", agreedManagerName = "Mia", decidedAmount = "£100.00"),
+        ),
+        expenses = listOf(
+            SheetEntry("e1", "Parking", "NCP", "2026-12-05", "£12.50", "declined", kind = "expense", jobNumber = "J-1", evidenceCount = "1 piece of evidence", decidedAmount = "£0.00"),
+        ),
+        labourTotal = null, extrasTotal = null, total = null, managerNote = null,
+        review = SheetReview(SheetReviewer(reviewer = true, subjectSelfSigned = false), canDecide, heldForBookingCheck = held),
+    )
+
+    @Test fun aSheetWithASignedBookingsRecordHoldsTheDecisionsBackAndSaysWhy() {
+        rule.setContent { SheetContent(PageState.Ready(reviewSheet(canDecide = false, held = true)), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.heldForBookingCheck"))
+        rule.onNodeWithTag("pay.review.heldForBookingCheck").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithTag("pay.review.expenses.e1.approve").fetchSemanticsNodes().size)
+        // Not deciding: the decision label shows, pending as "Awaiting review" (iOS `TimesheetManagerDecision.label`).
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+        rule.onNodeWithText("Awaiting review").assertIsDisplayed()
+    }
+
+    @Test fun aReviewerApprovesAndDeclinesEntriesButCannotEditOrSignOffYet() {
+        val decided = mutableListOf<Pair<String, String>>()
+        rule.setContent { SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions { entry, decision -> decided += entry.id to decision }) }
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.help").assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        rule.onNodeWithText("Expenses — review required".uppercase()).assertIsDisplayed()
+        rule.onNodeWithText("5 Dec 2026 · J-1 · 1 piece of evidence").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.expenses.e1.approve").performClick()
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+        rule.onNodeWithText("Agreed with: Mia · 4 Dec 2026 · J-2").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.priceWork.p1.decline").performClick()
+        assertEquals(listOf("e1" to "approved", "p1" to "declined"), decided)
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
+        rule.onNodeWithTag("pay.review.pending").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.signOff").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.managerSignatureBox"))
+        rule.onNodeWithTag("pay.review.managerSignatureBox").assertIsDisplayed()
+    }
+
+    @Test fun aSignedOffSheetOffersNoDecisions() {
+        rule.setContent { SheetContent(PageState.Ready(reviewSheet(canDecide = false, managerSigned = true)), onBack = {}) }
+        rule.onNodeWithText("Review Timesheet").assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        assertEquals(0, rule.onAllNodesWithTag("pay.review.expenses.e1.approve").fetchSemanticsNodes().size)
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signedOffNote"))
+        rule.onNodeWithText("Signed off. Once exported it never changes; a later correction is made as a revision.").assertIsDisplayed()
+        rule.onNodeWithText("Manager approved: Mia Manager · 8 Dec 2026").assertIsDisplayed()
+    }
+
+    @Test fun aSaveRefusalIsShownInTheRulebooksWords() {
+        rule.setContent {
+            SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions(SheetReviewUi(message = "Connect to the internet to change this")))
+        }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.message"))
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+    }
+
     @Test fun payeClaimsShowTheRowsAndTotal() {
         val claims = PayeClaims("Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review")), "£120.00", "26 Nov – 25 Dec")
         rule.setContent { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}) }
@@ -158,16 +233,109 @@ class PayContentTest {
         rule.onNodeWithText(offline).assertIsDisplayed()
     }
 
+    private val payeRanges = PayRanges(
+        "Pat Paye", visible = true, paye = true,
+        current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
+        past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
+        notSetMessage = "Ask an admin to set the PAYE payday",
+        todayKey = "2026-12-08",
+    )
+
+    /** G71 / G73: the ranges page has iOS's three tiles; Past PAYE payruns and Custom date range open their own pages. */
+    @Test fun theRangesPageHasTheThreeTiles() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            PayRangesContent(PageState.Ready(payeRanges), "overtime", onBack = {}, onRange = { s, _ -> opened += s }, onPast = { opened += "past" }, onCustom = { opened += "custom" })
+        }
+        rule.onNodeWithTag("overtime.range.current").performClick()
+        rule.onNodeWithTag("overtime.range.past").performClick()
+        rule.onNodeWithTag("overtime.range.custom").performClick()
+        assertEquals(listOf("2026-11-26", "past", "custom"), opened)
+        // The payruns are no longer listed inline.
+        rule.onNodeWithText("26 Oct – 25 Nov").assertDoesNotExist()
+    }
+
+    /** iOS `disabled: current == nil && past.isEmpty`: with no payday, Past PAYE payruns does nothing; Custom date range still works. */
+    /** iOS: the greyed Past PAYE payruns tile still opens its page (it says why); only Current does nothing. */
+    @Test fun withNoPaydayCurrentDoesNothing() {
+        val opened = mutableListOf<String>()
+        val none = payeRanges.copy(current = null, past = emptyList())
+        rule.setContent { PayRangesContent(PageState.Ready(none), "expense", onBack = {}, onRange = { _, _ -> opened += "range" }, onPast = { opened += "past" }, onCustom = { opened += "custom" }) }
+        rule.onNodeWithText("Ask an admin to set the PAYE payday").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.range.current").performClick()
+        rule.onNodeWithTag("overtime.range.past").performClick()
+        rule.onNodeWithTag("overtime.range.custom").performClick()
+        assertEquals(listOf("past", "custom"), opened)
+    }
+
     @Test fun pastPayrunsShowTheRulebooksDays() {
-        val ranges = PayRanges(
-            "Pat Paye", visible = true, paye = true,
-            current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
-            past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidDay = "25 Nov")),
-            notSetMessage = "Ask an admin to set the PAYE payday",
-        )
-        rule.setContent { PayRangesContent(PageState.Ready(ranges), "overtime", onBack = {}, onRange = { _, _ -> }) }
+        val opened = mutableListOf<Pair<String, String>>()
+        rule.setContent { PastPayrunsContent(PageState.Ready(payeRanges), "overtime", onBack = {}, onRange = { s, e -> opened += s to e }) }
+        rule.onNodeWithText("Past PAYE payruns").assertIsDisplayed()
         rule.onNodeWithText("26 Oct – 25 Nov").assertIsDisplayed()
         rule.onNodeWithText("Paid 25 Nov").assertIsDisplayed()
+        rule.onNodeWithTag("overtime.range.past.2026-10-26").performClick()
+        assertEquals(listOf("2026-10-26" to "2026-11-25"), opened)
+    }
+
+    /** iOS: "No past PAYE payruns yet." with a payday; without one, `PAYE_PAYDAY_NOT_SET_MESSAGE`. */
+    @Test fun noPastPayrunsSaysWhy() {
+        var ranges by mutableStateOf(payeRanges.copy(past = emptyList()))
+        rule.setContent { PastPayrunsContent(PageState.Ready(ranges), "priceWork", onBack = {}, onRange = { _, _ -> }) }
+        rule.onNodeWithText("No past PAYE payruns yet.").assertIsDisplayed()
+        ranges = ranges.copy(current = null)
+        rule.onNodeWithText("Ask an admin to set the PAYE payday").assertIsDisplayed()
+    }
+
+    /** G73: "SAVED OVERTIME REPORTS" rows share their PDF; a failed read says iOS's "Saved reports could not be loaded." */
+    @Test fun savedOvertimeReportsListUnderThePayruns() {
+        val shared = mutableListOf<String>()
+        val rows = JsonObject(mapOf("total" to JsonPrimitive("Total overtime: 2.5h"), "generated" to JsonPrimitive("8 Dec 2026, 10:00 by Pat Paye")))
+        var saved by mutableStateOf(SavedReports(listOf(OvertimeReportItem("r1", "26 Oct – 25 Nov", rows))))
+        rule.setContent {
+            PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> }, reports = {
+                overtimeReportItems(PageState.Ready(saved), busy = false, shareFailed = false) { shared += it.toString() }
+            })
+        }
+        rule.onNodeWithText("SAVED OVERTIME REPORTS").assertIsDisplayed()
+        rule.onNodeWithText("Total overtime: 2.5h · 8 Dec 2026, 10:00 by Pat Paye · Share PDF").assertIsDisplayed()
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        assertEquals(1, shared.size)
+        rule.onNodeWithTag("pay.past.reports.failed").assertDoesNotExist()
+        saved = SavedReports(emptyList(), failed = true)
+        rule.onNodeWithText("Saved reports could not be loaded.").assertIsDisplayed()
+        rule.onNodeWithText("SAVED OVERTIME REPORTS").assertDoesNotExist()
+    }
+
+    /** G71: Start and End show the rulebook's day words, open the organisation's calendar, and "View …" names the kind. */
+    @Test fun theCustomRangeShowsBothDaysAndTheViewButton() {
+        var views = 0
+        var missing by mutableStateOf(false)
+        rule.setContent {
+            PayCustomRangeContent(
+                PageState.Ready(payeRanges), "priceWork", "2026-12-08", "2026-12-08", "8 Dec 2026", "8 Dec 2026", missing,
+                onStart = {}, onEnd = {}, onView = { views++ }, onBack = {},
+            )
+        }
+        rule.onNodeWithText("Custom date range").assertIsDisplayed()
+        rule.onNodeWithText("Start").assertIsDisplayed()
+        rule.onNodeWithText("End").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.start.day", useUnmergedTree = true).assertTextEquals("8 Dec 2026")
+        rule.onNodeWithText("View Price work").performClick()
+        assertEquals(1, views)
+        rule.onNodeWithTag("pay.custom.rulesUnavailable").assertDoesNotExist()
+        missing = true
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.start").performClick()
+        rule.onNodeWithTag("pay.custom.start.cancel").assertIsDisplayed()
+    }
+
+    @Test fun theCustomRangeOfSomeoneTheViewerCannotSeeShowsNoDays() {
+        rule.setContent {
+            PayCustomRangeContent(PageState.Ready(payeRanges.copy(visible = false)), "overtime", null, null, null, null, false, {}, {}, {}, {})
+        }
+        rule.onNodeWithTag("pay.custom.notVisible").assertIsDisplayed()
+        rule.onNodeWithTag("pay.custom.view").assertDoesNotExist()
     }
 
     @Test fun someoneTheViewerCannotSeeShowsNoLines() {
@@ -285,6 +453,26 @@ class PayContentTest {
             rule.assertTextsNotCut("pay.sheet.expenses.e1")
             rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signedBy"))
             rule.onNodeWithTag("pay.sheet.signedBy").assertUsable().assertTextNotCut()
+        }
+    }
+
+    /** Review Timesheet: the title, an entry with its ✓ ✕ ⚙ and the sign-off button, each drawn whole and reachable. */
+    @Test fun reviewTimesheetStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(reviewSheet()), onBack = {}, review = SheetReviewActions()) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+            rule.onNodeWithTag("pay.review.expenses.e1").assertUsable()
+            rule.assertTextsNotCut("pay.review.expenses.e1")
+            rule.onNodeWithTag("pay.review.expenses.e1.approve").assertUsable()
+            rule.onNodeWithTag("pay.review.expenses.e1.decline").assertUsable()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+            rule.onNodeWithTag("pay.review.priceWork.p1").assertUsable()
+            rule.assertTextsNotCut("pay.review.priceWork.p1")
+            if (condition.dark) rule.onNodeWithTag("pay.review.priceWork.p1.amount").assertStandsOutInDark()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOff"))
+            rule.onNodeWithTag("pay.review.signOff").assertUsable()
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.signOffNotReady"))
+            rule.onNodeWithTag("pay.review.signOffNotReady").assertUsable().assertTextNotCut()
         }
     }
 

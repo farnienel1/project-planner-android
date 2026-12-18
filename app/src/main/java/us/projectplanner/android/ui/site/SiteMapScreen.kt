@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import java.time.Instant
@@ -125,6 +126,7 @@ private val SmallWorksRed: Color get() = PPSystem.Red
 internal fun SiteMapContent(state: PageState<SiteMapPage>, onBack: () -> Unit, onShift: (Int) -> Unit) {
     val page = (state as? PageState.Ready)?.value
     PPPage(
+        plainBar = true,
         title = stringResource(R.string.site_map_title),
         tag = "siteMap",
         onBack = onBack,
@@ -170,7 +172,8 @@ private fun JobCard(job: SiteMapJobView) {
         Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).clip(CircleShape).background(if (smallWorks) SmallWorksRed else ProjectBlue))
             Spacer(Modifier.width(8.dp))
-            Text(job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+            // iOS `infoCard`: `.headline` rounded bold (OrgSitesMapView.swift:112–114).
+            Text(job.siteName.ifEmpty { job.jobNumber }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, modifier = Modifier.weight(1f))
             val (label, colour, tint) = when (job.status) {
                 "active" -> Triple(stringResource(R.string.site_map_status_active), PPInk.Green, PPInk.GreenTint)
                 "upcoming" -> Triple(stringResource(R.string.site_map_status_upcoming), PPInk.Blue, PPInk.BlueTint)

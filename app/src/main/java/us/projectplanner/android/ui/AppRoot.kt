@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
 import us.projectplanner.android.ui.dates.LocalOrganizationCalendar
 import us.projectplanner.android.ui.dates.organizationCalendar
 import androidx.compose.runtime.getValue
@@ -305,6 +306,11 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             LaunchedEffect(session.uid, pages) { pages?.let { tabBar.sync(session.uid, it) } }
             val tabOrder by tabBar.order.collectAsStateWithLifecycle()
             val resetOutcome by tabBar.reset.collectAsStateWithLifecycle()
+            // The Main Menu's "Quick create" Project / Small work tiles (`canCreateJob`, A40).
+            val quickCreateModel: QuickCreateViewModel = hiltViewModel(key = "quickCreate")
+            val sessionData: SessionDataViewModel = hiltViewModel()
+            LaunchedEffect(session) { quickCreateModel.open(session, sessionData) }
+            val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
             // "Not synced" shows this account's records, its days in the organisation's zone.
@@ -335,10 +341,11 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                             onResetPassword = { tabBar.resetPassword(session.email) },
                             onDismissReset = tabBar::dismissReset,
                             onSignOut = onSignOut,
+                            quickCreate = quickCreate,
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                             when (shown) {
-                                MainTab.Home -> HomeScreen(session, hiltViewModel(), hiltViewModel())
+                                MainTab.Home -> HomeScreen(session, hiltViewModel())
                                 MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
                                 MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
                                 MainTab.Operatives, MainTab.Managers -> {

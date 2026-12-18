@@ -51,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,9 +81,12 @@ import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.ppDynamic
+import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * iOS `AnnualLeavePalette`, light and dark (Settings → Appearance). `Weekend` is iOS `AnnualLeaveCalendarChrome.weekendFill`'s
@@ -158,9 +163,15 @@ fun AnnualLeaveScreen(
     shared: SessionDataViewModel,
     viewModel: AnnualLeaveViewModel,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "leave.refresh"),
+    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "leave.decisions"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
+    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
+    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    // Which decisions each waiting record offers (`leaveDecisionQueue` and the reader's status), asked when they change.
+    val waitingRecords = (ui as? LeaveUi.Ready)?.waitingRecords
+    LaunchedEffect(decisions, waitingRecords) { if (decisions != null && waitingRecords != null) decisions.check(waitingRecords) }
     val nav = LocalNavigator.current
     // iOS `HolidayView` `.refreshable`: the leave, operatives and inbox are live listeners here and are kept (known issue
     // #85); a pull sends what is waiting (online only) and asks again for bank holidays that could not be had
@@ -168,6 +179,7 @@ fun AnnualLeaveScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val tooltip by viewModel.tooltip.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val changes by viewModel.changes.ui.collectAsStateWithLifecycle()
     AnnualLeaveContent(
         ui, onPage = viewModel::show, onMonth = viewModel::moveMonth, onTeamMonth = viewModel::moveTeamMonth,
         onPerson = { nav.open(Routes.PERSON_LEAVE, "id" to it) },
@@ -182,7 +194,17 @@ fun AnnualLeaveScreen(
         onTooltipClosed = viewModel::tooltipShown,
         message = message,
         onMessageShown = viewModel::messageShown,
+        decisions = decisions?.let { leaveDecisionsBinding(it) },
+        changes = changes,
+        changeActions = LeaveChangeActions(
+            onRequestCancellation = viewModel.changes::requestCancellation,
+            onSlot = viewModel.changes::pickSlot,
+            onSave = viewModel.changes::saveSlot,
+            onCloseEditor = viewModel.changes::closeEditor,
+            onMessageShown = viewModel.changes::messageShown,
+        ),
     )
+    decisions?.let { LeaveDecisionDialogs(it) }
 }
 
 /** What Book time off's controls call (iOS `HolidayView`'s day buttons, `FlowDayChips` and Submit). */
@@ -207,6 +229,10 @@ internal fun AnnualLeaveContent(
     onTooltipClosed: () -> Unit = {},
     message: BookMessage? = null,
     onMessageShown: () -> Unit = {},
+    /** Approve / Decline on "Waiting for you"; null draws the cards without buttons. */
+    decisions: LeaveDecisionsBinding? = null,
+    changes: LeaveChangesUi = LeaveChangesUi(),
+    changeActions: LeaveChangeActions = LeaveChangeActions(),
 ) {
     var teamDay by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -228,13 +254,14 @@ internal fun AnnualLeaveContent(
                         if (ui.offline) item {
                             Text(stringResource(R.string.overview_last_updated), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("leave.lastUpdated"))
                         }
-                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book)
+                        if (ui.page == LeavePage.Team) team(ui, { teamDay = null; onTeamMonth(it) }, teamDay, onPerson, decisions) { teamDay = if (teamDay == it) null else it } else mine(ui, onMonth, book, changes.busy, changeActions)
                         item { Spacer(Modifier.padding(bottom = 28.dp)) }
                     }
                 }
             }
         }
         (message as? BookMessage.Done)?.let { done -> DoneToast(done, onMessageShown, Modifier.align(Alignment.BottomCenter)) }
+        OwnLeaveChangeOverlays(changes, changeActions, Modifier.align(Alignment.BottomCenter))
     }
     tooltip?.let { DayTooltipSheet(it, onTooltipClosed) }
     (message as? BookMessage.Error)?.let { error ->
@@ -295,9 +322,10 @@ private fun DayTooltipSheet(tooltip: DayTooltip, onClose: () -> Unit) {
 @Composable
 private fun Header(ui: LeaveUi, onPage: (LeavePage) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(PPColor.Navy).statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
+        Modifier.fillMaxWidth().ppNavyHeader().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 20.dp),
     ) {
-        Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.title"))
+        // iOS `PPNavyPageTitle(title: "Annual leave")` (HolidayView.swift:245): `.largeTitle` rounded bold.
+        Text(stringResource(R.string.leave_title), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.title"))
         val ready = ui as? LeaveUi.Ready ?: return@Column
         if (!ready.teamVisible) return@Column
         // iOS `leavePageTabs`: a capsule with My leave and Team, the waiting count on Team.
@@ -329,7 +357,13 @@ private fun PageTab(title: String, page: LeavePage, selected: LeavePage, badge: 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Ready, onMonth: (Int) -> Unit, actions: BookActions) {
+private fun androidx.compose.foundation.lazy.LazyListScope.mine(
+    ui: LeaveUi.Ready,
+    onMonth: (Int) -> Unit,
+    actions: BookActions,
+    changing: Boolean = false,
+    changeActions: LeaveChangeActions = LeaveChangeActions(),
+) {
     balanceItems(ui.balance, BalanceWording.Own, tag = "leave")
     val book = ui.book
     // iOS: "Book time off" with its intro (and the no-line-manager notice) heads the calendar.
@@ -347,18 +381,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(ui: LeaveUi.Read
     if (ui.mine.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_yours_empty), "leave.mine.empty") }
     } else {
-        items(ui.mine, key = { "mine." + it.id }) { LeaveCard(it, "leave.mine.${it.id}") }
+        items(ui.mine, key = { "mine." + it.id }) { row ->
+            LeaveCard(
+                row, "leave.mine.${row.id}",
+                onRequestCancellation = if (row.canRequestCancellation) ({ changeActions.onRequestCancellation(row.id) }) else null,
+                actionEnabled = !changing,
+            )
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Ready, onTeamMonth: (Int) -> Unit, selectedDay: String?, onPerson: (String) -> Unit, onDay: (String) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.team(
+    ui: LeaveUi.Ready,
+    onTeamMonth: (Int) -> Unit,
+    selectedDay: String?,
+    onPerson: (String) -> Unit,
+    decisions: LeaveDecisionsBinding?,
+    onDay: (String) -> Unit,
+) {
     item { TeamHero(ui) }
     item { SectionTitle(stringResource(R.string.leave_waiting_title)) }
     if (ui.waiting.isEmpty()) {
         item { EmptyCard(stringResource(R.string.leave_waiting_empty), "leave.waiting.empty") }
     } else {
-        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}") }
+        items(ui.waiting, key = { "waiting." + it.id }) { WaitingCard(it, "leave.waiting.${it.id}", decisions) }
     }
     item { SectionTitle(stringResource(R.string.leave_team_calendar_title)) }
     item {
@@ -391,9 +438,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.team(ui: LeaveUi.Read
                 // iOS `teamPersonRow` (HolidayView.swift:1095–1100): `HStack(spacing: 11)`; the initials in
                 // `.subheadline` bold (15 pt), white, in a fixed 38 pt circle of `PPFamily.people.gradient`, no line limit
                 // and no scale factor, so at the largest text they end in "…" as on the iPhone. iOS's rounded design
-                // (SF Rounded) has no Android font with letters here (Nunito is bundled for digits only).
+                // (SF Rounded) is drawn in Nunito ([PPFont.Rounded]).
                 Box(Modifier.size(38.dp).clip(CircleShape).background(PPFamily.People.gradient), contentAlignment = Alignment.Center) {
-                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
+                    Text(initials(person.name), color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("leave.person.${person.id}.initials"))
                 }
                 Spacer(Modifier.width(11.dp))
                 // iOS `Text(person.displayName)` (HolidayView.swift:1102–1104): `.body.weight(.semibold)` (17 pt), no line
@@ -428,10 +475,17 @@ internal enum class BalanceWording(val awaiting: Int, val holidaysHidden: Int, v
  * The balance part of a leave page (My leave, a Team person's page): the hero, or why it is not shown. Tags start with
  * [tag] (`leave.balance…`, `personLeave.balance…`). Null shows nothing.
  */
-internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(balance: BalanceUi?, wording: BalanceWording, tag: String) {
+internal fun androidx.compose.foundation.lazy.LazyListScope.balanceItems(
+    balance: BalanceUi?,
+    wording: BalanceWording,
+    tag: String,
+    /** Items right under the hero, above the adjustments card (iOS `AnnualLeaveAdjustmentForm` on a Team person's page). */
+    underHero: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
+) {
     when (balance) {
         is BalanceUi.Shown -> {
             item { BalanceHeroCard(balance.hero, wording, tag) }
+            underHero?.invoke(this)
             // iOS: the adjustments card right under the hero (`HolidayView.myLeavePage`, `OperativeAnnualLeaveCalendarView`).
             balance.adjustments?.let { card -> item { AdjustmentsCard(card, tag) } }
         }
@@ -480,9 +534,9 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
 }
 
 /**
- * iOS `AnnualLeaveAdjustmentsCard`, read only: "Adjustments this leave year", the note while there is no paid allowance,
- * then each adjustment's reason, its day (and who made it, on a Team person's page) and the amount, red when it takes
- * days off. Tags `<tag>.adjustments`, `<tag>.adjustment.<id>`.
+ * iOS `AnnualLeaveAdjustmentsCard`, read only, every word `annualLeaveAdjustmentsCard`'s (P50): the title, the note while
+ * there is no paid allowance, then each adjustment's reason, caption (its day, and who made it on a Team person's page)
+ * and the amount, red when the rule says `negative`. Tags `<tag>.adjustments`, `<tag>.adjustment.<id>`.
  */
 @Composable
 private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
@@ -491,21 +545,19 @@ private fun AdjustmentsCard(card: AdjustmentsCardUi, tag: String) {
             .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("$tag.adjustments"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(stringResource(R.string.leave_adjustments_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
-        if (card.notCounted) {
-            Text(stringResource(R.string.leave_adjustments_not_counted), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.adjustments.notCounted"))
+        Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        card.notCountedNote?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.adjustments.notCounted"))
         }
         card.rows.forEach { row ->
-            val date = row.date ?: stringResource(R.string.leave_adjustment_saving)
-            val caption = row.author?.let { stringResource(R.string.leave_adjustment_caption_by, date, it) } ?: date
             Row(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("$tag.adjustment.${row.id}"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(row.reason ?: stringResource(R.string.leave_adjustment_no_reason), style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink)
-                    Text(caption, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
+                    Text(row.reason, style = MaterialTheme.typography.bodyMedium, color = LeavePalette.Ink)
+                    Text(row.caption, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2)
                 }
                 Text(
                     row.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
@@ -535,7 +587,7 @@ private fun BalanceTile(value: String, label: String, tag: String, modifier: Mod
 @Composable
 private fun TeamHero(ui: LeaveUi.Ready) {
     Column(
-        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(PPColor.Navy).padding(18.dp).testTag("leave.teamHero"),
+        Modifier.padding(horizontal = 16.dp).padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).ppNavyBackdrop().padding(18.dp).testTag("leave.teamHero"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -544,8 +596,9 @@ private fun TeamHero(ui: LeaveUi.Ready) {
             modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
         )
         Column {
-            Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
-            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
+            // iOS: `.largeTitle` rounded bold (HolidayView.swift:696–698).
+            Text("${ui.awayToday}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("leave.awayToday"))
+            Text(stringResource(R.string.leave_away_today), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnGlowSecondary)
         }
         // iOS `HStack(spacing: 8)` (AnnualLeaveDashboardUI.swift:407, HolidayView.swift:721): tiles of their own height, centred.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -560,10 +613,11 @@ private fun HeroStat(value: String, label: String, modifier: Modifier) {
     // iOS `teamHeroTile` (HolidayView.swift:734–748): the words at least 72 high (:746) inside padding 10 (:747), so the
     // tile is at least 92; the name at most two lines (`lineLimit(2)`, :743) shrinking to 70 % (:744), then "…".
     Column(modifier.clip(RoundedCornerShape(15.dp)).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, RoundedCornerShape(15.dp)).padding(10.dp).heightIn(min = 72.dp)) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+        // `.title3` rounded bold (HolidayView.swift:736–739).
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         val size = MaterialTheme.typography.labelMedium.fontSize
         Text(
-            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavyCaption,
+            label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnGlowSecondary,
             modifier = Modifier.testTag("leave.teamHero.label"), maxLines = 2, overflow = TextOverflow.Ellipsis, autoSize = WholeWordsAutoSize(size, minScale = 0.7f, lines = 2, stopAtFloor = true),
         )
     }
@@ -665,9 +719,10 @@ private fun TeamDaySummary(cell: TeamDayCell) {
 private fun initials(name: String): String =
     name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
 
+// iOS `HolidayView` section headings (HolidayView.swift:756/875/1041/1406/1438): `.title3` rounded, bold.
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
 }
 
 @Composable
@@ -707,6 +762,9 @@ internal fun Legend() {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LegendItem(LeavePalette.ApprovedFill, stringResource(R.string.leave_legend_approved))
+        // iOS `halfItem("Half day")` (AnnualLeaveDashboardUI.swift:233–246): the half day's green fading to its tint, top
+        // left to bottom right; the green is the cells' own [LeavePalette.ApprovedHalfFill], so the key matches the days.
+        LegendItem(Brush.linearGradient(listOf(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint)), stringResource(R.string.leave_legend_half_day), tag = "leave.legend.halfDay")
         LegendItem(LeavePalette.AmberTint, stringResource(R.string.leave_legend_pending), border = LeavePalette.Amber)
         LegendItem(LeavePalette.Violet, stringResource(R.string.leave_legend_bank_holiday))
         LegendItem(LeavePalette.Weekend, stringResource(R.string.leave_legend_weekend))
@@ -714,8 +772,11 @@ internal fun Legend() {
 }
 
 @Composable
-private fun LegendItem(fill: Color, label: String, border: Color? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun LegendItem(fill: Color, label: String, border: Color? = null) = LegendItem(SolidColor(fill), label, border)
+
+@Composable
+private fun LegendItem(fill: Brush, label: String, border: Color? = null, tag: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = if (tag != null) Modifier.testTag(tag) else Modifier) {
         Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(fill).then(if (border != null) Modifier.border(1.5.dp, border, RoundedCornerShape(4.dp)) else Modifier))
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2)
@@ -751,8 +812,12 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
     else when (cell.kind) {
         "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.ApprovedFill, LeavePalette.ApprovedFill)), Color.White, null)
         "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
-        "approvedHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.ApprovedHalfFill, 0.5f to LeavePalette.ApprovedTint), LeavePalette.Ink, null)
-        "pendingHalf" -> Triple(Brush.verticalGradient(0.5f to LeavePalette.AmberTint, 0.5f to LeavePalette.Card), LeavePalette.Amber, LeavePalette.Amber)
+        // iOS `AnnualLeaveDayFace` `.approvedHalf` (AnnualLeaveDashboardUI.swift:308–318): a hard diagonal split at 0.5,
+        // top left to bottom right ([leaveHalfDayBrush]).
+        "approvedHalf" -> Triple(leaveHalfDayBrush(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint), LeavePalette.Ink, null)
+        // iOS draws a pending half day as any pending day (`faceVisual`: `.pendingFull, .pendingHalf` → `.pending`,
+        // HolidayView.swift:1708): the amber tint, all over, with the amber edge.
+        "pendingHalf" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
         // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
         else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
         else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
@@ -792,15 +857,22 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
     }
 }
 
+/**
+ * iOS's half-day face: `LinearGradient(stops: [top at 0.5, bottom at 0.5], startPoint: .topLeading, endPoint:
+ * .bottomTrailing)`, a hard split along the diagonal from the top left corner to the bottom right corner of the cell.
+ */
+internal fun leaveHalfDayBrush(top: Color, bottom: Color): Brush =
+    Brush.linearGradient(0.5f to top, 0.5f to bottom, start = Offset.Zero, end = Offset.Infinite)
+
 private val dayCount = DecimalFormat("0.#")
 
 /**
- * iOS `teamRequestCard` (read only): initials, name, a violet "Cancellation" tag, the dates and day count in a soft box,
- * and a left stripe (amber for a request, violet for a cancellation). No Approve / Decline yet (decisions are wave 4);
- * no trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
+ * iOS `teamRequestCard`: initials, name, a violet "Cancellation" tag, the dates and day count in a soft box, a left
+ * stripe (amber for a request, violet for a cancellation) and the decision buttons ([WaitingDecisionButtons], when
+ * [decisions] is given). No trade, "Remaining after" or "Also off" (Swift-only on iOS, proposal P20).
  */
 @Composable
-private fun WaitingCard(row: LeaveRow, tag: String) {
+private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBinding? = null) {
     val cancellation = row.status == "cancellation"
     val name = row.name.orEmpty()
     Row(
@@ -829,12 +901,19 @@ private fun WaitingCard(row: LeaveRow, tag: String) {
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(LeavePalette.Soft).padding(10.dp).testTag("$tag.dates"),
             )
+            decisions?.let { WaitingDecisionButtons(row, tag, it) }
         }
     }
 }
 
 @Composable
-internal fun LeaveCard(row: LeaveRow, tag: String) {
+internal fun LeaveCard(
+    row: LeaveRow,
+    tag: String,
+    /** iOS `HolidayRowView`'s "Request cancellation" button; null shows none. */
+    onRequestCancellation: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
+) {
     // iOS `HolidayRowView`: dates, the slot, the status in its colour. The stripe keeps the tone; the words take its text
     // variant ([PPInk.textFor]): in light mode amber, green and red words on the card were 3.10, 3.01 and 4.54:1.
     val (label, colour) = when (row.status) {
@@ -866,6 +945,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
                     modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
                 )
             }
+            onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
         }
     }
 }
@@ -874,7 +954,7 @@ internal fun LeaveCard(row: LeaveRow, tag: String) {
 @Composable
 private fun BookTimeOffHeader(book: BookTimeOffUi) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).testTag("leave.book"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.leave_book_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.book.title"))
+        Text(stringResource(R.string.leave_book_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = LeavePalette.Ink, modifier = Modifier.testTag("leave.book.title"))
         Text(
             stringResource(if (book.selfBooks) R.string.leave_book_intro_self else R.string.leave_book_intro_request),
             style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("leave.book.intro"),

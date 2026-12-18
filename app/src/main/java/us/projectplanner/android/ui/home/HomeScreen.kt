@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -40,16 +39,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.R
+import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.displayName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
-import us.projectplanner.android.ui.overview.DailyOverviewViewModel
-import us.projectplanner.android.ui.overview.GlanceCard
-import us.projectplanner.android.ui.overview.OverviewUi
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.notifications.NotificationsInboxViewModel
 import androidx.compose.ui.semantics.semantics
@@ -63,21 +61,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
+import us.projectplanner.android.ui.components.ppNavyHeader
 
 /**
  * Home (iOS `HomeView`), read only. The navy header: the date line (`homeHeaderDayLabel`), the greeting, the bell and
- * avatar, "TODAY'S OVERVIEW" with the active projects (`activeJobsCount`, [HomeOverviewTitle]) and, for people who may
- * open it, today at a glance from Daily Overview (tapping it opens the full Daily Overview). The light sheet: the admins'
+ * avatar, "TODAY'S OVERVIEW" with the active projects (`activeJobsCount`, [HomeOverviewTitle]), and the Warnings and
+ * Tasks chips. No Daily Overview card: iOS `HomeView` has none (owner ruling 16 Dec, match the iPhone; Daily Overview
+ * opens from More, as on iOS). The light sheet: the admins'
  * Getting started and insurance reminder cards ([HomeCardsContent]), Up next (`homeUpNextRows`), the Site map card and
  * the Maintenance teaser ([HomeSheetSections]). The ↻ button and pull to refresh ([ConnectionRefreshViewModel]) run iOS
- * `refreshHomeConnection`. Not built (Swift-only on iPhone, see the parity checklist A11): the
- * figures row, the Heads up pill, the Warnings and Tasks chips, Quick actions and the task-limit banner.
+ * `refreshHomeConnection`. The figures, Heads up / On track, the Warnings and Tasks chips and the admin's ⚙ sheet come
+ * from the rulebook (1.124.0 §23, [HomeOverviewTitle], [HomeStatusChips], [HomeMetricsSheetHost]). Not built (no rule
+ * yet, parity checklist A11): the Tasks chip's "N pending" (P208), Quick actions (P207) and the task-limit banner (P209).
  */
 @Composable
 fun HomeScreen(
     session: Session,
     shared: SessionDataViewModel,
-    overview: DailyOverviewViewModel,
     extras: HomeCardsViewModel = hiltViewModel(),
     bell: NotificationsInboxViewModel = hiltViewModel(key = "home.bell"),
     home: HomeOverviewViewModel = hiltViewModel(),
@@ -87,7 +87,6 @@ fun HomeScreen(
     // a usable Home; never when the app reopens an existing session.
     val appContext = LocalContext.current.applicationContext
     LaunchedEffect(Unit) { SignInWelcome.sessionReady(appContext) }
-    LaunchedEffect(session) { overview.open(session, shared) }
     LaunchedEffect(session) { bell.open(session, shared) }
     val unread by bell.unread.collectAsStateWithLifecycle()
     LaunchedEffect(session) { extras.open(session, shared) }
@@ -96,10 +95,9 @@ fun HomeScreen(
     LaunchedEffect(session) { home.open(session, shared) }
     val homeState by home.state.collectAsStateWithLifecycle()
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
-    // One Daily Overview page for the whole app (also opened from More): Home's card resets it to today, then opens it.
+    val figures by home.figures.collectAsStateWithLifecycle()
+    val draft by home.draft.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    val canOpen by overview.canOpen.collectAsStateWithLifecycle()
-    val today by overview.today.collectAsStateWithLifecycle()
     // iOS `refreshHomeConnection`: the ↻ button and pull to refresh send what is waiting (online only), then Home's
     // figures are asked again from the lists the listeners hold (`refreshHomeDerivedData`). The asks reuse the attached
     // listeners: a repeated answer is dropped before it reaches a listener's switch (`HomeCardsData`'s compliance).
@@ -121,7 +119,8 @@ fun HomeScreen(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(PPColor.Navy)
+                    // iOS `ppNavyHeader()` (HomeView): the navy backdrop with its blueprint grid.
+                    .ppNavyHeader()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 44.dp),
@@ -142,11 +141,22 @@ fun HomeScreen(
                     color = PPColor.OnNavyCaption,
                     modifier = Modifier.testTag("home.organisation"),
                 )
-                // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, 16 below the greeting row.
-                HomeOverviewTitle(homeState, modifier = Modifier.padding(top = 16.dp))
-                if (canOpen == true) {
-                    TodayCard(today, onOpen = { nav.open(Routes.DAILY_OVERVIEW) }, modifier = Modifier.padding(top = 18.dp))
-                }
+                // iOS `todayOverviewCard`: "TODAY'S OVERVIEW" and the active projects, the ⚙ and Heads up / On track,
+                // then the three figures, 16 below the greeting row.
+                HomeOverviewTitle(
+                    homeState,
+                    modifier = Modifier.padding(top = 16.dp),
+                    figures = figures,
+                    onCustomise = { (figures as? HomeFiguresState.Ready)?.customise?.let { home.openCustomise(it.chosen) } },
+                    onRetry = home::retry,
+                )
+                // iOS `homeSecondaryStatusRow`: the Warnings and Tasks chips, 18 below.
+                HomeStatusChips(
+                    figures,
+                    onWarnings = { nav.open(Routes.WARNINGS) },
+                    onTasks = { nav.open(Routes.TASKS) },
+                    modifier = Modifier.padding(top = 18.dp),
+                )
             }
             // iOS `ppContentSheet`: the light sheet, top corners 28, overlapping the navy by 24, gutter 16.
             Column(
@@ -175,6 +185,19 @@ fun HomeScreen(
                 }
             }
         }
+    }
+    // iOS `AdminHomeOverviewCustomizeSheet`: the ⚙ sheet while a draft is open (admins only).
+    val customise = (figures as? HomeFiguresState.Ready)?.customise
+    val open = draft
+    if (customise != null && open != null) {
+        HomeMetricsSheetHost(
+            customise = customise,
+            draft = open,
+            onAdd = home::addMetric,
+            onRemove = home::removeMetric,
+            onSave = home::saveCustomise,
+            onCancel = home::closeCustomise,
+        )
     }
 }
 
@@ -209,6 +232,8 @@ internal fun HomeGreetingRow(
                 greeting,
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
+                // iOS `PPGreetingLabel`: `.largeTitle` rounded bold (PPHomeComponents.swift:141).
+                fontFamily = PPFont.Rounded,
                 color = Color.White,
                 // iOS `PPGreetingLabel`: one line, shrinking to 80 %, then "…" (`lineLimit(1)`, `minimumScaleFactor(0.8)`).
                 maxLines = 1,
@@ -228,41 +253,6 @@ internal fun HomeGreetingRow(
         Spacer(Modifier.width(8.dp))
         // iOS: the avatar opens the Home profile sheet (My Profile, with a gear to Settings).
         HomeAvatarButton(avatar, onClick = onAvatar)
-    }
-}
-
-/** Today at a glance on Home; the whole card opens Daily Overview. */
-@Composable
-private fun TodayCard(today: OverviewUi, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(PPColor.OnNavyFill)
-            .border(0.5.dp, PPColor.OnNavyStroke, shape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.home_open_overview), onClick = onOpen)
-            .padding(16.dp)
-            .testTag("home.todayOverview"),
-    ) {
-        when (today) {
-            is OverviewUi.Ready -> GlanceCard(today.view)
-            OverviewUi.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.overview_loading), color = PPColor.OnNavyCaption)
-            }
-            OverviewUi.RulesUnavailable -> Text(
-                stringResource(R.string.engine_failed),
-                color = Color.White,
-                modifier = Modifier.testTag("home.todayOverview.rulesUnavailable"),
-            )
-        }
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.overview_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Spacer(Modifier.weight(1f))
-            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-        }
     }
 }
 

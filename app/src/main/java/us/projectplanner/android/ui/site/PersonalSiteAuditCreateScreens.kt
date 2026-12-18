@@ -248,7 +248,7 @@ internal fun PersonalSiteAuditCreateContent(
     onSave: () -> Unit,
 ) {
     val words = ui?.words
-    PPPage(title = words?.title ?: "", tag = "personalAuditCreate", onBack = onClose) {
+    PPPage(plainBar = true, title = words?.title ?: "", tag = "personalAuditCreate", onBack = onClose) {
         if (ui == null) return@PPPage
         if (words == null) {
             item { AuditNotice(ui.notice) }
@@ -263,7 +263,7 @@ internal fun PersonalSiteAuditCreateContent(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("personalAuditCreate.note"),
             )
         }
-        item { SectionTitle(stringResource(R.string.personal_audit_details)) }
+        item { SectionTitle(stringResource(R.string.personal_audit_details), rounded = false) }
         item {
             PPCard(tag = "personalAuditCreate.details") {
                 Column(Modifier.padding(vertical = 6.dp)) {
@@ -279,6 +279,7 @@ internal fun PersonalSiteAuditCreateContent(
             SectionTitle(
                 if (ui.draft.photos.isEmpty()) stringResource(R.string.personal_audit_photos)
                 else stringResource(R.string.personal_audit_photos_count, ui.draft.photos.size),
+                rounded = false,
             )
         }
         ui.draft.photos.forEach { photo ->

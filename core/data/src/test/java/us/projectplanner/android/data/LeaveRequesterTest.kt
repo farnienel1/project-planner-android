@@ -45,6 +45,9 @@ class LeaveRequesterTest {
     private var warning: String? = null
     private var leaveOffline = "allowedOffline"
     private var rangesAnswer = true
+    private var requesterNameAnswer = true
+    /** What `leaveRequesterName` was given. */
+    private val requesterNameAsked = mutableListOf<JsonObject>()
     /** The `status` each create was asked for. */
     private val createdStatus = mutableListOf<String?>()
 
@@ -96,8 +99,29 @@ class LeaveRequesterTest {
             val start = text(r["startDayKey"])!!
             JsonArray((if (start == "2026-12-14" && text(r["endDayKey"]) == "2026-12-15") listOf(start, "2026-12-15") else listOf(start)).map(::JsonPrimitive))
         },
-        "leaveDaysInRange" to { a -> JsonPrimitive(if (text(a[0].jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5) },
-        "leaveAllowanceDaysText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.toDouble().let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) },
+        // The pack's answer (1.125.0) for Ann: her account's own name; while [requesterNameAnswer] is off, an answer that is no name (read as none).
+        "leaveRequesterName" to { a ->
+            requesterNameAsked += a[0].jsonObject
+            if (requesterNameAnswer) JsonPrimitive("Ann Lee") else JsonPrimitive(5)
+        },
+        "canSelfBookAnnualLeave" to { _ -> JsonPrimitive(false) },
+        "leaveSubmitLabel" to { _ -> JsonPrimitive("Submit request") },
+        "lineManagerRequiredError" to { _ -> JsonNull },
+        // The pack's answers (1.125.0) for the picks used here: one full day and a half day with 1 day left; one full day
+        // with no allowance.
+        "leavePicksSummary" to { a ->
+            val i = a[0].jsonObject
+            val slots = i["picks"]!!.jsonArray.map { text(it.jsonObject["timeSlot"]) }
+            when {
+                slots == listOf("FULL DAY", "AM") && i["remaining"]?.jsonPrimitive?.content == "1.0" -> Json.parseToJsonElement(
+                    """{"total":1.5,"totalText":"1.5","unit":"days","remainingAfter":-0.5,"remainingAfterText":"-0.5","over":true}""",
+                )
+                slots == listOf("FULL DAY") && i["remaining"] is JsonNull -> Json.parseToJsonElement(
+                    """{"total":1,"totalText":"1","unit":"day","remainingAfter":null,"remainingAfterText":null,"over":false}""",
+                )
+                else -> error("no recorded answer for $i")
+            }
+        },
         // 20 days a year, every pending or approved booking counted.
         "annualLeaveBalance" to { a ->
             val used = a[0].jsonObject["bookings"]!!.jsonArray.sumOf { if (text(it.jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5 }
@@ -267,7 +291,7 @@ class LeaveRequesterTest {
         warning = "Over"
         val preview = requester().preview(basis(), listOf(LeavePick("2026-12-14", "FULL DAY"), LeavePick("2026-12-15", "AM")))!!
         assertEquals("1.5", preview.total)
-        assertEquals(1.5, preview.totalDays, 0.0)
+        assertEquals(false, preview.oneDay)
         assertEquals("-0.5", preview.remainingAfter)
         assertTrue(preview.over)
         assertEquals("Over", preview.warning)
@@ -276,6 +300,37 @@ class LeaveRequesterTest {
     @Test fun thePreviewShowsNoRemainingWhileTheBalanceLoads() = runTest {
         val preview = requester().preview(basis(balance = null), listOf(LeavePick("2026-12-14", "FULL DAY")))!!
         assertEquals("1", preview.total)
+        assertEquals(true, preview.oneDay)
         assertNull(preview.remainingAfter)
+    }
+
+    private val session = Session("uid-ann", "ann@test.example", "o1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+    private val annAccount = JsonObject(mapOf("id" to JsonPrimitive("uid-ann"), "firstName" to JsonPrimitive("Ann"), "surname" to JsonPrimitive("Lee")))
+    private val annOperative = JsonObject(mapOf("id" to JsonPrimitive("OP-1"), "userId" to JsonPrimitive("uid-ann"), "firstName" to JsonPrimitive("Annie")))
+
+    private suspend fun basisOf() = LeaveRequestBasis.of(
+        engine = engine, session = session, todayKey = "2026-12-14", person = annAccount, roster = listOf(annAccount),
+        operatives = listOf(annOperative), records = emptyList(), nonWorkingDayKeys = emptyList(), balanceBase = null, adjustments = null,
+    )
+
+    /** #235 review L3: the leave request notice's name is the rulebook's `leaveRequesterName`, given the person, the operatives and the roster. */
+    @Test fun theRequesterNameIsTheRulebooksAnswer() = runTest {
+        val basis = basisOf()!!
+        assertEquals("Ann Lee", basis.requesterName)
+        val asked = requesterNameAsked.single()
+        assertEquals(annAccount, asked["user"])
+        assertEquals(JsonArray(listOf(annOperative)), asked["operatives"])
+        assertEquals(JsonArray(listOf(annAccount)), asked["roster"])
+    }
+
+    /**
+     * #235 review L3: without a `leaveRequesterName` answer there is no basis, so Book time off shows "Couldn't load the
+     * rules — try again" (`AnnualLeaveViewModel` `bookUnavailable = request == null`, `R.string.engine_failed`) and
+     * nothing can be sent; no name is guessed.
+     */
+    @Test fun withoutARequesterNameAnswerBookTimeOffHasNoBasis() = runTest {
+        requesterNameAnswer = false
+        assertNull(basisOf())
+        assertTrue(sink.written.isEmpty())
     }
 }

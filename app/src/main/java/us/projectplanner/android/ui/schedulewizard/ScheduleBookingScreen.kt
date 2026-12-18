@@ -36,9 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +71,8 @@ import us.projectplanner.android.rulebook.BookingLeaveConflict
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BlockUi
 import us.projectplanner.android.ui.booking.BookingConfirmationSheet
+import us.projectplanner.android.ui.booking.BookingEditorActions
+import us.projectplanner.android.ui.booking.BookingHoursEditorContent
 import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.ConflictKind
@@ -81,15 +80,17 @@ import us.projectplanner.android.ui.booking.ConflictRowUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.booking.TextThenControls
-import us.projectplanner.android.ui.booking.clashDetail
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.PPSegmentedPills
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -105,6 +106,10 @@ data class ScheduleBookingActions(
     val onDay: (String) -> Unit = {},
     val onQuick: (Int) -> Unit = {},
     val onSlot: (String) -> Unit = {},
+    /** Start, End (iOS: they open the Hours sheet for everyone). */
+    val onHours: () -> Unit = {},
+    /** A person's row: their own hours (iOS `openPersonHours`). */
+    val onPersonHours: (String) -> Unit = {},
     val onAddPeople: () -> Unit = {},
     val onRemove: (String) -> Unit = {},
     val onDecide: (String, String) -> Unit = { _, _ -> },
@@ -142,12 +147,15 @@ fun ScheduleBookingScreen(
     val picker by m.picker.collectAsStateWithLifecycle()
     val alert by m.alert.collectAsStateWithLifecycle()
     val confirmed by m.confirmed.collectAsStateWithLifecycle()
+    val sheet by m.sheet.collectAsStateWithLifecycle()
     val actions = ScheduleBookingActions(
         onBack = onClose,
         onMonth = m::showMonth,
         onDay = m::toggleDay,
         onQuick = { days -> (ui as? ScheduleBookingUi.Ready)?.quickOptions?.firstOrNull { it.days == days }?.let(m::quickSelect) },
         onSlot = m::selectSlot,
+        onHours = { m.openHours() },
+        onPersonHours = { key -> m.openHours(key) },
         onAddPeople = m::openPicker,
         onRemove = m::removePerson,
         onDecide = m::decide,
@@ -169,10 +177,14 @@ fun ScheduleBookingScreen(
             onDecide = m::decide,
         )
     } else {
-        ScheduleBookingContent(ui, actions)
+        Box(Modifier.fillMaxSize()) {
+            ScheduleBookingContent(ui, actions)
+            // The Hours sheet over the screen (iOS presents `OperativeCustomHoursSheet` as a sheet).
+            sheet?.let { WizardHoursSheetHost(it) }
+        }
     }
     ScheduleAlertHost(alert, onDone = m::alertDone)
-    if (confirmed) BookingConfirmationSheet(onClose = m::confirmationClosed)
+    confirmed?.let { text -> BookingConfirmationSheet(text.title, text.message, onClose = m::confirmationClosed) }
 }
 
 /** The alerts over the screen, one at a time (iOS `.alert`s). */
@@ -212,6 +224,7 @@ internal fun checkDaysOf(ready: ScheduleBookingUi.Ready, rows: List<WizardConfli
     replaceLabel = ready.replaceLabel,
     replaceHelp = ready.replaceHelp,
     replaceChosenText = ready.replaceChosenText,
+    bookedLegend = ready.bookedLegend,
 )
 
 @Composable
@@ -220,10 +233,8 @@ internal fun conflictRowUi(row: WizardConflictRow): ConflictRowUi {
     val detail = if (leave != null) {
         val slot = if (leave.leaveSlot == BookingLeaveConflict.FULL_DAY) stringResource(R.string.leave_gate_full_day) else leave.leaveSlot
         stringResource(R.string.leave_gate_row_detail, leave.label, slot)
-    } else if (row.clashLines.isEmpty()) {
-        stringResource(R.string.booking_save_overlaps_another)
     } else {
-        clashDetail(row.clashLines)
+        row.clashDetail.orEmpty()
     }
     return ConflictRowUi(
         id = row.requestId,
@@ -288,18 +299,20 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
 private fun Header(r: ScheduleBookingUi.Ready) {
     Column(Modifier.padding(top = 8.dp)) {
         Text(r.jobNumber, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("scheduleOperative.jobNumber"))
-        Text(r.siteName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+        // iOS `PPJobHeaderBlock`: the name in `.title3` rounded bold (PPBookingComponents.swift:662–664).
+        Text(r.siteName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         r.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
         if (r.smallWorks) Text(stringResource(R.string.schedule_booking_small_works), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
         Spacer(Modifier.padding(top = 14.dp))
         if (r.readyToReview) {
             Text(stringResource(R.string.schedule_booking_glance), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPColor.OnNavySecondary)
-            Text(r.totalText ?: stringResource(R.string.schedule_booking_dash), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("scheduleOperative.glance"))
+            // iOS `PPGlanceHeadline`: `.title2` rounded bold (PPBookingComponents.swift:224–234).
+            Text(r.totalText ?: stringResource(R.string.schedule_booking_dash), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.testTag("scheduleOperative.glance"))
             Text(pluralStringResource(R.plurals.schedule_booking_shifts, r.shifts, r.shifts), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
             EqualOrStacked(8.dp, Modifier.padding(top = 12.dp).fillMaxWidth()) {
                 Stat(r.selectedDays.size.toString(), pluralStringResource(R.plurals.schedule_booking_days_label, r.selectedDays.size), Modifier)
                 Stat(r.people.size.toString(), stringResource(R.string.schedule_booking_people_label), Modifier)
-                Stat(perDayText(r), stringResource(R.string.schedule_booking_per_day_label), Modifier)
+                Stat(r.perDayText, stringResource(R.string.schedule_booking_per_day_label), Modifier)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("scheduleOperative.steps")) {
@@ -310,13 +323,6 @@ private fun Header(r: ScheduleBookingUi.Ready) {
             }
         }
     }
-}
-
-@Composable
-private fun perDayText(r: ScheduleBookingUi.Ready): String = when {
-    r.selectedDays.isEmpty() -> stringResource(R.string.schedule_booking_dash)
-    r.perDay != null -> r.perDay
-    else -> stringResource(R.string.schedule_booking_mixed)
 }
 
 /**
@@ -349,7 +355,8 @@ private fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPColor.OnNavyFill).padding(10.dp)) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+        // iOS `PPStatRow`: `.title2` rounded bold (PPBookingComponents.swift:264–266).
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White)
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPColor.OnNavySecondary)
     }
 }
@@ -464,26 +471,27 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
     SectionTitle(stringResource(R.string.schedule_booking_hours))
     PPCard(tag = "scheduleOperative.hours") {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                r.slots.forEachIndexed { i, slot ->
-                    SegmentedButton(
-                        selected = slot.value == r.slot,
-                        onClick = { actions.onSlot(slot.value) },
-                        enabled = slot.enabled,
-                        shape = SegmentedButtonDefaults.itemShape(i, r.slots.size),
-                        modifier = Modifier.testTag("scheduleOperative.slot.${slot.value.replace(' ', '_')}"),
-                    ) { Text(slotName(slot.value), maxLines = 1) }
-                }
-            }
-            if (r.slots.any { it.value == WizardSlot.CUSTOM }) {
-                Text(stringResource(R.string.schedule_booking_custom_not_built), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.customNotBuilt"))
-            }
+            // iOS `PPSegmentedPills` (ScheduleOperativeView.swift:1082–1092): navy capsule on a grey capsule track,
+            // not the system segmented control and not Material's segmented buttons.
+            PPSegmentedPills(
+                segments = r.slots.map { PPSegment("scheduleOperative.slot.${it.value.replace(' ', '_')}", it.enabled) },
+                titles = r.slots.map { slotName(it.value) },
+                selectedIndex = r.slots.indexOfFirst { it.value == r.slot },
+                onSelect = { i -> actions.onSlot(r.slots[i].value) },
+                modifier = Modifier.fillMaxWidth(),
+            )
             for (note in r.weekendNotes) Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText)
+            // Start and End open the Hours sheet for every selected person and date (iOS `openBulkHoursSheet`).
+            val dash = stringResource(R.string.schedule_booking_dash)
+            val hint = stringResource(R.string.schedule_booking_tile_hint)
+            EqualOrStacked(8.dp, Modifier.fillMaxWidth()) {
+                Tile(stringResource(R.string.schedule_booking_start), r.firstDay?.start ?: dash, hint, "scheduleOperative.startTile", actions.onHours, Modifier)
+                Tile(stringResource(R.string.schedule_booking_end), r.firstDay?.end ?: dash, hint, "scheduleOperative.endTile", actions.onHours, Modifier)
+            }
+            if (r.blocked == ConfirmBlocked.NO_HOURS) {
+                Text(stringResource(R.string.schedule_booking_set_hours), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.setHours"))
+            }
             r.firstDay?.let { day ->
-                EqualOrStacked(8.dp, Modifier.fillMaxWidth()) {
-                    Tile(stringResource(R.string.schedule_booking_start), day.start ?: stringResource(R.string.schedule_booking_dash), Modifier)
-                    Tile(stringResource(R.string.schedule_booking_end), day.end ?: stringResource(R.string.schedule_booking_dash), Modifier)
-                }
                 val line = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
                 Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
             }
@@ -499,10 +507,19 @@ private fun slotName(value: String): String = when (value) {
 }
 
 @Composable
-private fun Tile(label: String, value: String, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.Page).padding(10.dp)) {
+private fun Tile(label: String, value: String, hint: String, tag: String, onClick: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(PPInk.Page)
+            .clickable(role = Role.Button, onClickLabel = hint, onClick = onClick)
+            .padding(10.dp)
+            .testTag(tag),
+    ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        // iOS `PPTimeTileLabel`: `.title2` rounded semibold (PPBookingComponents.swift:396–398).
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
     }
 }
 
@@ -542,7 +559,14 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
     for (person in r.people) {
         PPCard(tag = "scheduleOperative.row.${person.key}") {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The row opens their own hours (iOS `Button { openPersonHours(op) }`).
+                val editHours = stringResource(R.string.schedule_booking_person_hours_hint, person.name)
+                Row(
+                    Modifier
+                        .clickable(role = Role.Button, onClickLabel = editHours) { actions.onPersonHours(person.key) }
+                        .testTag("scheduleOperative.row.${person.key}.hours"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     InitialsAvatar(person.name, size = 38.dp)
                     Spacer(Modifier.width(12.dp))
                     // The hours and ✕ go under the words when the words' longest word would not fit beside them
@@ -555,7 +579,9 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
                                 Icon(Icons.Rounded.Warning, stringResource(R.string.schedule_booking_has_clash), tint = colour, modifier = Modifier.size(16.dp).testTag("scheduleOperative.row.${person.key}.triangle"))
                             }
                         }
-                        Text(stringResource(R.string.schedule_booking_person_line, person.role, slotName(r.slot)), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                        // iOS adds the person's hours (`operativeHoursSubtitle`); no rule gives that line yet (web P210), so only
+                        // the role is shown.
+                        Text(person.role, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.line"))
                     } }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             person.hours?.let { Text(stringResource(R.string.schedule_booking_hours_figure, it), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, softWrap = false) }
@@ -635,13 +661,16 @@ private fun BottomBar(r: ScheduleBookingUi.Ready, onConfirm: () -> Unit) {
             if (r.selectedDays.isNotEmpty()) {
                 Chip(if (r.readyToReview) rangeText(r.range) else pluralStringResource(R.plurals.schedule_booking_days_chip, r.selectedDays.size, r.selectedDays.size), PPInk.Blue)
                 when {
-                    r.readyToReview -> Chip(slotName(r.slot), PPInk.Blue)
+                    // iOS `bookingTimesChipText`: "Mixed / custom" when someone has their own hours, else the shared hours.
+                    r.readyToReview && r.mixed -> Chip(stringResource(R.string.schedule_booking_mixed), PPInk.Blue)
+                    r.readyToReview -> Chip(r.customTimes?.let { (start, end) -> stringResource(R.string.schedule_booking_times, start, end) } ?: slotName(r.slot), PPInk.Blue)
                     r.perDay != null -> Chip(stringResource(R.string.schedule_booking_per_day_chip, r.perDay), PPInk.Blue)
                     else -> Chip(stringResource(R.string.schedule_booking_mixed), PPInk.Blue)
                 }
             }
             if (r.people.isNotEmpty()) Chip(pluralStringResource(R.plurals.schedule_booking_people_chip, r.people.size, r.people.size), PPInk.Blue)
             missingChip(r)?.let { Chip(it, PPInk.Amber, Modifier.testTag("scheduleOperative.missing")) }
+            if (r.mixed) Chip(stringResource(R.string.schedule_booking_some_custom), PPInk.Amber, Modifier.testTag("scheduleOperative.someCustom"))
         }
         val title = if (r.shifts > 0) pluralStringResource(R.plurals.schedule_booking_confirm_shifts, r.shifts, r.shifts) else stringResource(R.string.schedule_booking_confirm)
         Button(onClick = onConfirm, enabled = r.blocked == null, modifier = Modifier.fillMaxWidth().testTag("scheduleOperative.checkmark")) {
@@ -683,7 +712,7 @@ private fun missingChip(r: ScheduleBookingUi.Ready): String? = when {
 private fun blockedText(blocked: ConfirmBlocked): String = stringResource(
     when (blocked) {
         ConfirmBlocked.NO_DATES -> R.string.schedule_booking_blocked_dates
-        ConfirmBlocked.CUSTOM_NOT_BUILT -> R.string.schedule_booking_blocked_custom
+        ConfirmBlocked.NO_HOURS -> R.string.schedule_booking_blocked_hours
         ConfirmBlocked.LOADING -> R.string.schedule_booking_blocked_loading
         ConfirmBlocked.NO_PEOPLE -> R.string.schedule_booking_blocked_people
         ConfirmBlocked.BOOKING -> R.string.schedule_booking_blocked_booking
@@ -692,3 +721,31 @@ private fun blockedText(blocked: ConfirmBlocked): String = stringResource(
         ConfirmBlocked.ACKNOWLEDGE -> R.string.schedule_booking_blocked_acknowledge
     },
 )
+
+// MARK: - Hours sheet
+
+/** The wizard's Hours sheet over the screen, drawn by Edit booking's layout (iOS `OperativeCustomHoursSheet`). */
+@Composable
+internal fun WizardHoursSheetHost(sheet: WizardHoursSheet) {
+    val ui by sheet.ui.collectAsStateWithLifecycle()
+    BackHandler(onBack = sheet::cancel)
+    BookingHoursEditorContent(
+        ui,
+        BookingEditorActions(
+            onCancel = sheet::cancel,
+            onSave = { sheet.save() },
+            onToggleField = sheet::toggleField,
+            onStart = sheet::setStart,
+            onEnd = sheet::setEnd,
+            onBreak = sheet::setBreak,
+            onRate = sheet::pickRate,
+            onMoreRates = sheet::openRateSheet,
+            onRateSheetPick = sheet::pickInRateSheet,
+            onRateSheetUse = sheet::useRateSheetPick,
+            onRateSheetClose = sheet::closeRateSheet,
+            onKeepBreak = sheet::keepBreak,
+            onPayFullDay = sheet::payFullDay,
+            onGoBack = sheet::goBack,
+        ),
+    )
+}

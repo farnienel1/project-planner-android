@@ -7,6 +7,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
@@ -19,19 +24,20 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.activeJobsCount
 import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.homeHeaderDayLabel
+import us.projectplanner.android.rulebook.homeUpNextDayHeading
+import us.projectplanner.android.rulebook.homeUpNextLabourRowText
+import us.projectplanner.android.rulebook.homeUpNextManagerRowText
 import us.projectplanner.android.rulebook.homeUpNextRows
 import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
-import us.projectplanner.android.rulebook.monthDayOrdinal
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.normalizeDocumentIds
+import us.projectplanner.android.rulebook.parseWarningsSortDirection
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** One Up next row as Home shows it (iOS `HomeUpNextRow`). */
 data class HomeUpNextRow(
@@ -42,18 +48,17 @@ data class HomeUpNextRow(
     /** The organisation day, `YYYY-MM-DD` (the calendar stub's weekday and day number). */
     val dayKey: String,
     /**
-     * The job's site name, or the manager booking's place. Null for a labour booking whose job isn't loaded: the screen
-     * shows "Scheduled work", as iOS.
+     * The job's site name, or the manager booking's place (`homeUpNextLabourRowText`, `homeUpNextManagerRowText`).
      */
-    val title: String?,
-    /** "07:30 · C123 · Booker" (labour) or "07:30 · 07:30–16:00" (manager). */
+    val title: String,
+    /** "07:30 · C123 · Booker" (labour) or "07:30 · 07:30–16:00" / "07:30 · Full day" (manager). */
     val subtitle: String,
 )
 
 /** One day of Up next (iOS `HomeUpNextDaySection`). */
 data class HomeUpNextDay(
     val dayKey: String,
-    /** "Monday 11th May": the day's weekday and month, with `monthDayOrdinal`. */
+    /** "Monday 11th May" (`homeUpNextDayHeading`). */
     val heading: String,
     val rows: List<HomeUpNextRow>,
 )
@@ -106,7 +111,8 @@ class HomeOverviewInputs(
 
 /**
  * Builds Home's overview from plain inputs (RULEBOOK §21, §23). Every decision is the rulebook's; Kotlin only joins
- * each Up next row to its booking, job and booker for the words, as iOS `HomeUpNextSupport` does in Swift.
+ * each Up next row to its booking, job and booker and hands them to the rulebook for the words
+ * (`homeUpNextLabourRowText`, `homeUpNextManagerRowText`, `homeUpNextDayHeading`; iOS `HomeUpNextSupport` in Swift).
  *
  * - "N active projects": `activeJobsCount` with the lists' visibility context (iOS `WorkAccess.homeActiveProjectCount`).
  * - Up next: `homeUpNextRows` (iOS `HomeUpNextSupport.upcomingDaySections`), first 2 days, 48 rows at most.
@@ -185,20 +191,30 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
                 if (row.kind == "manager") {
                     val booking = managerById[row.id] ?: return@mapNotNull null
                     val job = jobFor(booking, "managerSiteBookings", jobsById) ?: return null
-                    // iOS `managerLocationTitle`: the job's site name, else the place's name.
-                    val title = job.value?.text("siteName") ?: MyScheduleData.locationLabel(booking)
-                    // With no time range, iOS adds the slot's display name; the rulebook has no export for it yet
-                    // (proposal P24 (e)), so Android shows the start time alone rather than map the stored code here.
-                    HomeUpNextRow(row.id, row.kind, row.dayKey, title, listOf(row.startText, row.timeRange).filter { it.isNotEmpty() }.joinToString(" · "))
+                    // The place and the slot words are the rulebook's (`homeUpNextManagerRowText`); Kotlin only hands
+                    // it the site name of the job `bookingJobId` found, under the booking's own location id.
+                    val siteNames = buildMap {
+                        val locationId = booking.text("locationId")
+                        val siteName = job.value?.text("siteName")
+                        if (locationId != null && siteName != null) put(locationId, siteName)
+                    }
+                    val place = JsonObject(buildMap {
+                        for (key in listOf("locationType", "locationId", "customLocationName", "timeSlot")) put(key, booking[key] ?: JsonNull)
+                    })
+                    val text = engine.homeUpNextManagerRowText(place, siteNames, row.startText, row.timeRange) ?: return null
+                    HomeUpNextRow(row.id, row.kind, row.dayKey, text.title, text.subtitle)
                 } else {
                     val booking = labourById[row.id] ?: return@mapNotNull null
                     val job = jobFor(booking, "bookings", jobsById) ?: return null
                     val booker = bookerName(booking.text("bookedBy"), inputs.users) ?: return null
-                    val parts = listOf(row.startText, job.value?.text("jobNumber").orEmpty(), booker).filter { it.isNotEmpty() }
-                    HomeUpNextRow(row.id, row.kind, row.dayKey, job.value?.text("siteName"), parts.joinToString(" · "))
+                    val words = job.value?.let { found ->
+                        JsonObject(mapOf("siteName" to (found["siteName"] ?: JsonNull), "jobNumber" to (found["jobNumber"] ?: JsonNull)))
+                    }
+                    val text = engine.homeUpNextLabourRowText(words, row.startText, booker) ?: return null
+                    HomeUpNextRow(row.id, row.kind, row.dayKey, text.title, text.subtitle)
                 }
             }
-            HomeUpNextDay(day.dayKey, dayHeading(day.dayKey) ?: return null, rows)
+            HomeUpNextDay(day.dayKey, engine.homeUpNextDayHeading(day.dayKey) ?: return null, rows)
         }
     }
 
@@ -246,19 +262,10 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
         return engine.rosterPersonName(user)
     }
 
-    /** "Monday 11th May" (iOS `dayHeadingWithOrdinal`): calendar words of the organisation day key, no zone involved. */
-    private suspend fun dayHeading(dayKey: String): String? {
-        val date = runCatching { LocalDate.parse(dayKey) }.getOrNull() ?: return dayKey
-        val ordinal = engine.monthDayOrdinal(JsonPrimitive(date.dayOfMonth)) ?: return null
-        return "${date.format(WEEKDAY)} $ordinal ${date.format(MONTH)}"
-    }
-
     private companion object {
         /** iOS `mergeRowLimit` and `minDistinctDays` (`HomeView.refreshHomeDerivedData`). */
         const val UP_NEXT_ROW_LIMIT = 48
         const val UP_NEXT_DAYS = 2
-        val WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE", Locale.UK)
-        val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM", Locale.UK)
     }
 }
 
@@ -276,6 +283,12 @@ class HomeOverviewData(
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
     taskSource: Flow<Live?> = org.tasks,
+    /** [BankHolidays.watch]: the region's bank holidays for the organisation document and the years asked. */
+    watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears> = { _, _ -> flowOf(BankHolidayYears()) },
+    /** What this phone stored for an admin's chosen figures; an admin's figures wait while it is [HomeStoredChoice.Loading]. */
+    chosenMetrics: Flow<HomeStoredChoice> = flowOf(HomeStoredChoice.Loaded(null)),
+    /** Asks the session's booking download for the days the warnings scan reads (`SessionDataViewModel.need`). */
+    private val need: (List<String>) -> Unit = {},
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)
@@ -291,6 +304,93 @@ class HomeOverviewData(
 
     fun retry() {
         attempts.update { it + 1 }
+    }
+
+    private val figuresBuilder = HomeFiguresBuilder(engine, session)
+
+    /** The organisation document's data, for the bank holidays' region. */
+    private val organizationData: Flow<JsonObject?> = sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }
+
+    /** This organisation year's bank holidays (as iOS passes what `OrganizationBankHolidays` has loaded). */
+    private val holidays: Flow<BankHolidayYears> = watchHolidays(
+        organizationData,
+        sources.midnight.mapLatest { now ->
+            engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), session.timeZone)?.let { MyScheduleData.holidayYearsOf(listOf(it)) } ?: emptySet()
+        }.distinctUntilChanged(),
+    ).onStart { emit(BankHolidayYears()) }
+
+    /**
+     * The warnings count for the Warnings chip and an admin's Warnings figure: the Warnings page's own scan
+     * ([WarningsData], active rows), only for people who may open Warnings (`canViewStaffWarnings`). While it runs,
+     * the days it reads are asked for ([need]). iOS reads the scan the app keeps (`WarningsService.warningCount`).
+     */
+    private val warnings: Flow<HomeWarningsCount> = combine(org.viewer, attempts) { viewer, _ -> viewer }
+        .mapLatest { viewer ->
+            val role = ((viewer as? ViewerState.Ready)?.viewer?.viewer?.get("role") as? JsonObject) ?: return@mapLatest null
+            when (engine.canViewStaffWarnings(role)) {
+                null -> HomeWarningsCount.Unavailable
+                false -> HomeWarningsCount.NotStaff
+                true -> HomeWarningsCount.Scanning
+            }
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { gate ->
+            if (gate != HomeWarningsCount.Scanning) return@flatMapLatest flowOf(gate ?: HomeWarningsCount.Scanning)
+            val direction = engine.parseWarningsSortDirection(null) ?: return@flatMapLatest flowOf(HomeWarningsCount.Unavailable)
+            val scan = WarningsData(engine, sources)
+            merge(
+                scan.clashes(direction).map { state ->
+                    when (state) {
+                        WarningsState.Loading -> HomeWarningsCount.Scanning
+                        WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
+                        is WarningsState.Ready -> HomeWarningsCount.Count(state.active.size)
+                    }
+                },
+                scan.scanWindow().transform<List<String>?, HomeWarningsCount> { days -> days?.let(need) },
+            )
+        }
+        .onStart { emit(HomeWarningsCount.Scanning) }
+        .distinctUntilChanged()
+
+    /**
+     * Home's "Today's overview" figures, the Heads up / On track pill, the Warnings chip and the admin's ⚙ sheet
+     * ([HomeFiguresBuilder]). Separate from [state], so Up next never waits for the tasks, the leave or the scan.
+     */
+    val figures: Flow<HomeFiguresState> = combine(
+        listOf<Flow<Any?>>(
+            org.viewer, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, taskSource, org.jobs,
+            org.leave, holidays, chosenMetrics.onStart { emit(HomeStoredChoice.Loading) }.distinctUntilChanged(), warnings, sources.midnight, attempts,
+        ),
+    ) { it.toList() }
+        .mapLatest { buildFigures(it) }
+        .distinctUntilChanged()
+
+    private suspend fun buildFigures(values: List<Any?>): HomeFiguresState {
+        val viewer = values[0] as ViewerState
+        val lists = values.subList(1, 9).map { it as Live? }
+        val years = values[9] as BankHolidayYears
+        val chosen = values[10] as HomeStoredChoice
+        val warningCount = values[11] as HomeWarningsCount
+        val now = values[12] as Long
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return HomeFiguresState.RulesUnavailable
+        if (viewer !is ViewerState.Ready) return HomeFiguresState.Loading
+        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return HomeFiguresState.Loading
+        return figuresBuilder.build(HomeFiguresInputs(
+            viewer = viewer.viewer,
+            users = rows[0].items,
+            operatives = rows[1].items,
+            managers = rows[2].items,
+            bookings = rows[3].items,
+            managerBookings = rows[4].items,
+            tasks = rows[5].items,
+            jobs = rows[6].items,
+            leave = rows[7].items,
+            nonWorkingDayKeys = years.dayKeys,
+            chosen = chosen,
+            warnings = warningCount,
+            nowMs = now,
+            fromCache = rows.any { it.fromCache },
+        ))
     }
 
     /** "Wednesday 9 Dec" (`homeHeaderDayLabel`), again at each organisation midnight. Null without an answer. */

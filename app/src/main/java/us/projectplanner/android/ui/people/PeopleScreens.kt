@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.people
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Build
@@ -35,6 +39,8 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,11 +83,13 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
+import us.projectplanner.android.ui.theme.PPFamily
 
 /** iOS `PPFamily` gradients used on the people pages (`.people`, `.sites`, `.plan`, `.system`). */
 internal object PeopleColors {
@@ -119,6 +127,7 @@ fun RosterScreen(
     kind: String,
     onBack: () -> Unit,
     onPerson: (String) -> Unit,
+    onAdd: (() -> Unit)? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "$kind.refresh"),
 ) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind) }
@@ -126,7 +135,12 @@ fun RosterScreen(
     // iOS `ManagersView` / `OperativesView` `.refreshable` (`userStore.loadOrganizationUsers()`): the users and roster are
     // live listeners here and are kept (known issue #85), so a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    RosterContent(ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() })
+    // "+" only when the rulebook says this viewer can add here (`addEntryAvailable`).
+    val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
+    RosterContent(
+        ui, kind, onBack, onSegment = viewModel::show, onPerson = onPerson, refresh = PageRefresh(refreshing) { refresher.refresh() },
+        onAdd = onAdd?.takeIf { canAdd },
+    )
 }
 
 /** A Managers or Operatives page for one state, with no live data (tests). */
@@ -138,6 +152,8 @@ internal fun RosterContent(
     onSegment: (RosterSegment) -> Unit,
     onPerson: (String) -> Unit,
     refresh: PageRefresh? = null,
+    /** iOS `OperativesView` "+" (`canViewOperatives`, the same gate as the page): Add user for an operative. */
+    onAdd: (() -> Unit)? = null,
 ) {
     val managers = kind == "managers"
     val tag = if (managers) "managers" else "operatives"
@@ -147,6 +163,13 @@ internal fun RosterContent(
         tag = tag,
         onBack = onBack,
         refresh = refresh,
+        actions = {
+            if (!managers && onAdd != null) {
+                IconButton(onClick = onAdd, modifier = Modifier.testTag("$tag.add")) {
+                    Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.add_user_add_operative), tint = Color.White)
+                }
+            }
+        },
         header = {
             if (ready != null) {
                 StatsRow(ready.counts, Modifier.padding(top = 18.dp), tag)
@@ -198,7 +221,8 @@ private fun StatsRow(counts: Map<RosterSegment, Int>, modifier: Modifier, tag: S
 @Composable
 internal fun Stat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(end = 12.dp).testTag(tag)) {
-        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (highlight) PPColor.WarningAmber else Color.White)
+        // iOS `PPStat`: `.title` rounded bold (PPHomeComponents.swift:200–202).
+        Text("$value", fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = if (highlight) PPColor.WarningAmber else Color.White)
         Text(label, style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.label"))
     }
 }
@@ -235,16 +259,18 @@ private fun SegmentCapsule(selected: RosterSegment, onSelect: (RosterSegment) ->
 @Composable
 private fun RosterEmpty(title: String, tag: String) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp).testTag("$tag.empty"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Groups, Color.White, PeopleColors.People.last(), size = 52.dp)
+        IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
         Spacer(Modifier.height(14.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+        // iOS empty states: `.title3` rounded semibold (ManagersView.swift:252–254, OperativesView.swift:553–555).
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
     }
 }
 
+/** iOS's people avatars: initials rounded bold at 36 % of the circle (`ManagersView.swift:297`, `OperativesView.swift:597`, `ManageUsersView.swift:1087`). */
 @Composable
 internal fun GradientAvatar(initials: String, colours: List<Color>, size: Dp = 46.dp) {
     Box(Modifier.size(size).clip(CircleShape).background(Brush.verticalGradient(colours)), contentAlignment = Alignment.Center) {
-        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.36f).sp)
+        Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, fontSize = (size.value * 0.36f).sp)
     }
 }
 
@@ -314,6 +340,7 @@ fun ManageUsersScreen(
     viewModel: ManageUsersViewModel,
     onBack: () -> Unit,
     onPerson: (String) -> Unit,
+    onAdd: (() -> Unit)? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
@@ -321,9 +348,12 @@ fun ManageUsersScreen(
     // iOS `ManageUsersView` `.refreshable` (`userStore.loadOrganizationUsers()`): live listeners here, kept (known issue
     // #85); a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
+    val online by viewModel.online.collectAsStateWithLifecycle()
+    val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
+        onAdd = onAdd?.takeIf { canAdd }, addEnabled = online,
     )
 }
 
@@ -345,6 +375,9 @@ internal fun ManageUsersContent(
     onSegment: (RosterSegment) -> Unit,
     onPerson: (String) -> Unit,
     refresh: PageRefresh? = null,
+    /** iOS `ManageUsersView` "Add" (`canManageUsers`: the admin view here); disabled offline. */
+    onAdd: (() -> Unit)? = null,
+    addEnabled: Boolean = true,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
@@ -354,6 +387,13 @@ internal fun ManageUsersContent(
         tag = tag,
         onBack = onBack,
         refresh = refresh,
+        actions = {
+            if (ready?.admin == true && onAdd != null) {
+                TextButton(onClick = onAdd, enabled = addEnabled, modifier = Modifier.testTag("$tag.add")) {
+                    Text(stringResource(R.string.add_user_add), fontWeight = FontWeight.SemiBold, color = if (addEnabled) Color.White else PPColor.OnNavySecondary)
+                }
+            }
+        },
         header = {
             if (ready != null) {
                 // iOS `PPOverviewTitle`: eyebrow, the count, the segment in lower case.
@@ -394,9 +434,9 @@ internal fun ManageUsersContent(
                         val role = roleTitle(value.tab).lowercase()
                         PPCard(tag = "$tag.empty") {
                             Column(Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconTile(Icons.Rounded.Groups, Color.White, PeopleColors.People.last(), size = 52.dp)
+                                IconTile(Icons.Rounded.Groups, PPFamily.People, size = 52.dp)
                                 Spacer(Modifier.height(14.dp))
-                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
+                                Text(stringResource(R.string.people_empty_title, seg, role), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Text(
                                     stringResource(if (value.admin) R.string.people_empty_admin else R.string.people_empty_other, seg, role),
                                     style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
@@ -476,9 +516,10 @@ private fun StatusChips(ui: ManageUsersUi.Ready, onSelect: (RosterSegment) -> Un
 @Composable
 private fun AccessDenied(tag: String) {
     Column(Modifier.fillMaxWidth().padding(20.dp).padding(top = 60.dp).testTag("$tag.accessDenied"), horizontalAlignment = Alignment.CenterHorizontally) {
-        IconTile(Icons.Rounded.Lock, Color.White, PeopleColors.System.last(), size = 52.dp)
+        IconTile(Icons.Rounded.Lock, PPFamily.System, size = 52.dp)
         Spacer(Modifier.height(18.dp))
-        Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+        // iOS: `.title2` rounded bold (ManageUsersView.swift:745–747).
+        Text(stringResource(R.string.people_manage_users_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
         Spacer(Modifier.height(8.dp))
         Text(stringResource(R.string.people_access_denied), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
     }
@@ -580,22 +621,31 @@ private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: 
 // MARK: User profile summary (iOS UserProfileSummaryView), read only
 
 @Composable
-fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonViewModel, id: String, onBack: () -> Unit) {
+fun PersonScreen(session: Session, shared: SessionDataViewModel, viewModel: PersonViewModel, id: String, onBack: () -> Unit, onEdit: () -> Unit = {}) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val canEdit by viewModel.canEdit.collectAsStateWithLifecycle()
     // iOS `UserProfileSummaryView`: `InAppRemoteDocumentViewer(remoteURL:, title: "Certificate")`, noun "certificate" (A24).
     var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_certificate_title)
     val noun = stringResource(R.string.viewer_certificate_noun)
-    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) })
+    // Edit user is built but off until P226 (known issue #150): no "Edit profile" button while it is off.
+    PersonContent(ui, onBack, onOpenCertificate = { viewing = FileViewerRequest(it, title, noun) }, canEdit = canEdit.takeIf { PeopleFeatures.editUser }, onEdit = onEdit)
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
 }
 
 /** The profile summary for one state, with no live data (tests). */
 @Composable
-internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCertificate: (String) -> Unit = {}) {
+internal fun PersonContent(
+    ui: PageState<PersonUi>,
+    onBack: () -> Unit,
+    onOpenCertificate: (String) -> Unit = {},
+    /** iOS `editButton`: "Edit profile" (true), "View full profile" and "View only" (false); hidden while unknown. */
+    canEdit: Boolean? = null,
+    onEdit: () -> Unit = {},
+) {
     val tag = "userProfile"
-    PPPage(title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.person_title), tag = tag, onBack = onBack) {
         stateItems(ui, tag) { value ->
             when (value) {
                 PersonUi.NotFound -> item {
@@ -611,6 +661,7 @@ internal fun PersonContent(ui: PageState<PersonUi>, onBack: () -> Unit, onOpenCe
                 }
                 is PersonUi.Ready -> {
                     item { ProfileHeader(value, tag) }
+                    canEdit?.let { edit -> item { EditProfileButton(edit, onEdit) } }
                     item { CardTitle(stringResource(R.string.person_details)) }
                     item { DetailsCard(value, tag) }
                     item { CardTitle(stringResource(R.string.person_qualifications)) }
@@ -642,6 +693,39 @@ private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
                     chips.forEach { Pill(it, PPInk.Blue, background = PPInk.BlueTint, maxLines = Int.MAX_VALUE, vertical = 4.dp, shape = CircleShape) }
                 }
             }
+        }
+    }
+}
+
+/**
+ * iOS `UserProfileSummaryView.editButton`: a full-width blue button, "Edit profile" (pencil) when the viewer may edit
+ * the person, else "View full profile" with "View only" under it; both open Edit user (read-only for the second).
+ */
+@Composable
+private fun EditProfileButton(canEdit: Boolean, onEdit: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Blue)
+                .clickable(role = Role.Button, onClick = onEdit).padding(vertical = 12.dp)
+                .testTag(if (canEdit) "userProfile.edit" else "userProfile.viewFull"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (canEdit) Icons.Rounded.Edit else Icons.Rounded.Badge, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(if (canEdit) R.string.person_edit_profile else R.string.person_view_full_profile),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+            )
+        }
+        if (!canEdit) {
+            Text(
+                stringResource(R.string.person_view_only),
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.Ink2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().testTag("userProfile.viewOnly"),
+            )
         }
     }
 }
@@ -755,14 +839,6 @@ private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen
 private fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
-}
-
-/** iOS `ManageUserIconChip`: 34 pt, radius 9. */
-@Composable
-private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-    }
 }
 
 /**

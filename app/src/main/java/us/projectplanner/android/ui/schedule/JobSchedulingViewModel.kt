@@ -36,6 +36,7 @@ import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRemoveAction
+import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.data.JobScheduleData
@@ -45,6 +46,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.englishDayKeyTexts
@@ -140,10 +142,16 @@ sealed interface JobSchedulingUi {
         val pendingLabel: String? = null,
         /**
          * "Book people" opens Schedule booking (iOS `schedulingDualActions`): `canWriteBooking` for a labour booking on
-         * this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or no viewer yet: false (iOS's admin fallback
-         * without an answer is Swift-only).
+         * this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or no viewer yet: false, for everyone, admins
+         * included (RULEBOOK §37, 1.125.0 P198; iOS's admin fallback without an answer is Swift-only and differs).
          */
         val mayBookPeople: Boolean = false,
+        /**
+         * "Book a sub" opens Schedule subcontractor (S8; iOS `schedulingDualActions`): `canWriteBooking` for a
+         * subcontractor booking on this job (iOS `ScheduleGridTapGate.scheduleDay(subcontractor: true)`). No answer, or no
+         * viewer yet: false.
+         */
+        val mayBookSub: Boolean = false,
     ) : JobSchedulingUi
 }
 
@@ -259,6 +267,7 @@ class JobSchedulingViewModel @Inject constructor(
         JobScheduleState.NotFound -> JobSchedulingUi.NotFound
         is JobScheduleState.Ready -> {
             val editable = editableKeys(state)
+            val mayBookSub = mayBook(state, BookingCollection.SUBCONTRACTOR)
             val organizationId = session?.organizationId
             // iOS `PendingSyncIndicator(booking:)` / `(managerBooking:)` on the day list's rows: the queue or a write
             // Firestore still holds. No organisation yet: no mark.
@@ -266,10 +275,10 @@ class JobSchedulingViewModel @Inject constructor(
                 organizationId != null && marks.isPending(organizationId, collection, id)
             }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
-            val mayBook = QuickAddTiles.mayBookLabour(engine, state.viewer, state.job, state.managers, jobId)
+            val mayBook = mayBook(state, BookingCollection.LABOUR)
             // The rows whose empty tiles open Quick Add (`isBookablePerson`, `labourBookingKind`); no answer: none.
             val quickAddPeople = if (mayBook) QuickAddTiles.people(engine, state.people, state.users, state.operatives).orEmpty() else emptySet()
-            shown = Shown(state, editable, mayBook, quickAddPeople)
+            shown = Shown(state, editable, mayBook, quickAddPeople, mayBookSub)
             val spoken = if (quickAddPeople.isNotEmpty()) engine.englishDayKeyTexts(state.dayKeys, SPOKEN_DAY_STYLE)?.let { state.dayKeys.zip(it).toMap() } else null
             JobSchedulingUi.Ready(
                 jobNumber = state.job.text("jobNumber").orEmpty(),
@@ -278,8 +287,8 @@ class JobSchedulingViewModel @Inject constructor(
                 todayKey = state.todayKey,
                 weekStartKey = state.weekStartKey,
                 dayKeys = state.dayKeys,
-                people = state.people.map { row(it, editable, state.weekendDayKeys, spoken.takeIf { _ -> it.key in quickAddPeople }) },
-                subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys) },
+                people = state.people.map { row(it, editable, state.weekendDayKeys, spoken = spoken.takeIf { _ -> it.key in quickAddPeople }) },
+                subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys, bookEmpty = mayBookSub) },
                 legend = state.legend,
                 offline = state.failedSources > 0,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
@@ -287,20 +296,43 @@ class JobSchedulingViewModel @Inject constructor(
                 // The mark's words are the rulebook's; with no answer no mark is shown.
                 pendingLabel = if (anyPending) engine.offlinePendingSyncLabel() else null,
                 mayBookPeople = mayBook,
+                mayBookSub = mayBookSub,
             )
         }
     }
 
+    /**
+     * `canWriteBooking` for a new booking of [collection] on this job (iOS `ScheduleGridTapGate.scheduleDay`). No answer, or
+     * no viewer yet: false for everyone, admins included ([GridEditRouting.mayBookPeople], RULEBOOK §37, 1.125.0 P198).
+     */
+    private suspend fun mayBook(state: JobScheduleState.Ready, collection: String): Boolean =
+        GridEditRouting.mayBookPeople(state.viewer?.let { viewer ->
+            val booking = JsonObject(mapOf("collection" to JsonPrimitive(collection), "projectId" to JsonPrimitive(jobId)))
+            engine.canWriteBooking(viewer, booking, state.job, state.managers)
+        })
+
     // MARK: - Edit booking (wave 3 slice 3 part C2; iOS ProjectDetailView handleSchedulingCellTap / bookingEditTarget)
 
-    /** The week as last shown, and the tile bookings this person may edit (iOS keeps the bookings on the tiles). */
+    /**
+     * The week as last shown, the tile bookings this person may edit (iOS keeps the bookings on the tiles), and whether
+     * they may book a firm on this job ([mayBookSub]).
+     */
     private data class Shown(
         val state: JobScheduleState.Ready,
         val editable: Set<String>,
         val mayBook: Boolean = false,
         /** [QuickAddTiles.people]: the rows whose empty tiles open Quick Add. */
         val quickAddPeople: Set<String> = emptySet(),
+        val mayBookSub: Boolean = false,
     )
+
+    private val _bookSub = MutableStateFlow(0L)
+
+    /**
+     * Counts each time an empty day of a firm's row asks for Schedule subcontractor (iOS `openSchedulingBooking`:
+     * `scheduleDay(subcontractor: true)` → `showingScheduleSubcontractor`); the screen opens it once per new value.
+     */
+    val bookSub: StateFlow<Long> = _bookSub
 
     @Volatile private var shown: Shown? = null
 
@@ -328,8 +360,19 @@ class JobSchedulingViewModel @Inject constructor(
     private val opening = AtomicBoolean(false)
     private val editorScopes = ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
-    private fun post(outcome: GridEditRouting.Outcome) {
-        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome)
+    private fun post(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null) {
+        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome, words)
+    }
+
+    /**
+     * A save's alert, worded by the rulebook (`bookingSaveOutcome` with `edit: true`, 1.125.0 P187 / P188; iOS
+     * `ScheduleBookingSaveAlert.forEdit` until it syncs). No answer: the notice carries no words and the screen says
+     * "Couldn't load the rules — try again".
+     */
+    private suspend fun postSave(outcome: GridEditRouting.Outcome) {
+        val result = GridEditRouting.saveResult(outcome)
+        val words = result?.let { engine.bookingSaveOutcome(listOf(it), everyClashingDayDropped = false, edit = true)?.value }
+        post(outcome, words)
     }
 
     /** The screen has shown the notice [id] (a newer one stays). */
@@ -366,6 +409,12 @@ class JobSchedulingViewModel @Inject constructor(
         val (s, row, cell) = find(rowKey, dayKey) ?: return
         if (QuickAddTiles.opens(_quickAdd.value != null, s.mayBook, s.quickAddPeople, row, cell)) {
             openQuickAdd(s, row, dayKey)
+            return
+        }
+        // A firm's row with no booking that day opens Schedule subcontractor when `canWriteBooking` allows a new firm
+        // booking on this job (iOS `openSchedulingBooking`, `ProjectDetailView.swift:1690–1698`).
+        if (cell.bookings.isEmpty() && s.mayBookSub && s.state.subcontractors.any { it.key == row.key }) {
+            _bookSub.update { it + 1 }
             return
         }
         when (val tap = GridEditRouting.tap(cell.bookings.map(::keyOf), s.editable)) {
@@ -531,7 +580,7 @@ class JobSchedulingViewModel @Inject constructor(
                         rulesUnavailable = { post(GridEditRouting.Outcome.RulesUnavailable) },
                     ) {
                         visits.scope.launch {
-                            post(GridEditRouting.saveOutcome(
+                            postSave(GridEditRouting.saveOutcome(
                                 bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             ))
@@ -564,8 +613,17 @@ class JobSchedulingViewModel @Inject constructor(
         /** `englishText.ts` style "17 Nov 2026" (iOS's tile label uses the abbreviated date). */
         private const val SPOKEN_DAY_STYLE = "dayShortMonthYear"
 
-        /** [weekend]: the week's weekend days as the rulebook gave them ([JobScheduleState.Ready.weekendDayKeys]). */
-        internal fun row(row: GridRow, editable: Set<String> = emptySet(), weekend: Set<String> = emptySet(), spoken: Map<String, String>? = null) = GridRowUi(
+        /**
+         * [weekend]: the week's weekend days as the rulebook gave them ([JobScheduleState.Ready.weekendDayKeys]).
+         * [bookEmpty]: an empty tile opens Schedule subcontractor (a firm's row when `canWriteBooking` allows, S8).
+         */
+        internal fun row(
+            row: GridRow,
+            editable: Set<String> = emptySet(),
+            weekend: Set<String> = emptySet(),
+            bookEmpty: Boolean = false,
+            spoken: Map<String, String>? = null,
+        ) = GridRowUi(
             key = row.key,
             name = row.name,
             unresolved = row.unresolved,
@@ -580,7 +638,7 @@ class JobSchedulingViewModel @Inject constructor(
                     leave = c.leave?.text("label"),
                     leavePending = (c.leave?.get("pending") as? JsonPrimitive)?.content == "true",
                     bookings = c.bookings.map(::keyOf),
-                    opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable),
+                    opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable) || (bookEmpty && c.bookings.isEmpty()),
                     weekend = c.dayKey in weekend,
                     quickAdd = spoken?.get(c.dayKey) != null && !row.unresolved && QuickAddTiles.emptyTile(c),
                     spokenDay = spoken?.get(c.dayKey),

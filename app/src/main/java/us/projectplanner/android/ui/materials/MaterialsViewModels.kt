@@ -35,6 +35,7 @@ import us.projectplanner.android.data.MaterialLine
 import us.projectplanner.android.data.MaterialSend
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.WholesalersData
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -469,9 +470,12 @@ data class WholesalerUi(
     val address: String?,
     val accountNumber: String?,
     val contacts: List<ContactUi>,
+    /** `parseWholesalerDocument`'s row as it came, so the editor starts from the reader's values, not these display ones. */
+    val row: JsonObject? = null,
 )
 
 internal fun wholesaler(row: JsonObject): WholesalerUi = WholesalerUi(
+    row = row,
     id = row.text("id").orEmpty(),
     name = row.text("name").orEmpty(),
     trade = row.text("trade")?.trim()?.takeIf(String::isNotEmpty),
@@ -484,8 +488,12 @@ internal fun wholesaler(row: JsonObject): WholesalerUi = WholesalerUi(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WholesalersViewModel @Inject constructor() : ViewModel() {
+class WholesalersViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel() {
     private val data = MutableStateFlow<WholesalersData?>(null)
+
+    private val _controller = MutableStateFlow<WholesalerEditorController?>(null)
+    /** "+" (Add Wholesaler), once the page is open. */
+    val controller: StateFlow<WholesalerEditorController?> = _controller
 
     val ui: StateFlow<PageState<List<WholesalerUi>>> = data
         .flatMapLatest { d -> d?.list ?: flowOf(ReadState.Loading) }
@@ -501,13 +509,18 @@ class WholesalersViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = WholesalersData(shared.engine, shared.listener, session, viewModelScope)
+        _controller.value = WholesalerEditorController(editing, viewModelScope, session)
     }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WholesalerViewModel @Inject constructor() : ViewModel() {
+class WholesalerViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel() {
     private val data = MutableStateFlow<Pair<WholesalersData, String>?>(null)
+
+    private val _controller = MutableStateFlow<WholesalerEditorController?>(null)
+    /** Edit and Delete Wholesaler, once the page is open. */
+    val controller: StateFlow<WholesalerEditorController?> = _controller
 
     /** Ready with null: the wholesaler is not (or no longer) stored. */
     val ui: StateFlow<PageState<WholesalerUi?>> = data
@@ -524,5 +537,6 @@ class WholesalerViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (data.value != null) return
         data.value = WholesalersData(shared.engine, shared.listener, session, viewModelScope) to id
+        _controller.value = WholesalerEditorController(editing, viewModelScope, session)
     }
 }

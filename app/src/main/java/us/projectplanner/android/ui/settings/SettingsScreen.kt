@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.components.ppNavyBackdrop
 
 /**
  * The Settings tab (iOS `SettingsView`). Read only: the rows open pages; Sign out is the only action. Both ways in have
@@ -119,12 +120,11 @@ internal fun SettingsContent(
     onBack: (() -> Unit)? = null,
 ) {
     val ready = (hub as? AccountLoad.Ready)?.value
-    val fallbackName = stringResource(R.string.account_fallback_name)
     PPPage(
         title = stringResource(R.string.account_settings_title),
         tag = "settings",
         onBack = onBack,
-        header = { ready?.let { ProfileHeader(it, fallbackName) } },
+        header = { ready?.let { ProfileHeader(it) } },
         inlineTitle = true,
         // iOS `PPOnNavyCircleButtonStyle(size: 36)` and `.ppContentSheet()` (parity A17).
         glassBack = true,
@@ -211,18 +211,21 @@ private fun HubCard(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(PPInk.Card), content = content)
 }
 
-/** iOS `settingsHubProfileCard`: 64-point avatar, `PPNavyPageTitle` (name, organisation) and the role pill. */
+/**
+ * iOS `settingsHubProfileCard`: 64-point avatar, `PPNavyPageTitle` (name, organisation) and the role pill. The name, the
+ * company line, the badge and the initials are `settingsHeaderText`'s answer (P43); Kotlin only lays them out.
+ */
 @Composable
-private fun ProfileHeader(hub: SettingsHub, fallbackName: String) {
-    val name = hub.displayName ?: hub.email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: fallbackName
+private fun ProfileHeader(hub: SettingsHub) {
+    val header = hub.header
     Row(Modifier.fillMaxWidth().padding(top = 16.dp).testTag("settings.profileHeader"), verticalAlignment = Alignment.CenterVertically) {
-        RemotePhoto(hub.photoUrl, 64.dp, Modifier.border(1.dp, PPColor.OnNavyStroke, CircleShape)) { InitialsAvatar(name, 64.dp) }
+        RemotePhoto(hub.photoUrl, 64.dp, Modifier.border(1.dp, PPColor.OnNavyStroke, CircleShape)) { InitialsCircle(header.initials, 64.dp, rounded = true) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // `PPNavyPageTitle`: large rounded title, one line; subheadline medium under it, 2 apart.
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    name,
+                    header.displayName,
                     style = SettingsText.LargeTitle,
                     color = Color.White,
                     maxLines = 1,
@@ -230,7 +233,7 @@ private fun ProfileHeader(hub: SettingsHub, fallbackName: String) {
                     modifier = Modifier.testTag("settings.name"),
                 )
                 Text(
-                    hub.organizationName,
+                    header.organizationLine,
                     style = SettingsText.Subheadline,
                     fontWeight = FontWeight.Medium,
                     color = PPColor.OnNavySecondary,
@@ -238,13 +241,7 @@ private fun ProfileHeader(hub: SettingsHub, fallbackName: String) {
                     modifier = Modifier.testTag("settings.organisation"),
                 )
             }
-            val role = when (hub.permissionLevel) {
-                "admin" -> R.string.account_role_admin
-                "manager" -> R.string.account_role_manager
-                "operative" -> R.string.account_role_operative
-                else -> null
-            }
-            role?.let { RolePill(stringResource(it)) }
+            header.roleBadge?.let { RolePill(it) }
         }
     }
 }
@@ -314,7 +311,7 @@ private fun PayeBanner(text: String, onClick: () -> Unit) {
 private fun OrganisationCard(organizationName: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Row(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(PPColor.Navy).border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).ppNavyBackdrop().border(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
             .clickable(role = Role.Button, onClick = onClick).padding(16.dp).testTag("settings.building2Fill2"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -322,7 +319,7 @@ private fun OrganisationCard(organizationName: String, onClick: () -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(stringResource(R.string.account_org_hub_card), style = SettingsText.Headline, color = Color.White)
-            Text(organizationName, style = SettingsText.Footnote, color = PPColor.OnNavySecondary, textAlign = TextAlign.Start)
+            Text(organizationName, style = SettingsText.Footnote, color = PPColor.OnGlowSecondary, textAlign = TextAlign.Start)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(20.dp))
     }

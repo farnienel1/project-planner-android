@@ -1,0 +1,213 @@
+package us.projectplanner.android.ui.booklabour
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.BookLabourLeaveCover
+import us.projectplanner.android.data.BookLabourLocation
+import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.schedulewizard.WizardBlock
+import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/**
+ * Book labour's steps (S7; iOS BookLabourFlowView), hosted with hand-made content standing in for the rulebook's
+ * answers. Each step is checked under every phone condition: large text, dark mode, a small phone.
+ */
+@RunWith(AndroidJUnit4::class)
+class BookLabourContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun on(tag: String): SemanticsNodeInteraction {
+        rule.onNodeWithTag("bookLabourFlow.page").performScrollToNode(hasTestTag(tag))
+        return rule.onNodeWithTag(tag)
+    }
+
+    private val ann = BookLabourPersonUi("U-ANN", "Ann Ay", "Operative", "Joiner", labour = true, leaveCover = null, ticked = false)
+    private val bea = BookLabourPersonUi(
+        "U-BEA", "Bea Bee", "Manager", null, labour = false,
+        leaveCover = BookLabourLeaveCover("AM annual leave · Not booked: 13:00–16:00", "13:00", "16:00"), ticked = false,
+    )
+
+    private fun ready(
+        step: BookLabourStep = BookLabourStep.People,
+        list: BookLabourList = BookLabourList.LIST,
+        people: List<BookLabourPersonUi> = listOf(ann, bea),
+        multiSelect: Boolean = false,
+        selected: Int = 0,
+        blocks: List<WizardBlock>? = emptyList(),
+        otherEnabled: Boolean = true,
+        otherNote: OtherNote? = null,
+        jobs: List<BookLabourJobUi> = emptyList(),
+        jobsTotal: Int = 0,
+    ) = BookLabourUi.Ready(
+        dayLine = "Wednesday 16 Dec",
+        step = step,
+        list = list,
+        people = people,
+        unlisted = listOf("Zed Zee (missing 8h)"),
+        coverCount = people.count { it.leaveCover != null },
+        multiSelect = multiSelect,
+        selectedCount = selected,
+        allSelected = selected == people.size,
+        continueBlocks = blocks,
+        removeLabel = "Remove",
+        continueEnabled = selected > 0 && blocks?.isEmpty() == true,
+        party = listOf(ann),
+        otherEnabled = otherEnabled,
+        otherNote = otherNote,
+        locations = listOf(BookLabourLocation("office", "Office", "office", null), BookLabourLocation("wfh", "Working from home", "working_from_home", null)),
+        jobs = jobs,
+        jobsTotal = jobsTotal,
+        search = "",
+        slots = listOf(WizardSlotUi("FULL DAY", true), WizardSlotUi("AM", true), WizardSlotUi("PM", true)),
+        placeTitle = "C1 One Riverside Walk",
+        weekendNotes = emptyList(),
+        saving = false,
+        offline = false,
+    )
+
+    @Test fun theListBooksAPersonOnATap() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { BookLabourContent(ready(), BookLabourActions(onPerson = { tapped += it })) }
+        rule.onNodeWithText("Select a person").assertExists()
+        rule.onNodeWithText("Wednesday 16 Dec · 3 unbooked").assertExists()
+        // The leave-cover line is inside the tappable row, so it is found in the row's own (unmerged) tree.
+        on("bookLabourFlow.row.U-BEA")
+        rule.onNodeWithTag("bookLabourFlow.cover.U-BEA", useUnmergedTree = true).assertTextEquals("AM annual leave · Not booked: 13:00–16:00")
+        on("bookLabourFlow.row.U-ANN").assertUsable().performClick()
+        on("bookLabourFlow.unlisted").assertUsable()
+        assertEquals(listOf("U-ANN"), tapped)
+    }
+
+    @Test fun multiSelectContinuesOnlyWhenNobodyIsAlreadyBooked() {
+        val tapped = mutableListOf<String>()
+        val blocked = listOf(WizardBlock("U-ANN", "Ann Ay", emptyList(), "Already booked that day"))
+        rule.setContent {
+            BookLabourContent(
+                ready(multiSelect = true, selected = 2, blocks = blocked, people = listOf(ann.copy(ticked = true), bea.copy(ticked = true))),
+                BookLabourActions(onContinue = { tapped += "continue" }, onSelectAll = { tapped += "all" }),
+            )
+        }
+        rule.onNodeWithText("Select people").assertExists()
+        on("bookLabourFlow.selectAll").assertUsable().assertTextEquals("Clear").performClick()
+        rule.onNodeWithTag("bookLabourFlow.continue").assertIsNotEnabled()
+        rule.onNodeWithText("Continue · 2").assertExists()
+        assertEquals(listOf("all"), tapped)
+    }
+
+    @Test fun noAnswerOnWhoIsBookedSaysSo() {
+        rule.setContent { BookLabourContent(ready(multiSelect = true, selected = 2, blocks = null), BookLabourActions()) }
+        rule.onNodeWithTag("bookLabourFlow.blocksUnavailable").assertTextEquals("Couldn't check who is already booked — try again.")
+        rule.onNodeWithTag("bookLabourFlow.continue").assertIsNotEnabled()
+    }
+
+    @Test fun aJobScopedViewerIsToldItArrivesLater() {
+        rule.setContent { BookLabourContent(BookLabourUi.NotBuilt, BookLabourActions()) }
+        rule.onNodeWithTag("bookLabourFlow.comingLater").assertTextEquals("This part of the Android app arrives in a later update.")
+    }
+
+    @Test fun everyoneIsBooked() {
+        rule.setContent { BookLabourContent(ready(list = BookLabourList.EMPTY, people = emptyList()), BookLabourActions()) }
+        rule.onNodeWithText("Everyone is booked").assertExists()
+        rule.onNodeWithText("No unbooked team members for this day.").assertExists()
+    }
+
+    @Test fun bookToOffersOtherOnlyWhenAllowed() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            BookLabourContent(
+                ready(step = BookLabourStep.Destination, otherEnabled = false, otherNote = OtherNote.NOT_ALLOWED),
+                BookLabourActions(onOther = { tapped += "other" }, onJobs = { tapped += "jobs$it" }),
+            )
+        }
+        on("bookLabourFlow.other").assertIsNotEnabled()
+        on("bookLabourFlow.otherNote").assertTextEquals("Other is only available when every selected person can be booked to office / WFH locations.")
+        on("bookLabourFlow.small_works").assertIsEnabled().performClick()
+        assertEquals(listOf("jobstrue"), tapped)
+    }
+
+    @Test fun theJobListShowsNoMatches() {
+        rule.setContent { BookLabourContent(ready(step = BookLabourStep.Jobs(false), jobsTotal = 3), BookLabourActions()) }
+        on("bookLabourFlow.projects").assertIsSelected()
+        on("bookLabourFlow.noMatches").assertTextEquals("No matches")
+        rule.onNodeWithText("ACTIVE PROJECTS · 0").assertExists()
+    }
+
+    @Test fun theSlotStepBooksANamedSlotOrOpensCustom() {
+        val tapped = mutableListOf<String>()
+        val place = BookLabourPlace("project", "C1 One Riverside Walk", JsonObject(emptyMap()), "projects")
+        rule.setContent {
+            BookLabourContent(
+                ready(step = BookLabourStep.Slot(place, BookLabourStep.Jobs(false))),
+                BookLabourActions(onSlot = { tapped += it }, onCustom = { tapped += "custom" }),
+            )
+        }
+        on("bookLabourFlow.place").assertTextEquals("C1 One Riverside Walk")
+        on("bookLabourFlow.row.AM.pickSlotManager").assertUsable().performClick()
+        on("bookLabourFlow.custom").assertUsable().performClick()
+        assertEquals(listOf("AM", "custom"), tapped)
+    }
+
+    @Test fun thePeopleStepUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookLabourContent(ready(), BookLabourActions()) }) { condition ->
+            on("bookLabourFlow.row.U-ANN").assertUsable()
+            on("bookLabourFlow.row.U-BEA").assertUsable()
+            on("bookLabourFlow.button").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.people")
+            if (condition.dark) rule.textOf("bookLabourFlow.cover.U-BEA").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theMultiSelectBarUnderEachCondition() {
+        val blocked = listOf(WizardBlock("U-ANN", "Ann Ay", emptyList(), "Already booked that day"))
+        rule.showUnderEachCondition(content = {
+            BookLabourContent(ready(multiSelect = true, selected = 1, blocks = blocked, people = listOf(ann.copy(ticked = true), bea)), BookLabourActions())
+        }) { _ ->
+            rule.onNodeWithTag("bookLabourFlow.continue").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.continueBar")
+        }
+    }
+
+    @Test fun theSlotStepUnderEachCondition() {
+        val place = BookLabourPlace("office", "Office")
+        rule.showUnderEachCondition(content = {
+            BookLabourContent(ready(step = BookLabourStep.Slot(place, BookLabourStep.Other)), BookLabourActions())
+        }) { condition ->
+            on("bookLabourFlow.party").assertUsable()
+            on("bookLabourFlow.row.FULL DAY.pickSlotManager").assertUsable()
+            on("bookLabourFlow.custom").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.slots")
+            if (condition.dark) rule.textOf("bookLabourFlow.place").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theBookToStepUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            BookLabourContent(ready(step = BookLabourStep.Destination, otherNote = OtherNote.NO_LOCATIONS, otherEnabled = false), BookLabourActions())
+        }) { _ ->
+            on("bookLabourFlow.other").assertUsable()
+            on("bookLabourFlow.small_works").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.bookTo")
+        }
+    }
+}

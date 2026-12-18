@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateJob
+import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.canSeeVariations
 import us.projectplanner.android.rulebook.effectivePermissions
@@ -23,7 +24,9 @@ import us.projectplanner.android.rulebook.jobManagerRoster
 import us.projectplanner.android.rulebook.jobTileBadges
 import us.projectplanner.android.rulebook.jobTypeDisplayName
 import us.projectplanner.android.rulebook.jobWorkStatus
+import us.projectplanner.android.rulebook.openMapsForProject
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.rulebook.worksCardDeadline
 import us.projectplanner.android.rulebook.worksCardProgress
 
@@ -58,6 +61,15 @@ sealed interface JobDetailState {
         /** `worksCardDeadline`: `kind` (`remaining`, `completed`, `inactive`, `none`), `days` and `label`, the hero's days stat. */
         val deadline: JsonObject,
         val operativeMode: Boolean,
+        /** `canEditJob(viewer, job, kind, managers)`: the bar's Edit button (iOS `canEditCurrentWorkItem`, A40). */
+        val canEdit: Boolean = false,
+        /**
+         * `openMapsForProject(job)`: the link the Location page's Maps buttons open (the pin when the job uses one,
+         * else the address searched); null when there is nothing the rule can map, and the buttons are hidden.
+         */
+        val mapsUrl: String? = null,
+        /** The stored `siteAddress` as shown (`tidyUkPostcodesInText`, iOS `displaySiteAddress`); null when blank. */
+        val siteAddress: String? = null,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : JobDetailState
@@ -155,6 +167,13 @@ class JobDetailData(
         val managerNames = engine.jobManagerDisplayNames(job, jobManagerRoster(managers.items, users.items, session.organizationId)) ?: return no
         val progress = engine.worksCardProgress(job, now, session.timeZone) ?: return no
         val deadline = engine.worksCardDeadline(job, now, session.timeZone) ?: return no
+        // No answer hides Edit only; the page itself does not need it.
+        val canEdit = engine.canEditJob(who, job, collection, managers.items.map(::idEmail)) == true
+        // P49 (the website's rule): the pin when the job uses one, else a mappable address; no link hides the buttons.
+        // No answer hides the buttons only (as Edit above): the page itself does not need it.
+        val mapsUrl = engine.openMapsForProject(job)?.value
+        // The address as iOS shows it: every UK postcode in it "SW1X 9HR" (`displaySiteAddress`).
+        val siteAddress = job.text("siteAddress")?.trim()?.takeIf { it.isNotEmpty() }?.let { engine.tidyUkPostcodesInText(it) ?: return no }
 
         return JobDetailState.Ready(
             job = job,
@@ -167,6 +186,9 @@ class JobDetailData(
             progress = progress,
             deadline = deadline,
             operativeMode = operative,
+            canEdit = canEdit,
+            mapsUrl = mapsUrl,
+            siteAddress = siteAddress,
             fromCache = rows.any { it.fromCache } || board.fromCache,
             failedSources = rows.sumOf { it.failedSources } + board.failedSources,
         )
