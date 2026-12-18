@@ -1,6 +1,6 @@
 {
- "rulebook": "1.125.0",
- "note": "Recorded from canonical-business.js 1.125.0 with node by running JobEditorTest against the real engine (A40).",
+ "rulebook": "1.128.0",
+ "note": "Recorded from canonical-business.js 1.128.0 with node: every call JobEditorTest makes, with the exact arguments Android passes (A40, P222–P224).",
  "calls": [
   {
    "function": "offlineAvailability",
@@ -10,201 +10,11 @@
    "answer": "onlineOnly"
   },
   {
-   "function": "jobManagerRequiredError",
-   "args": [
-    [
-     "u1"
-    ]
-   ],
-   "answer": null
-  },
-  {
-   "function": "calendarDaysBetween",
-   "args": [
-    "2026-12-01",
-    "2026-11-30"
-   ],
-   "answer": -1
-  },
-  {
    "function": "offlineAvailability",
    "args": [
     "works.edit"
    ],
    "answer": "onlineOnly"
-  },
-  {
-   "function": "formatPostcodeForSave",
-   "args": [
-    "SW7 1DR"
-   ],
-   "answer": "SW7 1DR"
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place East",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place East",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": 51.4975,
-    "longitude": -0.1612
-   }
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "managerIds": [
-      "u1"
-     ],
-     "managerId": "u1",
-     "managerUserIds": [
-      "u1"
-     ],
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": 51.4975,
-    "longitude": -0.1612
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    },
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place East",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    }
-   ],
-   "answer": {
-    "set": {
-     "siteName": "Lancelot Place East"
-    },
-    "remove": []
-   }
   },
   {
    "function": "syncWriteAllowed",
@@ -225,67 +35,107 @@
    }
   },
   {
-   "function": "jobWriteWithoutManagerList",
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "jobFormRequiredProgress",
    "args": [
     {
-     "jobNumber": "C647",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "postcode": "sw3 4rp",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "Maintenance",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "",
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "editing": false,
+     "collection": "projects"
     }
    ],
    "answer": {
-    "jobNumber": "C647",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
+    "missing": [],
+    "filled": 7,
+    "total": 7,
+    "firstError": null,
+    "complete": true
    }
   },
   {
-   "function": "jobWriteWithoutManagerList",
+   "function": "jobCreateDocument",
    "args": [
     {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
+     "id": "NEW-ID",
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "postcode": "sw3 4rp",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "Maintenance",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "organizationId": "org1",
+     "collection": "projects",
+     "nowIso": "2026-12-01T09:30:00Z",
+     "timeZone": "Europe/London",
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "documentId": "NEW-ID",
+    "set": {
+     "organizationId": "org1",
+     "jobNumber": "C700",
+     "siteName": "Kings Road",
+     "addressLine1": "2 Kings Road",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW3 4RP",
+     "siteAddress": "2 Kings Road, London, SW3 4RP",
      "client": {
       "id": "c1",
       "name": "Acme",
@@ -294,8 +144,9 @@
      },
      "startDate": 1796083200000,
      "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "jobType": "Maintenance",
+     "customJobType": "Maintenance",
+     "manager": "Ann Lee",
      "managerIds": [
       "u1"
      ],
@@ -303,104 +154,120 @@
      "managerUserIds": [
       "u1"
      ],
-     "description": "Notes",
+     "isLive": true,
+     "description": "",
+     "hiddenOperativeUserIds": [],
      "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
+     "createdAt": 1796117400000
     },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
+    "timestampFields": [
+     "startDate",
+     "endDate",
+     "createdAt"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "withWriteMetadata": true
    }
   },
   {
-   "function": "jobWriteFields",
+   "function": "jobFormRequiredProgress",
    "args": [
     {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "postcode": "sw3 4rp",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "",
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
     },
     {
-     "jobNumber": "C647",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
+     "editing": false,
+     "collection": "smallWorks"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 7,
+    "total": 7,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobCreateDocument",
+   "args": [
+    {
+     "id": "NEW-ID",
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "postcode": "sw3 4rp",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "",
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "organizationId": "org1",
+     "collection": "smallWorks",
+     "nowIso": "2026-12-01T09:30:00Z",
+     "timeZone": "Europe/London",
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
     }
    ],
    "answer": {
+    "ok": true,
+    "documentId": "NEW-ID",
     "set": {
-     "jobNumber": "C647"
-    },
-    "remove": []
-   }
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place East",
-     "addressLine1": "1 Lancelot Place",
+     "organizationId": "org1",
+     "jobNumber": "C700",
+     "siteName": "Kings Road",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "postcode": "SW3 4RP",
+     "siteAddress": "2 Kings Road, London, SW3 4RP",
      "client": {
       "id": "c1",
       "name": "Acme",
@@ -409,222 +276,8 @@
      },
      "startDate": 1796083200000,
      "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place East",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    },
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place East",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    }
-   ],
-   "answer": {
-    "set": {
-     "siteName": "Lancelot Place East"
-    },
-    "remove": []
-   }
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    },
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    }
-   ],
-   "answer": {
-    "set": {},
-    "remove": []
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "jobType": "Small Works",
+     "manager": "Ann Lee",
      "managerIds": [
       "u1"
      ],
@@ -632,61 +285,187 @@
      "managerUserIds": [
       "u1"
      ],
-     "description": "Notes",
+     "isLive": true,
+     "description": "",
+     "hiddenOperativeUserIds": [],
      "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
+     "createdAt": 1796117400000
     },
+    "timestampFields": [
+     "startDate",
+     "endDate",
+     "createdAt"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "withWriteMetadata": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
     {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "postcode": "sw3 4rp",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "managerIds": null,
-     "managerId": null,
-     "managerUserIds": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "Maintenance",
+     "managerIds": [],
+     "primaryManagerName": "",
+     "description": "",
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "editing": false,
+     "collection": "projects"
     }
    ],
    "answer": {
-    "set": {},
-    "remove": [
-     "managerIds",
-     "managerId",
-     "managerUserIds"
-    ]
+    "missing": [
+     "managers"
+    ],
+    "filled": 6,
+    "total": 7,
+    "firstError": "Please assign at least one manager",
+    "complete": false
    }
   },
   {
-   "function": "formatSiteAddress",
+   "function": "jobFormRequiredProgress",
    "args": [
     {
-     "addressLine1": "1 Lancelot Place",
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
      "addressLine2": "",
-     "townCity": "Chelsea",
-     "postcode": "SW7 1DR"
+     "townCity": "London",
+     "postcode": "sw3 4rp",
+     "client": null,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "Maintenance",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": false,
+     "collection": "projects"
     }
    ],
-   "answer": "1 Lancelot Place, Chelsea, SW7 1DR"
+   "answer": {
+    "missing": [
+     "client"
+    ],
+    "filled": 6,
+    "total": 7,
+    "firstError": "Please select a client",
+    "complete": false
+   }
   },
   {
-   "function": "jobWriteWithoutManagerList",
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": " C700 ",
+     "siteName": " Kings Road ",
+     "addressLine1": "2 Kings Road",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "sw3 4rp",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-11-30",
+     "jobTypeName": "Maintenance",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": false,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 7,
+    "total": 7,
+    "firstError": "End date must be on or after start date.",
+    "complete": false
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": " C700 ",
+     "siteName": " ",
+     "addressLine1": "2 Kings Road",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "sw3 4rp",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "Maintenance",
+     "managerIds": [],
+     "primaryManagerName": "",
+     "description": "",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": false,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [
+     "siteName",
+     "managers"
+    ],
+    "filled": 5,
+    "total": 7,
+    "firstError": "Fill the 7 required fields to continue",
+    "complete": false
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
    "args": [
     {
      "jobNumber": "C647",
@@ -695,95 +474,125 @@
      "addressLine2": "",
      "townCity": "Chelsea",
      "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, Chelsea, SW7 1DR",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
      "description": "Notes",
-     "usesMapPinForLocation": false,
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
     }
    ],
    "answer": {
-    "jobNumber": "C647",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "Chelsea",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, Chelsea, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
    }
   },
   {
-   "function": "jobWriteFields",
+   "function": "jobSaveFields",
    "args": [
     {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
      "jobNumber": "C646",
      "siteName": "Lancelot Place",
      "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
+     "addressLine2": null,
      "townCity": "London",
      "postcode": "SW7 1DR",
      "siteAddress": "1 Lancelot Place, London, SW7 1DR",
      "client": {
       "id": "c1",
+      "idStored": true,
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
      "jobType": "CAT A",
      "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
      "description": "Notes",
-     "usesMapPinForLocation": false,
+     "notes": null,
      "latitude": null,
-     "longitude": null
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
     },
     {
+     "id": "job1",
      "jobNumber": "C647",
      "siteName": "Lancelot Place",
      "addressLine1": "1 Lancelot Place",
      "addressLine2": "",
      "townCity": "Chelsea",
      "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, Chelsea, SW7 1DR",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
      "description": "Notes",
-     "usesMapPinForLocation": false,
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
     }
    ],
    "answer": {
@@ -795,11 +604,16 @@
      "postcode": "SW7 1DR",
      "siteAddress": "1 Lancelot Place, Chelsea, SW7 1DR"
     },
-    "remove": []
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
    }
   },
   {
-   "function": "jobWriteWithoutManagerList",
+   "function": "jobFormRequiredProgress",
    "args": [
     {
      "jobNumber": "C646",
@@ -808,674 +622,1245 @@
      "addressLine2": "",
      "townCity": "London",
      "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "startDay": "2026-12-01",
+     "endDay": "2027-01-15",
+     "jobTypeName": "CAT A",
      "managerIds": [
       "u1"
      ],
-     "managerId": "u1",
-     "managerUserIds": [
-      "u1",
-      "u9"
-     ],
+     "primaryManagerName": "Ann Lee",
      "description": "Notes",
-     "usesMapPinForLocation": false,
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
     }
    ],
    "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
    }
   },
   {
-   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
-   "args": [],
-   "answer": "Connect to the internet to change this"
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
+   "function": "jobSaveFields",
    "args": [
     {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place East",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": true,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place East",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": true,
-    "latitude": 51.4975,
-    "longitude": -0.1612
-   }
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
-   "args": [
-    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
      "jobNumber": "C646",
      "siteName": "Lancelot Place",
      "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
+     "addressLine2": null,
      "townCity": "London",
      "postcode": "SW7 1DR",
      "siteAddress": "1 Lancelot Place, London, SW7 1DR",
      "client": {
       "id": "c1",
+      "idStored": true,
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
      "jobType": "CAT A",
      "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
      "managerIds": [
       "u1"
      ],
-     "managerId": "u1",
      "managerUserIds": [
       "u1"
      ],
+     "isLive": true,
      "description": "Notes",
-     "usesMapPinForLocation": true,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": true,
-    "latitude": 51.4975,
-    "longitude": -0.1612
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": true,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    },
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place East",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": true,
-     "latitude": 51.4975,
-     "longitude": -0.1612
-    }
-   ],
-   "answer": {
-    "set": {
-     "siteName": "Lancelot Place East"
-    },
-    "remove": []
-   }
-  },
-  {
-   "function": "calendarDaysBetween",
-   "args": [
-    "2026-12-01",
-    "2026-12-31"
-   ],
-   "answer": 30
-  },
-  {
-   "function": "organizationDayStartMs",
-   "args": [
-    "2026-12-01",
-    "Europe/London"
-   ],
-   "answer": 1796083200000
-  },
-  {
-   "function": "organizationDayStartMs",
-   "args": [
-    "2026-12-31",
-    "Europe/London"
-   ],
-   "answer": 1798675200000
-  },
-  {
-   "function": "jobTypeStoredFields",
-   "args": [
-    "",
-    "smallWorks"
-   ],
-   "answer": {
-    "jobType": "Small Works",
-    "customJobType": null
-   }
-  },
-  {
-   "function": "formatPostcodeForSave",
-   "args": [
-    "sw3 4rp"
-   ],
-   "answer": "SW3 4RP"
-  },
-  {
-   "function": "formatSiteAddress",
-   "args": [
-    {
-     "addressLine1": "2 Kings Road",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW3 4RP"
-    }
-   ],
-   "answer": "2 Kings Road, London, SW3 4RP"
-  },
-  {
-   "function": "jobManagerUserIds",
-   "args": [
-    {
-     "managerIds": [
-      "u1"
-     ],
-     "managerId": "u1"
-    },
-    [],
-    [
-     {
-      "id": "u1",
-      "email": "Ann@x.test",
-      "isActive": true
-     }
-    ]
-   ],
-   "answer": [
-    "u1"
-   ]
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    null,
-    {
-     "jobNumber": "C700",
-     "siteName": "Kings Road",
-     "addressLine1": "2 Kings Road",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW3 4RP",
-     "siteAddress": "2 Kings Road, London, SW3 4RP",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "Small Works",
-     "customJobType": null,
-     "managerIds": [
-      "u1"
-     ],
-     "managerId": "u1",
-     "managerUserIds": [
-      "u1"
-     ],
-     "description": "",
-     "usesMapPinForLocation": false,
+     "notes": null,
      "latitude": null,
      "longitude": null,
-     "isLive": true,
-     "organizationId": "org1",
+     "usesMapPinForLocation": false,
      "hiddenOperativeUserIds": [],
-     "manager": "Ann Lee"
-    }
-   ],
-   "answer": {
-    "set": {
-     "jobNumber": "C700",
-     "siteName": "Kings Road",
-     "addressLine1": "2 Kings Road",
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
      "addressLine2": "",
      "townCity": "London",
-     "postcode": "SW3 4RP",
-     "siteAddress": "2 Kings Road, London, SW3 4RP",
+     "postcode": "SW7 1DR",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "Small Works",
+     "startDay": "2026-12-01",
+     "endDay": "2027-01-15",
+     "jobTypeName": "CAT A",
      "managerIds": [
       "u1"
      ],
-     "managerId": "u1",
-     "managerUserIds": [
-      "u1"
-     ],
-     "description": "",
-     "usesMapPinForLocation": false,
-     "isLive": true,
-     "organizationId": "org1",
-     "hiddenOperativeUserIds": [],
-     "manager": "Ann Lee"
-    },
-    "remove": []
-   }
-  },
-  {
-   "function": "organizationDayStartMs",
-   "args": [
-    "2027-01-15",
-    "Europe/London"
-   ],
-   "answer": 1799971200000
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1799971200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "primaryManagerName": "Ann Lee",
      "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
-    }
-   ],
-   "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1799971200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
     },
     {
-     "jobNumber": "C646",
-     "siteName": "Lancelot Place",
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1799971200000,
-     "jobType": "CAT A",
-     "customJobType": null,
-     "description": "Notes",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
     }
    ],
    "answer": {
     "set": {
      "endDate": 1799971200000
     },
-    "remove": []
+    "remove": [],
+    "timestampFields": [
+     "endDate"
+    ],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
    }
   },
   {
-   "function": "jobManagerRequiredError",
-   "args": [
-    []
-   ],
-   "answer": "Please assign at least one manager"
-  },
-  {
-   "function": "jobTypeStoredFields",
-   "args": [
-    "Maintenance",
-    "projects"
-   ],
-   "answer": {
-    "jobType": "Maintenance",
-    "customJobType": "Maintenance"
-   }
-  },
-  {
-   "function": "jobWriteFields",
-   "args": [
-    null,
-    {
-     "jobNumber": "C700",
-     "siteName": "Kings Road",
-     "addressLine1": "2 Kings Road",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW3 4RP",
-     "siteAddress": "2 Kings Road, London, SW3 4RP",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "Maintenance",
-     "customJobType": "Maintenance",
-     "managerIds": [
-      "u1"
-     ],
-     "managerId": "u1",
-     "managerUserIds": [
-      "u1"
-     ],
-     "description": "",
-     "usesMapPinForLocation": false,
-     "latitude": null,
-     "longitude": null,
-     "isLive": true,
-     "organizationId": "org1",
-     "hiddenOperativeUserIds": [],
-     "manager": "Ann Lee"
-    }
-   ],
-   "answer": {
-    "set": {
-     "jobNumber": "C700",
-     "siteName": "Kings Road",
-     "addressLine1": "2 Kings Road",
-     "addressLine2": "",
-     "townCity": "London",
-     "postcode": "SW3 4RP",
-     "siteAddress": "2 Kings Road, London, SW3 4RP",
-     "client": {
-      "id": "c1",
-      "name": "Acme",
-      "email": "a@acme.test",
-      "phone": ""
-     },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "Maintenance",
-     "customJobType": "Maintenance",
-     "managerIds": [
-      "u1"
-     ],
-     "managerId": "u1",
-     "managerUserIds": [
-      "u1"
-     ],
-     "description": "",
-     "usesMapPinForLocation": false,
-     "isLive": true,
-     "organizationId": "org1",
-     "hiddenOperativeUserIds": [],
-     "manager": "Ann Lee"
-    },
-    "remove": []
-   }
-  },
-  {
-   "function": "formatSiteAddress",
-   "args": [
-    {
-     "addressLine1": "1 Lancelot Place",
-     "addressLine2": "Flat 2 ",
-     "townCity": "London",
-     "postcode": "SW7 1DR"
-    }
-   ],
-   "answer": "1 Lancelot Place, Flat 2, London, SW7 1DR"
-  },
-  {
-   "function": "jobWriteWithoutManagerList",
+   "function": "jobFormRequiredProgress",
    "args": [
     {
      "jobNumber": "C646",
      "siteName": "Lancelot Place",
      "addressLine1": "1 Lancelot Place",
-     "addressLine2": "Flat 2 ",
+     "addressLine2": "",
      "townCity": "London",
      "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, Flat 2, London, SW7 1DR",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
      "description": "Notes",
-     "usesMapPinForLocation": false,
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
     }
    ],
    "answer": {
-    "jobNumber": "C646",
-    "siteName": "Lancelot Place",
-    "addressLine1": "1 Lancelot Place",
-    "addressLine2": "Flat 2 ",
-    "townCity": "London",
-    "postcode": "SW7 1DR",
-    "siteAddress": "1 Lancelot Place, Flat 2, London, SW7 1DR",
-    "client": {
-     "id": "c1",
-     "name": "Acme",
-     "email": "a@acme.test",
-     "phone": ""
-    },
-    "startDate": 1796083200000,
-    "endDate": 1798675200000,
-    "jobType": "CAT A",
-    "customJobType": null,
-    "description": "Notes",
-    "usesMapPinForLocation": false,
-    "latitude": null,
-    "longitude": null
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
    }
   },
   {
-   "function": "jobWriteFields",
+   "function": "jobSaveFields",
    "args": [
     {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
      "jobNumber": "C646",
      "siteName": "Lancelot Place",
      "addressLine1": "1 Lancelot Place",
-     "addressLine2": "",
+     "addressLine2": null,
      "townCity": "London",
      "postcode": "SW7 1DR",
      "siteAddress": "1 Lancelot Place, London, SW7 1DR",
      "client": {
       "id": "c1",
+      "idStored": true,
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
      "jobType": "CAT A",
      "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
      "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
      "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
     },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {},
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [],
+    "changed": false
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "",
+     "addressLine2": "",
+     "townCity": "",
+     "postcode": "",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [
+     "addressLine1",
+     "townCity",
+     "postcode"
+    ],
+    "filled": 3,
+    "total": 6,
+    "firstError": "Enter an address or drop a map pin.",
+    "complete": false
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [],
+     "primaryManagerName": "",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [],
+     "primaryManagerName": "",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": false,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "siteName": "Lancelot Place East"
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [],
+     "primaryManagerName": "",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [],
+     "primaryManagerName": "",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {},
+    "remove": [
+     "managerIds",
+     "managerId",
+     "managerUserIds"
+    ],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "siteName": "Lancelot Place East"
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1",
+      "u9"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "siteName": "Lancelot Place East"
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": true,
+     "latitude": 51.4975,
+     "longitude": -0.1612
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": 51.4975,
+     "longitude": -0.1612,
+     "usesMapPinForLocation": true,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": true,
+     "latitude": 51.4975,
+     "longitude": -0.1612
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "siteName": "Lancelot Place East"
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": 51.4975,
+     "longitude": -0.1612,
+     "usesMapPinForLocation": true,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "usesMapPinForLocation": false
+    },
+    "remove": [
+     "latitude",
+     "longitude"
+    ],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C647",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C647",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "jobNumber": "C647"
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
     {
      "jobNumber": "C646",
      "siteName": "Lancelot Place",
@@ -1483,32 +1868,284 @@
      "addressLine2": "Flat 2 ",
      "townCity": "London",
      "postcode": "SW7 1DR",
-     "siteAddress": "1 Lancelot Place, Flat 2, London, SW7 1DR",
      "client": {
       "id": "c1",
       "name": "Acme",
       "email": "a@acme.test",
-      "phone": ""
+      "phone": null
      },
-     "startDate": 1796083200000,
-     "endDate": 1798675200000,
-     "jobType": "CAT A",
-     "customJobType": null,
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
      "description": "Notes",
-     "usesMapPinForLocation": false,
+     "useMapPin": false,
      "latitude": null,
      "longitude": null
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "Flat 2 ",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": null,
+     "longitude": null
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
     }
    ],
    "answer": {
     "set": {
      "addressLine1": "1 Lancelot Place",
-     "addressLine2": "Flat 2 ",
+     "addressLine2": "Flat 2",
      "townCity": "London",
      "postcode": "SW7 1DR",
      "siteAddress": "1 Lancelot Place, Flat 2, London, SW7 1DR"
     },
-    "remove": []
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobFormRequiredProgress",
+   "args": [
+    {
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": 51.4975,
+     "longitude": -0.1612
+    },
+    {
+     "editing": true,
+     "collection": "projects"
+    }
+   ],
+   "answer": {
+    "missing": [],
+    "filled": 6,
+    "total": 6,
+    "firstError": null,
+    "complete": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": 51.4975,
+     "longitude": -0.1612,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "id": "job1",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place East",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": "",
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "client": {
+      "id": "c1",
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startDay": "2026-12-01",
+     "endDay": "2026-12-31",
+     "jobTypeName": "CAT A",
+     "managerIds": [
+      "u1"
+     ],
+     "primaryManagerName": "Ann Lee",
+     "description": "Notes",
+     "useMapPin": false,
+     "latitude": 51.4975,
+     "longitude": -0.1612
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": true,
+     "managers": [],
+     "accounts": [
+      {
+       "id": "u1",
+       "email": "Ann@x.test",
+       "isActive": true
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "set": {
+     "siteName": "Lancelot Place East"
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
    }
   }
  ]
