@@ -44,7 +44,7 @@ class JobFormRulesTest {
             engine.jobFormRequiredProgress(formWith("client" to JsonNull), editing = false, collection = "projects"),
         )
         // An edit needs no manager; a missing place says so.
-        val noPlace = form(
+        val noPlace = formWith(
             "managerIds" to JsonArray(emptyList()), "addressLine1" to JsonPrimitive(""), "townCity" to JsonPrimitive(""), "postcode" to JsonPrimitive(""),
         )
         assertEquals(
@@ -52,7 +52,7 @@ class JobFormRulesTest {
             engine.jobFormRequiredProgress(noPlace, editing = true, collection = "projects"),
         )
         // A pin stands for the three address fields.
-        val pinned = form(
+        val pinned = formWith(
             "addressLine1" to JsonPrimitive(""), "townCity" to JsonPrimitive(""), "postcode" to JsonPrimitive(""),
             "useMapPin" to JsonPrimitive(true), "latitude" to JsonPrimitive(51.5), "longitude" to JsonPrimitive(-0.1),
         )
