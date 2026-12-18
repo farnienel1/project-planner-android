@@ -43,13 +43,16 @@ var ProjectPlannerCanonical = (() => {
     AGREED_MANAGER_SUGGESTIONS_MAX: () => AGREED_MANAGER_SUGGESTIONS_MAX,
     ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE: () => ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE,
     ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION: () => ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION,
+    ANNUAL_LEAVE_ADJUSTMENT_COPY: () => ANNUAL_LEAVE_ADJUSTMENT_COPY,
     ANNUAL_LEAVE_ADJUSTMENT_DAYS_MESSAGE: () => ANNUAL_LEAVE_ADJUSTMENT_DAYS_MESSAGE,
     ANNUAL_LEAVE_ADJUSTMENT_MAX_DAYS: () => ANNUAL_LEAVE_ADJUSTMENT_MAX_DAYS,
+    ANNUAL_LEAVE_ADJUSTMENT_MIN_DAYS: () => ANNUAL_LEAVE_ADJUSTMENT_MIN_DAYS,
     ANNUAL_LEAVE_ADJUSTMENT_NOTE: () => ANNUAL_LEAVE_ADJUSTMENT_NOTE,
     ANNUAL_LEAVE_ADJUSTMENT_NOT_ALLOWED_MESSAGE: () => ANNUAL_LEAVE_ADJUSTMENT_NOT_ALLOWED_MESSAGE,
     ANNUAL_LEAVE_ADJUSTMENT_REASON_MAX: () => ANNUAL_LEAVE_ADJUSTMENT_REASON_MAX,
     ANNUAL_LEAVE_ADJUSTMENT_REASON_MESSAGE: () => ANNUAL_LEAVE_ADJUSTMENT_REASON_MESSAGE,
     ANNUAL_LEAVE_ADJUSTMENT_REASON_TOO_LONG_MESSAGE: () => ANNUAL_LEAVE_ADJUSTMENT_REASON_TOO_LONG_MESSAGE,
+    ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS: () => ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS,
     ANNUAL_LEAVE_ALLOWANCE_COPY: () => ANNUAL_LEAVE_ALLOWANCE_COPY,
     ANNUAL_LEAVE_BOOKED_LABEL: () => ANNUAL_LEAVE_BOOKED_LABEL,
     ANNUAL_LEAVE_REQUESTED_LABEL: () => ANNUAL_LEAVE_REQUESTED_LABEL,
@@ -253,12 +256,15 @@ var ProjectPlannerCanonical = (() => {
     HEALTH_SAFETY_FILE_FIELDS: () => HEALTH_SAFETY_FILE_FIELDS,
     HEALTH_SAFETY_SIGNED_OFFLINE_LABEL: () => HEALTH_SAFETY_SIGNED_OFFLINE_LABEL,
     HOLIDAY_CANCELLATION_NOTICE_TITLE: () => HOLIDAY_CANCELLATION_NOTICE_TITLE,
+    HOLIDAY_DECISION_NOTICE_TITLES: () => HOLIDAY_DECISION_NOTICE_TITLES,
+    HOLIDAY_DECISION_SERVER_TIME_FIELDS: () => HOLIDAY_DECISION_SERVER_TIME_FIELDS,
     HOLIDAY_DOCUMENT_KEYS: () => HOLIDAY_DOCUMENT_KEYS,
     HOLIDAY_REQUEST_NOTICE_TITLE: () => HOLIDAY_REQUEST_NOTICE_TITLE,
     HOLIDAY_REQUEST_SUBMITTED_TYPE: () => HOLIDAY_REQUEST_SUBMITTED_TYPE,
     HOLIDAY_STATUSES: () => HOLIDAY_STATUSES,
     HOLIDAY_STATUS_SYNONYMS: () => HOLIDAY_STATUS_SYNONYMS,
     HOLIDAY_TIME_SLOTS: () => HOLIDAY_TIME_SLOTS,
+    HOME_COMPANY_ONLY_USER_FIELDS: () => HOME_COMPANY_ONLY_USER_FIELDS,
     HOME_OVERVIEW_CATALOG_TITLES: () => HOME_OVERVIEW_CATALOG_TITLES,
     HOME_OVERVIEW_METRICS_MAX: () => HOME_OVERVIEW_METRICS_MAX,
     HOME_OVERVIEW_METRIC_IDS: () => HOME_OVERVIEW_METRIC_IDS,
@@ -462,6 +468,8 @@ var ProjectPlannerCanonical = (() => {
     ORGANIZATION_DELETE_SUPER_ADMIN_ONLY_MESSAGE: () => ORGANIZATION_DELETE_SUPER_ADMIN_ONLY_MESSAGE,
     ORGANIZATION_DELETE_TITLE: () => ORGANIZATION_DELETE_TITLE,
     ORGANIZATION_DOCUMENT_FIELDS: () => ORGANIZATION_DOCUMENT_FIELDS,
+    ORGANIZATION_NOT_MEMBER_MESSAGE: () => ORGANIZATION_NOT_MEMBER_MESSAGE,
+    ORGANIZATION_OPEN_REFUSED_MESSAGE: () => ORGANIZATION_OPEN_REFUSED_MESSAGE,
     ORGANIZATION_RESTORED_MESSAGE: () => ORGANIZATION_RESTORED_MESSAGE,
     ORGANIZATION_SWITCHER_TEXT: () => ORGANIZATION_SWITCHER_TEXT,
     ORG_COMPLIANCE_AUDIT_COLLECTION: () => ORG_COMPLIANCE_AUDIT_COLLECTION,
@@ -1039,11 +1047,15 @@ var ProjectPlannerCanonical = (() => {
     agreedManagerSuggestions: () => agreedManagerSuggestions,
     allowedTimeSlotsOnDay: () => allowedTimeSlotsOnDay,
     annualLeaveAdjustedNoticeText: () => annualLeaveAdjustedNoticeText,
+    annualLeaveAdjustedNotices: () => annualLeaveAdjustedNotices,
     annualLeaveAdjustedRecipients: () => annualLeaveAdjustedRecipients,
     annualLeaveAdjustmentAuthorName: () => annualLeaveAdjustmentAuthorName,
     annualLeaveAdjustmentCreateFields: () => annualLeaveAdjustmentCreateFields,
     annualLeaveAdjustmentDaysForYear: () => annualLeaveAdjustmentDaysForYear,
     annualLeaveAdjustmentLabel: () => annualLeaveAdjustmentLabel,
+    annualLeaveAdjustmentPreview: () => annualLeaveAdjustmentPreview,
+    annualLeaveAdjustmentSuccessMessage: () => annualLeaveAdjustmentSuccessMessage,
+    annualLeaveAdjustmentTitle: () => annualLeaveAdjustmentTitle,
     annualLeaveAdjustmentValidationError: () => annualLeaveAdjustmentValidationError,
     annualLeaveAdjustmentsCard: () => annualLeaveAdjustmentsCard,
     annualLeaveAdjustmentsForPerson: () => annualLeaveAdjustmentsForPerson,
@@ -1411,7 +1423,11 @@ var ProjectPlannerCanonical = (() => {
     healthSafetySignatureWriteFields: () => healthSafetySignatureWriteFields,
     historyPayRowOnDay: () => historyPayRowOnDay,
     historyRowBasis: () => historyRowBasis,
+    holidayCancellationRefusalWriteFields: () => holidayCancellationRefusalWriteFields,
     holidayCancellationRequestWriteFields: () => holidayCancellationRequestWriteFields,
+    holidayCancellationRequested: () => holidayCancellationRequested,
+    holidayDecisionDateText: () => holidayDecisionDateText,
+    holidayDecisionNotice: () => holidayDecisionNotice,
     holidayDecisionRecipients: () => holidayDecisionRecipients,
     holidayDecisionWriteFields: () => holidayDecisionWriteFields,
     holidayDocumentDayKey: () => holidayDocumentDayKey,
@@ -1578,6 +1594,7 @@ var ProjectPlannerCanonical = (() => {
     leaveCoverageRows: () => leaveCoverageRows,
     leaveDayKind: () => leaveDayKind,
     leaveDaysInRange: () => leaveDaysInRange,
+    leaveDecisionActions: () => leaveDecisionActions,
     leaveDecisionQueue: () => leaveDecisionQueue,
     leaveDecisionRequester: () => leaveDecisionRequester,
     leaveHalfDayLabel: () => leaveHalfDayLabel,
@@ -1887,11 +1904,13 @@ var ProjectPlannerCanonical = (() => {
     organizationMemberActive: () => organizationMemberActive,
     organizationNameToFirestore: () => organizationNameToFirestore,
     organizationNameWriteFields: () => organizationNameWriteFields,
+    organizationOpenDecision: () => organizationOpenDecision,
     organizationOvertimeMultiplier: () => organizationOvertimeMultiplier,
     organizationRoleDisplayName: () => organizationRoleDisplayName,
     organizationScopedKey: () => organizationScopedKey,
     organizationSelfManageFlags: () => organizationSelfManageFlags,
     organizationSessionProfile: () => organizationSessionProfile,
+    organizationSessionUser: () => organizationSessionUser,
     organizationSwitcherRows: () => organizationSwitcherRows,
     organizationTimeZone: () => organizationTimeZone,
     organizationWeekDayKeys: () => organizationWeekDayKeys,
@@ -1967,6 +1986,7 @@ var ProjectPlannerCanonical = (() => {
     overtimeSubmitReady: () => overtimeSubmitReady,
     overtimeTotalText: () => overtimeTotalText,
     overtimeUserSubjects: () => overtimeUserSubjects,
+    ownLeaveRowAction: () => ownLeaveRowAction,
     paidHoursForNamedSlot: () => paidHoursForNamedSlot,
     parseAnnualLeaveAdjustmentDocument: () => parseAnnualLeaveAdjustmentDocument,
     parseAnnualLeaveDefaults: () => parseAnnualLeaveDefaults,
@@ -3024,8 +3044,8 @@ var ProjectPlannerCanonical = (() => {
     if (typeof value === "number") {
       return Number.isFinite(value) && value >= 0 && value <= 24 * 60 ? Math.round(value) : null;
     }
-    const text79 = String(value ?? "").trim();
-    const match = /^(\d{1,2}):(\d{2})$/.exec(text79);
+    const text80 = String(value ?? "").trim();
+    const match = /^(\d{1,2}):(\d{2})$/.exec(text80);
     if (!match) return null;
     const hours2 = Number(match[1]);
     const minutes = Number(match[2]);
@@ -4037,17 +4057,17 @@ var ProjectPlannerCanonical = (() => {
     }
     const permissions = accountTypeWritePermissions(kind, person, input.permissions ?? null);
     const storedMap = person.permissions && typeof person.permissions === "object" ? person.permissions : {};
-    const levelFlags = /* @__PURE__ */ new Set(["adminAccess", "operativeMode", "manager"]);
+    const levelFlags2 = /* @__PURE__ */ new Set(["adminAccess", "operativeMode", "manager"]);
     const fields = { role: kind };
     for (const key8 of USER_PERMISSION_FIELDS) {
-      if (levelFlags.has(key8) || bool(person[key8]) !== permissions[key8]) fields[key8] = permissions[key8];
-      if (levelFlags.has(key8) || bool(storedMap[key8]) !== permissions[key8]) fields[`permissions.${key8}`] = permissions[key8];
+      if (levelFlags2.has(key8) || bool(person[key8]) !== permissions[key8]) fields[key8] = permissions[key8];
+      if (levelFlags2.has(key8) || bool(storedMap[key8]) !== permissions[key8]) fields[`permissions.${key8}`] = permissions[key8];
     }
     fields.isSuperAdmin = kind === "admin" && storedPermissionFlag(person, "isSuperAdmin") === true;
     if (kind !== "admin" && person.hasNoLineManager === true) fields.hasNoLineManager = false;
     const writes = otherCompany ? [] : [{ path: `users/${uid}`, kind: "userProfile", fields }];
     const levelOnly = { role: kind, isSuperAdmin: false };
-    for (const key8 of levelFlags) {
+    for (const key8 of levelFlags2) {
       levelOnly[key8] = permissions[key8];
       levelOnly[`permissions.${key8}`] = permissions[key8];
     }
@@ -4399,10 +4419,13 @@ var ProjectPlannerCanonical = (() => {
     if (role && !role.isOperativeMode && (role.isAdmin || role.isSuperAdmin)) return true;
     return leaveApproverIds(requester, roster).some((id2) => id2.toLowerCase() === me);
   }
+  function holidayCancellationRequested(request) {
+    const at = request?.cancellationRequestedAt;
+    if (at != null && at !== false && !(typeof at === "string" && at.trim() === "")) return true;
+    return text(request?.cancellationRequestedByUserId) !== "";
+  }
   function cancellationRequested(request) {
-    const at = request.cancellationRequestedAt;
-    if (at != null && at !== "" && at !== false) return true;
-    return text(request.cancellationRequestedByUserId) !== "";
+    return holidayCancellationRequested(request);
   }
   function leaveDecisionRequester(request, roster) {
     const ids = [text(request?.userId), text(request?.operativeId)].filter(Boolean);
@@ -6360,15 +6383,15 @@ var ProjectPlannerCanonical = (() => {
   }
   var COVERAGE_CLOCK_RE = /^\d{1,2}:\d{2}$/;
   function clockMinutesOf(value) {
-    const text79 = coverageClock(value);
-    if (!text79) return null;
-    const [h4, m] = text79.split(":").map(Number);
+    const text80 = coverageClock(value);
+    if (!text80) return null;
+    const [h4, m] = text80.split(":").map(Number);
     return h4 * 60 + m;
   }
   function coverageClock(value) {
-    const text79 = typeof value === "string" ? value.trim() : "";
-    if (!COVERAGE_CLOCK_RE.test(text79)) return null;
-    const [h4, m] = text79.split(":").map(Number);
+    const text80 = typeof value === "string" ? value.trim() : "";
+    if (!COVERAGE_CLOCK_RE.test(text80)) return null;
+    const [h4, m] = text80.split(":").map(Number);
     return h4 >= 0 && h4 < 24 && m >= 0 && m < 60 ? `${String(h4).padStart(2, "0")}:${String(m).padStart(2, "0")}` : null;
   }
   function parseWeekendCoverage(value, includeWeekends) {
@@ -6708,8 +6731,8 @@ var ProjectPlannerCanonical = (() => {
     const total = plainHoursText(Math.max(0, clock7 * n - brk));
     return roundHundredths(brk) > 0 ? `${multiplied} \u2212 ${plainHoursText(brk)} break = ${total}` : `${multiplied} = ${total}`;
   }
-  function parseMultipliedHoursText(text79) {
-    const match = /(\d+(?:\.\d+)?)h × (\d+(?:\.\d+)?)(?: − (\d+(?:\.\d+)?)h break)? = \d+(?:\.\d+)?h/.exec(String(text79 ?? ""));
+  function parseMultipliedHoursText(text80) {
+    const match = /(\d+(?:\.\d+)?)h × (\d+(?:\.\d+)?)(?: − (\d+(?:\.\d+)?)h break)? = \d+(?:\.\d+)?h/.exec(String(text80 ?? ""));
     if (!match) return null;
     const clockHours = Number(match[1]);
     const multiplier = Number(match[2]);
@@ -6755,9 +6778,9 @@ var ProjectPlannerCanonical = (() => {
     return { standard, overtime, standardText: standard.join(" + "), overtimeText: overtime.join(" + ") };
   }
   function timesheetLineClockText(details) {
-    const text79 = String(details ?? "").trim();
-    const cut = text79.indexOf(" \xB7 OT ");
-    return cut >= 0 ? text79.slice(0, cut).trim() : text79;
+    const text80 = String(details ?? "").trim();
+    const cut = text80.indexOf(" \xB7 OT ");
+    return cut >= 0 ? text80.slice(0, cut).trim() : text80;
   }
   function result(segments, outsideMultiplier) {
     let total = 0;
@@ -8007,8 +8030,8 @@ var ProjectPlannerCanonical = (() => {
   }
   function formatHours(hours2) {
     const rounded = Math.round(hours2 * 4) / 4;
-    const text79 = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "");
-    return `${text79} hour${rounded === 1 ? "" : "s"}`;
+    const text80 = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "");
+    return `${text80} hour${rounded === 1 ? "" : "s"}`;
   }
   function joinRanges(intervals) {
     const labels = intervals.map(rangeLabel);
@@ -12821,8 +12844,8 @@ var ProjectPlannerCanonical = (() => {
     return typeof value === "string" ? value.trim().toLowerCase() : "";
   }
   function dayKeyText(value) {
-    const text79 = typeof value === "string" ? value.trim() : "";
-    return DAY_KEY2.test(text79) ? text79 : null;
+    const text80 = typeof value === "string" ? value.trim() : "";
+    return DAY_KEY2.test(text80) ? text80 : null;
   }
   function compareText(a, b) {
     if (a === b) return 0;
@@ -12950,8 +12973,8 @@ var ProjectPlannerCanonical = (() => {
   function personDayItems(input) {
     const managerIdByKey = /* @__PURE__ */ new Map();
     for (const id2 of input?.managerIds || []) {
-      const text79 = idText2(id2);
-      if (text79) managerIdByKey.set(text79.toLowerCase(), text79);
+      const text80 = idText2(id2);
+      if (text80) managerIdByKey.set(text80.toLowerCase(), text80);
     }
     const people = input?.people || { accounts: [], operatives: [] };
     const managerIdByEmail = /* @__PURE__ */ new Map();
@@ -13053,9 +13076,9 @@ var ProjectPlannerCanonical = (() => {
     return [idText2(bookingAId), idText2(bookingBId)].sort(compareText).join("|");
   }
   function comparableKey(key8) {
-    const text79 = normalizeDocumentId(key8);
-    const parts3 = text79.split("|");
-    return parts3.length === 2 && parts3[0] && parts3[1] ? [...parts3].sort(compareText).join("|") : text79;
+    const text80 = normalizeDocumentId(key8);
+    const parts3 = text80.split("|");
+    return parts3.length === 2 && parts3[0] && parts3[1] ? [...parts3].sort(compareText).join("|") : text80;
   }
   function isClashAccepted(bookingAId, bookingBId, accepted) {
     const a = idKey7(bookingAId);
@@ -15024,9 +15047,9 @@ var ProjectPlannerCanonical = (() => {
     return "apply";
   }
   function offlineDeleteRefusalDecision(code) {
-    const text79 = errorCodeText(code);
-    if (text79 === "not-found" || text79 === "5") return "alreadyGone";
-    if (text79 === "permission-denied" || text79 === "7") return "refusePermission";
+    const text80 = errorCodeText(code);
+    if (text80 === "not-found" || text80 === "5") return "alreadyGone";
+    if (text80 === "permission-denied" || text80 === "7") return "refusePermission";
     return "retry";
   }
   function bookingDeleteSignedTimesheetWarning(dayKey, sheets) {
@@ -17167,8 +17190,8 @@ var ProjectPlannerCanonical = (() => {
     return Math.round(value * 1e4) / 1e4;
   }
   function basisOf(value) {
-    const text79 = String(value ?? "").trim().toLowerCase();
-    return text79 === "hourly" || text79 === "hour" ? "hourly" : "day";
+    const text80 = String(value ?? "").trim().toLowerCase();
+    return text80 === "hourly" || text80 === "hour" ? "hourly" : "day";
   }
   var PAYROLL_LINE_EDIT_TIMES_MESSAGE = "Enter a start and a finish time that are different.";
   function clockMinutes(value) {
@@ -18976,8 +18999,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.128.0" : "",
-      sha256: true ? "23653d03bd6546b134b125b9d332ce289cf11a1f54b978b7b711ef16c1be21d7" : ""
+      version: true ? "1.131.0" : "",
+      sha256: true ? "c8dfc57a81a4506d38fbf5dd2a60bcf29efec09295cfd7f5edcea51b4bd02a63" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -19061,11 +19084,6 @@ var ProjectPlannerCanonical = (() => {
     }
     return "";
   }
-  function hasValue2(value) {
-    if (value == null || value === false || value === "") return false;
-    if (typeof value === "string") return value.trim() !== "";
-    return true;
-  }
   function parseHolidayDocument(docId, data, timeZone) {
     const id2 = text25(docId);
     if (!id2) return null;
@@ -19093,7 +19111,7 @@ var ProjectPlannerCanonical = (() => {
       status,
       approved: status === "approved",
       approvedByUserId: firstText3(row3, HOLIDAY_DOCUMENT_KEYS.approvedByUserId) || null,
-      cancellationRequested: hasValue2(row3.cancellationRequestedAt),
+      cancellationRequested: holidayCancellationRequested(row3),
       cancellationRequestedByUserId: cancellationRequestedByUserId || null,
       decisionNote: parseHolidayDecisionNote(firstText3(row3, HOLIDAY_DOCUMENT_KEYS.decisionNote))
     };
@@ -20598,6 +20616,8 @@ var ProjectPlannerCanonical = (() => {
     // leave between full day and half day, stay online only (the allowance check needs fresh figures).
     "annual_leave.cancel_request": "onlineOnly",
     "annual_leave.change_slot": "onlineOnly",
+    // 1.131.0 (Android P280): adding or taking off annual leave days (`annualLeaveAdjustments`) is online only (§4.4).
+    "annual_leave.adjust": "onlineOnly",
     // Online only: bookings (1.33.0: subcontractor bookings are deleted online only)
     "booking.delete_subcontractor": "onlineOnly",
     // 1.125.0 (Android P188): named, not changed — an unlisted id was already online only, and iOS already refuses
@@ -24043,6 +24063,11 @@ var ProjectPlannerCanonical = (() => {
       const build = finiteNumber4(running?.runningBuild);
       return minimum != null && build != null && build < minimum;
     }
+    if (platform === "android") {
+      const minimum = finiteNumber4(config.minimumAndroidBuild);
+      const build = finiteNumber4(running?.runningBuild);
+      return minimum != null && build != null && build < minimum;
+    }
     if (platform === "web") {
       const minimum = versionParts(config.minimumWebVersion);
       const version = versionParts(running?.runningBuild);
@@ -24326,10 +24351,10 @@ var ProjectPlannerCanonical = (() => {
   var WEEKEND_TIME_SLOTS = ["CUSTOM"];
   function isoWeekdayOf(day, timeZone) {
     if (typeof day === "number") return day;
-    const text79 = String(day || "").trim().toLowerCase();
-    if (text79 === "saturday") return 6;
-    if (text79 === "sunday") return 7;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text79)) return isoWeekdayOfDayKey(text79, zoneOrLondon(timeZone));
+    const text80 = String(day || "").trim().toLowerCase();
+    if (text80 === "saturday") return 6;
+    if (text80 === "sunday") return 7;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text80)) return isoWeekdayOfDayKey(text80, zoneOrLondon(timeZone));
     return 0;
   }
   function isWeekendDayKey(dayKey, timeZone) {
@@ -24722,8 +24747,8 @@ var ProjectPlannerCanonical = (() => {
         return "Full day";
     }
   }
-  function spoken(text79) {
-    return text79.replace(/–/g, " to ").replace(/ − /g, " less ").replace(/×(\d+(?:\.\d+)?)/g, "$1 times").replace(/(\d+(?:\.\d+)?)h\b/g, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`);
+  function spoken(text80) {
+    return text80.replace(/–/g, " to ").replace(/ − /g, " less ").replace(/×(\d+(?:\.\d+)?)/g, "$1 times").replace(/(\d+(?:\.\d+)?)h\b/g, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`);
   }
   function row2(kind, label, details, hours2) {
     const value = h2(hours2);
@@ -24890,8 +24915,8 @@ var ProjectPlannerCanonical = (() => {
     return round5(brk) > 0 ? `${h3(clock7)} OT \xD7 ${round5(n)} \u2212 ${h3(brk)} break = ${total}` : `${h3(clock7)} OT \xD7 ${round5(n)} = ${total}`;
   }
   function overtimeIncludedText(input) {
-    const text79 = overtimeTotalText(input);
-    return text79 ? `incl. ${text79}` : "";
+    const text80 = overtimeTotalText(input);
+    return text80 ? `incl. ${text80}` : "";
   }
   function bookedWithOvertimeText(input) {
     const booked = `${h3(Math.max(0, Number(input?.bookedHours) || 0))} booked`;
@@ -27455,13 +27480,13 @@ var ProjectPlannerCanonical = (() => {
     if (startsWith(bytes, [208, 207, 17, 224, 161, 177, 26, 225])) return "application/x-ole-storage";
     if (startsWith(bytes, [66, 77])) return "image/bmp";
     if (startsWith(bytes, [73, 73, 42, 0]) || startsWith(bytes, [77, 77, 0, 42])) return "image/tiff";
-    const text79 = ascii(bytes, 0, bytes.length);
-    const lead = text79.replace(/^(\uFEFF|\xEF\xBB\xBF)/, "").trimStart().toLowerCase();
+    const text80 = ascii(bytes, 0, bytes.length);
+    const lead = text80.replace(/^(\uFEFF|\xEF\xBB\xBF)/, "").trimStart().toLowerCase();
     if (lead.startsWith("<")) {
       return lead.includes("<svg") ? "image/svg+xml" : "text/html";
     }
-    const pdfAt = text79.indexOf("%PDF-");
-    if (pdfAt >= 0 && !text79.slice(0, pdfAt).includes("<")) return "application/pdf";
+    const pdfAt = text80.indexOf("%PDF-");
+    if (pdfAt >= 0 && !text80.slice(0, pdfAt).includes("<")) return "application/pdf";
     if (!bytes.includes(0)) {
       if (lead.includes("<svg")) return "image/svg+xml";
       if (lead.includes("<html") || lead.includes("<script")) return "text/html";
@@ -29334,7 +29359,7 @@ var ProjectPlannerCanonical = (() => {
         size,
         lineHeight,
         width: round6(nameW),
-        lines: lines.map((text79, index) => ({ text: text79, baseline: round6(firstCentre + index * lineHeight + capHalf) }))
+        lines: lines.map((text80, index) => ({ text: text80, baseline: round6(firstCentre + index * lineHeight + capHalf) }))
       },
       nameRest
     };
@@ -29350,9 +29375,9 @@ var ProjectPlannerCanonical = (() => {
   var SQUARE = { width: 1280, height: 1280 };
   var PANORAMA = { width: 4e3, height: 600 };
   var AT = Date.UTC(2026, 10, 17, 9, 30);
-  var repeat = (text79, length) => {
+  var repeat = (text80, length) => {
     let out = "";
-    while (out.length < length) out += text79;
+    while (out.length < length) out += text80;
     return out.slice(0, length);
   };
   var SITE_AUDIT_REPORT_FIXTURE_INPUTS = [
@@ -29583,7 +29608,7 @@ var ProjectPlannerCanonical = (() => {
   var EXTRA_LATIN = { \u0142: "l", \u0141: "L", \u0111: "d", \u0110: "D", \u0127: "h", \u0126: "H", \u0131: "i", \u00F8: "\xF8", \u00D8: "\xD8" };
   function siteAuditReportText(value) {
     const table = widthTable(false);
-    const drawable = (text79) => text79.length > 0 && Array.from(text79).every((c) => table.has(c.codePointAt(0) ?? 0));
+    const drawable = (text80) => text80.length > 0 && Array.from(text80).every((c) => table.has(c.codePointAt(0) ?? 0));
     const source = String(value ?? "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ");
     let out = "";
     for (const cluster of siteAuditGraphemes(source)) {
@@ -29626,23 +29651,23 @@ var ProjectPlannerCanonical = (() => {
     return out;
   }
   function siteAuditReportFitLine(value, size, maxWidth, bold = false) {
-    const text79 = siteAuditReportText(value).replace(/\n/g, " ");
-    if (siteAuditReportTextWidth(text79, size, bold) <= maxWidth + 0.01) return text79;
-    const chars = Array.from(text79);
+    const text80 = siteAuditReportText(value).replace(/\n/g, " ");
+    if (siteAuditReportTextWidth(text80, size, bold) <= maxWidth + 0.01) return text80;
+    const chars = Array.from(text80);
     while (chars.length > 0 && siteAuditReportTextWidth(chars.join("") + "\u2026", size, bold) > maxWidth + 0.01) chars.pop();
     return chars.join("").trimEnd() + "\u2026";
   }
-  function siteAuditReportTextWidth(text79, size, bold = false) {
+  function siteAuditReportTextWidth(text80, size, bold = false) {
     const table = widthTable(bold);
     let units = 0;
-    for (const ch of Array.from(text79)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
+    for (const ch of Array.from(text80)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
     return units * size / 1e3;
   }
   function wrapSiteAuditReportText(value, size, maxWidth, bold = false) {
-    const text79 = siteAuditReportText(value);
+    const text80 = siteAuditReportText(value);
     const fits = (line) => siteAuditReportTextWidth(line, size, bold) <= maxWidth + 0.01;
     const lines = [];
-    for (const paragraph of text79.split("\n")) {
+    for (const paragraph of text80.split("\n")) {
       const words2 = paragraph.split(" ");
       let line = "";
       for (const word of words2) {
@@ -29749,9 +29774,9 @@ var ProjectPlannerCanonical = (() => {
     });
     return top + lines.length * lineHeight;
   }
-  function flowLine(b, text79, x, size, lineHeight, bold, color) {
+  function flowLine(b, text80, x, size, lineHeight, bold, color) {
     if (b.y + lineHeight > BODY_BOTTOM) b.newPage();
-    textOps(b.ops, [text79], x, b.y, size, lineHeight, bold, color);
+    textOps(b.ops, [text80], x, b.y, size, lineHeight, bold, color);
     b.y += lineHeight;
   }
   var SITE_AUDIT_REPORT_LOGO_PADDING = 6;
@@ -29788,10 +29813,10 @@ var ProjectPlannerCanonical = (() => {
     const headerTextW = contentW;
     const subtitle = `${jobNumber} \xB7 ${str(input.siteAddress) || str(audit.projectName)}`;
     const leftLines = [];
-    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text79, i) => leftLines.push({ text: text79, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
-    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text79, i) => leftLines.push({ text: text79, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
+    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text80, i) => leftLines.push({ text: text80, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
+    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text80, i) => leftLines.push({ text: text80, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
     if (str(audit.customTitle)) {
-      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text79) => leftLines.push({ text: text79, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
+      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text80) => leftLines.push({ text: text80, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
     }
     const linesTop = 24 + brand.height + 10;
     const leftHeight = linesTop + leftLines.reduce((sum, line) => sum + line.gap + line.lh, 0) + 20;
@@ -31790,10 +31815,10 @@ var ProjectPlannerCanonical = (() => {
     if (!isPlainMap(perms)) return false;
     return truthy(get(perms, kind, get(m, kind, false)));
   }
-  function utf8Bytes2(text79) {
+  function utf8Bytes2(text80) {
     let bytes = 0;
-    for (let i = 0; i < text79.length; i += 1) {
-      const code = text79.charCodeAt(i);
+    for (let i = 0; i < text80.length; i += 1) {
+      const code = text80.charCodeAt(i);
       if (code < 128) bytes += 1;
       else if (code < 2048) bytes += 2;
       else if (code >= 55296 && code <= 56319) {
@@ -36298,15 +36323,15 @@ var ProjectPlannerCanonical = (() => {
   };
   function clientErrorMessageKey(message) {
     if (typeof message !== "string") return CLIENT_ERROR_OTHER_MESSAGE_KEY;
-    const text79 = message.trim();
-    for (const [key8, known2] of Object.entries(CLIENT_ERROR_KNOWN_MESSAGES)) if (known2 === text79) return key8;
+    const text80 = message.trim();
+    for (const [key8, known2] of Object.entries(CLIENT_ERROR_KNOWN_MESSAGES)) if (known2 === text80) return key8;
     return CLIENT_ERROR_OTHER_MESSAGE_KEY;
   }
-  function redactClientErrorTokens(text79) {
-    return text79.replace(/[A-Za-z0-9]{16,}/g, "*");
+  function redactClientErrorTokens(text80) {
+    return text80.replace(/[A-Za-z0-9]{16,}/g, "*");
   }
-  function cap(text79, max) {
-    return text79.length <= max ? text79 : text79.slice(0, max);
+  function cap(text80, max) {
+    return text80.length <= max ? text80 : text80.slice(0, max);
   }
   function clientErrorKind(name, code) {
     const t = typeof name === "string" ? name.trim() : "";
@@ -36430,18 +36455,18 @@ var ProjectPlannerCanonical = (() => {
   }
   function parseClientErrorDocument(id2, data) {
     const d = data || {};
-    const text79 = (key8) => typeof d[key8] === "string" ? d[key8] : "";
+    const text80 = (key8) => typeof d[key8] === "string" ? d[key8] : "";
     return {
       id: id2,
-      platform: text79("platform"),
-      source: text79("source"),
-      kind: text79("kind"),
-      where: text79("where"),
-      route: text79("route"),
-      build: text79("build"),
-      messageKey: text79("messageKey") || CLIENT_ERROR_OTHER_MESSAGE_KEY,
-      messageHash: text79("messageHash"),
-      organizationId: text79("organizationId"),
+      platform: text80("platform"),
+      source: text80("source"),
+      kind: text80("kind"),
+      where: text80("where"),
+      route: text80("route"),
+      build: text80("build"),
+      messageKey: text80("messageKey") || CLIENT_ERROR_OTHER_MESSAGE_KEY,
+      messageHash: text80("messageHash"),
+      organizationId: text80("organizationId"),
       createdAtMs: instantMs6(d.createdAt)
     };
   }
@@ -38063,8 +38088,8 @@ var ProjectPlannerCanonical = (() => {
       const multiplied = payrollMultipliedHours(priced);
       if (multiplied && multiplied.clockHours > 0.05) {
         const standard = Math.max(0, priced.totalPaidHours - multiplied.paidHours);
-        const text79 = standard > 5e-3 ? `${formatOverviewHours(standard)}h + ${multiplied.text}` : multiplied.text;
-        return `${range} \xB7 ${text79}`;
+        const text80 = standard > 5e-3 ? `${formatOverviewHours(standard)}h + ${multiplied.text}` : multiplied.text;
+        return `${range} \xB7 ${text80}`;
       }
       return booking.isBreakRemoved === true && unpaidBreakAppliesOnDay(policy, dayKey, timeZone) ? `${range} \xB7 break removed` : range;
     }
@@ -39156,12 +39181,12 @@ var ProjectPlannerCanonical = (() => {
     3204031479,
     3329325298
   ]);
-  function utf8Bytes3(text79) {
+  function utf8Bytes3(text80) {
     const out = [];
-    for (let i = 0; i < text79.length; i += 1) {
-      let code = text79.charCodeAt(i);
+    for (let i = 0; i < text80.length; i += 1) {
+      let code = text80.charCodeAt(i);
       if (code >= 55296 && code <= 57343) {
-        const next = i + 1 < text79.length ? text79.charCodeAt(i + 1) : 0;
+        const next = i + 1 < text80.length ? text80.charCodeAt(i + 1) : 0;
         if (code <= 56319 && next >= 56320 && next <= 57343) {
           code = 65536 + (code - 55296 << 10) + (next - 56320);
           i += 1;
@@ -39236,8 +39261,8 @@ var ProjectPlannerCanonical = (() => {
     for (let i = 0; i < 8; i += 1) out.push(h4[i] >>> 24 & 255, h4[i] >>> 16 & 255, h4[i] >>> 8 & 255, h4[i] & 255);
     return out;
   }
-  function sha256Hex(text79) {
-    return sha256Bytes(utf8Bytes3(String(text79 ?? ""))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  function sha256Hex(text80) {
+    return sha256Bytes(utf8Bytes3(String(text80 ?? ""))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
   // lib/canonical/bookingLeaveNotices.ts
@@ -39691,6 +39716,87 @@ var ProjectPlannerCanonical = (() => {
       initials: nameInitials(displayName2)
     };
   }
+  var HOME_COMPANY_ONLY_USER_FIELDS = [
+    "payBasis",
+    "dayRate",
+    "hourlyRate",
+    "employmentType",
+    "employmentTypeTransitionFrom",
+    "employmentTypeEffectiveAt",
+    "employmentStartDate",
+    "annualLeaveEnabled",
+    "annualLeaveDaysPerYear",
+    "annualLeaveYearStartMonth",
+    "annualLeaveYearEndMonth",
+    "annualLeaveCarriesOver",
+    "annualLeaveYearAllowance",
+    "annualLeaveYearAllowanceKey",
+    "timesheetsEnabled"
+  ];
+  function levelFlags(level, isSuperAdmin) {
+    return {
+      role: level,
+      isSuperAdmin: level === "admin" && isSuperAdmin,
+      adminAccess: level === "admin",
+      manager: level !== "operative",
+      operativeMode: level === "operative"
+    };
+  }
+  function organizationSessionUser(input) {
+    const profile = organizationSessionProfile(input);
+    const stored = input?.user && typeof input.user === "object" ? input.user : {};
+    const name = input?.memberName && typeof input.memberName === "object" ? input.memberName : null;
+    const first = text73(name?.firstName);
+    const nameFields2 = first ? { firstName: first, surname: text73(name?.surname), displayName: `${first} ${text73(name?.surname)}`.trim() } : {};
+    if (profile.home) return { profile, user: { ...stored, ...nameFields2 } };
+    const user = { ...stored };
+    for (const key8 of HOME_COMPANY_ONLY_USER_FIELDS) delete user[key8];
+    const flags2 = levelFlags(profile.level, profile.isSuperAdmin && profile.source === "creator");
+    const permissions = { ...profile.permissions };
+    permissions.adminAccess = flags2.adminAccess;
+    permissions.operativeMode = flags2.operativeMode;
+    if (flags2.operativeMode) permissions.manager = false;
+    permissions.annualLeaveSelfBook = profile.annualLeaveSelfBook;
+    permissions.timesheetSelfSign = profile.timesheetSelfSign;
+    Object.assign(user, permissions, nameFields2, {
+      id: text73(input?.userId) || stored.id,
+      organizationId: profile.organizationId,
+      homeOrganizationId: documentOrganizationId(stored.organizationId) ?? null,
+      role: flags2.role,
+      isSuperAdmin: flags2.isSuperAdmin,
+      organizationSuperAdmin: flags2.isSuperAdmin,
+      isActive: profile.isActive,
+      permissions,
+      assignedManagerUserIds: profile.assignedManagerUserIds,
+      assignedManagerUserId: profile.assignedManagerUserId,
+      hasNoLineManager: profile.hasNoLineManager
+    });
+    return { profile, user };
+  }
+  var ORGANIZATION_OPEN_REFUSED_MESSAGE = "Couldn't load your account in this company. Check the connection and try again.";
+  var ORGANIZATION_NOT_MEMBER_MESSAGE = "You're not a member of this company.";
+  function organizationOpenDecision(input) {
+    const organizationId = text73(input?.organizationId).toLowerCase();
+    const userId = text73(input?.userId);
+    const user = input?.user && typeof input.user === "object" ? input.user : null;
+    const read = input?.membershipRead;
+    if (user && organizationId && (documentOrganizationId(user.organizationId) ?? "").toLowerCase() === organizationId) {
+      return { decision: "open", source: "users", stale: false, message: null };
+    }
+    const membership = input?.membership && typeof input.membership === "object" ? input.membership : null;
+    if (userId && text73(input?.creatorUserId) === userId) {
+      return { decision: "open", source: "creator", stale: read !== "loaded", message: null };
+    }
+    if (membership) {
+      return { decision: "open", source: "membership", stale: read !== "loaded", message: null };
+    }
+    if (text73(input?.membersRole)) {
+      return { decision: "open", source: "members", stale: read !== "loaded", message: null };
+    }
+    if (read === "pending") return { decision: "wait", source: null, stale: false, message: null };
+    if (read === "failed") return { decision: "refuse", source: null, stale: false, message: ORGANIZATION_OPEN_REFUSED_MESSAGE };
+    return { decision: "refuse", source: null, stale: false, message: ORGANIZATION_NOT_MEMBER_MESSAGE };
+  }
 
   // lib/canonical/accountDeletionOutcome.ts
   var ACCOUNT_DELETION_TIMEOUT_SECONDS = 20;
@@ -39775,9 +39881,9 @@ var ProjectPlannerCanonical = (() => {
     return UK_POSTCODE_WHOLE.test(postcodeLookalikesToX(value).replace(/\s+/g, ""));
   }
   function formatPostcodeForDisplay(value) {
-    const text79 = postcodeLookalikesToX(String(value ?? "")).trim();
-    if (!text79) return "";
-    return isUkPostcode(text79) ? formatUkPostcode(text79) : text79;
+    const text80 = postcodeLookalikesToX(String(value ?? "")).trim();
+    if (!text80) return "";
+    return isUkPostcode(text80) ? formatUkPostcode(text80) : text80;
   }
   function formatPostcodeForSave(value) {
     return formatPostcodeForDisplay(value);
@@ -39786,8 +39892,8 @@ var ProjectPlannerCanonical = (() => {
     return postcodeLookalikesToX(value).toUpperCase();
   }
   var UK_POSTCODE_IN_TEXT = /(^|[^A-Za-z0-9×✕✖⨯хХ])([A-Za-z×✕✖⨯хХ]{1,2}\d[A-Za-z\d×✕✖⨯хХ]?\s*\d[A-Za-z×✕✖⨯хХ]{2})(?=$|[^A-Za-z0-9×✕✖⨯хХ])/g;
-  function tidyUkPostcodesInText(text79) {
-    return text79.replace(UK_POSTCODE_IN_TEXT, (_m, before, code) => `${before}${formatUkPostcode(code)}`);
+  function tidyUkPostcodesInText(text80) {
+    return text80.replace(UK_POSTCODE_IN_TEXT, (_m, before, code) => `${before}${formatUkPostcode(code)}`);
   }
   var UNMAPPABLE = ["site location not available", "n/a", "tbc", "tba"];
   function scheduleBookingClientLine(project) {
@@ -41203,6 +41309,131 @@ var ProjectPlannerCanonical = (() => {
       actorEmail: context?.actorEmail,
       roster: context?.roster
     });
+  }
+
+  // lib/canonical/leaveDecisions.ts
+  function text79(value) {
+    return typeof value === "string" ? value.trim() : "";
+  }
+  function ownLeaveRowAction(record26, options) {
+    if (!record26) return "none";
+    const status = normalizeHolidayStatus(record26.status);
+    if (options?.selfBooks) return "remove";
+    if (status === "approved" && !holidayCancellationRequested(record26)) return "requestCancellation";
+    return "none";
+  }
+  function leaveDecisionActions(viewer, record26, roster) {
+    if (!record26) return [];
+    const status = normalizeHolidayStatus(record26.status);
+    const cancellation = status === "approved" && holidayCancellationRequested(record26);
+    if (status !== "pending" && !cancellation) return [];
+    const members = (roster || []).filter((member) => member && text79(member.id));
+    const requester = leaveDecisionRequester(record26, members);
+    if (!requester || !canDecideLeave(viewer, requester, members)) return [];
+    return cancellation ? ["approveCancellation", "keepBooking"] : ["approve", "decline"];
+  }
+  var HOLIDAY_DECISION_NOTICE_TITLES = {
+    approved: "Annual Leave Approved",
+    declined: "Annual Leave Declined",
+    cancellationApproved: "Annual Leave Cancelled",
+    cancellationDeclined: "Leave Cancellation Declined"
+  };
+  function holidayDecisionDateText(input) {
+    const start = englishDayKeyText(text79(input?.startDayKey), "dayShortMonthYear");
+    if (!start) return "";
+    const endKey = text79(input?.endDayKey);
+    const end = endKey && endKey !== text79(input?.startDayKey) ? englishDayKeyText(endKey, "dayShortMonthYear") : "";
+    const slot = normalizeHolidayTimeSlot(input?.timeSlot);
+    return `${end ? `${start} \u2013 ${end}` : start} (${slot})`;
+  }
+  function holidayDecisionNotice(input) {
+    const holidayId = text79(input?.holidayId);
+    const userId = text79(input?.recipientUserId);
+    const kind = input?.kind;
+    if (!holidayId || !userId || !Object.prototype.hasOwnProperty.call(HOLIDAY_DECISION_NOTICE_TITLES, kind)) return null;
+    const approved = kind === "approved" || kind === "cancellationApproved";
+    const cancellation = kind === "cancellationApproved" || kind === "cancellationDeclined";
+    const who = text79(input.decidedByName) || "Manager";
+    const dates = holidayDecisionDateText(input);
+    const when = dates ? ` for ${dates}` : "";
+    let message;
+    if (kind === "approved") message = `${who} approved your annual leave request${when}.`;
+    else if (kind === "declined") {
+      const note = text79(input.reason);
+      message = note ? `${who} declined your annual leave request${when}. ${note}` : `${who} declined your annual leave request${when}.`;
+    } else if (kind === "cancellationApproved") message = `${who} accepted your request to cancel annual leave${when}.`;
+    else message = `${who} declined your request to cancel annual leave${when}. Your leave still stands.`;
+    const key8 = `holidayDecision|${holidayId}|${userId}|${approved}${cancellation ? "|cancellation" : ""}`;
+    return {
+      id: notificationDocumentId(key8),
+      type: approved ? "holiday_request_approved" : "holiday_request_declined",
+      title: HOLIDAY_DECISION_NOTICE_TITLES[kind],
+      message,
+      userId,
+      relatedId: holidayId
+    };
+  }
+  var HOLIDAY_DECISION_SERVER_TIME_FIELDS = ["approvedAt"];
+  function holidayCancellationRefusalWriteFields() {
+    return { set: { cancellationRequestedAt: null, cancellationRequestedByUserId: null }, withWriteMetadata: true };
+  }
+  var ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS = 0.5;
+  var ANNUAL_LEAVE_ADJUSTMENT_MIN_DAYS = 0.5;
+  var ANNUAL_LEAVE_ADJUSTMENT_COPY = {
+    heading: "Adjust leave for this year",
+    addDays: "Add days",
+    takeOffDays: "Take off days",
+    reasonLabel: "Reason (required)",
+    save: "Save adjustment",
+    saving: "Saving\u2026",
+    failed: "That adjustment could not be saved.",
+    successTitle: "Success"
+  };
+  function annualLeaveAdjustmentTitle(personName) {
+    const name = text79(personName);
+    return name ? `Adjust ${name}'s leave` : ANNUAL_LEAVE_ADJUSTMENT_COPY.heading;
+  }
+  function annualLeaveAdjustmentSuccessMessage(personName) {
+    return `Annual leave adjusted for ${text79(personName) || "this person"}.`;
+  }
+  function finiteNumber5(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    if (typeof value === "string" && value.trim() !== "") {
+      const n = Number(value);
+      return Number.isFinite(n) ? n : null;
+    }
+    return null;
+  }
+  function dayCount(n) {
+    const abs = Math.abs(n);
+    const unit = abs === 1 ? "day" : "days";
+    return `${n < 0 ? "\u2212" : ""}${abs} ${unit}`;
+  }
+  function annualLeaveAdjustmentPreview(input) {
+    const remaining = finiteNumber5(input?.remaining);
+    const days = finiteNumber5(input?.days);
+    if (remaining == null || days == null) return null;
+    const after = Math.round((remaining + days) * 2) / 2;
+    const belowZero = after < 0;
+    return { after, belowZero, text: `Remaining becomes ${dayCount(after)}${belowZero ? " \u2014 below zero" : ""}.` };
+  }
+  function annualLeaveAdjustedNotices(input) {
+    const adjustmentId = text79(input?.adjustmentId);
+    const personId2 = text79(input?.personId);
+    const days = Number(input?.days);
+    if (!adjustmentId || !personId2 || !Number.isFinite(days) || days === 0 || Math.abs(days) > ANNUAL_LEAVE_ADJUSTMENT_MAX_DAYS) return [];
+    const words2 = annualLeaveAdjustedNoticeText(input);
+    return companyActivityNoticeRows({
+      type: ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE,
+      title: words2.title,
+      message: words2.message,
+      key: `annualLeaveAdjusted|${adjustmentId}`,
+      relatedId: personId2,
+      organizationId: input.organizationId,
+      actorUserId: input.actorUserId,
+      actorEmail: input.actorEmail ?? null,
+      roster: input.roster
+    }).map((row3) => ({ ...row3, detail: words2.detail }));
   }
   return __toCommonJS(bundleEntry_exports);
 })();
