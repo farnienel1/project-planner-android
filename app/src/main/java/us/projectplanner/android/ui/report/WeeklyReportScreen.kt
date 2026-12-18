@@ -78,6 +78,8 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
     var picking by rememberSaveable { mutableStateOf(Picking.None) }
     var showGenerateNote by rememberSaveable { mutableStateOf(false) }
     val ready = ui as? WeeklyReportUi.Ready
+    // iOS `WeeklyReportOpenShell`'s settle (`canOpenWeeklyReport` asked, the page not shown yet): "Opening weekly report…".
+    val opening = stringResource(R.string.report_opening)
     PPPage(
         title = stringResource(R.string.report_title),
         tag = "report",
@@ -91,7 +93,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
             }
         },
     ) {
-        stateItems(state, "report") { r ->
+        stateItems(state, "report", loadingText = opening) { r ->
             item { SectionTitle(stringResource(R.string.report_quick_select), rounded = false) }
             item {
                 PPCard(tag = "report.quick") {

@@ -308,8 +308,9 @@ class UserEditor(
         val writes = engine.userActiveWrites(session.organizationId, person, active, roster) ?: return failedRules(partly)
         val profiles = writes.filter { it.kind == USER_PROFILE }
             .map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.fields), withMetadata = false, serverTimeFields = listOf(UPDATED_AT)) }
-        // Web `setUserActive`: memberships are admin writes; a manager with the Operatives toggle writes the users documents only.
-        val memberships = if (session.permissionLevel == ADMIN) writes.filter { it.kind == MEMBERSHIP } else emptyList()
+        // Web `setUserActive`: memberships are admin writes (`editUserAccess(...).sections.adminMembershipWrite`, 1.128.0
+        // P226); a manager with the Operatives toggle writes the users documents only.
+        val memberships = if (loaded.sections.adminMembershipWrite) writes.filter { it.kind == MEMBERSHIP } else emptyList()
         var sent = partly
         if (profiles.isNotEmpty()) {
             when (val out = outcome(writer.batch(profiles, session.uid, SyncWriteTrigger.USER_ACTION), sent)) {
@@ -390,7 +391,6 @@ class UserEditor(
         private const val ORGANIZATIONS = "organizations"
         private const val MEMBERSHIPS = "orgMemberships"
         private const val UPDATED_AT = "updatedAt"
-        private const val ADMIN = "admin"
         private const val LEVEL = "level"
         private const val DEACTIVATE = "deactivate"
         private const val TARGET_USERS = "users"

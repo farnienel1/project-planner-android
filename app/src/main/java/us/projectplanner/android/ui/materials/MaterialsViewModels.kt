@@ -24,6 +24,7 @@ import us.projectplanner.android.data.CatalogueItem
 import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
+import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.JobMaterialHistoryData
@@ -35,6 +36,8 @@ import us.projectplanner.android.data.MaterialLine
 import us.projectplanner.android.data.MaterialSend
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WholesalerEditing
+import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.WholesalersData
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -434,27 +437,47 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
     }
 }
 
-/** The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): download and the upload preview. Writes nothing. */
+/**
+ * The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): download, and saving an upload (Update or Replace)
+ * through the app's [CatalogueUploadRunner], admins only and online only ([manage]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class CatalogueCsvViewModel @Inject constructor(
     private val csv: MaterialCatalogueCsv,
+    private val editing: MaterialCatalogueEditor,
+    runner: CatalogueUploadRunner,
     @ApplicationContext app: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<MaterialCatalogueData?>(null)
+    private val session = MutableStateFlow<Session?>(null)
+    private val retries = MutableStateFlow(0)
 
-    /** The catalogue as read now (`parseMaterialCatalogueDocument` rows); null while loading or without rules. */
+    /** The catalogue as read now (`parseMaterialCatalogueDocument` rows); null while loading or without rules. For the download only. */
     val catalogue: StateFlow<List<JsonObject>?> = data
         .flatMapLatest { d -> d?.state("") ?: flowOf(ReadState.Loading) }
         .map { state -> (state as? ReadState.Ready)?.value?.items?.map { it.row } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Whether Upload and Replace may be used now (`canManageMaterialCatalogue`, online only), as the catalogue's buttons. */
+    val manage: StateFlow<CatalogueManage> = session
+        .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
+
     /** The page's state, once it is open. */
-    val controller = CatalogueCsvController(csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app)) { catalogue.value }
+    val controller = CatalogueCsvController(
+        csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, session = { session.value }, items = { catalogue.value },
+    )
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        this.session.value = session
+    }
+
+    /** Try again on the upload buttons' "Couldn't load the rules — try again". */
+    fun retryManage() {
+        retries.value += 1
     }
 }
 
@@ -469,9 +492,12 @@ data class WholesalerUi(
     val address: String?,
     val accountNumber: String?,
     val contacts: List<ContactUi>,
+    /** `parseWholesalerDocument`'s row as it came, so the editor starts from the reader's values, not these display ones. */
+    val row: JsonObject? = null,
 )
 
 internal fun wholesaler(row: JsonObject): WholesalerUi = WholesalerUi(
+    row = row,
     id = row.text("id").orEmpty(),
     name = row.text("name").orEmpty(),
     trade = row.text("trade")?.trim()?.takeIf(String::isNotEmpty),
@@ -482,10 +508,46 @@ internal fun wholesaler(row: JsonObject): WholesalerUi = WholesalerUi(
     },
 )
 
+/** Whether the wholesaler pages offer "+", Add wholesaler, Edit and Delete (`canManageWholesalers`, 1.128.0, P256). */
+sealed interface WholesalerManage {
+    data object Loading : WholesalerManage
+    /** No rulebook answer: "Couldn't load the rules — try again" where the buttons would be, with Try again. */
+    data object RulesUnavailable : WholesalerManage
+    /** Not an admin or a manager (or in operative mode): the pages are read only, as before. */
+    data object ReadOnly : WholesalerManage
+    data object Allowed : WholesalerManage
+}
+
+/** [WholesalerManage] for the signed-in person, asked again when [retries] ticks. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun wholesalerManage(editing: WholesalerEditing, session: Session, retries: Flow<Int>): Flow<WholesalerManage> =
+    retries.mapLatest {
+        when (editing.mayManage(session)) {
+            null -> WholesalerManage.RulesUnavailable
+            false -> WholesalerManage.ReadOnly
+            true -> WholesalerManage.Allowed
+        }
+    }
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WholesalersViewModel @Inject constructor() : ViewModel() {
+class WholesalersViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel() {
     private val data = MutableStateFlow<WholesalersData?>(null)
+    private val session = MutableStateFlow<Session?>(null)
+    private val retries = MutableStateFlow(0)
+
+    private val _controller = MutableStateFlow<WholesalerEditorController?>(null)
+    /** "+" (Add Wholesaler), once the page is open. */
+    val controller: StateFlow<WholesalerEditorController?> = _controller
+
+    val manage: StateFlow<WholesalerManage> = session
+        .flatMapLatest { s -> s?.let { wholesalerManage(editing, it, retries) } ?: flowOf(WholesalerManage.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WholesalerManage.Loading)
+
+    /** Try again on the buttons' "Couldn't load the rules — try again". */
+    fun retryManage() {
+        retries.value += 1
+    }
 
     val ui: StateFlow<PageState<List<WholesalerUi>>> = data
         .flatMapLatest { d -> d?.list ?: flowOf(ReadState.Loading) }
@@ -501,13 +563,29 @@ class WholesalersViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = WholesalersData(shared.engine, shared.listener, session, viewModelScope)
+        _controller.value = WholesalerEditorController(editing, viewModelScope, session)
+        this.session.value = session
     }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WholesalerViewModel @Inject constructor() : ViewModel() {
+class WholesalerViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel() {
     private val data = MutableStateFlow<Pair<WholesalersData, String>?>(null)
+    private val session = MutableStateFlow<Session?>(null)
+    private val retries = MutableStateFlow(0)
+
+    private val _controller = MutableStateFlow<WholesalerEditorController?>(null)
+    /** Edit and Delete Wholesaler, once the page is open. */
+    val controller: StateFlow<WholesalerEditorController?> = _controller
+
+    val manage: StateFlow<WholesalerManage> = session
+        .flatMapLatest { s -> s?.let { wholesalerManage(editing, it, retries) } ?: flowOf(WholesalerManage.Loading) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WholesalerManage.Loading)
+
+    fun retryManage() {
+        retries.value += 1
+    }
 
     /** Ready with null: the wholesaler is not (or no longer) stored. */
     val ui: StateFlow<PageState<WholesalerUi?>> = data
@@ -524,5 +602,7 @@ class WholesalerViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, id: String) {
         if (data.value != null) return
         data.value = WholesalersData(shared.engine, shared.listener, session, viewModelScope) to id
+        _controller.value = WholesalerEditorController(editing, viewModelScope, session)
+        this.session.value = session
     }
 }

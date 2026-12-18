@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Book labour (slice S7): iOS BookLabourFlowView.swift, word for word. -->
+<resources>
+    <!-- Daily Overview entry (iOS DailyOverviewView "Book labour" capsules) -->
+    <string name="book_labour_entry">Book labour</string>
+
+    <string name="book_labour_title">Book labour</string>
+
+    <!-- Step 1: people -->
+    <string name="book_labour_stat_unbooked">unbooked</string>
+    <string name="book_labour_stat_half_day">half-day unbooked</string>
+    <string name="book_labour_select_person">Select a person</string>
+    <string name="book_labour_select_people">Select people</string>
+    <string name="book_labour_day_count">%1$s · %2$d unbooked</string>
+    <string name="book_labour_hint_single">Tap anywhere on a row to choose where to book them.</string>
+    <string name="book_labour_hint_multi">Tick everyone to book, then Continue.</string>
+    <string name="book_labour_chip_half_day">Half-day unbooked</string>
+    <string name="book_labour_chip_unbooked">Unbooked</string>
+    <string name="book_labour_select_all">Select all</string>
+    <string name="book_labour_clear">Clear</string>
+    <string name="book_labour_multi">Multi-select</string>
+    <string name="book_labour_multi_on">Multi-select on</string>
+    <string name="book_labour_multi_off_label">Turn off multi-select</string>
+    <string name="book_labour_continue">Continue</string>
+    <string name="book_labour_continue_count">Continue · %d</string>
+    <string name="book_labour_none_selected">No one selected</string>
+    <string name="book_labour_selected_count">%d selected</string>
+    <string name="book_labour_blocks_unavailable">Couldn\'t check who is already booked — try again.</string>
+    <string name="book_labour_empty_title">Everyone is booked</string>
+    <string name="book_labour_empty_message">No unbooked team members for this day.</string>
+    <!-- Known issue #144 / web proposal P214: the rulebook names these people but does not say who they are yet. -->
+    <string name="book_labour_unlisted_title">Unbooked</string>
+    <string name="book_labour_unlisted_note">Android can\'t book these people from here yet. Book them from a job\'s Scheduling page.</string>
+
+    <!-- Step 2: where -->
+    <string name="book_labour_book_to">Book to</string>
+    <string name="book_labour_other">Other</string>
+    <string name="book_labour_projects">Projects</string>
+    <string name="book_labour_small_works">Small works</string>
+    <string name="book_labour_other_no_locations">Enable at least one location under App &amp; account → General → My schedule to use Other.</string>
+    <string name="book_labour_other_not_allowed">Other is only available when every selected person can be booked to office / WFH locations.</string>
+    <string name="book_labour_select_location">Select location</string>
+    <string name="book_labour_no_locations_title">No locations</string>
+    <string name="book_labour_no_locations_message">Configure My schedule under General in app settings.</string>
+    <string name="book_labour_search_projects">Search projects…</string>
+    <string name="book_labour_search_small_works">Search small works…</string>
+    <string name="book_labour_active_projects">Active projects · %d</string>
+    <string name="book_labour_active_small_works">Active small works · %d</string>
+    <string name="book_labour_no_matches">No matches</string>
+    <string name="book_labour_no_live_projects">No live projects</string>
+    <string name="book_labour_no_live_small_works">No live small works</string>
+    <string name="book_labour_create_work">Create or activate work to book here.</string>
+
+    <!-- The party card -->
+    <string name="book_labour_party_some">%1$d people · %2$s</string>
+    <string name="book_labour_party_many_title">%d people</string>
+    <string name="book_labour_party_many">%1$s +%2$d · %3$s</string>
+
+    <!-- Slot -->
+    <string name="book_labour_select_slot">Select slot</string>
+    <string name="book_labour_slot_full_day">FULL DAY</string>
+    <string name="book_labour_slot_am">AM</string>
+    <string name="book_labour_slot_pm">PM</string>
+    <string name="book_labour_custom">Custom</string>
+
+    <!-- Alerts -->
+    <string name="book_labour_could_not_book">Could not book</string>
+    <string name="book_labour_no_operative_one">No operative profile is linked to this user.</string>
+    <string name="book_labour_no_operative_some">No operative profile is linked to one of the selected users.</string>
+    <string name="book_labour_blocked">%1$s: %2$s</string>
+    <string name="book_labour_still_loading">This day\'s bookings are still loading. Try again in a moment.</string>
+</resources>

@@ -11,7 +11,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CatalogueCsvRead
+import us.projectplanner.android.data.CatalogueUploadMode
+import us.projectplanner.android.data.CatalogueUploadRunner
 import us.projectplanner.android.data.MaterialCatalogueCsv
+import us.projectplanner.android.data.Session
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Which file Download gives (iOS `CatalogueDownloadKind`). */
@@ -53,30 +56,60 @@ sealed interface CsvAlert {
 
     /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
     data class RulesUnavailable(val retry: () -> Unit) : CsvAlert
+
+    /** iOS `MaterialCatalogueReplaceConfirm`: "Replace entire catalogue?" (Continue / Cancel), before the file is picked. */
+    data object ReplaceConfirm : CsvAlert
+
+    /**
+     * iOS "Some rows cannot be imported": the rulebook's sentences for the refused rows ([errors]), with Cancel and, when
+     * [importable] rows are left, "Import the other rows".
+     */
+    data class RowErrors(val errors: List<String>, val importable: Int) : CsvAlert
+
+    /** The upload did not start (Android-only words, known issue #201): no session yet, or one is already running. */
+    data class NotStarted(val reason: NotStartedReason) : CsvAlert
 }
 
+/** Why an upload did not start ([CsvAlert.NotStarted]). */
+enum class NotStartedReason { NoSession, AlreadyRunning }
+
 /**
- * What a picked file holds, before anything is saved: [rows] the rulebook would import, the refused rows' sentences
- * ([errors]) and the rows left out as repeats ([duplicates]). Saving it waits for the batch writer.
+ * Switches for the catalogue upload. **Replace entire catalogue** is on: since rulebook 1.127.0 (P83,
+ * `materialCatalogueImportPlan`) a row without a Catalogue ID keeps the stored item of its name and product code, and
+ * Update and Replace do the same thing (RULEBOOK §28 "Uploading a catalogue file"). Set it false to hide Step 3 again.
  */
-data class CsvPreview(val fileName: String, val rows: Int, val errors: List<String>, val duplicates: Int)
+object CatalogueUploadFlags {
+    const val REPLACE_ENTIRE_CATALOGUE: Boolean = true
+}
+
+/** A picked file's rows to save: [rows] as the parser gave them, [unreadRows] how many it refused, [duplicates] skipped. */
+private data class PendingUpload(val rows: List<JsonObject>, val unreadRows: Int, val duplicates: Int)
 
 /**
  * The "Catalogue CSV" page (iOS `MaterialCatalogueBulkImportView`): Download (the catalogue or the blank template,
- * through the CSV warning and the share sheet) and Upload's read and preview. Every cell and refusal is the rulebook's
- * ([MaterialCatalogueCsv]); this class keeps the page's state. It writes nothing to Firestore: saving an upload
- * (`materialCatalogueWrites`, "Replace entire catalogue") waits for the batch writer (wave 4 slice 2).
+ * through the CSV warning and the share sheet), Step 2 Upload and Step 3 "Replace entire catalogue". A picked file is
+ * read and checked by the rulebook ([MaterialCatalogueCsv]); refused rows are shown first ("Import the other rows"); the
+ * rest go to [uploads], which saves them on the app's scope (`materialCatalogueImportPlan` after a full server read,
+ * [us.projectplanner.android.data.MaterialCatalogueUpload]). This class keeps only the page's state; the run, its
+ * progress and its result are [upload] (the runner's, so they outlive the page and a turn of the phone).
  *
- * @param items the catalogue as read now (`parseMaterialCatalogueDocument` rows), null while it is loading.
+ * @param items the catalogue as read now (`parseMaterialCatalogueDocument` rows), null while it is loading. Used for
+ *   the download only, never for an upload.
  * @param io where a picked file is read and a download is written.
  * @param files writes a download for the share sheet.
+ * @param uploads the app's one upload runner.
+ * @param session the signed-in session, null before the page is open.
  */
 class CatalogueCsvController(
     private val csv: MaterialCatalogueCsv,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val files: CsvFiles,
+    private val uploads: CatalogueUploadRunner,
+    private val session: () -> Session?,
     private val items: () -> List<JsonObject>?,
+    /** Whether Step 3 "Replace entire catalogue" is offered ([CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE]). */
+    val replaceShown: Boolean = CatalogueUploadFlags.REPLACE_ENTIRE_CATALOGUE,
 ) {
     private val _share = Channel<CsvShared>(Channel.BUFFERED)
     /**
@@ -88,24 +121,36 @@ class CatalogueCsvController(
     private val _alert = MutableStateFlow<CsvAlert?>(null)
     val alert: StateFlow<CsvAlert?> = _alert
 
-    private val _preview = MutableStateFlow<CsvPreview?>(null)
-    /** The last picked file's preview, until Done. */
-    val preview: StateFlow<CsvPreview?> = _preview
-
     private val _busy = MutableStateFlow(false)
     /** A download is being made or a file read: the buttons are greyed out (iOS `isBusy`). */
     val busy: StateFlow<Boolean> = _busy
 
+    /**
+     * The upload under way or just finished (the progress overlay, the result, or the reason it stopped). The app's
+     * runner: the screen shows it only for its own organisation ([CatalogueUploadRunner.Run.organizationId]).
+     */
+    val upload: StateFlow<CatalogueUploadRunner.Run?> = uploads.run
+
+    /** Which upload the next picked file is for (iOS `pendingImportMode`). */
+    var mode: CatalogueUploadMode = CatalogueUploadMode.Update
+        private set
+
+    /** The picked file's rows waiting behind "Some rows cannot be imported" (iOS `pendingRows`). */
+    private var pendingRows: PendingUpload? = null
+
+    /** The last upload started, for Try again after "Couldn't load the rules — try again". */
+    private var lastStart: Pair<PendingUpload, CatalogueUploadMode>? = null
+
     /** "Download Material Catalogue" / "Download blank template": the CSV warning first. */
     fun askDownload(kind: CsvDownload) {
-        if (_busy.value) return
+        if (_busy.value || running()) return
         _alert.value = CsvAlert.DownloadWarning(kind)
     }
 
     /** "Download CSV" on the warning: the file to the share sheet. */
     fun download(kind: CsvDownload) {
         _alert.value = null
-        if (_busy.value) return
+        if (_busy.value || running()) return
         // The catalogue is still loading: the button is greyed out then, so nothing to do.
         val catalogue = if (kind == CsvDownload.Catalogue) items() ?: return else null
         _busy.value = true
@@ -133,11 +178,28 @@ class CatalogueCsvController(
         }
     }
 
-    /** A file picked for upload: read on the phone only, checked and parsed by the rulebook, then shown. */
+    /** Step 2, "Use this to upload your updated catalogue": the next picked file updates the catalogue. */
+    fun chooseUpdate() {
+        mode = CatalogueUploadMode.Update
+    }
+
+    /** Step 3: "Replace entire catalogue?" first (iOS shows it before the file picker). Nothing while it is switched off. */
+    fun askReplace() {
+        if (!replaceShown || _busy.value || running()) return
+        _alert.value = CsvAlert.ReplaceConfirm
+    }
+
+    /** "Continue" on "Replace entire catalogue?": the next picked file replaces the catalogue. */
+    fun confirmReplace() {
+        _alert.value = null
+        if (!replaceShown) return
+        mode = CatalogueUploadMode.Replace
+    }
+
+    /** A file picked for upload: read on the phone only, checked and parsed by the rulebook, then saved. */
     fun picked(source: CsvSource) {
-        if (_busy.value) return
+        if (_busy.value || running()) return
         _busy.value = true
-        _preview.value = null
         scope.launch {
             try {
                 read(source)
@@ -165,17 +227,62 @@ class CatalogueCsvController(
             CatalogueCsvRead.RulesUnavailable -> _alert.value = CsvAlert.RulesUnavailable { picked(source) }
             is CatalogueCsvRead.Refused -> _alert.value = CsvAlert.ImportError(result.message)
             CatalogueCsvRead.NoRows -> _alert.value = CsvAlert.NoRows
-            is CatalogueCsvRead.Preview ->
-                _preview.value = CsvPreview(name, result.rows.size, result.errors, result.duplicateRows.size)
+            is CatalogueCsvRead.Preview -> if (result.errors.isNotEmpty()) {
+                // iOS: the refused rows are shown first; the others are imported only after "Import the other rows".
+                // With any refused row the rulebook removes nothing (`unreadRows`).
+                pendingRows = PendingUpload(result.rows, result.errors.size, result.duplicateRows.size)
+                _alert.value = CsvAlert.RowErrors(result.errors, result.rows.size)
+            } else {
+                start(PendingUpload(result.rows, 0, result.duplicateRows.size), mode)
+            }
         }
     }
 
-    /** Done on the preview. */
-    fun closePreview() {
-        _preview.value = null
+    /** "Import the other rows" on "Some rows cannot be imported". */
+    fun importOtherRows() {
+        val pending = pendingRows ?: return
+        pendingRows = null
+        _alert.value = null
+        if (pending.rows.isNotEmpty()) start(pending, mode)
+    }
+
+    /** Cancel on "Some rows cannot be imported": nothing is saved. */
+    fun cancelRowErrors() {
+        pendingRows = null
+        _alert.value = null
+    }
+
+    /**
+     * Hands the rows to the app's runner; a second start while one runs is refused there (a double tap). Neither case is
+     * silent: with no session yet, or an upload already running, the page says so and nothing is saved.
+     */
+    private fun start(upload: PendingUpload, mode: CatalogueUploadMode) {
+        if (mode == CatalogueUploadMode.Replace && !replaceShown) return
+        val s = session() ?: run {
+            _alert.value = CsvAlert.NotStarted(NotStartedReason.NoSession)
+            return
+        }
+        lastStart = upload to mode
+        if (!uploads.start(s, upload.rows, upload.unreadRows, upload.duplicates, mode)) _alert.value = CsvAlert.NotStarted(NotStartedReason.AlreadyRunning)
+    }
+
+    /** True while an upload runs: the page's buttons and Back wait for it (iOS `isBusy`, Close disabled). */
+    fun running(): Boolean = uploads.run.value is CatalogueUploadRunner.Run.Running
+
+    /** Done or OK on the result: the result is forgotten. */
+    fun closeResult() {
+        uploads.dismiss()
+    }
+
+    /** Try again after an upload had no rulebook answer before anything was written. */
+    fun retryUpload() {
+        val (upload, mode) = lastStart ?: run { uploads.dismiss(); return }
+        uploads.dismiss()
+        start(upload, mode)
     }
 
     fun dismissAlert() {
+        if (_alert.value is CsvAlert.RowErrors) pendingRows = null
         _alert.value = null
     }
 

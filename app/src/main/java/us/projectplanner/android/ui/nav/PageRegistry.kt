@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingScreen
+import us.projectplanner.android.ui.booklabour.BookLabourScreen
 import us.projectplanner.android.ui.schedulesub.ScheduleSubcontractorScreen
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -55,6 +56,8 @@ import us.projectplanner.android.ui.tasks.JobTasksScreen
 import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
+import us.projectplanner.android.ui.people.AddUserScreen
+import us.projectplanner.android.ui.people.AddUserViewModel
 import us.projectplanner.android.ui.people.EditUserScreen
 import us.projectplanner.android.ui.people.EditUserViewModel
 import us.projectplanner.android.ui.people.ManageUsersScreen
@@ -124,24 +127,39 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             DailyOverviewScreen(overview, onClose = nav::back)
         }
         Routes.TIMESHEETS, Routes.MY_TIMESHEETS, Routes.TIMESHEET, Routes.USER_TIMESHEETS, Routes.OVERTIME, Routes.OVERTIME_PEOPLE,
-        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.OVERTIME_LINES, Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
+        Routes.OVERTIME_PERSON, Routes.PAY_RANGES, Routes.PAYE_PAST_PAYRUNS, Routes.PAYE_CUSTOM_RANGE, Routes.OVERTIME_LINES,
+        Routes.PAYE_CLAIMS -> PayPage(page, session, shared)
         // People and sub contractors (read only). One view model per page (`key`), so two pages of the same
         // kind on the stack (Operatives, then a person) never share their state.
         Routes.MANAGERS, Routes.OPERATIVES -> {
             val vm: RosterViewModel = hiltViewModel(key = page.encode())
             val kind = if (page.route == Routes.MANAGERS) "managers" else "operatives"
-            RosterScreen(session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+            RosterScreen(
+                session, shared, vm, kind, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                onAdd = { nav.open(Routes.ADD_USER, "mode" to "operative") },
+            )
         }
         Routes.MANAGE_USERS -> {
             val vm: ManageUsersViewModel = hiltViewModel(key = page.encode())
-            ManageUsersScreen(session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) })
+            ManageUsersScreen(
+                session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
+                onAdd = { nav.open(Routes.ADD_USER) },
+            )
         }
         Routes.PERSON -> {
             val vm: PersonViewModel = hiltViewModel(key = page.encode())
             val id = page.arg("id").orEmpty()
             PersonScreen(session, shared, vm, id, onBack = nav::back, onEdit = { nav.open(Routes.EDIT_USER, "id" to id) })
         }
-        // Off until web P226 (`PeopleFeatures.editUser`, known issue #150): the page is built but not opened.
+        // Add user (A57): the menu and Manage Users open it as the admin wizard; Operatives' "+" opens it for an
+        // operative only ("mode" = "operative", iOS `managerAddingOperative`). AddUserController also keeps a non-admin to
+        // operatives (the session's level as the rulebook reads it). Adding by email is on since rulebook 1.128.0
+        // (`UserAdder.INVITES_ON`, web P229); while it is off the page is the ghost form only (`addEntryAvailable`).
+        Routes.ADD_USER -> {
+            val vm: AddUserViewModel = hiltViewModel(key = page.encode())
+            AddUserScreen(session, shared, vm, operativeOnly = page.arg("mode") == "operative", startAsGhost = page.arg("ghost") == "true", onClose = nav::back)
+        }
+        // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
             EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
@@ -257,6 +275,10 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 session, shared, hiltViewModel(key = page.encode()), jobId = jobId, kind = page.arg("kind"),
                 onClose = nav::back, onBooked = { days -> days.minOrNull()?.let(grid::showWeekOf) },
             )
+        }
+        Routes.BOOK_LABOUR -> {
+            // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
+            BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
         }
         Routes.SCHEDULE_SUBCONTRACTOR -> {
             // A new firm booking from the job's Scheduling page (iOS `ScheduleSubcontractorView`); once something is

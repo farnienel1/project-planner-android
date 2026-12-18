@@ -6,7 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,6 +35,7 @@ class AccountGatesContentTest {
         assertEquals(1, retries)
         rule.onNodeWithTag("accountUnreadable.signOut").assertIsDisplayed().assert(hasRole(Role.Button)).performClick()
         assertEquals(0, signOuts)
+        rule.waitForSignOutQuestion("accountUnreadable")
         rule.onNodeWithText("Are you sure you want to sign out?").assertIsDisplayed()
         rule.onNodeWithTag("accountUnreadable.signOutConfirm").performClick()
         assertEquals(1, signOuts)

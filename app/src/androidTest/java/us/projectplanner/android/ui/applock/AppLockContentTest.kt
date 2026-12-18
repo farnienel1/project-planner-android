@@ -16,7 +16,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.rulebook.SettingsHeaderText
 import us.projectplanner.android.ui.settings.SettingsContent
 import us.projectplanner.android.ui.settings.ThemeChoice
 
@@ -105,8 +106,8 @@ class AppLockContentTest {
     }
 
     private fun hub() = SettingsHub(
-        displayName = "Ada Admin", email = "ada@example.test", organizationName = "Acme Build",
-        permissionLevel = "operative", photoUrl = null, companyWide = false,
+        header = SettingsHeaderText("Ada Admin", "Acme Build", "Operative", "AA"), organizationName = "Acme Build",
+        photoUrl = null, companyWide = false,
         payeBanner = null, dataHealth = false, projectDocuments = 2, smallWorksDocuments = 1,
     )
 

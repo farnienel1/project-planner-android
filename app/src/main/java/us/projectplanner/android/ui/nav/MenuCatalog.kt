@@ -74,6 +74,8 @@ object Routes {
     const val JOB_SCHEDULING = "jobScheduling"
     /** Schedule booking from a job's Scheduling page (S5, iOS `ScheduleOperativeView`): args `id` and `kind`. */
     const val SCHEDULE_BOOKING = "scheduleBooking"
+    /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
+    const val BOOK_LABOUR = "bookLabour"
     /** Schedule subcontractor from a job's Scheduling page (S8, iOS `ScheduleSubcontractorView`): args `id` and `kind`. */
     const val SCHEDULE_SUBCONTRACTOR = "scheduleSubcontractor"
     /** A job's Tasks page: args `id` and `kind`. */
@@ -104,6 +106,10 @@ object Routes {
     const val OVERTIME_PERSON = "overtimePerson"
     /** One person's PAYE payruns: args `person`, `kind` (`overtime`, `priceWork`, `expense`). */
     const val PAY_RANGES = "payRanges"
+    /** One person's Past PAYE payruns of one kind and its saved reports: args `person`, `kind`. */
+    const val PAYE_PAST_PAYRUNS = "payePastPayruns"
+    /** One person's Custom date range of one kind: args `person`, `kind`. */
+    const val PAYE_CUSTOM_RANGE = "payeCustomRange"
     /** Overtime lines of a range: args `person`, `start`, `end`. */
     const val OVERTIME_LINES = "overtimeLines"
     /** Price work or expenses of a range: args `person`, `kind`, `start`, `end`. */

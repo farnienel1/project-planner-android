@@ -3,7 +3,7 @@ package us.projectplanner.android.ui.report
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -70,5 +70,12 @@ class WeeklyReportContentTest {
     @Test fun noRulesSaysSo() {
         rule.setContent { WeeklyReportContent(WeeklyReportUi.RulesUnavailable, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
         rule.onNodeWithTag("report.rulesUnavailable").assertIsDisplayed()
+    }
+
+    @Test fun whileItOpensItSaysSoAsTheIphone() {
+        // iOS `WeeklyReportOpenShell` (`WeeklyReportLaunch.swift`): "Opening weekly report…" while it settles.
+        rule.setContent { WeeklyReportContent(WeeklyReportUi.Loading, onClose = {}, onPick = {}, onCustom = { _, _ -> }) }
+        rule.onNodeWithTag("report.loading").assertIsDisplayed()
+        rule.onNodeWithText("Opening weekly report…").assertIsDisplayed()
     }
 }

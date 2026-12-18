@@ -1,0 +1,358 @@
+package us.projectplanner.android.ui.materials
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WholesalerContactInput
+import us.projectplanner.android.data.WholesalerEditing
+import us.projectplanner.android.data.WholesalerInput
+import us.projectplanner.android.data.WholesalerSave
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+
+/** The editor sheet (iOS `WholesalerEditorSheet`): Add Wholesaler, or Edit Wholesaler for [editingId]. */
+data class WholesalerEditorUi(
+    val editingId: String?,
+    val input: WholesalerInput,
+    /** A save or delete is on its way: Save and Delete are greyed out. */
+    val busy: Boolean = false,
+    /** Offline: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`, shown under the bar; Save and Delete are greyed out. */
+    val blocked: String? = null,
+    /** No rulebook answer for whether a save may be made now: "Couldn't load the rules — try again" with Try again. */
+    val rulesUnavailable: Boolean = false,
+    /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out, Cancel closes it. */
+    val serverWait: ServerWaitState? = null,
+    /**
+     * The firm's stored contacts exactly as stored (Edit), the rows Save passes to `wholesalerFields`, for its form
+     * check; null for a new firm or while they load.
+     */
+    val storedContacts: JsonElement? = null,
+    /** [storedContacts] are in (always for a new firm): the form check waits for them. */
+    val storedReady: Boolean = true,
+    /** The input `wholesalerFields` last answered for; Save waits until it is [input]. */
+    val checked: WholesalerInput? = null,
+    /** `wholesalerFields`' words for [checked] when it may not be saved yet; null when it may. */
+    val formError: String? = null,
+    /** No rulebook answer for the form check: "Couldn't load the rules — try again" with Try again. */
+    val formUnavailable: Boolean = false,
+) {
+    /** iOS `canSave` (`wholesalerFields`' form check, 1.128.0) with nothing on its way. */
+    val saveEnabled: Boolean get() =
+        checked == input && formError == null && !formUnavailable && !busy && blocked == null && !rulesUnavailable && serverWait == null
+}
+
+/** What the wholesaler pages tell the person after a write. */
+sealed interface WholesalerAlert {
+    /** "Could not save wholesaler" with the reason. */
+    data class SaveFailed(val message: String) : WholesalerAlert
+
+    /** "Could not delete wholesaler" with the reason. */
+    data class DeleteFailed(val message: String) : WholesalerAlert
+
+    /** "Could not save wholesaler" with `wholesalerFields`' words ("Add at least one contact with name and email."). */
+    data class Incomplete(val message: String) : WholesalerAlert
+
+    /**
+     * No rulebook answer: "Couldn't load the rules — try again". Try again repeats the action; [retry] null (the sheet
+     * that asked has closed, nothing to repeat) shows the words with OK only.
+     */
+    data class RulesUnavailable(val retry: (() -> Unit)?) : WholesalerAlert
+}
+
+/**
+ * The wholesaler editor sheet and its Delete (iOS `WholesalerEditorSheet`). It keeps what is typed and passes it to
+ * [WholesalerEditing]; which contact is primary after a remove, the stored fields and online only are the rulebook's,
+ * asked there. "Make primary" and the new firm's first contact being primary are the person's choice and iOS's
+ * starting form (`loadInitial`), not rules.
+ *
+ * Unlike iOS, whose save failure only plays the refusal sound, the sheet stays open and an alert says why (as the
+ * catalogue editor, known issue #165).
+ */
+class WholesalerEditorController(
+    private val editing: WholesalerEditing,
+    private val scope: CoroutineScope,
+    private val session: Session,
+) {
+    private val _editor = MutableStateFlow<WholesalerEditorUi?>(null)
+    /** Non-null while the editor sheet is open. */
+    val editor: StateFlow<WholesalerEditorUi?> = _editor
+
+    private val _alert = MutableStateFlow<WholesalerAlert?>(null)
+    val alert: StateFlow<WholesalerAlert?> = _alert
+
+    private val _confirmDelete = MutableStateFlow(false)
+    /** iOS "Delete Wholesaler" alert (Cancel / Delete) is showing. */
+    val confirmDelete: StateFlow<Boolean> = _confirmDelete
+
+    private val _deleted = MutableStateFlow(false)
+    /** The firm was deleted: the detail page closes. A state, so the controller never holds the screen. */
+    val deleted: StateFlow<Boolean> = _deleted
+
+    /** Counts sheets opened and closed, so a late server answer is shown only on the sheet that saved (known issue #128). */
+    private var sheet = 0
+    private var watching: Job? = null
+    private var checking: Job? = null
+    private var loading: Job? = null
+
+    /** "+": an empty Add Wholesaler sheet with one empty contact, primary (iOS `loadInitial`). */
+    fun openNew() = open(null, WholesalerInput(contacts = listOf(WholesalerContactInput(editing.newContactId(), isPrimary = true))))
+
+    /**
+     * Detail › Edit: the sheet filled with the firm as the rulebook read it (iOS `loadInitial` for `.edit`), from the
+     * reader's own row ([WholesalerUi.row]), never the page's display values, so an untouched field is not rewritten.
+     */
+    fun openEdit(w: WholesalerUi) {
+        val row = w.row ?: return
+        open(w.id, wholesalerInput(row))
+    }
+
+    private fun open(id: String?, input: WholesalerInput) {
+        sheet++
+        _editor.value = WholesalerEditorUi(id, input, storedReady = id == null)
+        watching?.cancel()
+        // Whether a save may be made now, asked again when the connection changes.
+        watching = scope.launch {
+            editing.connection.collectLatest { refreshBlocked() }
+        }
+        if (id == null) recheck() else loadStored(id)
+    }
+
+    /**
+     * Edit: the stored contacts exactly as stored, the same rows Save gives `wholesalerFields`, so Save is on only when
+     * the save would be accepted. Not read: "Couldn't load the rules — try again", whose Try again reads them again.
+     */
+    private fun loadStored(id: String) {
+        val mine = sheet
+        loading?.cancel()
+        loading = scope.launch {
+            val stored = editing.storedContacts(session, id)
+            if (sheet != mine) return@launch
+            if (stored == null) {
+                _editor.update { it?.copy(formUnavailable = true) }
+                return@launch
+            }
+            _editor.update { it?.copy(storedContacts = stored, storedReady = true) }
+            recheck()
+        }
+    }
+
+    /** Asks `wholesalerFields` whether what is typed may be saved (iOS `canSave`); only the latest answer counts. */
+    private fun recheck() {
+        val ui = _editor.value ?: return
+        if (!ui.storedReady) return
+        val input = ui.input
+        val mine = sheet
+        checking?.cancel()
+        checking = scope.launch {
+            val answer = editing.formCheck(input, ui.storedContacts)
+            if (sheet != mine) return@launch
+            _editor.update {
+                if (it == null || it.input != input) it
+                else it.copy(
+                    checked = input,
+                    formError = (answer as? WholesalerSave.Incomplete)?.message,
+                    formUnavailable = answer == WholesalerSave.RulesUnavailable,
+                )
+            }
+        }
+    }
+
+    private suspend fun refreshBlocked() {
+        val blocked = editing.blocked()
+        _editor.update {
+            it?.copy(
+                blocked = (blocked as? WholesalerSave.OnlineOnly)?.message,
+                rulesUnavailable = blocked == WholesalerSave.RulesUnavailable,
+            )
+        }
+    }
+
+    /** Try again on the sheet's "Couldn't load the rules — try again". */
+    fun retryBlocked() {
+        scope.launch { refreshBlocked() }
+        val ui = _editor.value ?: return
+        if (!ui.storedReady && ui.editingId != null) loadStored(ui.editingId) else recheck()
+    }
+
+    /** A firm field changed (name, trade, address, account number). The contacts are changed below. */
+    fun change(input: WholesalerInput) {
+        _editor.update { it?.copy(input = it.input.copy(name = input.name, trade = input.trade, address = input.address, accountNumber = input.accountNumber)) }
+        recheck()
+    }
+
+    /** A contact's name, email or mobile changed. */
+    fun changeContact(contact: WholesalerContactInput) = updateContacts { list -> list.map { if (it.id == contact.id) contact else it } }
+
+    /** "Add contact": a new empty contact, not primary (iOS `addContact`; a firm always has one by then). */
+    fun addContact() = updateContacts { it + WholesalerContactInput(editing.newContactId(), isPrimary = it.isEmpty()) }
+
+    /** "Make primary": this contact only (iOS `setPrimary`). */
+    fun makePrimary(id: String) = updateContacts { list -> list.map { it.copy(isPrimary = it.id == id) } }
+
+    /**
+     * "Remove" (offered only while there is more than one contact, as iOS). When the primary contact goes, the rulebook
+     * picks the new one (`parseWholesalerDocument`: the first), as iOS `ensurePrimary` does.
+     */
+    fun removeContact(id: String) {
+        val ui = _editor.value ?: return
+        if (ui.input.contacts.size <= 1) return
+        val left = ui.input.contacts.filterNot { it.id == id }
+        _editor.value = ui.copy(input = ui.input.copy(contacts = left))
+        recheck()
+        if (left.any { it.isPrimary }) return
+        val mine = sheet
+        scope.launch {
+            val primary = editing.primaryContactId(left) ?: return@launch
+            if (sheet == mine) makePrimary(primary)
+        }
+    }
+
+    private fun updateContacts(change: (List<WholesalerContactInput>) -> List<WholesalerContactInput>) {
+        _editor.update { it?.copy(input = it.input.copy(contacts = change(it.input.contacts))) }
+        recheck()
+    }
+
+    /** Cancel: closes the sheet, nothing saved. */
+    fun cancel() {
+        if (_editor.value?.busy == true) return
+        close()
+    }
+
+    private fun close() {
+        sheet++
+        watching?.cancel()
+        watching = null
+        checking?.cancel()
+        checking = null
+        loading?.cancel()
+        loading = null
+        _editor.value = null
+    }
+
+    /** Save (greyed out until there is a name and a complete contact, as iOS). */
+    fun save() {
+        val ui = _editor.value ?: return
+        if (!ui.saveEnabled) return
+        _editor.value = ui.copy(busy = true)
+        val mine = sheet
+        scope.launch {
+            val result = editing.save(session, ui.editingId, ui.input)
+            _editor.update { it?.copy(busy = false) }
+            showSave(result, mine)
+        }
+    }
+
+    /** [mine] is the sheet that saved: a late answer changes only that sheet, never one opened since. */
+    private suspend fun showSave(result: WholesalerSave, mine: Int) {
+        Feedback.saved(FeedbackOutcomes.wholesaler(result))
+        when (result) {
+            is WholesalerSave.WaitingForServer -> {
+                // Owner decision 17 Nov: stay on the sheet with the amber note, red after about 90 s.
+                _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
+                val late = followServerAnswer(result.confirmation) {
+                    if (sheet == mine) _editor.update { it?.copy(serverWait = ServerWaitState.NOT_CONFIRMED) }
+                }
+                val stillOpen = sheet == mine && _editor.value != null
+                if (stillOpen) {
+                    _editor.update { it?.copy(serverWait = null) }
+                    showSave(late, mine)
+                } else if (late !is WholesalerSave.Saved && late !is WholesalerSave.NothingToSave && late !is WholesalerSave.PendingSync) {
+                    // A late refusal for a sheet closed meanwhile still says so (as the catalogue editor).
+                    Feedback.saved(FeedbackOutcomes.wholesaler(late))
+                    _alert.value = when (late) {
+                        is WholesalerSave.Failed -> WholesalerAlert.SaveFailed(late.message)
+                        is WholesalerSave.OnlineOnly -> WholesalerAlert.SaveFailed(late.message)
+                        is WholesalerSave.Incomplete -> WholesalerAlert.Incomplete(late.message)
+                        // The sheet is closed, so there is nothing to repeat: the words with OK only.
+                        else -> WholesalerAlert.RulesUnavailable(retry = null)
+                    }
+                }
+            }
+            WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync -> if (sheet == mine) close()
+            WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(::save)
+            is WholesalerSave.Incomplete -> _alert.value = WholesalerAlert.Incomplete(result.message)
+            is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.SaveFailed(result.message)
+            is WholesalerSave.Failed -> _alert.value = WholesalerAlert.SaveFailed(result.message)
+        }
+    }
+
+    /** "Delete Wholesaler": asks first (iOS alert "Are you sure you want to delete …? This cannot be undone."). */
+    fun askDelete() {
+        val ui = _editor.value ?: return
+        if (ui.editingId == null || ui.busy || ui.blocked != null || ui.rulesUnavailable) return
+        _confirmDelete.value = true
+    }
+
+    fun cancelDelete() {
+        _confirmDelete.value = false
+    }
+
+    /** "Delete": deletes the firm; once deleted the sheet closes and [deleted] turns true. */
+    fun delete() {
+        _confirmDelete.value = false
+        val ui = _editor.value ?: return
+        val id = ui.editingId ?: return
+        if (ui.busy) return
+        _editor.value = ui.copy(busy = true)
+        scope.launch {
+            val result = editing.delete(session, id)
+            _editor.update { it?.copy(busy = false) }
+            Feedback.saved(FeedbackOutcomes.wholesaler(result))
+            when (result) {
+                WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> {
+                    close()
+                    _deleted.value = true
+                }
+                WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(::delete)
+                is WholesalerSave.Incomplete -> Unit // a delete never answers this
+                is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.DeleteFailed(result.message)
+                is WholesalerSave.Failed -> _alert.value = WholesalerAlert.DeleteFailed(result.message)
+            }
+        }
+    }
+
+    fun dismissAlert() {
+        _alert.value = null
+    }
+
+    /** Try again on "Couldn't load the rules — try again": closes the alert and repeats the action. */
+    fun retryAlert() {
+        val alert = _alert.value as? WholesalerAlert.RulesUnavailable ?: return
+        _alert.value = null
+        alert.retry?.invoke()
+    }
+}
+
+/**
+ * The editor's fields for a firm as the rulebook read it: [row] is `parseWholesalerDocument`'s own row (not the page's
+ * display values), passed through as it is, as iOS fills the sheet from its model. No field is tidied here.
+ */
+fun wholesalerInput(row: JsonObject): WholesalerInput = WholesalerInput(
+    name = row.string("name"),
+    trade = row.string("trade"),
+    address = row.string("address"),
+    accountNumber = row.string("accountNumber"),
+    contacts = (row["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.map { c ->
+        WholesalerContactInput(
+            id = c.string("id"),
+            name = c.string("name"),
+            email = c.string("email"),
+            phone = c.string("phone"),
+            isPrimary = (c["isPrimary"] as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true",
+        )
+    },
+)
+
+/** The reader's text for [key] as it is, or "" when it gave none (null or missing). */
+private fun JsonObject.string(key: String): String = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()

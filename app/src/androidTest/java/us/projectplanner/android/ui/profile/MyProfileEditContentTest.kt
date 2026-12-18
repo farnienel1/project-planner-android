@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -92,5 +92,45 @@ class MyProfileEditContentTest {
             MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, edit = ProfileEdit(mobileNote = ProfileNote.RowCopyFailed(null)))
         }
         rule.onNodeWithText("Saved. Updating your Operatives record failed: the rules could not be read on this phone.").assertIsDisplayed()
+    }
+
+    // iOS `SettingsProfileDetailView`: "Change" beside the photo opens the "Profile photo" choice.
+    @Test fun changeIsBesideThePhoto() {
+        var changes = 0
+        rule.setContent { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, actions = ProfileActions(onChangePhoto = { changes++ })) }
+        rule.onNodeWithTag("settingsProfileDetail.change").assertIsDisplayed().performClick()
+        assertEquals(1, changes)
+    }
+
+    @Test fun whileUploadingASpinnerReplacesChange() {
+        rule.setContent { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}, photo = ProfilePhotoUi(uploading = true)) }
+        rule.onNodeWithTag("settingsProfileDetail.photoUploading").assertIsDisplayed()
+        rule.onNodeWithTag("settingsProfileDetail.change").assertDoesNotExist()
+    }
+
+    // iOS `confirmationDialog("Profile photo")`: Take Photo only with a camera, Photo Library, Cancel.
+    @Test fun theChoiceOffersTakePhotoOnlyWithACamera() {
+        var library = 0
+        rule.setContent {
+            MyProfileContent(
+                AccountLoad.Ready(profile()), onBack = {}, photo = ProfilePhotoUi(choosing = true),
+                actions = ProfileActions(onTakePhoto = null, onPhotoLibrary = { library++ }),
+            )
+        }
+        rule.onNodeWithTag("settingsProfileSheetsModifier.takePhoto").assertDoesNotExist()
+        rule.onNodeWithText("Photo Library").performClick()
+        rule.onNodeWithText("Cancel").assertIsDisplayed()
+        assertEquals(1, library)
+    }
+
+    @Test fun theAlertSaysWhatIOSSays() {
+        rule.setContent {
+            MyProfileContent(
+                AccountLoad.Ready(profile()), onBack = {},
+                photo = ProfilePhotoUi(alert = PhotoAlert.CouldNotUpload("Profile photo is too large. It must be 2 MB or smaller.")),
+            )
+        }
+        rule.onNodeWithText("Could not upload profile photo: Profile photo is too large. It must be 2 MB or smaller.").assertIsDisplayed()
+        rule.onNodeWithTag("settingsProfileSheetsModifier.ok").assertIsDisplayed()
     }
 }

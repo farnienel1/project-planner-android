@@ -1,0 +1,575 @@
+package us.projectplanner.android.ui.people
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.AddUserContext
+import us.projectplanner.android.data.AddUserContextState
+import us.projectplanner.android.data.AddUserData
+import us.projectplanner.android.data.AddUserResult
+import us.projectplanner.android.data.NewGhost
+import us.projectplanner.android.data.NewInvite
+import us.projectplanner.android.data.NewLeave
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UserAdder
+import us.projectplanner.android.data.UserAdding
+import us.projectplanner.android.rulebook.DuplicateNameWords
+import us.projectplanner.android.rulebook.GhostWords
+import us.projectplanner.android.rulebook.LineManagerCandidate
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SameNamePerson
+import us.projectplanner.android.rulebook.StaffTradeType
+import us.projectplanner.android.rulebook.addUserDefaultLineManagers
+import us.projectplanner.android.rulebook.addUserLeaveDays
+import us.projectplanner.android.rulebook.addUserPermissionDefaults
+import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
+import us.projectplanner.android.rulebook.canChangeLineManager
+import us.projectplanner.android.rulebook.duplicateNameWords
+import us.projectplanner.android.rulebook.ghostAddFormRows
+import us.projectplanner.android.rulebook.ghostCreateError
+import us.projectplanner.android.rulebook.ghostWords
+import us.projectplanner.android.rulebook.inviteDetailsError
+import us.projectplanner.android.rulebook.inviteTradeRequired
+import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
+import us.projectplanner.android.rulebook.leaveYearEndMonth
+import us.projectplanner.android.rulebook.lineManagerCandidates
+import us.projectplanner.android.rulebook.lineManagerOptions
+import us.projectplanner.android.rulebook.lineManagerRequiredError
+import us.projectplanner.android.rulebook.lineManagerSelectionAfterLevelChange
+import us.projectplanner.android.rulebook.lineManagerSummaryLabel
+import us.projectplanner.android.rulebook.payRateRequiredError
+import us.projectplanner.android.rulebook.payRateRequiredMessage
+import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.rulebook.rosterStatusLabel
+import us.projectplanner.android.rulebook.sameNamePersonContactLabel
+import us.projectplanner.android.rulebook.staffTradeComplete
+import us.projectplanner.android.rulebook.staffTradeTypes
+import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.ui.components.PageState
+
+/**
+ * What the admin has typed into Add user (iOS `AddUserView`'s `@State`). [level] is "admin", "manager" or "operative";
+ * [employmentType] "paye" or "self_employed"; rates and leave days are the text as typed.
+ */
+data class AddUserForm(
+    val step: Int = 1,
+    val level: String = AddUserData.MANAGER,
+    val ghost: Boolean = false,
+    val firstName: String = "",
+    val surname: String = "",
+    val email: String = "",
+    val mobile: String = "",
+    val employmentType: String = SELF_EMPLOYED,
+    val toggles: Map<String, Boolean> = emptyMap(),
+    /** The level [toggles] were last seeded for (`addUserPermissionDefaults`); null before the first seed. */
+    val seededLevel: String? = null,
+    val lineManagerIds: List<String> = emptyList(),
+    val hasNoLineManager: Boolean = false,
+    val operativeRate: String = "",
+    val managerRate: String = "",
+    val ghostBasis: String = DAY,
+    val ghostHourly: String = "",
+    val leaveEnabled: Boolean = true,
+    val leaveDays: String = "",
+    val leaveStart: Int = 1,
+    val leaveEnd: Int = 12,
+    val leaveCarries: Boolean = false,
+    /** The organisation's defaults and the level's toggles were put in (iOS `onAppear`). */
+    val seeded: Boolean = false,
+    val vat: String = "",
+    val utr: String = "",
+    /** The trade chosen (a `STAFF_TRADE_TYPES` value); "" for none. */
+    val tradePreset: String = "",
+    /** "Other"'s own words. */
+    val tradeCustom: String = "",
+    val saving: Boolean = false,
+    /** A refused or failed save's message, shown above the buttons. */
+    val errorMessage: String? = null,
+    /** `payRateRequiredError` after a refused create, under the rate field. */
+    val rateFieldError: String? = null,
+    /** The duplicate-name warning's people (`usersWithSameName`). */
+    val sameName: List<SameNamePerson>? = null,
+    /** Saved: the success page. */
+    val created: AddUserResult.Created? = null,
+) {
+    companion object {
+        const val SELF_EMPLOYED = "self_employed"
+        const val PAYE = "paye"
+        const val DAY = "day"
+        const val HOURLY = "hourly"
+        const val STEPS = 4
+    }
+}
+
+/** One permission chip on Review (`permissionToggleRows(…, 'summary')`). */
+data class AccessChip(val label: String, val on: Boolean)
+
+/** The page as the rulebook reads the form. */
+data class AddUserUi(
+    val form: AddUserForm,
+    val context: AddUserContext,
+    /** Add user opened for an operative only (iOS `managerAddingOperative`). */
+    val operativeOnly: Boolean,
+    /** `ghostAddFormRows`: the Ghost account toggle shows. */
+    val ghostToggleShown: Boolean,
+    /** The toggle is on and shown: the ghost form. */
+    val ghostMode: Boolean,
+    /** `ghostAddFormRows` fields that show ("accountType", "email", "mobileNumber", "permissions", "taxIds" …). */
+    val visible: Set<String>,
+    val ghostWords: GhostWords,
+    val duplicateWords: DuplicateNameWords,
+    /** The duplicate-name warning lines (`sameNamePersonContactLabel`). */
+    val sameNameLines: List<String>,
+    val permissionRows: List<PermissionToggleRow>,
+    val summary: List<AccessChip>,
+    val candidates: List<LineManagerCandidate>,
+    val lineManagerOptions: LineManagerOptions,
+    /** `lineManagerSummary` of the invite with its picks. */
+    val lineManagerLabel: String,
+    /** `canChangeLineManager(viewer, invite, { isCreate: true })`. */
+    val mayChangeLineManager: Boolean,
+    /** `lineManagerRequiredError` with nobody chosen: whether a line manager is required. */
+    val lineManagerRequired: Boolean,
+    /** The rulebook's line-manager message on the details step (iOS `lineManagerInlineMessage`). */
+    val lineManagerMessage: String?,
+    /** `STAFF_TRADE_TYPES`: the trade picker's list (1.128.0, P227). */
+    val tradeTypes: List<StaffTradeType> = emptyList(),
+    /** The trade picker shows: the ghost form, or an invite whose level needs a trade (`inviteTradeRequired`; iOS `StaffTradeTypeFormSection`). */
+    val tradeShown: Boolean = false,
+    /** The chosen trade needs its own words (`staffTradeComplete(preset, "")` is false): the "Other" text field shows. */
+    val tradeCustomShown: Boolean = false,
+    /** The adder may set this person's pay (`canChangePersonPay`); the rate field shows only then. */
+    val maySetPay: Boolean,
+    /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
+    val rateRequired: Boolean,
+    val rateRequiredMessage: String,
+    /** `ANNUAL_LEAVE_ALLOWANCE_COPY`: the toggle's title, description and note. */
+    val allowanceTitle: String,
+    val allowanceDescription: String,
+    val allowanceNote: String,
+    val canProceed: Boolean,
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE`: creating a user is online only. */
+    val onlineOnlyMessage: String,
+    /** What the disabled Next says (iOS `nextDisabledTitle`); null when Next is enabled. */
+    val disabledTitle: String?,
+    val online: Boolean,
+    /** Adding by email is on ([UserAdder.INVITES_ON]); while off the Ghost account toggle stays on. */
+    val invitesOn: Boolean = true,
+) {
+    val step: Int get() = form.step
+    val review: Boolean get() = form.step == AddUserForm.STEPS
+}
+
+/** What the Add user page can do. */
+interface AddUserActions {
+    fun update(change: (AddUserForm) -> AddUserForm)
+    fun selectLevel(level: String)
+    fun setGhost(on: Boolean)
+    fun setToggle(field: String, on: Boolean)
+    fun setLineManagers(ids: List<String>, none: Boolean)
+    fun setLeaveStart(month: Int)
+    fun next()
+    fun back()
+    fun create(nameConfirmed: Boolean = false)
+    fun dismissSameName()
+}
+
+object NoAddUserActions : AddUserActions {
+    override fun update(change: (AddUserForm) -> AddUserForm) = Unit
+    override fun selectLevel(level: String) = Unit
+    override fun setGhost(on: Boolean) = Unit
+    override fun setToggle(field: String, on: Boolean) = Unit
+    override fun setLineManagers(ids: List<String>, none: Boolean) = Unit
+    override fun setLeaveStart(month: Int) = Unit
+    override fun next() = Unit
+    override fun back() = Unit
+    override fun create(nameConfirmed: Boolean) = Unit
+    override fun dismissSameName() = Unit
+}
+
+/**
+ * The Add user wizard (parity A57), iOS `AddUserView`: four steps (Type, Details, Access, Review), the Ghost account
+ * toggle, the line managers picker and the duplicate-name warning. Every row, lock, message and requirement is a
+ * rulebook answer (`ghostAddFormRows`, `permissionToggleRows`, `addUserPermissionDefaults`, `lineManagerCandidates`,
+ * `lineManagerOptions`, `lineManagerSummary`, `lineManagerRequiredError`, `lineManagerSelectionAfterLevelChange`,
+ * `canChangeLineManager`, `ghostCreateError`, `payRateRequiredError`, `leaveYearEndMonth`, `usersWithSameName`,
+ * `sameNamePersonContactLabel`; 1.128.0: `inviteDetailsError`, `STAFF_TRADE_TYPES`, `staffTradeComplete`,
+ * `addUserLeaveDays`, `addUserDefaultLineManagers`); the writes are [UserAdder]'s.
+ *
+ * @param operativeOnly opened from Operatives (iOS `AddUserMode.managerAddingOperative`); also whenever the viewer is not an admin.
+ * @param startAsGhost opened with the Ghost account toggle on (iOS Home "new operative").
+ * @param invitesOn adding by email ([UserAdder.INVITES_ON], on since 1.128.0). While off the page is the ghost form only.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AddUserController(
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val engine: RulebookEngine,
+    private val adding: UserAdding,
+    contexts: Flow<AddUserContextState>,
+    private val operativeOnly: Boolean,
+    startAsGhost: Boolean = false,
+    private val invitesOn: Boolean = UserAdder.INVITES_ON,
+) : AddUserActions {
+    private val startGhost = startAsGhost || !invitesOn
+    private val form = MutableStateFlow(
+        AddUserForm(level = if (operativeOnly || startGhost) AddUserData.OPERATIVE else AddUserData.MANAGER, ghost = startGhost),
+    )
+    private var context: AddUserContext? = null
+
+    private data class Inputs(val context: AddUserContextState, val form: AddUserForm, val online: Boolean)
+
+    val ui: StateFlow<PageState<AddUserUi>> = combine(contexts, form, adding.connection) { c, f, online -> Inputs(c, f, online) }
+        .mapLatest<Inputs, PageState<AddUserUi>> { inputs -> page(inputs) }
+        .stateIn(scope, SharingStarted.Eagerly, PageState.Loading)
+
+    private suspend fun page(inputs: Inputs): PageState<AddUserUi> = when (val c = inputs.context) {
+        AddUserContextState.Loading -> PageState.Loading
+        AddUserContextState.RulesUnavailable -> PageState.RulesUnavailable
+        is AddUserContextState.Ready -> {
+            context = c.context
+            if (!inputs.form.seeded) {
+                if (seed(c.context)) PageState.Loading else PageState.RulesUnavailable
+            } else {
+                val ui = derive(c.context, inputs.form, inputs.online)
+                if (ui == null) PageState.RulesUnavailable else PageState.Ready(ui)
+            }
+        }
+    }
+
+    private fun operativeOnly(c: AddUserContext) = operativeOnly || !c.viewerIsAdmin
+
+    /**
+     * iOS `onAppear`: the organisation's leave year, the level's toggles and the starting line managers
+     * (`addUserDefaultLineManagers`, 1.128.0 P231: a manager adding an operative, a ghost included, starts with themself).
+     */
+    private suspend fun seed(c: AddUserContext): Boolean {
+        val f = form.value
+        val level = if (operativeOnly(c)) AddUserData.OPERATIVE else f.level
+        val toggles = engine.addUserPermissionDefaults(level) ?: return false
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val lineManagers = if (f.lineManagerIds.isEmpty()) engine.addUserDefaultLineManagers(viewer, level, f.ghost) ?: return false else f.lineManagerIds
+        form.value = f.copy(
+            level = level,
+            toggles = toggles,
+            seededLevel = level,
+            lineManagerIds = lineManagers,
+            leaveEnabled = true,
+            leaveDays = days(c.leaveDefaults.daysPerYear),
+            leaveStart = c.leaveDefaults.startMonth,
+            leaveEnd = c.leaveDefaults.endMonth,
+            leaveCarries = c.leaveDefaults.carriesOver,
+            seeded = true,
+        )
+        return true
+    }
+
+    private suspend fun derive(c: AddUserContext, f: AddUserForm, online: Boolean): AddUserUi? {
+        val rows = engine.ghostAddFormRows(f.ghost, c.canCreateGhost, c.ghostAccountsEnabled) ?: return null
+        val toggleShown = rows.firstOrNull { it.field == GHOST_TOGGLE }?.visible ?: false
+        val visible = rows.filter { it.visible }.map { it.field }.toSet()
+        val ghostMode = f.ghost && toggleShown
+        // Invites off and no ghost form (`ghostToggleVisible` false): nothing can be added here.
+        val nothingToAdd = !invitesOn && !ghostMode
+        val ghostWords = engine.ghostWords() ?: return null
+        val duplicateWords = engine.duplicateNameWords() ?: return null
+        val subject = subject(f) ?: return null
+        val picked = withPicks(subject, f)
+        val candidates = engine.lineManagerCandidates(subject, c.roster) ?: return null
+        val options = engine.lineManagerOptions(subject) ?: return null
+        val label = engine.lineManagerSummaryLabel(picked, c.roster) ?: return null
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val mayChange = engine.canChangeLineManager(viewer, subject, isCreate = true) ?: return null
+        val unassigned = JsonObject(subject + ("hasNoLineManager" to JsonPrimitive(false)))
+        val required = (engine.lineManagerRequiredError(unassigned, c.roster) ?: return null).value != null
+        val draft = UserAdder.permissionDraft(f.level, f.employmentType, f.toggles)
+        val permissionRows = (engine.permissionToggleRows(f.level, draft, ADD) ?: return null).filter { it.visible }
+        val summary = (engine.permissionToggleRows(f.level, draft, SUMMARY) ?: return null).filter { it.visible }.map { AccessChip(it.label, it.value) }
+        val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
+        val maySetPay = if (operative) c.canSetOperativePay else c.canSetOtherPay
+        val rateRequired = maySetPay && (engine.payRateRequiredError(f.employmentType, DAY, null) ?: return null).value != null
+        val copy = engine.annualLeaveAllowanceCopy() ?: return null
+        // The trade picker (1.128.0, P227): the list, and whether the choice needs its own words ("Other").
+        val tradeTypes = engine.staffTradeTypes() ?: return null
+        // A ghost may name a trade (optional, iOS); an invite shows the picker when its level needs one, asked of
+        // `inviteDetailsError` (`inviteTradeRequired`; web proposal P285).
+        val tradeShown = ghostMode || (engine.inviteTradeRequired(f.level) ?: return null)
+        val tradeCustomShown = f.tradePreset.isNotBlank() && (engine.staffTradeComplete(f.tradePreset, "") ?: return null) == false
+
+        // The details step's rule (iOS `footerBlockingMessage` / `canProceed`): a ghost's `ghostCreateError`; an invite's
+        // `inviteDetailsError` (names, the email, a trade for a non-admin; 1.128.0 P230) and its line manager.
+        val ghost = if (ghostMode) (ghostOf(f) ?: return null) else null
+        val ghostError = if (ghost != null) (engine.ghostCreateError(UserAdder.ghostDraft(ghost), c.roster) ?: return null).value else null
+        val inviteLineManagerError = if (ghostMode) null else (engine.lineManagerRequiredError(picked, c.roster) ?: return null).value
+        val detailsError = if (ghostMode || nothingToAdd || f.step != 2) null else {
+            (engine.inviteDetailsError(f.firstName, f.surname, f.email, f.level, f.tradePreset, f.tradeCustom) ?: return null).value
+        }
+        val lineManagerMessage = when {
+            f.errorMessage != null || f.step != 2 -> null
+            ghostMode -> ghostError?.takeIf { it == ghostWords.lineManagerRequired || it == ghostWords.lineManagerInvalid }
+            detailsError != null -> null
+            else -> inviteLineManagerError
+        }
+        val canProceed = when {
+            nothingToAdd -> false
+            f.step == 2 -> if (ghostMode) ghostError == null else detailsError == null && inviteLineManagerError == null
+            else -> true
+        }
+        val sameNameLines = mutableListOf<String>()
+        for (person in f.sameName.orEmpty()) {
+            val contact = engine.sameNamePersonContactLabel(person.email, person.ghost) ?: return null
+            val parts = mutableListOf(person.displayName)
+            if (contact.isNotEmpty()) parts += contact
+            // iOS adds the status for someone not active; the word is `rosterStatusLabel`'s for that person's row.
+            if (person.segment != ACTIVE) {
+                val row = c.roster.firstOrNull { (it["id"] as? JsonPrimitive)?.content == person.id } ?: return null
+                parts += engine.rosterStatusLabel(row) ?: return null
+            }
+            sameNameLines += parts.joinToString(" · ")
+        }
+        val disabledTitle = when {
+            nothingToAdd -> UserAdder.INVITES_OFF_MESSAGE
+            canProceed || f.step == AddUserForm.STEPS -> null
+            lineManagerMessage != null -> lineManagerMessage
+            ghostMode && f.step == 2 && ghostError != null -> ghostError
+            else -> FILL_IN
+        }
+        return AddUserUi(
+            form = f,
+            context = c,
+            operativeOnly = operativeOnly(c),
+            ghostToggleShown = toggleShown,
+            ghostMode = ghostMode,
+            visible = visible,
+            ghostWords = ghostWords,
+            duplicateWords = duplicateWords,
+            sameNameLines = sameNameLines,
+            permissionRows = permissionRows,
+            summary = summary,
+            candidates = candidates,
+            lineManagerOptions = options,
+            lineManagerLabel = label,
+            mayChangeLineManager = mayChange,
+            tradeTypes = tradeTypes,
+            tradeShown = tradeShown,
+            tradeCustomShown = tradeCustomShown,
+            lineManagerRequired = required,
+            lineManagerMessage = lineManagerMessage,
+            maySetPay = maySetPay,
+            rateRequired = rateRequired,
+            rateRequiredMessage = engine.payRateRequiredMessage() ?: return null,
+            allowanceTitle = copy.textOf("toggleTitle"),
+            allowanceDescription = copy.textOf("toggleDescription"),
+            allowanceNote = copy.textOf("toggleNote"),
+            canProceed = canProceed,
+            onlineOnlyMessage = engine.textConstant("OFFLINE_ONLINE_ONLY_MESSAGE") ?: return null,
+            disabledTitle = disabledTitle,
+            online = online,
+            invitesOn = invitesOn,
+        )
+    }
+
+    /** `inviteDraftLineManagerSubject` with the draft's toggles, employment and "No line manager" (iOS `inviteDraftUserForValidation`). */
+    private suspend fun subject(f: AddUserForm): JsonObject? {
+        val base = engine.inviteDraftLineManagerSubject(f.email, f.level) ?: return null
+        val flags: Map<String, JsonPrimitive> = f.toggles.mapValues { JsonPrimitive(it.value) }
+        val extra = mapOf(
+            "permissions" to JsonObject(flags),
+            "hasNoLineManager" to JsonPrimitive(f.hasNoLineManager),
+            "employmentType" to JsonPrimitive(f.employmentType),
+            "annualLeaveEnabled" to JsonPrimitive(f.leaveEnabled),
+        )
+        return JsonObject(base + flags + extra)
+    }
+
+    private fun withPicks(subject: JsonObject, f: AddUserForm): JsonObject {
+        val ids = if (f.hasNoLineManager) emptyList() else f.lineManagerIds.sorted()
+        val picks = mapOf(
+            "assignedManagerUserIds" to JsonArray(ids.map { JsonPrimitive(it) }),
+            "assignedManagerUserId" to JsonPrimitive(ids.firstOrNull().orEmpty()),
+        )
+        return JsonObject(subject + picks)
+    }
+
+    override fun update(change: (AddUserForm) -> AddUserForm) {
+        form.update { old ->
+            var new = change(old)
+            // A name change clears a pending warning (iOS `duplicateNameConfirmed`); a rate or employment change the rate error.
+            if (new.firstName != old.firstName || new.surname != old.surname) new = new.copy(sameName = null, errorMessage = null)
+            if (new.operativeRate != old.operativeRate || new.managerRate != old.managerRate || new.employmentType != old.employmentType) {
+                new = new.copy(rateFieldError = null)
+            }
+            new
+        }
+    }
+
+    override fun selectLevel(level: String) {
+        val c = context ?: return
+        if (operativeOnly(c) || form.value.level == level) return
+        scope.launch { changeLevel(c, level) }
+    }
+
+    private suspend fun changeLevel(c: AddUserContext, level: String) {
+        val f = form.value
+        val toggles = if (f.seededLevel == level) f.toggles else engine.addUserPermissionDefaults(level) ?: return
+        val next = f.copy(level = level, toggles = toggles, seededLevel = level)
+        val subject = subject(next) ?: return
+        val picks = engine.lineManagerSelectionAfterLevelChange(f.lineManagerIds, f.hasNoLineManager, level, c.roster, subject) ?: return
+        form.value = next.copy(
+            lineManagerIds = picks.first,
+            hasNoLineManager = picks.second,
+            leaveEnabled = true,
+            leaveDays = days(c.leaveDefaults.daysPerYear),
+            leaveStart = c.leaveDefaults.startMonth,
+            leaveEnd = c.leaveDefaults.endMonth,
+            leaveCarries = c.leaveDefaults.carriesOver,
+            errorMessage = null,
+        )
+    }
+
+    override fun setGhost(on: Boolean) {
+        val c = context ?: return
+        if (!on && !invitesOn) return
+        scope.launch {
+            form.update { it.copy(ghost = on, errorMessage = null, rateFieldError = null) }
+            if (!on) return@launch
+            // A ghost is always an operative, self-employed, with no email or phone (`ghostCreateWrites`).
+            if (form.value.level != AddUserData.OPERATIVE) changeLevel(c, AddUserData.OPERATIVE)
+            form.update { it.copy(employmentType = AddUserForm.SELF_EMPLOYED, email = "", mobile = "", vat = "", utr = "") }
+        }
+    }
+
+    override fun setToggle(field: String, on: Boolean) {
+        form.update { it.copy(toggles = it.toggles + (field to on)) }
+    }
+
+    override fun setLineManagers(ids: List<String>, none: Boolean) {
+        form.update { it.copy(lineManagerIds = ids, hasNoLineManager = none && ids.isEmpty(), errorMessage = null) }
+    }
+
+    override fun setLeaveStart(month: Int) {
+        scope.launch {
+            val end = engine.leaveYearEndMonth(month) ?: return@launch
+            form.update { it.copy(leaveStart = month, leaveEnd = end) }
+        }
+    }
+
+    override fun next() {
+        val f = form.value
+        if (f.step < AddUserForm.STEPS) form.value = f.copy(step = f.step + 1, errorMessage = null)
+    }
+
+    override fun back() {
+        val f = form.value
+        if (f.step > 1 && !f.saving) form.value = f.copy(step = f.step - 1, errorMessage = null)
+    }
+
+    override fun dismissSameName() {
+        form.update { it.copy(sameName = null) }
+    }
+
+    override fun create(nameConfirmed: Boolean) {
+        val c = context ?: return
+        val f = form.value
+        if (f.saving) return
+        val ui = (ui.value as? PageState.Ready)?.value ?: return
+        form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
+        scope.launch {
+            val result = if (ui.ghostMode) {
+                ghostOf(f)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+            } else {
+                inviteOf(f, c, ui.tradeShown)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+            }
+            form.update { now ->
+                val done = now.copy(saving = false)
+                when (result) {
+                    is AddUserResult.Created -> done.copy(created = result)
+                    is AddUserResult.SameName -> done.copy(sameName = result.people)
+                    is AddUserResult.Refused -> done.copy(errorMessage = result.message, rateFieldError = if (result.rateField) result.message else null)
+                    is AddUserResult.Failed -> done.copy(errorMessage = result.message)
+                    AddUserResult.Offline -> done.copy(errorMessage = ui.onlineOnlyMessage)
+                    AddUserResult.RulesUnavailable -> done.copy(errorMessage = RULES)
+                }
+            }
+        }
+    }
+
+    /** [tradeShown]: the picker showed (`inviteTradeRequired`); a trade picked for a level that needs none is not sent. */
+    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean): NewInvite? {
+        val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
+        return NewInvite(
+            firstName = f.firstName.trim(),
+            surname = f.surname.trim(),
+            email = f.email,
+            mobileNumber = f.mobile.trim(),
+            level = f.level,
+            employmentType = f.employmentType,
+            toggles = f.toggles,
+            lineManagerIds = if (f.hasNoLineManager) emptyList() else f.lineManagerIds.sorted(),
+            hasNoLineManager = f.hasNoLineManager,
+            dayRate = rate(if (operative) f.operativeRate else f.managerRate).takeIf { if (operative) c.canSetOperativePay else c.canSetOtherPay },
+            leave = leaveOf(f, c) ?: return null,
+            vatNumber = if (c.canEnterTaxIds) f.vat else "",
+            utrNumber = if (c.canEnterTaxIds) f.utr else "",
+            tradeTypePreset = if (tradeShown) f.tradePreset else "",
+            tradeTypeCustom = if (tradeShown) f.tradeCustom else "",
+        )
+    }
+
+    private suspend fun ghostOf(f: AddUserForm): NewGhost? = NewGhost(
+        firstName = f.firstName.trim(),
+        surname = f.surname.trim(),
+        payBasis = f.ghostBasis,
+        rate = rate(if (f.ghostBasis == AddUserForm.HOURLY) f.ghostHourly else f.operativeRate),
+        lineManagerIds = f.lineManagerIds,
+        leave = leaveOf(f, context ?: return null) ?: return null,
+        tradeTypePreset = f.tradePreset,
+        tradeTypeCustom = f.tradeCustom,
+    )
+
+    /**
+     * The leave fields as typed, the days from `addUserLeaveDays(typed, orgDefaults)` (1.128.0, P231: blank, 0 or words
+     * are the organisation's default; at most 366), for an invite and a ghost alike (iOS `parseAnnualLeaveDaysForInvite`).
+     */
+    private suspend fun leaveOf(f: AddUserForm, c: AddUserContext): NewLeave? = NewLeave(
+        enabled = f.leaveEnabled,
+        daysPerYear = engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null,
+        startMonth = f.leaveStart,
+        endMonth = f.leaveEnd,
+        carriesOver = f.leaveCarries,
+    )
+
+    companion object {
+        const val GHOST_TOGGLE = "ghostToggle"
+        const val ADD = "add"
+        const val SUMMARY = "summary"
+        const val DAY = "day"
+
+        // iOS wording.
+        const val FILL_IN = "Fill in the required fields to continue"
+        const val RULES = "Couldn't load the rules — try again"
+        /** `rosterSegment`'s word for an active person. */
+        const val ACTIVE = "active"
+
+        /** iOS `parseDayRate`: the typed number, a comma read as a decimal point; null when blank or not a number. */
+        fun rate(text: String): Double? = text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+
+        /** The days figure as iOS shows it: whole numbers without a decimal point. */
+        fun days(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else String.format(java.util.Locale.UK, "%.1f", value)
+
+        private fun JsonObject.textOf(key: String): String = (this[key] as? JsonPrimitive)?.content.orEmpty()
+    }
+}

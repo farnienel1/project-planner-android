@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -98,7 +98,7 @@ class NotificationsInboxContentTest {
     @Test fun notificationsTurnedOffOfferTheSettings() {
         var opened = 0
         rule.setContent {
-            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, check = NotificationsCheckUi(NotificationPermission.TurnedOff) { opened++ })
+            MyNotificationsContent(AccountLoad.Ready(listOf(toggle)), onBack = {}, check = NotificationsCheckUi(NotificationPermission.TurnedOff, onOpenSettings = { opened++ }))
         }
         rule.onNodeWithTag("settingsNotificationsHub.page").performScrollToNode(hasTestTag("notificationsCheck.openSettings"))
         rule.onNodeWithTag("notificationsCheck.permission.value", useUnmergedTree = true).assertTextEquals("Turned off in phone settings")

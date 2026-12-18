@@ -10,15 +10,16 @@ import kotlinx.serialization.json.booleanOrNull
 /*
  * The "You've Been Booked" and annual leave request notices (RULEBOOK §13 "Booking and leave request notice words",
  * 1.123.0, Android P55; owner decisions 14 Dec). Web lib/canonical/bookingLeaveNotices.ts (`notificationDocumentId`,
- * `bookingCreatedNotice`, `holidayRequestNotice`, `bookingNoticeJobText`, the three titles), notificationRecipients.ts
- * (`bookingCreatedRecipients`, `holidayRequestRecipients`), bookingSavePlan.ts (`bookingBookedByText`) and
- * writeRules.ts (`builderWritesMetadata`).
+ * `holidayRequestNotice`, `bookingNoticeJobText`, the three titles), notificationRecipients.ts
+ * (`holidayRequestRecipients`), bookingSavePlan.ts (`bookingBookedByText`) and writeRules.ts (`builderWritesMetadata`).
  *
  * The words, dates ("11 Dec 2026", the organisation's day keys), row id, `dayKey` and `relatedId` are the rulebook's;
  * Kotlin passes the inputs and reads the answer. Since 1.125.0 the row is `notificationCreateDocument`
- * (CreateDocumentRules.kt, P190) and one save's rows are `bookingCreatedNotices` (P191 / P192).
+ * (CreateDocumentRules.kt, P190) and one save's rows are `bookingCreatedNotices` (P191 / P192), which gives the
+ * recipients and the rows together, so the older one-row `bookingCreatedNotice` and `bookingCreatedRecipients` have no
+ * wrapper here (#235 review L4).
  *
- * iOS twins: `CanonicalBusinessEngine.bookingCreatedRecipients` and `holidayRequestRecipients`
+ * iOS twin: `CanonicalBusinessEngine.holidayRequestRecipients`
  * (Core/Rulebook+NotificationRecipients.swift). The rest has no iOS twin yet (iOS hand-off v1.123.0 / v1.124.0): iOS
  * words the notices in Swift (`NotificationService.notifyBookedUsers`, `notifyHolidayRequestSubmitted`) and derives the
  * same row id with `NotificationService.syntheticNotificationId(fromKey:)`.
@@ -95,32 +96,6 @@ suspend fun RulebookEngine.bookingNoticeJobText(jobNumber: String?, siteName: St
     ).valueOrNull().textOf()
 
 /**
- * `bookingCreatedNotice({ recipientUserId, bookedPersonId, bookedBy, job, dayKeys })`: one "You've Been Booked" row for
- * one recipient of one save, every booked day in the message (owner decision 14 Dec, P55). [job] is
- * `{ id, jobNumber, siteName }` (the stored job id), [dayKeys] the organisation days booked for that person.
- * [Answered.value] null when there is no recipient; null without an answer. iOS: no twin yet (Swift `notifyBookedUsers`).
- */
-suspend fun RulebookEngine.bookingCreatedNotice(
-    recipientUserId: String,
-    bookedPersonId: String,
-    bookedBy: String,
-    job: JsonObject?,
-    dayKeys: List<String>,
-): Answered<NoticeText>? = noticeAnswer(
-    call(
-        "bookingCreatedNotice",
-        args(JsonObject(mapOf(
-            "recipientUserId" to JsonPrimitive(recipientUserId),
-            "bookedPersonId" to JsonPrimitive(bookedPersonId),
-            "bookedBy" to JsonPrimitive(bookedBy),
-            "job" to (job ?: JsonNull),
-            "dayKeys" to JsonArray(dayKeys.map(::JsonPrimitive)),
-        ))),
-        memo = true,
-    ),
-)
-
-/**
  * `holidayRequestNotice({ approverUserId, holidayId, requesterName, startDayKey, endDayKey, cancellation })`: one annual
  * leave request (or cancellation request) row for one approver. [Answered.value] null when there is no approver or
  * record id; null without an answer. iOS: no twin yet (Swift `notifyHolidayRequestSubmitted`).
@@ -155,23 +130,6 @@ suspend fun RulebookEngine.holidayRequestNoticeTitle(): String? = textConstant("
 
 /** `HOLIDAY_CANCELLATION_NOTICE_TITLE` ("Annual Leave Cancellation"). iOS: no twin yet (a Swift literal). */
 suspend fun RulebookEngine.holidayCancellationNoticeTitle(): String? = textConstant("HOLIDAY_CANCELLATION_NOTICE_TITLE")
-
-/**
- * `bookingCreatedRecipients(bookedIds, booker, roster, catalogue)`: the accounts to tell, one per person, never the
- * booker. [bookedIds] are the ids the bookings are filed under (operatives rows, uids, former or same-email ids);
- * [catalogue] the operatives rows that resolve a catalogue id to its account. Null without an answer.
- * iOS: `CanonicalBusinessEngine.bookingCreatedRecipients`.
- */
-suspend fun RulebookEngine.bookingCreatedRecipients(
-    bookedIds: List<String>,
-    booker: JsonElement,
-    roster: List<JsonObject>,
-    catalogue: List<JsonObject>?,
-): List<String>? {
-    val list = mutableListOf<JsonElement>(JsonArray(bookedIds.map(::JsonPrimitive)), booker, JsonArray(roster))
-    if (catalogue != null) list.add(JsonArray(catalogue))
-    return call("bookingCreatedRecipients", JsonArray(list)).valueOrNull().texts()
-}
 
 /**
  * `holidayRequestRecipients(requester, roster)`: the leave approvers (`leaveApproverIds`) without the requester; empty

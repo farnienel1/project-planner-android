@@ -6,7 +6,7 @@
     <string name="leave_cancellation_tag">Cancellation</string>
     <string name="person_leave_not_on_team">This person isn\'t on your annual leave team, so their leave isn\'t shown.</string>
     <string name="person_leave_calendar_title">Calendar</string>
-    <string name="person_leave_read_only_note">Booking, changing and approving leave for someone on Android is coming. Use the iPhone or web app for now.</string>
+    <string name="person_leave_read_only_note">Tap a pending day to approve or decline it. Booking and changing leave for someone on Android is coming: use the iPhone or web app for now.</string>
     <string name="person_leave_records_title">Annual leave</string>
     <string name="person_leave_records_empty">No annual leave booked or requested.</string>
     <string name="person_leave_report">Annual leave report</string>
@@ -14,14 +14,21 @@
     <string name="person_leave_balance_awaiting">Awaiting approval</string>
     <string name="person_leave_balance_holidays_hidden">Bank holidays could not be loaded, so the balance is not shown. Check your connection and try again.</string>
     <string name="person_leave_balance_pay_unavailable">Their pay record could not be loaded, so the balance is not shown. Check your connection and try again.</string>
-
-    <!-- The adjustments card under a balance (iOS AnnualLeaveAdjustmentsCard, web LeaveAdjustmentsList), read only. -->
-    <string name="leave_adjustments_title">Adjustments this leave year</string>
-    <string name="leave_adjustments_not_counted">Kept, but not counted while there is no paid allowance.</string>
-    <string name="leave_adjustment_no_reason">No reason given</string>
-    <string name="leave_adjustment_saving">Saving…</string>
-    <!-- "17 Nov 2026 · by Ada Admin": the day it was made and who made it (a Team person's page only). -->
-    <string name="leave_adjustment_caption_by">%1$s · by %2$s</string>
+    <!-- The adjustment form (iOS AnnualLeaveAdjustmentForm, AnnualLeaveAdjustmentViews.swift). Its note, label, checks and notice are the rulebook's. -->
+    <string name="person_leave_adjust_open">Adjust leave for this year</string>
+    <string name="person_leave_adjust_title">Adjust %1$s\'s leave</string>
+    <string name="person_leave_adjust_add">Add days</string>
+    <string name="person_leave_adjust_take_off">Take off days</string>
+    <string name="person_leave_adjust_minus">−</string>
+    <string name="person_leave_adjust_plus">+</string>
+    <string name="person_leave_adjust_reason">Reason (required)</string>
+    <string name="person_leave_adjust_remaining">Remaining becomes %1$s days.</string>
+    <string name="person_leave_adjust_remaining_below_zero">Remaining becomes %1$s days — below zero.</string>
+    <string name="person_leave_adjust_save">Save adjustment</string>
+    <string name="person_leave_adjust_saving">Saving…</string>
+    <string name="person_leave_adjust_not_saved">That adjustment could not be saved.</string>
+    <string name="person_leave_adjust_success_title">Success</string>
+    <string name="person_leave_adjust_success">Annual leave adjusted for %1$s.</string>
 
     <!-- The Annual leave report (iOS HolidayReportView), read only. -->
     <string name="leave_report_title">Annual leave report</string>

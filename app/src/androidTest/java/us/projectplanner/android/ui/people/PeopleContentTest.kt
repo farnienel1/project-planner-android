@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.people
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,7 +10,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -86,6 +87,32 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
         rule.onNodeWithTag("manageUsers.row.ollie").performClick()
         assertEquals(listOf("ollie"), opened)
+    }
+
+    // Parity A57: the ways into Add user (iOS `manageUsers.add`, disabled offline; `operatives.add`).
+    @Test fun manageUsersAddOpensAddUserAndIsGreyedOutOffline() {
+        var added = 0
+        var online by mutableStateOf(true)
+        rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, onAdd = { added++ }, addEnabled = online) }
+        rule.onNodeWithTag("manageUsers.add").performClick()
+        assertEquals(1, added)
+        online = false
+        rule.onNodeWithTag("manageUsers.add").assertIsNotEnabled()
+    }
+
+    @Test fun manageOperativesModeHasNoAdd() {
+        rule.setContent { ManageUsersContent(PageState.Ready(manage(admin = false)), {}, {}, {}, {}, onAdd = {}) }
+        rule.onNodeWithTag("manageUsers.add").assertDoesNotExist()
+    }
+
+    @Test fun operativesHasAnAddButtonAndManagersDoesNot() {
+        var added = 0
+        var kind by mutableStateOf("operatives")
+        rule.setContent { RosterContent(PageState.Ready(RosterUi(counts, RosterSegment.Active, listOf(gus, ollie), listEmpty = false)), kind, {}, {}, {}, onAdd = { added++ }) }
+        rule.onNodeWithTag("operatives.add").performClick()
+        assertEquals(1, added)
+        kind = "managers"
+        rule.onNodeWithTag("managers.add").assertDoesNotExist()
     }
 
     @Test fun manageOperativesModeHasNoRoleTabs() {

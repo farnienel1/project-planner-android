@@ -13,7 +13,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 
 /**
  * The customer terms page (iOS `PolicyAcceptanceView`) for fixed states, with a made-up two-document pack: no view
@@ -201,6 +202,7 @@ class LegalTermsContentTest {
         scrollTo("policyAcceptance.signOut")
         rule.onNodeWithTag("policyAcceptance.signOut").assertIsDisplayed().performClick()
         assertEquals(0, calls.signOuts)
+        rule.waitForSignOutQuestion("policyAcceptance")
         rule.onNodeWithText("Are you sure you want to sign out?").assertIsDisplayed()
         rule.onNodeWithTag("policyAcceptance.signOutConfirm").performClick()
         assertEquals(1, calls.signOuts)

@@ -43,7 +43,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -174,24 +173,6 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
                 }
             }
         }
-        ui.banner?.let { banner ->
-            Row(
-                Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .testTag("bookingEditor.banner"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = PPColor.WarningAmber, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(banner.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-            }
-        }
     }
     if (ui.confirmDelete) {
         AlertDialog(
@@ -216,9 +197,6 @@ fun BookingHoursEditorContent(ui: BookingEditorUi, actions: BookingEditorActions
 
 @Composable
 private fun EditorMessage.text(): String = when (this) {
-    EditorMessage.EndAfterStart -> stringResource(R.string.booking_edit_end_after_start)
-    EditorMessage.StartAfterEnd -> stringResource(R.string.booking_edit_start_after_end)
-    EditorMessage.EndBeforeStart -> stringResource(R.string.booking_edit_end_before_start)
     EditorMessage.RulesUnavailable -> stringResource(R.string.engine_failed)
     is EditorMessage.Text -> text
 }
@@ -720,24 +698,10 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
     }
 }
 
+/** iOS `BookingHoursEditSheet` shows `HoursBreakdownCardView`: the same card as Quick Add ([HoursBreakdownCard]). */
 @Composable
 private fun BreakdownCard(breakdown: Breakdown) {
-    EditorCard(Modifier.testTag("bookingEditor.breakdown")) {
-        Text(stringResource(R.string.booking_edit_how_hours_add_up), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
-        if (breakdown.headerDetail.isNotBlank()) Text(breakdown.headerDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        breakdown.rows.forEachIndexed { index, row ->
-            if (index > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            val overtime = row.kind == "overtime"
-            val total = row.kind == "total"
-            Row(Modifier.padding(top = if (index == 0) 8.dp else 0.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.label, fontWeight = if (total) FontWeight.Bold else FontWeight.SemiBold, color = if (overtime) PPInk.AmberText else MaterialTheme.colorScheme.onSurface)
-                    row.details.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-                Text(row.value, fontWeight = FontWeight.Bold, color = if (overtime) PPInk.AmberText else MaterialTheme.colorScheme.onSurface)
-            }
-        }
-    }
+    Box(Modifier.fillMaxWidth().testTag("bookingEditor.breakdown")) { HoursBreakdownCard(breakdown) }
 }
 
 // MARK: - More rates

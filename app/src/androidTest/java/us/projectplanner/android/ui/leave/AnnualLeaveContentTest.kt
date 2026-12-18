@@ -11,7 +11,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -201,7 +201,7 @@ class AnnualLeaveContentTest {
 
     /** iOS `HolidayView` → `AnnualLeaveAdjustmentsCard(showAuthor: false)`: the person sees amount, reason and day, no author. */
     @Test fun myAdjustmentsCardHasNoAuthor() {
-        val card = AdjustmentsCardUi(notCounted = false, rows = listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, date = "1 Sept 2026", author = null)))
+        val card = AdjustmentsCardUi("Adjustments this leave year", null, listOf(AdjustmentRowUi("adj-1", "Long service", "+2 days", takesOff = false, caption = "1 Sept 2026")))
         show(ready().copy(balance = BalanceUi.Shown(hero.copy(allowance = null, adjusted = "+2 days"), card)))
         scrollTo("leave.adjustment.adj-1")
         rule.onNodeWithText("Adjustments this leave year").assertIsDisplayed()

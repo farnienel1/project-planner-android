@@ -115,6 +115,7 @@ class BookingLeaveNoticesTest {
                 i["actorUserId"]?.let { set["actorUserId"] = it }
                 i["dayKey"]?.let { set["dayKey"] = it }
                 i["catalogue"]?.let { set["catalogue"] = it }
+                i["detail"]?.let { set["detail"] = it }
                 JsonObject(mapOf(
                     "ok" to JsonPrimitive(true),
                     "documentId" to i["id"]!!,
@@ -126,6 +127,48 @@ class BookingLeaveNoticesTest {
             }
         },
         "HOLIDAY_REQUEST_SUBMITTED_TYPE" to { _ -> JsonPrimitive("holiday_request_submitted") },
+        // annualLeaveAdjustments.ts / notificationRecipients.ts for the cases here: every roster row but the actor.
+        "annualLeaveAdjustedRecipients" to { a ->
+            JsonArray(a[1].jsonArray.mapNotNull { text(it.jsonObject["id"]) }.filter { it != text(a[0].jsonObject["id"]) }.map(::JsonPrimitive))
+        },
+        "ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE" to { _ -> JsonPrimitive("annual_leave_adjusted") },
+        "annualLeaveAdjustedNoticeText" to { a ->
+            val i = a[0].jsonObject
+            JsonObject(mapOf(
+                "title" to JsonPrimitive("Annual leave adjusted"),
+                "message" to JsonPrimitive("${text(i["actorName"])} adjusted ${text(i["personName"])}'s annual leave by +2 days this leave year."),
+                "detail" to JsonPrimitive("Reason: ${text(i["reason"])}"),
+            ))
+        },
+        "notificationRelatedId" to { a -> a[1].jsonObject["userId"] ?: JsonNull },
+        // leave.ts for the cases here: the roster row's first name and surname, else "Someone".
+        "annualLeaveAdjustmentAuthorName" to { a ->
+            val by = text(a[0].jsonObject["createdBy"])
+            val row = a[1].jsonArray.map { it.jsonObject }.firstOrNull { text(it["id"]) == by }
+            val name = row?.let { listOfNotNull(text(it["firstName"]), text(it["surname"])).joinToString(" ") }.orEmpty()
+            JsonPrimitive(name.ifBlank { "Someone" })
+        },
+        // jobForm.ts `jobCreatedNotices` (1.128.0, P223) for the cases here: one row per roster row but the creator.
+        "jobCreatedNotices" to { a ->
+            val job = a[0].jsonObject
+            val c = a[1].jsonObject
+            val small = text(c["collection"]) == "smallWorks"
+            val ids = c["roster"]!!.jsonArray.mapNotNull { text(it.jsonObject["id"]) }.filter { it != text(c["actorUserId"]) }
+            JsonArray(ids.map { uid ->
+                JsonObject(mapOf(
+                    "id" to JsonPrimitive("ID(${if (small) "smallWorksCreated" else "projectCreated"}|${text(job["id"])}|$uid)"),
+                    "type" to JsonPrimitive(if (small) "small_works_created" else "project_created"),
+                    "title" to JsonPrimitive(if (small) "New Small Works" else "New Project"),
+                    "message" to JsonPrimitive("${text(c["actorName"])} added ${if (small) "new small works" else "a new project"}: ${text(job["jobNumber"])} · ${text(job["siteName"])}"),
+                    "userId" to JsonPrimitive(uid),
+                    "actorUserId" to c["actorUserId"]!!,
+                    "organizationId" to c["organizationId"]!!,
+                    "relatedId" to job["id"]!!,
+                    "catalogue" to JsonPrimitive(if (small) "smallWorks" else "projects"),
+                ))
+            })
+        },
+        "notificationDocumentId" to { a -> JsonPrimitive("ID(${text(a[0])})") },
     )
 
     private var engine = CannedEngine(cannedWriteRules + noticeRules)
@@ -458,6 +501,83 @@ class BookingLeaveNoticesTest {
         signedIn = "uid-bob"
         n.settled("H-1", "o1", confirmed = true)
         testScheduler.runCurrent()
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - Annual leave adjusted
+
+    @Test fun anAdjustmentTellsEveryAdminButTheActorWithTheReasonInTheInboxOnly() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"), person("uid-admin2"))
+        val report = notices().annualLeaveAdjusted(AnnualLeaveAdjustedNotice(
+            organizationId = "o1", actorUid = "uid-lee", actor = person("uid-lee"), adjustmentId = "ADJ-1", personUserId = "uid-sam",
+            personName = "Sam Lee", actorName = "Lee Manager", days = 2.0, reason = "Long service",
+        ))
+        assertEquals(NoticeReport(written = 2), report)
+        // iOS's row ids: the rulebook's id of `annualLeaveAdjusted|{adjustment}|{recipient}`.
+        assertEquals(
+            listOf("organizations/o1/notifications/ID(annualLeaveAdjusted|ADJ-1|uid-admin)", "organizations/o1/notifications/ID(annualLeaveAdjusted|ADJ-1|uid-admin2)"),
+            sink.sets.map { it.first },
+        )
+        val fields = sink.sets.first().second
+        assertEquals("annual_leave_adjusted", fields["type"])
+        assertEquals("Lee Manager adjusted Sam Lee's annual leave by +2 days this leave year.", fields["message"])
+        assertEquals("Reason: Long service", fields["detail"])
+        assertEquals("uid-sam", fields["relatedId"])
+        assertEquals("uid-lee", fields["actorUserId"])
+    }
+
+    @Test fun anAdjustmentWithNoRosterTellsNobody() = runTest {
+        val report = notices().annualLeaveAdjusted(AnnualLeaveAdjustedNotice(
+            organizationId = "o-none", actorUid = "uid-lee", actor = person("uid-lee"), adjustmentId = "ADJ-1", personUserId = "uid-sam",
+            personName = "Sam Lee", actorName = "Lee Manager", days = 2.0, reason = "x",
+        ))
+        assertEquals(NoticeReport(notWritten = 1), report)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - New job
+
+    private fun newJob(org: String = "o1", collection: String = "projects") = JobCreatedNotice(
+        organizationId = org, actorUid = "uid-lee", actorEmail = "lee@example.test", collection = collection,
+        jobId = "JOB-1", jobNumber = "C700", siteName = "Kings Road",
+    )
+
+    @Test fun aNewJobTellsEveryAdminButTheCreatorInTheRulebooksWords() = runTest {
+        val lee = JsonObject(mapOf("id" to JsonPrimitive("uid-lee"), "firstName" to JsonPrimitive("Lee"), "surname" to JsonPrimitive("Manager")))
+        rosters["o1"] = listOf(lee, person("uid-admin"))
+        val report = notices().jobCreated(newJob())
+        assertEquals(NoticeReport(written = 1), report)
+        // The row id is the rulebook's (iOS's de-dupe key `projectCreated|{job id}|{recipient}`).
+        assertEquals(listOf("organizations/o1/notifications/ID(projectCreated|JOB-1|uid-admin)"), sink.sets.map { it.first })
+        val fields = sink.sets.single().second
+        assertEquals("project_created", fields["type"])
+        assertEquals("New Project", fields["title"])
+        assertEquals("Lee Manager added a new project: C700 · Kings Road", fields["message"])
+        assertEquals("JOB-1", fields["relatedId"])
+        assertEquals("projects", fields["catalogue"])
+        assertEquals("uid-lee", fields["actorUserId"])
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertFalse("no write metadata on an inbox row", "updatedBy" in fields)
+    }
+
+    @Test fun aNewSmallWorksJobSaysSmallWorks() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"))
+        notices().jobCreated(newJob(collection = "smallWorks"))
+        val fields = sink.sets.single().second
+        assertEquals("small_works_created", fields["type"])
+        assertEquals("Someone added new small works: C700 · Kings Road", fields["message"])
+        assertEquals("smallWorks", fields["catalogue"])
+    }
+
+    @Test fun aNewJobWithNoRosterTellsNobody() = runTest {
+        assertEquals(NoticeReport(notWritten = 1), notices().jobCreated(newJob(org = "o-none")))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aNewJobWithoutTheRulebooksRowsWritesNothing() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"))
+        val e = CannedEngine(cannedWriteRules + (noticeRules - "jobCreatedNotices"))
+        assertEquals(NoticeReport(rulesUnavailable = true), notices(e).jobCreated(newJob()))
         assertTrue(sink.written.isEmpty())
     }
 }

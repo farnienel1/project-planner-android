@@ -55,6 +55,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -231,6 +233,17 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
         else -> row.detail
     }
     val tag = "checkDays.row.${row.id}"
+    val title = stringResource(R.string.leave_gate_row_title, row.personName, row.dayLabel)
+    // Words are split only at spaces (a range like "08:00–12:00" stays whole): the buttons go under the words when
+    // the room beside them is narrower than the widest word. Look only.
+    val measurer = rememberTextMeasurer()
+    val widestWord = remember(title, detail, measurer) {
+        val titleStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val detailStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        val widths = title.split(' ').filter { it.isNotEmpty() }.map { measurer.measure(it, titleStyle, softWrap = false).size.width } +
+            detail.split(' ').filter { it.isNotEmpty() }.map { measurer.measure(it, detailStyle, softWrap = false).size.width }
+        widths.maxOrNull() ?: 0
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -243,10 +256,10 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
     ) {
         Box(Modifier.size(9.dp).alpha(fade).clip(CircleShape).background(tone))
         Spacer(Modifier.width(10.dp))
-        TextThenControls(Modifier.weight(1f), text = {
+        TextThenControls(Modifier.weight(1f), widestWord = widestWord, text = {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                stringResource(R.string.leave_gate_row_title, row.personName, row.dayLabel),
+                title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (dropped) muted else MaterialTheme.colorScheme.onSurface,
@@ -301,6 +314,11 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
 internal fun TextThenControls(
     modifier: Modifier = Modifier,
     centred: Boolean = true,
+    /**
+     * The widest whole word of the words, in px, when the text's own narrowest width can split one (a time range
+     * such as "08:00–12:00" breaks after its colon or dash). 0: the text's narrowest width is used alone.
+     */
+    widestWord: Int = 0,
     text: @Composable () -> Unit,
     controls: @Composable () -> Unit,
 ) {
@@ -310,7 +328,7 @@ internal fun TextThenControls(
         val words = textMeasurables.first()
         val buttons = controlMeasurables.first().measure(loose)
         val room = width - buttons.width
-        val besideFits = room > 0 && words.minIntrinsicWidth(Constraints.Infinity) <= room
+        val besideFits = room > 0 && maxOf(words.minIntrinsicWidth(Constraints.Infinity), widestWord) <= room
         if (besideFits) {
             val placedWords = words.measure(Constraints(minWidth = room, maxWidth = room))
             val height = maxOf(placedWords.height, buttons.height).coerceIn(constraints.minHeight, constraints.maxHeight)

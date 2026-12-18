@@ -1,14 +1,15 @@
 package us.projectplanner.android.data
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.AccountDeletionAnswer
 import us.projectplanner.android.rulebook.AccountDeletionPath
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountDeleteWithCompanyMessage
+import us.projectplanner.android.rulebook.accountDeletionMessages
+import us.projectplanner.android.rulebook.accountDeletionOutcome
 import us.projectplanner.android.rulebook.accountDeletionPath
 import us.projectplanner.android.rulebook.accountHandoverRequiredMessage
 import us.projectplanner.android.rulebook.organizationDeleteConfirmation
@@ -46,7 +47,10 @@ sealed interface DeletionOutcome {
     /** The server names organisations deleted with the account whose name is missing: ask for each one. */
     data class CompanyNamesNeeded(val message: String, val companies: List<CompanyToDelete>) : DeletionOutcome
 
-    /** No rulebook answer: "Couldn't load the rules — try again"; nothing was sent. */
+    /**
+     * No rulebook answer: "Couldn't load the rules — try again". Before the POST nothing was sent; after it the
+     * server's answer could not be read (`accountDeletionOutcome` had no answer).
+     */
     data object RulesUnavailable : DeletionOutcome
 }
 
@@ -94,11 +98,11 @@ interface AccountDeletionBackend {
  * companyNames? }`. The server checks the password again, decides `accountDeletionPath` for every organisation the
  * account belongs to, and does every deletion and anonymising itself; Android writes nothing to Firestore.
  *
- * The answer is read as the web route (`app/api/account/delete/route.ts`) gives it: `{ ok: true }` is deleted; a 409
- * with `code` `handover_required` or `company_delete_required` (with `orgs`) asks for a handover or for company names;
- * anything else is refused with the server's own `error` sentence. iOS rewrites some of those sentences and probes
- * Firebase after an unclear answer in Swift (`AccountDeletionClient.interpret`, `promoteIfAuthIsGone`); Android does
- * not copy that logic (AGENTS.md rule 3; proposal P77, known issue #62).
+ * The answer is read by the rulebook's `accountDeletionOutcome` (RULEBOOK §36, P48; iOS decides the same in Swift,
+ * `AccountDeletionClient.interpret`): deleted, an error sentence, hand over super admin first, or the companies whose
+ * names must be typed. The sentences Android shows itself are the rulebook's `ACCOUNT_DELETION_*_MESSAGE` constants.
+ * iOS also probes Firebase after an answer the rule marks `ambiguous` (`promoteIfAuthIsGone`); Android does not
+ * (AGENTS.md rule 3; known issue #62).
  */
 class AccountDeleter(
     private val engine: RulebookEngine,
@@ -151,6 +155,7 @@ class AccountDeleter(
         typedNames: Map<String, String>,
     ): DeletionOutcome {
         val word = engine.organizationDeleteConfirmation() ?: return DeletionOutcome.RulesUnavailable
+        val says = engine.accountDeletionMessages() ?: return DeletionOutcome.RulesUnavailable
         // Each company deleted with the account: its name typed exactly (iOS checks these first).
         for (company in companies) {
             val error = engine.organizationDeleteConfirmationError(company.orgName, typedNames[company.orgId].orEmpty(), word)
@@ -158,22 +163,22 @@ class AccountDeleter(
             error.value?.let { return DeletionOutcome.Refused(it) }
         }
         // iOS `preflight`: the word exactly, and a password that is not blank.
-        if (typedConfirmation != word || password.isBlank()) return DeletionOutcome.Refused(CONFIRMATION_REJECTED)
+        if (typedConfirmation != word || password.isBlank()) return DeletionOutcome.Refused(says.confirm)
 
         when (val check = backend.checkPassword(password)) {
-            DeletionPasswordCheck.WrongPassword -> return DeletionOutcome.Refused(PASSWORD_NOT_ACCEPTED)
-            DeletionPasswordCheck.SignInAgain -> return DeletionOutcome.Refused(SIGN_IN_AGAIN)
-            DeletionPasswordCheck.Unavailable -> return DeletionOutcome.Refused(GENERIC_FAILURE)
+            DeletionPasswordCheck.WrongPassword -> return DeletionOutcome.Refused(says.passwordRejected)
+            DeletionPasswordCheck.SignInAgain -> return DeletionOutcome.Refused(says.signInAgain)
+            DeletionPasswordCheck.Unavailable -> return DeletionOutcome.Refused(says.generic)
             // iOS `userMismatch`: the person who pressed and the token's person must be the same.
-            is DeletionPasswordCheck.Accepted -> if (check.uid != uid) return DeletionOutcome.Refused(GENERIC_FAILURE)
+            is DeletionPasswordCheck.Accepted -> if (check.uid != uid) return DeletionOutcome.Refused(says.generic)
         }
 
         val token = try {
-            backend.idToken()?.trim()?.ifEmpty { null } ?: return DeletionOutcome.Refused(SIGN_IN_AGAIN)
+            backend.idToken()?.trim()?.ifEmpty { null } ?: return DeletionOutcome.Refused(says.signInAgain)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (_: Exception) {
-            return DeletionOutcome.Refused(GENERIC_FAILURE)
+            return DeletionOutcome.Refused(says.generic)
         }
 
         val names = typedNames.filterKeys { id -> companies.any { it.orgId == id } }
@@ -184,62 +189,31 @@ class AccountDeleter(
         }).toString()
 
         return when (val answer = backend.post(token, body)) {
-            DeletionHttpAnswer.TimedOut -> DeletionOutcome.Refused(TIMED_OUT)
-            DeletionHttpAnswer.Failed -> DeletionOutcome.Refused(GENERIC_FAILURE)
+            DeletionHttpAnswer.TimedOut -> DeletionOutcome.Refused(says.timeout)
+            DeletionHttpAnswer.Failed -> DeletionOutcome.Refused(says.generic)
             is DeletionHttpAnswer.Response -> read(answer.status, answer.body)
         }
     }
 
-    /** The web route's answer (`route.ts`); a fallback sentence only when the server sent none. */
+    /**
+     * The web route's answer, as the rulebook's `accountDeletionOutcome` reads it. Android checked the password with
+     * Firebase and attached the ID token before every POST (`passwordConfirmedLocally`, `bearerTokenAttached`: true, as
+     * iOS passes them after its own reauthentication). A body that is not JSON goes as JSON `null` (the rule reads `{}`).
+     */
     internal suspend fun read(status: Int, body: String): DeletionOutcome {
-        val payload = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-        val error = payload?.get("error").text()?.trim()?.ifEmpty { null }
-        if (status == 200 && (payload?.get("ok") as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true) {
-            return DeletionOutcome.Deleted
+        val payload = runCatching { Json.parseToJsonElement(body) }.getOrNull() ?: JsonNull
+        return when (val answer = engine.accountDeletionOutcome(status, payload, passwordConfirmedLocally = true, bearerTokenAttached = true)) {
+            null -> DeletionOutcome.RulesUnavailable
+            AccountDeletionAnswer.Deleted -> DeletionOutcome.Deleted
+            is AccountDeletionAnswer.Error -> DeletionOutcome.Refused(answer.message)
+            is AccountDeletionAnswer.HandoverRequired -> DeletionOutcome.Handover(answer.message)
+            is AccountDeletionAnswer.CompanyNamesRequired ->
+                DeletionOutcome.CompanyNamesNeeded(answer.message, answer.organizations.map { CompanyToDelete(it.organizationId, it.organizationName) })
         }
-        if (status == 409) {
-            when (payload?.get("code").text()) {
-                HANDOVER_REQUIRED_CODE -> {
-                    val message = error ?: engine.accountHandoverRequiredMessage() ?: return DeletionOutcome.RulesUnavailable
-                    return DeletionOutcome.Handover(message)
-                }
-                COMPANY_DELETE_REQUIRED_CODE -> {
-                    val message = error ?: engine.accountDeleteWithCompanyMessage() ?: return DeletionOutcome.RulesUnavailable
-                    val orgs = (payload?.get("orgs") as? JsonArray).orEmpty().mapNotNull { row ->
-                        val o = row as? JsonObject ?: return@mapNotNull null
-                        val id = o["orgId"].text()?.ifEmpty { null } ?: return@mapNotNull null
-                        CompanyToDelete(id, o["orgName"].text().orEmpty())
-                    }
-                    return DeletionOutcome.CompanyNamesNeeded(message, orgs)
-                }
-            }
-        }
-        return DeletionOutcome.Refused(error ?: GENERIC_FAILURE)
     }
-
-    private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     companion object {
         /** The offline action id. Not listed in `OFFLINE_ACTIONS`, so the rulebook answers online only (proposal P77). */
         const val ACTION = "account.delete"
-
-        /** Web route codes (`lib/account/accountDelete.ts`; not in the rulebook yet, proposal P77). */
-        const val HANDOVER_REQUIRED_CODE = "handover_required"
-        const val COMPANY_DELETE_REQUIRED_CODE = "company_delete_required"
-
-        /** iOS `AccountDeletionClient.confirmationRejectedMessage`. */
-        const val CONFIRMATION_REJECTED = "Type DELETE and enter your current password."
-
-        /** iOS `AccountDeletionClient.passwordNotAcceptedMessage`. */
-        const val PASSWORD_NOT_ACCEPTED = "That password was not accepted."
-
-        /** iOS `AccountDeletionClient.signInAgainMessage`. */
-        const val SIGN_IN_AGAIN = "You need to sign in again."
-
-        /** iOS `AccountDeletionClient.genericFailureMessage`. */
-        const val GENERIC_FAILURE = "The account could not be deleted."
-
-        /** iOS `AccountDeletionClient.timedOutMessage`. */
-        const val TIMED_OUT = "The delete timed out. Try again."
     }
 }

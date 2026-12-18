@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Your own leave changes on My leave (iOS HolidayView: HolidayRowView's action, HalfDayHolidayBookingEditorSheet). -->
+    <string name="leave_request_cancellation">Request cancellation</string>
+    <string name="leave_slot_editor_title">Update booking</string>
+    <string name="leave_slot_editor_save">Save</string>
+    <string name="leave_slot_editor_duration">Duration</string>
+    <string name="leave_slot_editor_footer">Choose full day, AM, or PM. Full days appear solid green on the calendar; half days are orange until you switch to a full day.</string>
+    <string name="leave_slot_updated">Leave updated.</string>
+</resources>

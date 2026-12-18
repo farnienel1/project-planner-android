@@ -4,7 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,6 +38,7 @@ class JobDetailContentTest {
         description: String? = "Fit-out",
         daysLeft: Int? = 12,
         daysCaption: String? = null,
+        mapsUrl: String? = MAPS_URL,
     ) = JobUi.Ready(
         smallWorks = false, jobNumber = "P-104", siteName = "High Street", client = if (operativeMode) null else "Acme", status = "active",
         typeLabel = "CAT A", openTasks = 2, progress = 37, daysLeft = daysLeft, daysCaption = daysCaption, operativeMode = operativeMode,
@@ -47,6 +48,7 @@ class JobDetailContentTest {
             JobTileUi(JobTile.Deadlines, null, danger = false),
         ),
         managers = "Mo Manager", timeline = "01 Dec 26 – 20 Dec 26", description = description, location = location, offline = false,
+        mapsUrl = mapsUrl,
     )
 
     private val opened = mutableListOf<JobTile>()
@@ -113,17 +115,25 @@ class JobDetailContentTest {
     }
 
     @Test fun theLocationPage() {
-        rule.setContent { JobLocationContent(ready(location = null), onBack = {}) }
+        rule.setContent { JobLocationContent(ready(location = null, mapsUrl = null), onBack = {}) }
         rule.onNodeWithTag("jobLocation.address").assertTextEquals("Site Location not available")
         rule.onNodeWithTag("jobLocation.maps").assertDoesNotExist()
     }
 
-    @Test fun theLocationPageHandsTheAddressToMaps() {
+    @Test fun theLocationPageHandsTheRulebooksLinkToMaps() {
         val opened = mutableListOf<Pair<String, Boolean>>()
-        rule.setContent { JobLocationContent(ready(), onBack = {}) { place, google -> opened += place to google } }
+        rule.setContent { JobLocationContent(ready(), onBack = {}) { url, google -> opened += url to google } }
         rule.onNodeWithTag("jobLocation.maps").performClick()
         rule.onNodeWithTag("jobLocation.googleMaps").performClick()
-        assertEquals(listOf("1 High Street" to false, "1 High Street" to true), opened)
+        assertEquals(listOf(MAPS_URL to false, MAPS_URL to true), opened)
+    }
+
+    @Test fun anAddressTheRuleCannotMapHasNoMapsButtons() {
+        // `openMapsForProject` answered no link (an address such as "TBC"): the address shows, the buttons do not (#44).
+        rule.setContent { JobLocationContent(ready(location = "TBC", mapsUrl = null), onBack = {}) }
+        rule.onNodeWithTag("jobLocation.address").assertTextEquals("TBC")
+        rule.onNodeWithTag("jobLocation.maps").assertDoesNotExist()
+        rule.onNodeWithTag("jobLocation.googleMaps").assertDoesNotExist()
     }
 
     @Test fun thePinWhenThereIsNoAddress() {
@@ -131,7 +141,7 @@ class JobDetailContentTest {
             "latitude" to kotlinx.serialization.json.JsonPrimitive(51.5),
             "longitude" to kotlinx.serialization.json.JsonPrimitive(-0.12345678),
         ))
-        assertEquals("51.50000, -0.12346", JobDetailViewModel.location(job))
+        assertEquals("51.50000, -0.12346", JobDetailViewModel.location(job, null))
     }
 
     /**
@@ -177,4 +187,8 @@ class JobDetailContentTest {
             assertTrue("no name in job.tile.${tile.name}", count > 0)
             List(count) { nodes[it] }
         }
+
+    private companion object {
+        const val MAPS_URL = "https://www.google.com/maps/search/?api=1&query=1%20High%20Street"
+    }
 }

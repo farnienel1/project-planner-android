@@ -15,7 +15,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import us.projectplanner.android.R
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import us.projectplanner.android.ui.offline.SignOutQueue
 
@@ -51,29 +50,24 @@ class ReleaseReadinessScreensTest {
         override fun signOutAnyway() = Unit
     }
 
-    /** iOS `PendingSyncCount.message`, word for word. */
+    /** iOS `PendingSyncCount.message`, word for word: the rulebook's `signOutConfirmationText` (P38) now says them. */
     private val ios = mapOf(
         1 to "You have 1 change waiting to sync. Signing out will discard it.",
         3 to "You have 3 changes waiting to sync. Signing out will discard them.",
     )
-
-    @Test fun theStringsAreTheIphonesWords() {
-        for ((count, words) in ios) {
-            assertEquals(words, rule.activity.resources.getQuantityString(R.plurals.sign_out_waiting_message, count, count))
-        }
-    }
 
     private fun askToSignOut(count: Int) {
         rule.setContent {
             CompositionLocalProvider(LocalSignOutQueue provides Waiting(count)) { SignOutButton("settings", onSignOut = {}) }
         }
         rule.onNodeWithTag("settings.signOut").performClick()
+        rule.waitForSignOutQuestion("settings")
     }
 
     @Test fun oneChangeWaitingIsDiscardedAsIt() {
         askToSignOut(1)
         rule.onNodeWithText(ios.getValue(1)).assertIsDisplayed()
-        rule.onNodeWithText(rule.activity.getString(R.string.sign_out_waiting_title)).assertIsDisplayed()
+        rule.onNodeWithText("Changes waiting to sync").assertIsDisplayed()
         rule.onNodeWithTag("settings.syncNow").assertIsDisplayed()
         rule.onNodeWithTag("settings.signOutAnyway").assertIsDisplayed()
         rule.onNodeWithTag("settings.cancel").assertIsDisplayed()

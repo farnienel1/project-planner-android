@@ -167,6 +167,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
             }))
         }
         item { SetupCard(ui, actions, tag) }
+    }
+    // `editUserAccess(...).sections.allowance` (1.128.0, P226).
+    if (loaded.sections.allowance) {
         item { SectionTitle(loaded.allowance.title) }
         item {
             Card {
@@ -180,7 +183,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
         item { TaxIdsCard(ui, actions, tag) }
     }
-    if (loaded.viewerIsAdmin && loaded.canEdit && !loaded.superAdmin) {
+    // The Active switch writes the membership too: admins only (`sections.activeAction` and `adminMembershipWrite`, P226).
+    if (loaded.sections.activeAction && loaded.sections.adminMembershipWrite) {
         item { SectionTitle(stringResource(R.string.edit_user_account_status)) }
         item {
             Card {
@@ -193,8 +197,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
     ui.blockingMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.saveBlockingMessage")) }
     }
-    val changeType = loaded.viewerIsAdmin && loaded.canEdit && !loaded.ghost && !loaded.superAdmin
-    val activeAction = loaded.canEdit && !loaded.superAdmin
+    // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
+    val changeType = loaded.sections.changeUserType
+    val activeAction = loaded.sections.activeAction
     if (changeType || activeAction) {
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
         if (changeType) item {
@@ -314,7 +319,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
             RowDivider(start = 60.dp)
         }
-        // The trade picker's list and its "complete" check are Swift only (web proposal P227): the stored trade is shown.
+        // Read only: Edit user has no trade picker yet (known issue #150; Add user has one); the stored trade is shown (`staffTradeLabel`).
         StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
     }
     if (picking) {
@@ -338,7 +343,8 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 HeldRow(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_utr), sensitive.copy, "$tag.utrNumber")
             }
             is SensitiveFields.Shown -> {
-                val enabled = ui.loaded.canEdit
+                // `sections.sensitive`: admins edit VAT and UTR (P226).
+                val enabled = ui.loaded.sections.sensitive
                 fun limit(text: String) = text.take(sensitive.maxLength)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
                     IconChip(Icons.Rounded.Description, PPInk.Violet, PPInk.VioletTint)
@@ -403,7 +409,7 @@ private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: 
     rows.forEachIndexed { index, row ->
         if (index > 0) RowDivider(start = 60.dp)
         val icon = permissionIcon(row.field)
-        val editable = row.editable && loaded.canEdit
+        val editable = row.editable && loaded.sections.permissions
         ToggleRow(
             icon.first, icon.second, icon.third, row.label, row.help, row.value, enabled = editable, tag = "$tag.permission.${row.field}",
             onLockedTap = if (!editable && row.note == null && loaded.level == TypeSheet.ADMIN) ({ lockedAlert = true }) else null,
@@ -422,7 +428,7 @@ private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: 
 }
 
 /** iOS `EditUserView.permissionIcon`: each toggle's symbol and chip colours. */
-private fun permissionIcon(field: String): Triple<ImageVector, Color, Color> = when (field) {
+internal fun permissionIcon(field: String): Triple<ImageVector, Color, Color> = when (field) {
     "operatives" -> Triple(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint)
     "weeklyReports", "dailyOverview", "subContractors", "siteAudit" -> Triple(Icons.Rounded.Description, PPInk.Green, PPInk.GreenTint)
     "qualifications" -> Triple(Icons.Rounded.CheckCircle, LeavePalette.Leave, LeavePalette.LeaveTint)
@@ -650,7 +656,7 @@ private fun kotlinx.serialization.json.JsonObject.textOrDash(key: String): Strin
 // MARK: iOS ManageUser chrome (ManageUserProfileChrome.swift): cards radius 18 with a 0.5 pt border, 34 pt icon chips.
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, color = PPInk.Ink2,
         modifier = Modifier.padding(start = 22.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
@@ -658,13 +664,14 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
+internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
 }
 
+/** iOS `ManageUserIconChip`: 34 pt, radius 9 (shared by the people pages). */
 @Composable
-private fun IconChip(icon: ImageVector, tint: Color, background: Color) {
+internal fun IconChip(icon: ImageVector, tint: Color, background: Color) {
     Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
     }
@@ -695,7 +702,7 @@ private fun HeldRow(icon: ImageVector, tint: Color, background: Color, label: St
 }
 
 @Composable
-private fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp).testTag(tag),
@@ -713,7 +720,7 @@ private fun ChevronRow(icon: ImageVector, tint: Color, background: Color, label:
 
 /** iOS `ManageUserPermissionToggleRow`: chip, title, subtitle and a switch; the whole row is the target. */
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     icon: ImageVector,
     tint: Color,
     background: Color,

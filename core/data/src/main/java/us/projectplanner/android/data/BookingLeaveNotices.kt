@@ -23,6 +23,10 @@ import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.NoticeText
 import us.projectplanner.android.rulebook.NotificationStored
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.annualLeaveAdjustedNoticeText
+import us.projectplanner.android.rulebook.annualLeaveAdjustedNoticeType
+import us.projectplanner.android.rulebook.annualLeaveAdjustedRecipients
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingBookedByText
 import us.projectplanner.android.rulebook.bookingCreatedNoticeType
@@ -30,7 +34,10 @@ import us.projectplanner.android.rulebook.bookingCreatedNotices
 import us.projectplanner.android.rulebook.holidayRequestNotice
 import us.projectplanner.android.rulebook.holidayRequestRecipients
 import us.projectplanner.android.rulebook.holidayRequestSubmittedType
+import us.projectplanner.android.rulebook.jobCreatedNotices
 import us.projectplanner.android.rulebook.notificationCreateDocument
+import us.projectplanner.android.rulebook.notificationDocumentId
+import us.projectplanner.android.rulebook.notificationRelatedId
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
 
@@ -214,6 +221,11 @@ data class NoticeReport(
  *   it — a queued entry through [settled] ([OutboxFollowUps]), a write Firestore held past its wait through [settled]
  *   with the record id — and a refused or discarded request tells nobody (iOS `notifyHolidayRequestSubmittedWhenSynced`).
  *   Booking notices go as soon as Save is pressed, offline too (RULEBOOK §13, owner decision 16 Dec).
+ * - **Annual leave adjusted** (§4.4, §13): every admin but the actor (`annualLeaveAdjustedRecipients`), the words
+ *   `annualLeaveAdjustedNoticeText` (the reason only as the inbox row's `detail`, never pushed), `relatedId` the person
+ *   (`notificationRelatedId`), sent once the adjustment is saved ([annualLeaveAdjusted]).
+ * - **New Project / New Small Works** (§13, 1.128.0 P223): every row `jobCreatedNotices` gives (each admin but the
+ *   creator), sent once the new job is saved ([jobCreated]).
  *
  * Each row is one whole-document create ([FirestoreWriter.createDocument], a plain set at the rulebook's id).
  */
@@ -230,7 +242,7 @@ class BookingLeaveNotices(
      * the account that asked is still signed in ([settled]); queued entries are checked by the replayer itself.
      */
     private val signedInUid: () -> String?,
-) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices {
+) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices, AnnualLeaveAdjustedNotices, CompanyActivityNotices, JobCreatedNotices {
 
     // MARK: - Bookings
 
@@ -360,6 +372,104 @@ class BookingLeaveNotices(
         return if (manager.isEmpty()) bare else JsonObject(bare + ("assignedManagerUserId" to JsonPrimitive(manager)))
     }
 
+    // MARK: - Annual leave adjusted
+
+    /**
+     * "Annual leave adjusted" to every admin but the person who made it (iOS `notifyAnnualLeaveAdjusted` →
+     * `saveCompanyActivityNotice`): `annualLeaveAdjustedRecipients(actor, roster)` over the organisation's roster
+     * ([rosters]), the words `annualLeaveAdjustedNoticeText`, the type `ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE`, `relatedId`
+     * the person (`notificationRelatedId`: tapping opens their leave page, destination `annualLeavePerson`). Each row's
+     * id is `notificationDocumentId` of iOS's de-dupe key `annualLeaveAdjusted|{adjustment id}|{recipient}`, so the
+     * row has the id iOS gives it. No roster: nothing is written (as a leave request's notice).
+     */
+    override suspend fun annualLeaveAdjusted(notice: AnnualLeaveAdjustedNotice): NoticeReport {
+        val roster = rosters.roster(notice.organizationId) ?: return NoticeReport(notWritten = 1)
+        val recipients = engine.annualLeaveAdjustedRecipients(notice.actor, roster) ?: return NoticeReport(rulesUnavailable = true)
+        if (recipients.isEmpty()) return NoticeReport()
+        val type = engine.annualLeaveAdjustedNoticeType() ?: return NoticeReport(rulesUnavailable = true)
+        val words = engine.annualLeaveAdjustedNoticeText(notice.personName, notice.actorName, notice.days, notice.reason)
+            ?: return NoticeReport(rulesUnavailable = true)
+        val related = engine.notificationRelatedId(type, JsonObject(mapOf("userId" to JsonPrimitive(notice.personUserId))))
+            ?: return NoticeReport(rulesUnavailable = true)
+        var report = NoticeReport()
+        for (recipient in recipients) {
+            val id = engine.notificationDocumentId("$ADJUSTED_KEY|${notice.adjustmentId}|$recipient")
+            report += if (id == null) {
+                NoticeReport(rulesUnavailable = true)
+            } else {
+                write(
+                    notice.organizationId, notice.actorUid, type, NoticeText(id, words.title, words.message, null, related.value),
+                    recipient, null, SyncWriteTrigger.USER_ACTION, detail = words.detail,
+                )
+            }
+        }
+        return report
+    }
+
+    // MARK: - Company activity
+
+    /**
+     * Company activity rows the rulebook has already worded and addressed — today `operativeCreatedNotices` (1.128.0,
+     * P231: "Operative added" to the admins, never the adder; iOS `notifyOperativeInvited` → `saveCompanyActivityNotice`).
+     * Each row is a `notificationCreateDocument` input with its id, words, recipient and `relatedId`; a row missing any
+     * of them is not written. Sent at once (adding a person is online only).
+     */
+    override suspend fun companyActivity(rows: List<JsonObject>, actorUid: String): NoticeReport {
+        var report = NoticeReport()
+        for (row in rows) {
+            val id = row.text("id")
+            val organizationId = row.text("organizationId")
+            val type = row.text("type")
+            val title = row.text("title")
+            val message = row.text("message")
+            val userId = row.text("userId")
+            if (id == null || organizationId == null || type == null || title == null || message == null || userId == null) {
+                report += NoticeReport(notWritten = 1)
+                continue
+            }
+            report += write(
+                organizationId, actorUid, type, NoticeText(id, title, message, null, row.text("relatedId")),
+                userId, row.text("catalogue"), SyncWriteTrigger.USER_ACTION,
+            )
+        }
+        return report
+    }
+
+    // MARK: - New job
+
+    /**
+     * "New Project" / "New Small Works" to every active admin but the creator (iOS `ProjectStore.addProject` /
+     * `addSmallWorks` → `NotificationService.notifyProjectCreated` / `notifySmallWorksCreated` →
+     * `saveCompanyActivityNotice`): `jobCreatedNotices` (1.128.0, P223) over the organisation's roster ([rosters]) gives
+     * every row whole — who, words, type, row id (`notificationDocumentId` of `projectCreated|{job id}|{recipient}`),
+     * `relatedId` and `catalogue`. The creator is named as the adjustment notice names its actor
+     * (`annualLeaveAdjustmentAuthorName` on the roster: first name and surname, else email, else "Someone"; iOS
+     * `creatorDisplayNameForNotifications`, the account's name else email; web proposal P287). No roster: nothing is
+     * written.
+     */
+    override suspend fun jobCreated(notice: JobCreatedNotice): NoticeReport {
+        val roster = rosters.roster(notice.organizationId) ?: return NoticeReport(notWritten = 1)
+        val actorName = engine.annualLeaveAdjustmentAuthorName(JsonObject(mapOf("createdBy" to JsonPrimitive(notice.actorUid))), roster)
+            ?: return NoticeReport(rulesUnavailable = true)
+        val job = JsonObject(mapOf(
+            "id" to JsonPrimitive(notice.jobId),
+            "jobNumber" to JsonPrimitive(notice.jobNumber),
+            "siteName" to JsonPrimitive(notice.siteName),
+        ))
+        val context = JsonObject(mapOf(
+            "collection" to JsonPrimitive(notice.collection),
+            "actorName" to JsonPrimitive(actorName),
+            "organizationId" to JsonPrimitive(notice.organizationId),
+            "actorUserId" to JsonPrimitive(notice.actorUid),
+            "actorEmail" to JsonPrimitive(notice.actorEmail),
+            "roster" to JsonArray(roster),
+        ))
+        val rows = engine.jobCreatedNotices(job, context) ?: return NoticeReport(rulesUnavailable = true)
+        var report = NoticeReport()
+        for (row in rows) report += writeRow(notice.organizationId, notice.actorUid, row, SyncWriteTrigger.USER_ACTION)
+        return report
+    }
+
     // MARK: - One row
 
     /**
@@ -376,15 +486,10 @@ class BookingLeaveNotices(
         userId: String,
         catalogue: String?,
         trigger: String,
+        /** The inbox-only line under the message (`detail`, never pushed); null for none. */
+        detail: String? = null,
     ): NoticeReport {
         val org = organizationId.trim()
-        if (org.isEmpty() || '/' in org || '/' in notice.id || notice.id.isBlank()) return NoticeReport(notWritten = 1)
-        val path = "organizations/$org/$NOTIFICATIONS/${notice.id}"
-        val stored = when (reader.serverThenCache(path)) {
-            is DocumentRead.Found -> NotificationStored.EXISTS
-            DocumentRead.Missing -> NotificationStored.MISSING
-            is DocumentRead.Failed -> NotificationStored.UNREADABLE
-        }
         val input = LinkedHashMap<String, JsonElement>()
         input["id"] = JsonPrimitive(notice.id)
         input["organizationId"] = JsonPrimitive(org)
@@ -396,7 +501,25 @@ class BookingLeaveNotices(
         input["relatedId"] = notice.relatedId?.let(::JsonPrimitive) ?: JsonNull
         notice.dayKey?.let { input["dayKey"] = JsonPrimitive(it) }
         catalogue?.let { input["catalogue"] = JsonPrimitive(it) }
-        val document = when (val answer = engine.notificationCreateDocument(JsonObject(input), stored)) {
+        detail?.let { input["detail"] = JsonPrimitive(it) }
+        return writeRow(org, actorUid, JsonObject(input), trigger)
+    }
+
+    /**
+     * One inbox row whose `notificationCreateDocument` input is [input] as given (its `id` is the row id), written in
+     * [organizationId] as [write] describes.
+     */
+    private suspend fun writeRow(organizationId: String, actorUid: String, input: JsonObject, trigger: String): NoticeReport {
+        val org = organizationId.trim()
+        val id = input.text("id").orEmpty()
+        if (org.isEmpty() || '/' in org || '/' in id || id.isBlank()) return NoticeReport(notWritten = 1)
+        val path = "organizations/$org/$NOTIFICATIONS/$id"
+        val stored = when (reader.serverThenCache(path)) {
+            is DocumentRead.Found -> NotificationStored.EXISTS
+            DocumentRead.Missing -> NotificationStored.MISSING
+            is DocumentRead.Failed -> NotificationStored.UNREADABLE
+        }
+        val document = when (val answer = engine.notificationCreateDocument(input, stored)) {
             null -> return NoticeReport(rulesUnavailable = true)
             is CreateDocumentAnswer.Refused ->
                 return if (ALREADY_STORED in answer.errors) NoticeReport(alreadyStored = 1) else NoticeReport(notWritten = 1)
@@ -413,5 +536,7 @@ class BookingLeaveNotices(
         private const val NOTIFICATIONS = "notifications"
         /** `notificationCreateDocument`'s refusal for a row already stored. */
         private const val ALREADY_STORED = "already_stored"
+        /** iOS's de-dupe key prefix for an adjustment's rows (`notifyAnnualLeaveAdjusted`); the id is the rulebook's of it. */
+        private const val ADJUSTED_KEY = "annualLeaveAdjusted"
     }
 }

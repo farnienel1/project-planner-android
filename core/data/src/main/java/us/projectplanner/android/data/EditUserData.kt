@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -20,9 +21,9 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
-import us.projectplanner.android.rulebook.canChangeLineManager
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.canWriteMemberName
+import us.projectplanner.android.rulebook.editUserAccess
 import us.projectplanner.android.rulebook.hasAnnualLeaveAllowance
 import us.projectplanner.android.rulebook.isSuperAdminAccount
 import us.projectplanner.android.rulebook.lineManagerCandidates
@@ -80,15 +81,16 @@ sealed interface EditUserState {
         val viewerIsAdmin: Boolean,
         /** `parseUserDocument`'s `ghost`: no login, so no permissions, tax ids or contact rows (RULEBOOK §11). */
         val ghost: Boolean,
-        /** `isSuperAdminAccount(stored)`. */
+        /** `isSuperAdminAccount(stored)`: the Super Admin's wording and lock card (display only; who may edit is [canEdit]). */
         val superAdmin: Boolean,
         /**
-         * The viewer may edit this person (known issue #150, web proposal P226): the Super Admin only by themself;
-         * otherwise an admin (`permissionLevelOf` of the viewer), or an Operatives manager for an operative
-         * (`memberNameWriterManagesOperative`). False: the page is "View only".
+         * `editUserAccess(viewer, stored, { creatorUserId, organizationId }).canEdit` (1.128.0, P226): "Edit profile";
+         * false is "View only". The Super Admin, and the organisation's creator, only by themself.
          */
         val canEdit: Boolean,
-        /** `canChangeLineManager(viewer, person, { isCreate: false })`. */
+        /** `editUserAccess(...).sections`: what the viewer may change on the page. */
+        val sections: EditUserSections,
+        /** `editUserAccess(...).sections.lineManagers` (`canChangeLineManager`; never their own or the Super Admin's). */
         val canChangeLineManager: Boolean,
         /** `canWriteMemberName` (the name note). */
         val canWriteName: Boolean,
@@ -119,12 +121,21 @@ sealed interface EditUserState {
 
 /**
  * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
- * what the edit screen asks the rulebook: `permissionLevelOf`, `isSuperAdminAccount`, `permissionToggleRows`,
- * `lineManagerCandidates`, `lineManagerSelectedIds`, `lineManagerOptions`, `canChangeLineManager`, `canWriteMemberName`,
- * `memberNameWriterManagesOperative`, `accountTypeSyncState`, `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`,
- * `canViewSensitiveProfile`, `resolveSensitiveProfile`, `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides
- * nothing of its own except the "may edit" gate ([EditUserState.Ready.canEdit], P226).
+ * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226),
+ * `permissionLevelOf`, `isSuperAdminAccount`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
+ * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
+ * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
+ * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
  */
+/**
+ * Edit user's state while the organisation document (the creator, for `editUserAccess`) has not been read. Only the
+ * phone's cache answered and the server may still: [EditUserState.Loading]. A read failed, or the wait for the server
+ * is over ([offline], the person's page shows the offline banner): [EditUserState.RulesUnavailable], "Couldn't load the
+ * rules — try again", never a guess. The listener stays open, so the page loads by itself once the server answers.
+ */
+internal fun withoutOrganization(fromCache: Boolean, failedSources: Int, offline: Boolean): EditUserState =
+    if (fromCache && failedSources == 0 && !offline) EditUserState.Loading else EditUserState.RulesUnavailable
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
     private val engine: RulebookEngine,
@@ -182,18 +193,22 @@ class EditUserData(
         val isSelf = id == session.uid
         val managesOperative = engine.memberNameWriterManagesOperative(viewerRow, stored) ?: return unavailable
         val viewerIsAdmin = session.permissionLevel == ADMIN_LEVEL
-        // Known issue #150, web proposal P226: iOS `UserStore.canOpenEditProfile` / `canEditTargetUserPermissions` is
-        // Swift. Until the rulebook has one export for it, the gate is built only from rulebook answers.
-        val canEdit = if (superAdmin) isSelf else viewerIsAdmin || managesOperative
+
+        // Who may edit whom, and each section (1.128.0, P226). The creator is read from the organisation document, a
+        // cached copy included (it never changes); with no copy at all nothing is guessed.
+        val organization = inputs.organization as? Live.Rows ?: return unavailable
+        val creatorDoc = organization.items.firstOrNull()
+            ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
+        val creatorUserId = creatorDoc.text("creatorUserId")
+        val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId) ?: return unavailable
 
         val rows = engine.permissionToggleRows(level, stored, "edit", isSelf) ?: return unavailable
         val candidates = engine.lineManagerCandidates(person, roster) ?: return unavailable
         val selected = engine.lineManagerSelectedIds(person, roster) ?: return unavailable
         val options = engine.lineManagerOptions(person) ?: return unavailable
-        val changeLineManager = engine.canChangeLineManager(viewerRow, stored, isCreate = false) ?: return unavailable
         val canWriteName = engine.canWriteMemberName(session.uid, id, viewerIsAdmin, managesOperative) ?: return unavailable
 
-        val orgDoc = (inputs.organization as? Live.Rows)?.let { if (it.failedSources > 0) null else it.items.firstOrNull() }
+        val orgDoc = if (organization.failedSources > 0) null else organization.items.firstOrNull()
         val members = AccountTypeSyncInput.members(orgDoc)
         var outOfSync: String? = null
         var repair: String? = null
@@ -248,8 +263,9 @@ class EditUserData(
             viewerIsAdmin = viewerIsAdmin,
             ghost = person.flag("ghost") == true,
             superAdmin = superAdmin,
-            canEdit = canEdit,
-            canChangeLineManager = changeLineManager,
+            canEdit = access.canEdit,
+            sections = access.sections,
+            canChangeLineManager = access.sections.lineManagers,
             canWriteName = canWriteName,
             permissionRows = rows,
             candidates = candidates,

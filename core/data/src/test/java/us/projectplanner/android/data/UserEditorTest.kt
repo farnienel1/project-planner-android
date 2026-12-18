@@ -21,6 +21,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -107,6 +108,7 @@ class UserEditorTest {
         roster: List<JsonObject> = storedRoster,
         level: String = "operative",
         sensitive: SensitiveFields = SensitiveFields.HeldByAdmin("Held by admin"),
+        adminMembershipWrite: Boolean = true,
     ): EditUserState.Ready {
         val person = parsed(engine, stored)
         val parsedRoster = roster.map { parsed(engine, it) }
@@ -114,7 +116,9 @@ class UserEditorTest {
         return EditUserState.Ready(
             summary = summary, stored = stored, person = person, roster = parsedRoster, storedRoster = roster,
             members = json("""{"a1":"admin","m1":"manager","m2":"manager","o1":"operative"}"""),
-            level = level, isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
+            level = level, isSelf = false, viewerIsAdmin = adminMembershipWrite, ghost = false, superAdmin = false, canEdit = true,
+            // `editUserAccess(...).sections`: an admin's (the membership written with Active), or an Operatives manager's.
+            sections = EditUserSections(canChangeLineManager, true, adminMembershipWrite, true, adminMembershipWrite, true, adminMembershipWrite),
             canChangeLineManager = canChangeLineManager, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
             selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
@@ -199,7 +203,7 @@ class UserEditorTest {
     @Test
     fun aManagerWithOperativesWritesOnlyTheUsersDocumentsOnDeactivate() = runTest {
         val s = setup()
-        val edit = UserEdit(loaded(s.engine, operative), active = false)
+        val edit = UserEdit(loaded(s.engine, operative, adminMembershipWrite = false), active = false)
         assertEquals(UserEditSave.Saved(), s.editor.save(session(level = "manager"), edit))
         assertFalse(s.sink.written.any { it.first.contains("orgMemberships") })
     }

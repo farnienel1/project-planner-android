@@ -2,8 +2,6 @@ package us.projectplanner.android.ui.booking
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,10 +23,12 @@ import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
+import us.projectplanner.android.rulebook.customHoursBookingFields
 import us.projectplanner.android.rulebook.bookingBreakText
 import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
 import us.projectplanner.android.rulebook.bookingHoursCountText
@@ -88,11 +88,8 @@ sealed interface BookingEditRequest {
     data object Delete : BookingEditRequest
 }
 
-/** A message on the editor itself (the iPhone's words, or the rulebook's [Text]). */
+/** A message on the editor itself: the rulebook's [Text], or "Couldn't load the rules — try again". */
 sealed interface EditorMessage {
-    data object EndAfterStart : EditorMessage
-    data object StartAfterEnd : EditorMessage
-    data object EndBeforeStart : EditorMessage
     data object RulesUnavailable : EditorMessage
     data class Text(val text: String) : EditorMessage
 }
@@ -169,7 +166,6 @@ class BookingEditorController(
         val rate: Double? = null,
         val openField: TimeField? = null,
         val error: EditorMessage? = null,
-        val banner: EditorMessage? = null,
         val rateSheetOpen: Boolean = false,
         val rateSheetPick: Double? = null,
         val warning: BreakWarning? = null,
@@ -510,21 +506,7 @@ class BookingEditorController(
 
         val breakdown = if (valid && options.showsBreakdown) {
             val answer = engine.bookingHoursBreakdownDays(policy, listOf(day), probe, timeZone) ?: return null
-            (answer.value?.get("groups") as? JsonArray)?.firstOrNull()?.let { g ->
-                val group = g as? JsonObject ?: return@let null
-                Breakdown(
-                    headerDetail = group.text("headerDetail").orEmpty(),
-                    rows = (group["rows"] as? JsonArray).orEmpty().mapNotNull { r ->
-                        val row = r as? JsonObject ?: return@mapNotNull null
-                        BreakdownRow(
-                            kind = row.text("kind").orEmpty(),
-                            label = row.text("label").orEmpty(),
-                            details = (row["details"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
-                            value = row.text("value").orEmpty(),
-                        )
-                    },
-                )
-            }
+            breakdownOf((answer.value?.get("groups") as? JsonArray)?.firstOrNull())
         } else null
 
         return BookingEditorUi(
@@ -553,7 +535,6 @@ class BookingEditorController(
             breakWarning = i.warning,
             confirmDelete = i.confirmDelete,
             error = i.error,
-            banner = i.banner,
             inlineWheels = options.inlineWheels,
             solidTimeline = options.solidTimeline,
             payeNote = !options.showsBreakControls,
@@ -582,19 +563,14 @@ class BookingEditorController(
 
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
 
-    /** The start wheel moved (iOS `applyStartChange`): a start at or after the end is put back, with the banner. */
-    fun setStart(minutes: Int) {
-        val i = inputs.value
-        if (minutes >= i.end) return showBanner(EditorMessage.StartAfterEnd)
-        inputs.value = synced(i.copy(start = minutes))
-    }
+    /**
+     * The start wheel moved. Any time is kept: whether a finish is after the start is the rulebook's question at Save
+     * (`customHoursBookingFields`, 1.125.0 P196), so the iPhone's Swift guard (`applyStartChange`) is not copied.
+     */
+    fun setStart(minutes: Int) = inputs.update { synced(it.copy(start = minutes)) }
 
-    /** The end wheel moved (iOS `applyEndChange`): an end at or before the start is put back, with the banner. */
-    fun setEnd(minutes: Int) {
-        val i = inputs.value
-        if (minutes <= i.start) return showBanner(EditorMessage.EndBeforeStart)
-        inputs.value = synced(i.copy(end = minutes))
-    }
+    /** The end wheel moved; as [setStart] (iOS `applyEndChange`'s guard is not copied). */
+    fun setEnd(minutes: Int) = inputs.update { synced(it.copy(end = minutes)) }
 
     /** iOS `syncSlotWithTimes`: wheels moved off a named slot's times make it custom hours. */
     private fun synced(i: Inputs): Inputs {
@@ -604,16 +580,6 @@ class BookingEditorController(
         return if (times.first != i.start || times.second != i.end) i.copy(slot = CUSTOM) else i
     }
 
-    private var bannerJob: Job? = null
-
-    private fun showBanner(message: EditorMessage) {
-        inputs.update { it.copy(banner = message) }
-        bannerJob?.cancel()
-        bannerJob = scope.launch {
-            delay(BANNER_MILLIS)
-            inputs.update { if (it.banner == message) it.copy(banner = null) else it }
-        }
-    }
 
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
@@ -717,7 +683,14 @@ class BookingEditorController(
             val next = withHiddenBreak(BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word), stored)
             return BookingEditRequest.Save(next, rate.choice, summary(word, null, null))
         }
-        if (i.end <= i.start) return fail(EditorMessage.EndAfterStart)
+        // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): a time missing or a finish not after the start is refused
+        // in the rulebook's words (`CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`). The rate is not passed:
+        // Edit booking keeps, sets or removes it with `overtimeMultiplierMoveFields` below.
+        when (val fields = engine.customHoursBookingFields(clock(i.start), clock(i.end), !i.breakOn, null, null)) {
+            null -> return fail(EditorMessage.RulesUnavailable)
+            is CustomHoursFields.Refused -> return fail(EditorMessage.Text(fields.message))
+            is CustomHoursFields.Ok -> Unit
+        }
         val customWord = f.wordOf[CUSTOM] ?: return fail(EditorMessage.RulesUnavailable)
         val start = clock(i.start)
         val end = clock(i.end)
@@ -809,7 +782,6 @@ class BookingEditorController(
         private const val CUSTOM_HOURS = "CUSTOM_HOURS"
         private const val START_FALLBACK = 8 * 60
         private const val END_FALLBACK = 16 * 60 + 30
-        private const val BANNER_MILLIS = 2_800L
         val QUARTERS = listOf(0, 15, 30, 45)
 
         /** The slot fields `next` can carry (`BookingEditRouting.next`): any of them means the times are being saved. */

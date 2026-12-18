@@ -27,6 +27,7 @@ import us.projectplanner.android.data.UserEdit
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PageState
@@ -49,13 +50,14 @@ class EditUserControllerTest {
         rows: List<PermissionToggleRow> = listOf(row("materials", true), row("siteAudit", false), row("projects", true, editable = false)),
         sensitive: SensitiveFields = SensitiveFields.Shown("GB1", "", "•••1", "", 20),
         repairLevel: String? = null,
+        sections: EditUserSections = ALL,
     ): EditUserState.Ready {
         val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
-            level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
-            canChangeLineManager = true, canWriteName = true, permissionRows = rows, candidates = emptyList(),
+            level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = sections != EditUserSections.NONE,
+            sections = sections, canChangeLineManager = sections.lineManagers, canWriteName = true, permissionRows = rows, candidates = emptyList(),
             selectedLineManagerIds = listOf("m1"), hasNoLineManager = false,
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = repairLevel?.let { "OUT OF SYNC" }, repairLevel = repairLevel,
@@ -256,6 +258,38 @@ class EditUserControllerTest {
     }
 
     @Test
+    fun onlyTheSectionsEditUserAccessOffersAreSent() = runTest {
+        // An Operatives manager on an operative (`editUserAccess`, 1.128.0 P226): no tax ids, no type change, no membership.
+        val run = start(state = ready(sections = EditUserSections(false, true, false, true, false, true, false)))
+        run.controller.setUtr(SensitiveDraft(typed = "999"))
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        val edit = run.editing.saves.single()
+        assertNull("VAT and UTR are not this viewer's to change", edit.sensitive)
+        assertEquals(mapOf("materials" to true, "siteAudit" to true), edit.toggles)
+        run.controller.openTypeSheet()
+        runCurrent()
+        assertNull("Change user type is not offered", run.ui.typeSheet)
+    }
+
+    @Test
+    fun viewOnlySendsNothing() = runTest {
+        val run = start(state = ready(sections = EditUserSections.NONE))
+        run.controller.setToggle("siteAudit", true)
+        run.controller.setAllowance(false)
+        runCurrent()
+        assertFalse(run.ui.hasChanges)
+        run.controller.save()
+        run.controller.setActiveNow(false)
+        run.controller.openTypeSheet()
+        runCurrent()
+        assertTrue(run.editing.saves.isEmpty())
+        assertNull(run.ui.typeSheet)
+    }
+
+    @Test
     fun saveDoesNothingWhileSaveIsOff() = runTest {
         val editing = FakeEditing()
         editing.connection.value = false
@@ -266,5 +300,9 @@ class EditUserControllerTest {
         run.controller.setActiveNow(false)
         runCurrent()
         assertTrue(run.editing.saves.isEmpty())
+    }
+
+    private companion object {
+        val ALL = EditUserSections(true, true, true, true, true, true, true)
     }
 }

@@ -3,14 +3,18 @@ package us.projectplanner.android.ui.notifications
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,11 +24,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.push.PushTestResult
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 
 /**
- * My notifications › Notifications check (iOS `NotificationsCheckCard`, the permission row) on its own, in each of its
- * four states. The permission is the phone's (device state, not a rulebook answer), so the card is fed it directly.
+ * My notifications › Notifications check (iOS `NotificationsCheckCard`) on its own: the permission row in each of its
+ * four states, and the push rows with "Send test notification" and "Check again". The permission is the phone's (device
+ * state, not a rulebook answer) and the test's result comes from `PushTestSender`, so the card is fed them directly.
  */
 @RunWith(AndroidJUnit4::class)
 class NotificationsCheckCardTest {
@@ -35,6 +41,84 @@ class NotificationsCheckCardTest {
     private fun show(permission: NotificationPermission?, largeFont: Boolean = false) = rule.setContent {
         val card = @Composable { Column { NotificationsCheckCard(NotificationsCheckUi(permission, onOpenSettings = { opened++ })) } }
         if (largeFont) SmallPhoneLargeFont(card) else card()
+    }
+
+    @Test fun checkAgainAndOpenSettingsEachDoTheirOwnThing() {
+        var again = 0
+        rule.setContent {
+            Column {
+                NotificationsCheckCard(
+                    NotificationsCheckUi(
+                        NotificationPermission.TurnedOff,
+                        onOpenSettings = { opened++ },
+                        push = PushCheckUi(tokenSuffix = "abcd", savedOnAccount = true),
+                        onCheckAgain = { again++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("notificationsCheck.refresh").performClick()
+        assertEquals("Check again", 1, again)
+        assertEquals("Check again must not open the settings", 0, opened)
+        rule.onNodeWithTag("notificationsCheck.openSettings").performClick()
+        assertEquals("Open notification settings", 1, opened)
+        assertEquals("Open notification settings must not check again", 1, again)
+    }
+
+    @Test fun sendTestSendsAndItsResultShowsUnderTheButtons() {
+        var sent = 0
+        var again = 0
+        var push by mutableStateOf(PushCheckUi(tokenSuffix = "…abc123", savedOnAccount = true))
+        rule.setContent {
+            Column {
+                NotificationsCheckCard(
+                    NotificationsCheckUi(
+                        NotificationPermission.Allowed,
+                        push = push,
+                        onCheckAgain = { again++ },
+                        onSendTest = { sent++ },
+                    ),
+                )
+            }
+        }
+        rule.onNodeWithTag("notificationsCheck.result").assertDoesNotExist()
+        rule.onNodeWithTag("notificationsCheck.comingLater").assertDoesNotExist()
+        rule.onNodeWithTag("notificationsCheck.footer").assertIsDisplayed()
+        rule.onNodeWithTag("notificationsCheck.sendTest")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertTextEquals("Send test notification")
+            .performClick()
+        assertEquals("Send test notification", 1, sent)
+        assertEquals("Send test must not check again", 0, again)
+        push = push.copy(sending = true)
+        rule.onNodeWithTag("notificationsCheck.sendTest").assertTextEquals("Sending…").assertIsNotEnabled()
+        push = push.copy(sending = false, testResult = PushTestResult.Sent)
+        rule.onNodeWithTag("notificationsCheck.result").assertTextEquals("Sent — check your phone in a minute.")
+        push = push.copy(testResult = PushTestResult.RulesUnavailable)
+        rule.onNodeWithTag("notificationsCheck.result").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    @Test fun atTwiceTheFontSizeBothButtonsStillShowAndWork() {
+        var sent = 0
+        var again = 0
+        rule.setContent {
+            SmallPhoneLargeFont {
+                Column {
+                    NotificationsCheckCard(
+                        NotificationsCheckUi(
+                            NotificationPermission.Allowed,
+                            push = PushCheckUi(tokenSuffix = "…abc123", savedOnAccount = true),
+                            onCheckAgain = { again++ },
+                            onSendTest = { sent++ },
+                        ),
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("notificationsCheck.sendTest").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("notificationsCheck.refresh").assertIsDisplayed().performClick()
+        assertEquals(1, sent)
+        assertEquals(1, again)
     }
 
     @Test fun whileItIsReadItSaysChecking() {

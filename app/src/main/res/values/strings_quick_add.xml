@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Quick Add (slice S6): iOS ScheduleQuickAddSheet.swift words. Words from data (the date, the slot times, the
+         weekend lines, the hours card and lines, the times error, the empty tile's spoken label) are the rulebook's. -->
+    <string name="quick_add_title">Quick Add</string>
+    <string name="quick_add_cancel">Cancel</string>
+    <string name="quick_add_slot">Slot</string>
+    <string name="quick_add_full_day">Full day</string>
+    <string name="quick_add_am">AM</string>
+    <string name="quick_add_pm">PM</string>
+    <string name="quick_add_custom">Custom</string>
+    <string name="quick_add_set_times">Set times</string>
+    <!-- iOS ScheduleClockRange.label: the slot's start and end, both from the rulebook. -->
+    <string name="quick_add_range">%1$s–%2$s</string>
+    <string name="quick_add_hours_breakdown">Hours breakdown</string>
+    <string name="quick_add_save">Save</string>
+    <string name="quick_add_saving">Saving…</string>
+    <string name="quick_add_start">Start</string>
+    <string name="quick_add_end">End</string>
+    <!-- Shown in a Start / End menu with no time yet (a day the rulebook gives no custom hours to open on). -->
+    <string name="quick_add_choose_time">Choose</string>
+    <string name="quick_add_notes">Notes</string>
+    <string name="quick_add_notes_placeholder">Notes</string>
+    <!-- iOS commitQuickAdd: the rulebook no longer books this person (scheduleQuickAddTarget answered none). -->
+    <string name="quick_add_not_bookable">This person cannot be booked from here.</string>
+</resources>

@@ -69,6 +69,10 @@ data class GridRow(
     /** `scheduleRowPerson(...).unresolved`. */
     val unresolved: Boolean,
     val cells: List<GridCell>,
+    /** `scheduleRowPerson(...)`'s `accountId` / `operativeId` / `managerId` for a person's row (null for a firm). */
+    val accountId: String? = null,
+    val operativeId: String? = null,
+    val managerId: String? = null,
 )
 
 sealed interface JobScheduleState {
@@ -278,7 +282,10 @@ class JobScheduleData(
                 GridCell(day, cell, mark, onTile.sortedBy { if (it.booking.collection == BookingCollection.LABOUR) 0 else 1 })
             }
             val unresolved = (person["unresolved"] as? JsonPrimitive)?.content == "true"
-            GridRow(key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells)
+            GridRow(
+                key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells,
+                accountId = person.text("accountId"), operativeId = person.text("operativeId"), managerId = person.text("managerId"),
+            )
         }.sortedBy { it.name.lowercase() }
 
         // Subcontractor rows: one per firm.

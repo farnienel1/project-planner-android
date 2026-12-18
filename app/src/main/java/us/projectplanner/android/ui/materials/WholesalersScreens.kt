@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Email
@@ -31,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -116,17 +120,60 @@ private fun contactsText(count: Int) =
 fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalersViewModel, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    WholesalersContent(ui, onBack, onWholesaler)
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    // "+" and "Add wholesaler" only for whom `canManageWholesalers` allows ([WholesalerEditFlags] switches the editor off).
+    if (!wholesalerEditorHost(c)) {
+        WholesalersContent(
+            ui, onBack, onWholesaler,
+            onAdd = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.Allowed) c::openNew else null,
+            onRetryManage = if (WholesalerEditFlags.ENABLED && manage == WholesalerManage.RulesUnavailable) viewModel::retryManage else null,
+        )
+    }
 }
 
-/** Read only: "+", "Add wholesaler", the editor and delete come with the write layer; search waits for P24. */
+/**
+ * The editor sheet while it is open (true), else nothing (false), and the controller's alerts either way. Shared by the
+ * list ("+") and the detail page (Edit).
+ */
 @Composable
-internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () -> Unit, onWholesaler: (String) -> Unit) {
+internal fun wholesalerEditorHost(c: WholesalerEditorController): Boolean {
+    val editor by c.editor.collectAsState()
+    val alert by c.alert.collectAsState()
+    val confirmDelete by c.confirmDelete.collectAsState()
+    val open = editor
+    if (open != null) {
+        BackHandler(onBack = c::cancel)
+        WholesalerEditorContent(
+            open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onContact = c::changeContact, onAddContact = c::addContact,
+            onMakePrimary = c::makePrimary, onRemoveContact = c::removeContact, onDelete = c::askDelete, onRetry = c::retryBlocked,
+        )
+        if (confirmDelete) WholesalerDeleteConfirm(open.input.name, onDelete = c::delete, onCancel = c::cancelDelete)
+    }
+    alert?.let { WholesalerAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
+    return open != null
+}
+
+/**
+ * "+" and the "Add wholesaler" row open Add Wholesaler ([onAdd]; null leaves both out). [onRetryManage] non-null: no
+ * rulebook answer for who may, so "Couldn't load the rules — try again" stands where the row would be. No search or city
+ * yet (P24).
+ */
+@Composable
+internal fun WholesalersContent(
+    ui: PageState<List<WholesalerUi>>,
+    onBack: () -> Unit,
+    onWholesaler: (String) -> Unit,
+    onAdd: (() -> Unit)? = null,
+    onRetryManage: (() -> Unit)? = null,
+) {
     val list = (ui as? PageState.Ready)?.value
     PPPage(
         title = stringResource(R.string.wholesalers_title),
         tag = "wholesalers",
         onBack = onBack,
+        actions = { onAdd?.let { WholesalerAddAction(it) } },
         header = {
             if (list != null) {
                 Spacer(Modifier.height(14.dp))
@@ -143,6 +190,13 @@ internal fun WholesalersContent(ui: PageState<List<WholesalerUi>>, onBack: () ->
     ) {
         stateItems(ui, "wholesalers") { rows ->
             item { Spacer(Modifier.height(12.dp)) }
+            // iOS `addWholesalerButton`: "Add wholesaler" above the search and the list.
+            if (onAdd != null) item {
+                PPCard(tag = "wholesalers.addCard") {
+                    MenuRow(stringResource(R.string.wholesaler_add), Icons.Rounded.Add, "wholesalers.addRow", onAdd, family = PPFamily.People)
+                }
+            }
+            if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
             if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {
@@ -225,16 +279,32 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
 fun WholesalerScreen(session: Session, shared: SessionDataViewModel, viewModel: WholesalerViewModel, id: String, onBack: () -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    WholesalerContent(ui, onBack)
+    val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    val deleted by c.deleted.collectAsState()
+    // Deleted from its editor: back to the list (iOS closes the sheet and the list no longer holds the firm).
+    LaunchedEffect(deleted) { if (deleted) onBack() }
+    if (!wholesalerEditorHost(c)) {
+        val w = (ui as? PageState.Ready)?.value
+        // Edit (and the sheet's Delete) only for whom `canManageWholesalers` allows.
+        val enabled = WholesalerEditFlags.ENABLED
+        WholesalerContent(
+            ui, onBack,
+            onEdit = w?.takeIf { enabled && manage == WholesalerManage.Allowed }?.let { row -> { c.openEdit(row) } },
+            onRetryManage = if (enabled && w != null && manage == WholesalerManage.RulesUnavailable) viewModel::retryManage else null,
+        )
+    }
 }
 
 /**
- * iOS `WholesalerDetailView`, read only. Left out: the edit button (write), Total orders / Last order, Recent activity
- * and the Quote & order history row (iOS matches sends to a wholesaler in Swift, P24), the city and the tidied address
- * (Swift, P23/P24).
+ * iOS `WholesalerDetailView`: Edit in the bar ([onEdit]; null leaves it out) opens Edit Wholesaler. [onRetryManage]
+ * non-null: no rulebook answer for who may edit, so "Couldn't load the rules — try again" shows above the contacts.
+ * Left out: Total orders / Last order, Recent activity and the Quote & order history row (iOS matches sends to a
+ * wholesaler in Swift, P24), the city and the tidied address (Swift, P23/P24).
  */
 @Composable
-internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit) {
+internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit, onEdit: (() -> Unit)? = null, onRetryManage: (() -> Unit)? = null) {
     val w = (ui as? PageState.Ready)?.value
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -243,6 +313,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
         title = stringResource(R.string.wholesaler_title),
         tag = "wholesaler",
         onBack = onBack,
+        actions = { onEdit?.let { WholesalerEditAction(it) } },
         header = {
             if (w != null) {
                 Spacer(Modifier.height(14.dp))
@@ -265,6 +336,7 @@ internal fun WholesalerContent(ui: PageState<WholesalerUi?>, onBack: () -> Unit)
                 item { EmptyCard(stringResource(R.string.wholesaler_gone), "wholesaler.gone") }
                 return@stateItems
             }
+            if (onRetryManage != null) item { RulesRetry("wholesaler.actions", onRetryManage) }
             item { GroupTitle(stringResource(R.string.wholesaler_contacts_header, row.contacts.size)) }
             item {
                 PPCard(tag = "wholesaler.contactList") {

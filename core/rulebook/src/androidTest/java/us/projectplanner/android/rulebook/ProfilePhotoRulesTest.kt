@@ -1,0 +1,57 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * My Profile's photo wrappers (ProfilePhotoRules.kt; parity A18, RULEBOOK §12 P58, §24) answer from the real packed
+ * rulebook, as web `lib/canonical/profilePhoto.ts` and `crossPlatformContract.samples.ts` say.
+ */
+@RunWith(AndroidJUnit4::class)
+class ProfilePhotoRulesTest {
+    private val engine get() = TestEngine.engine
+
+    @Test fun thePhotoHasOneFixedPathPerPersonAndOrganisation() = runTest {
+        assertEquals("organizations/org/userProfiles/u1/profile.jpg", engine.profilePhotoStoragePath("org", "u1"))
+        assertEquals("organizations/org/userProfiles/u1/profile.jpg", engine.profilePhotoStoragePath(" org ", " u1 "))
+    }
+
+    @Test fun noOrganisationOrUserOrASlashGivesNoPath() = runTest {
+        assertNull(engine.profilePhotoStoragePath("", "u1"))
+        assertNull(engine.profilePhotoStoragePath("org", ""))
+        assertNull(engine.profilePhotoStoragePath("a/b", "u1"))
+    }
+
+    @Test fun aNewPhotoSetsTheUrlWithServerTimesAndMetadata() = runTest {
+        val write = engine.profilePhotoWriteFields(" https://firebasestorage.googleapis.com/x ")
+        assertEquals(
+            ProfilePhotoWrite(
+                set = JsonObject(mapOf("profilePhotoURL" to JsonPrimitive("https://firebasestorage.googleapis.com/x"))),
+                remove = emptyList(),
+                serverTimeFields = listOf("profilePhotoUpdatedAt", "updatedAt"),
+                withWriteMetadata = true,
+            ),
+            write,
+        )
+    }
+
+    @Test fun aBlankUrlRemovesThePhoto() = runTest {
+        val write = engine.profilePhotoWriteFields("  ")
+        assertEquals(JsonObject(emptyMap()), write!!.set)
+        assertEquals(listOf("profilePhotoURL"), write.remove)
+        assertEquals(listOf("profilePhotoUpdatedAt", "updatedAt"), write.serverTimeFields)
+    }
+
+    @Test fun theMessagesAndTheCapAreTheRulebooks() = runTest {
+        assertEquals("Profile photo is too large. It must be 2 MB or smaller.", engine.profilePhotoTooLargeMessage())
+        assertEquals("Failed to process image", engine.profilePhotoProcessFailedMessage())
+        assertEquals(2L * 1024 * 1024, engine.uploadMaxBytes("profile_photo"))
+        assertNull(engine.uploadMaxBytes("not_a_kind"))
+    }
+}

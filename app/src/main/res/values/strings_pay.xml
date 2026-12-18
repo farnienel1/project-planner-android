@@ -114,6 +114,17 @@
     <string name="pay_current_paye_payrun">Current PAYE payrun</string>
     <string name="pay_past_paye_payruns">Past PAYE payruns</string>
     <string name="pay_paid_on">Paid %1$s</string>
+    <!-- G71 / G73: Past PAYE payruns and Custom date range, the iPhone's screen words (OvertimeViews.swift :492–600,
+         PayeClaimsViews.swift :161–284). No rulebook constant names them (known issue #186, proposal P277). -->
+    <string name="pay_custom_date_range">Custom date range</string>
+    <string name="pay_no_past_payruns">No past PAYE payruns yet.</string>
+    <string name="pay_saved_overtime_reports">SAVED OVERTIME REPORTS</string>
+    <string name="pay_saved_reports_failed">Saved reports could not be loaded.</string>
+    <string name="pay_custom_start">Start</string>
+    <string name="pay_custom_end">End</string>
+    <string name="pay_custom_view_overtime">View Overtime</string>
+    <string name="pay_custom_view_price_work">View Price work</string>
+    <string name="pay_custom_view_expenses">View Expenses</string>
     <string name="pay_self_employed_overtime">%1$s is self-employed: their overtime is on their timesheet. Open User Timesheets.</string>
     <string name="pay_self_employed_claims">%1$s is self-employed: these are the entries on their timesheets, read-only.</string>
     <string name="pay_total_hours">%1$s: %2$s</string>
@@ -166,7 +177,7 @@
     <string name="pay_claims_remove">Remove</string>
     <string name="pay_claims_photo_name">Photo %1$d</string>
     <string name="pay_claims_choose_audit">Choose a personal site audit</string>
-    <string name="pay_claims_no_audits">No personal site audits yet.</string>
+    <string name="pay_claims_no_audits">You have no personal site audits. Create one in Site audits → Personal.</string>
     <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
     <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
     <!-- iOS's exact words for a file the rulebook could not check (`uploadNoAnswerMessage`, ClaimEvidenceEditor.swift:183/195): no retry button on either app; "Try again" means pick the file again. -->

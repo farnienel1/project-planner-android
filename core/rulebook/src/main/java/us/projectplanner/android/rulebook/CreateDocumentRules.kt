@@ -39,6 +39,12 @@ object CreateDocumentBuilder {
 
     /** 1.125.0 (Android P190): a new inbox row. Its `set` carries no `id` field (the row id is the document id). */
     const val NOTIFICATION = "notificationCreateDocument"
+
+    /**
+     * 1.128.0 (web P222): a new project or small works job. Its `set` carries no `id` field (the job id is the document
+     * id), and it goes into `projects` or `smallWorks`.
+     */
+    const val JOB = "jobCreateDocument"
 }
 
 /**

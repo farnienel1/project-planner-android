@@ -6,7 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -43,16 +43,24 @@ class JobFormContentTest {
         error: JobFormError? = null,
         smallWorks: Boolean = false,
     ): JobFormUi.Ready {
-        val required = JobFormViewModel.requiredFilled(input)
+        // As `jobFormRequiredProgress` answers for these forms (7 on a create, 6 on an edit: no manager required).
+        val total = if (creating) 7 else 6
+        val missing = listOf(
+            input.jobNumber.isBlank(), input.siteName.isBlank(), input.clientId == null, creating && input.managers.isEmpty(),
+            !input.usesPin && input.addressLine1.isBlank(), !input.usesPin && input.townCity.isBlank(), !input.usesPin && input.postcode.isBlank(),
+        ).count { it }
+        val required = total - missing
         return JobFormUi.Ready(
             creating = creating, smallWorks = smallWorks, input = input,
             clients = listOf(ClientOption("c1", "Acme")), clientName = if (input.clientId == "c1") "Acme" else null,
             jobTypes = listOf("CAT A", "CAT B"), canChangeManagers = canChangeManagers,
             pickRows = listOf(ManagerPickRow("u-mo", "Mo Manager", "mo@example.com", null), ManagerPickRow("u-al", "Al Admin", "al@example.com", null)),
             hasNoCandidates = false, noCandidatesMessage = "",
-            requiredFilled = required, durationDays = 14,
+            requiredFilled = required, requiredTotal = total,
+            requiredMessage = if (missing > 0) "Fill the 7 required fields to continue" else null, rulesUnanswered = false,
+            durationDays = 14, durationText = "0 months, 14 days",
             pin = input.latitude?.let { lat -> input.longitude?.let { lng -> lat to lng } },
-            canSave = offline == null && (if (creating) required == JobFormUi.REQUIRED_TOTAL else JobFormViewModel.editValid(input)),
+            canSave = offline == null && missing == 0,
             busy = false, offlineMessage = offline, error = error,
         )
     }
@@ -76,7 +84,14 @@ class JobFormContentTest {
         show(ready(creating = true, input = filled.copy(siteName = "", managers = emptyList())))
         rule.onNodeWithTag("jobForm.required.count").assertTextEquals("5 of 7")
         rule.onNodeWithTag("jobForm.create").assertIsNotEnabled()
-        rule.onNodeWithTag("jobForm.createHint").assertIsDisplayed()
+        // The rulebook's one message (`jobFormRequiredProgress`'s `firstError`), as given.
+        rule.onNodeWithTag("jobForm.createHint").assertIsDisplayed().assertTextEquals("Fill the 7 required fields to continue")
+    }
+
+    @Test fun editShowsTheRulebooksDuration() {
+        show(ready(creating = false))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.editDuration"))
+        rule.onNodeWithText("Project duration: 0 months, 14 days").assertIsDisplayed()
     }
 
     @Test fun smallWorksSaysSmallWorks() {

@@ -105,6 +105,11 @@ class MyScheduleEditorTest {
                     val b = args[2].jsonObject
                     byKey("warn", "${text(b["workStartTime"])}-${text(b["workEndTime"])}-${text(b["isBreakRemoved"])}")
                 }
+                // `customHoursBookingFields` (1.125.0, P196), per times asked (the canned `customFields`, node like the rest).
+                "customHoursBookingFields" -> {
+                    val b = args[0].jsonObject
+                    byKey("customFields", "${text(b["startTime"])}-${text(b["endTime"])}-${text(b["isBreakRemoved"])}")
+                }
                 "overtimeRateCreateControl" -> section("createControl")
                 "overtimeMultiplierMoveFields" -> section("moveKeep")
                 "overtimeRateControl" -> mine["rateControl"]!!

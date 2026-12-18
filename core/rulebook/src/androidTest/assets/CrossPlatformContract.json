@@ -34802,6 +34802,5881 @@
         "expensesText": "£12.50",
         "lineText": "16–30 Nov 2026 · Hrs 42.5 · OT 3 · PW £1,250.00 · Exp £12.50"
       }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "an operative, from an old row id",
+      "input": {
+        "personIds": [
+          "r-op"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": {
+        "collection": "bookings",
+        "personId": "U-OP",
+        "locationType": null,
+        "showNotes": true,
+        "accountId": "U-OP"
+      }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "a manager",
+      "input": {
+        "personIds": [
+          "U-MG"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": {
+        "collection": "managerSiteBookings",
+        "personId": "U-MG",
+        "locationType": "project",
+        "showNotes": false,
+        "accountId": "U-MG"
+      }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "a manager on small works",
+      "input": {
+        "personIds": [
+          "U-MG"
+        ],
+        "jobCollection": "smallWorks",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": {
+        "collection": "managerSiteBookings",
+        "personId": "U-MG",
+        "locationType": "small_work",
+        "showNotes": false,
+        "accountId": "U-MG"
+      }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "a manager who is also on the Operatives list",
+      "input": {
+        "personIds": [
+          "U-ML"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": {
+        "collection": "bookings",
+        "personId": "U-ML",
+        "locationType": null,
+        "showNotes": true,
+        "accountId": "U-ML"
+      }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "a catalogue row with no account",
+      "input": {
+        "personIds": [
+          "R-NO"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": {
+        "collection": "bookings",
+        "personId": "R-NO",
+        "locationType": null,
+        "showNotes": true,
+        "accountId": null
+      }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "a pending invite gives way to the live account",
+      "input": {
+        "personIds": [
+          "P-OLD"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": {
+        "collection": "managerSiteBookings",
+        "personId": "U-NEW",
+        "locationType": "project",
+        "showNotes": false,
+        "accountId": "U-NEW"
+      }
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "not signed up: nobody to book",
+      "input": {
+        "personIds": [
+          "U-WAIT"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "function": "scheduleQuickAddTarget",
+      "name": "nobody known",
+      "input": {
+        "personIds": [
+          "GONE"
+        ],
+        "jobCollection": "projects",
+        "organizationId": "ORG",
+        "users": [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-OP",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "lastName": "Lee",
+            "isActive": true
+          },
+          {
+            "id": "R-ML",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "lastName": "List",
+            "isActive": true
+          },
+          {
+            "id": "R-NO",
+            "email": "",
+            "firstName": "Cat",
+            "lastName": "Alogue",
+            "isActive": true
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "function": "personDayHours",
+      "name": "half a day booked, the rest being added",
+      "input": {
+        "personIds": [
+          "U-OP",
+          "R-OP"
+        ],
+        "dayKey": "2026-12-16",
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "id": "B1",
+            "personId": "R-OP",
+            "dayKey": "2026-12-16",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "12:00",
+            "status": "Confirmed"
+          },
+          {
+            "id": "B2",
+            "personId": "R-OP",
+            "dayKey": "2026-12-16",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "12:00",
+            "status": "Cancelled"
+          },
+          {
+            "id": "B3",
+            "personId": "R-X",
+            "dayKey": "2026-12-16",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "12:00",
+            "status": "Confirmed"
+          }
+        ],
+        "newBooking": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "13:00",
+          "workEndTime": "15:00"
+        }
+      },
+      "expected": {
+        "existingHours": 4.5,
+        "newHours": 2,
+        "totalHours": 6.5,
+        "lines": [
+          {
+            "key": "existing",
+            "label": "Existing booked",
+            "value": "4.5h"
+          },
+          {
+            "key": "new",
+            "label": "New booking",
+            "value": "2h"
+          },
+          {
+            "key": "total",
+            "label": "Total booked",
+            "value": "6.5h"
+          }
+        ],
+        "shortfall": {
+          "label": "Short of a full Wednesday (07:30–16:00)",
+          "fullDayHours": 8,
+          "missingHours": 1.5,
+          "value": "1.5h"
+        }
+      }
+    },
+    {
+      "function": "personDayHours",
+      "name": "editing: the booking itself is left out",
+      "input": {
+        "personIds": [
+          "U-OP",
+          "R-OP"
+        ],
+        "dayKey": "2026-12-16",
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "id": "B1",
+            "personId": "R-OP",
+            "dayKey": "2026-12-16",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "12:00",
+            "status": "Confirmed"
+          }
+        ],
+        "ignoreBookingIds": [
+          "b1"
+        ],
+        "newBooking": {
+          "timeSlot": "FULL DAY"
+        }
+      },
+      "expected": {
+        "existingHours": 0,
+        "newHours": 8,
+        "totalHours": 8,
+        "lines": [
+          {
+            "key": "existing",
+            "label": "Existing booked",
+            "value": "0h"
+          },
+          {
+            "key": "new",
+            "label": "New booking",
+            "value": "8h"
+          },
+          {
+            "key": "total",
+            "label": "Total booked",
+            "value": "8h"
+          }
+        ],
+        "shortfall": null
+      }
+    },
+    {
+      "function": "scheduleEmptyDayLabel",
+      "name": "can be booked",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-12-16",
+        "canQuickAdd": true
+      },
+      "expected": "Pat Lee, Wednesday 16 December, not booked. Quick add a booking."
+    },
+    {
+      "function": "scheduleEmptyDayLabel",
+      "name": "cannot",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-12-16"
+      },
+      "expected": "Pat Lee, Wednesday 16 December, not booked"
+    },
+    {
+      "function": "bookingPersonHoursText",
+      "name": "full day",
+      "input": {
+        "days": [
+          {
+            "dayKey": "2026-12-16",
+            "choice": {
+              "timeSlot": "FULL DAY"
+            }
+          }
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "FULL DAY · 07:30–16:00"
+    },
+    {
+      "function": "bookingPersonHoursText",
+      "name": "own times, no break, own rate",
+      "input": {
+        "days": [
+          {
+            "dayKey": "2026-12-16",
+            "choice": {
+              "timeSlot": "CUSTOM_HOURS",
+              "workStartTime": "7:00",
+              "workEndTime": "16:00",
+              "isBreakRemoved": true,
+              "otMultiplierOverride": 2
+            }
+          }
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "07:00–16:00 · no break · OT 2×"
+    },
+    {
+      "function": "bookingPersonHoursText",
+      "name": "the same on two days",
+      "input": {
+        "days": [
+          {
+            "dayKey": "2026-12-16",
+            "choice": {
+              "timeSlot": "CUSTOM_HOURS",
+              "workStartTime": "7:00",
+              "workEndTime": "16:00",
+              "isBreakRemoved": true,
+              "otMultiplierOverride": 2
+            }
+          },
+          {
+            "dayKey": "2026-12-17",
+            "choice": {
+              "timeSlot": "CUSTOM_HOURS",
+              "workStartTime": "7:00",
+              "workEndTime": "16:00",
+              "isBreakRemoved": true,
+              "otMultiplierOverride": 2
+            }
+          }
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "07:00–16:00 · no break · OT 2×"
+    },
+    {
+      "function": "bookingPersonHoursText",
+      "name": "different days",
+      "input": {
+        "days": [
+          {
+            "dayKey": "2026-12-16",
+            "choice": {
+              "timeSlot": "CUSTOM_HOURS",
+              "workStartTime": "7:00",
+              "workEndTime": "16:00",
+              "isBreakRemoved": true,
+              "otMultiplierOverride": 2
+            }
+          },
+          {
+            "dayKey": "2026-12-17",
+            "choice": {
+              "timeSlot": "AM"
+            }
+          }
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": "Varies by day · tap to edit"
+    },
+    {
+      "function": "bookingOnSiteHours",
+      "name": "finish minus start",
+      "input": null,
+      "args": [
+        "07:00",
+        "16:15"
+      ],
+      "expected": {
+        "hours": 9.25,
+        "text": "9.25h on site"
+      }
+    },
+    {
+      "function": "bookingOnSiteHours",
+      "name": "finish before start",
+      "input": null,
+      "args": [
+        "22:00",
+        "06:00"
+      ],
+      "expected": null
+    },
+    {
+      "function": "bookingOnSiteHours",
+      "name": "overnight timesheet line",
+      "input": null,
+      "args": [
+        "22:00",
+        "06:00",
+        {
+          "allowOvernight": true
+        }
+      ],
+      "expected": {
+        "hours": 8,
+        "text": "8h on site"
+      }
+    },
+    {
+      "function": "bookingWheelTimes",
+      "name": "on a quarter hour",
+      "input": null,
+      "args": [
+        "07:30",
+        "16:00"
+      ],
+      "expected": {
+        "start": "07:30",
+        "end": "16:00",
+        "startMoved": false,
+        "endMoved": false
+      }
+    },
+    {
+      "function": "bookingWheelTimes",
+      "name": "nearest quarter hour",
+      "input": null,
+      "args": [
+        "07:20",
+        "23:55"
+      ],
+      "expected": {
+        "start": "07:15",
+        "end": "23:45",
+        "startMoved": true,
+        "endMoved": true
+      }
+    },
+    {
+      "function": "bookingWheelTimes",
+      "name": "missing",
+      "input": null,
+      "args": [
+        null,
+        ""
+      ],
+      "expected": {
+        "start": "08:00",
+        "end": "16:30",
+        "startMoved": false,
+        "endMoved": false
+      }
+    },
+    {
+      "function": "homeUpNextBookerName",
+      "name": "an older booking: a users id",
+      "input": null,
+      "args": [
+        "u-op",
+        [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-X",
+            "email": "sam.x@x.test"
+          }
+        ]
+      ],
+      "expected": "Pat Lee"
+    },
+    {
+      "function": "homeUpNextBookerName",
+      "name": "no name: the email",
+      "input": null,
+      "args": [
+        "U-X",
+        [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-X",
+            "email": "sam.x@x.test"
+          }
+        ]
+      ],
+      "expected": "sam.x"
+    },
+    {
+      "function": "homeUpNextBookerName",
+      "name": "a stored name",
+      "input": null,
+      "args": [
+        "Sam Boss",
+        [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-X",
+            "email": "sam.x@x.test"
+          }
+        ]
+      ],
+      "expected": "Sam Boss"
+    },
+    {
+      "function": "homeUpNextBookerName",
+      "name": "an id nobody has",
+      "input": null,
+      "args": [
+        "GONE",
+        [
+          {
+            "id": "U-OP",
+            "organizationId": "ORG",
+            "email": "op@x.test",
+            "firstName": "Pat",
+            "surname": "Lee",
+            "role": "operative",
+            "operativeMode": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-MG",
+            "organizationId": "ORG",
+            "email": "mg@x.test",
+            "firstName": "Mo",
+            "surname": "Khan",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-ML",
+            "organizationId": "ORG",
+            "email": "ml@x.test",
+            "firstName": "Max",
+            "surname": "List",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "P-OLD",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-NEW",
+            "organizationId": "ORG",
+            "email": "new@x.test",
+            "firstName": "Ana",
+            "surname": "New",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": true
+          },
+          {
+            "id": "U-WAIT",
+            "organizationId": "ORG",
+            "email": "wait@x.test",
+            "firstName": "Wes",
+            "surname": "Wait",
+            "role": "manager",
+            "manager": true,
+            "passwordSet": false
+          },
+          {
+            "id": "U-X",
+            "email": "sam.x@x.test"
+          }
+        ]
+      ],
+      "expected": ""
+    },
+    {
+      "function": "materialCatalogueImportPlan",
+      "name": "no Catalogue IDs: matched by name and code, one new, one removed",
+      "input": {
+        "stored": [
+          {
+            "id": "M1",
+            "data": {
+              "id": "M1",
+              "name": "Cable Tie",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": "CT1",
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          },
+          {
+            "id": "M2",
+            "data": {
+              "id": "M2",
+              "name": "Conduit",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": null,
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          },
+          {
+            "id": "M3",
+            "data": {
+              "id": "M3",
+              "name": "Old Item",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": "X",
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          }
+        ],
+        "loaded": true,
+        "newIds": [
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "createdByUserId": "U-9",
+        "createdByName": "Pat Lee",
+        "createdAt": 1,
+        "rows": [
+          {
+            "id": "",
+            "name": " cable  TIE",
+            "category": "Other",
+            "brand": "",
+            "productCode": "ct1",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "200mm",
+            "rowNumber": 2
+          },
+          {
+            "id": "",
+            "name": "Conduit",
+            "category": "Other",
+            "brand": "",
+            "productCode": "",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "",
+            "rowNumber": 2
+          },
+          {
+            "id": "",
+            "name": "New Item",
+            "category": "Other",
+            "brand": "",
+            "productCode": "N",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "",
+            "rowNumber": 2
+          }
+        ]
+      },
+      "expected": {
+        "error": null,
+        "write": [
+          {
+            "id": "M1",
+            "create": false,
+            "set": {
+              "name": "cable  TIE",
+              "productCode": "ct1",
+              "size": "200mm"
+            },
+            "remove": []
+          },
+          {
+            "id": "N1",
+            "create": true,
+            "set": {
+              "id": "N1",
+              "name": "New Item",
+              "brand": "",
+              "orderUnit": "Each",
+              "defaultUnit": "Number",
+              "category": "Other",
+              "productCode": "N",
+              "createdAt": 1,
+              "createdByUserId": "U-9",
+              "createdByName": "Pat Lee"
+            },
+            "remove": []
+          }
+        ],
+        "remove": [
+          "M3"
+        ],
+        "added": 1,
+        "updated": 1,
+        "unchanged": 1
+      }
+    },
+    {
+      "function": "materialCatalogueImportPlan",
+      "name": "a Catalogue ID wins over the name",
+      "input": {
+        "stored": [
+          {
+            "id": "M1",
+            "data": {
+              "id": "M1",
+              "name": "Cable Tie",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": "CT1",
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          },
+          {
+            "id": "M2",
+            "data": {
+              "id": "M2",
+              "name": "Conduit",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": null,
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          },
+          {
+            "id": "M3",
+            "data": {
+              "id": "M3",
+              "name": "Old Item",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": "X",
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          }
+        ],
+        "loaded": true,
+        "newIds": [
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "createdByUserId": "U-9",
+        "createdByName": "Pat Lee",
+        "createdAt": 1,
+        "rows": [
+          {
+            "id": "",
+            "name": "Cable Tie",
+            "category": "Other",
+            "brand": "",
+            "productCode": "CT1",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "",
+            "rowNumber": 2
+          },
+          {
+            "id": "m1",
+            "name": "Cable Tie Long",
+            "category": "Other",
+            "brand": "",
+            "productCode": "CT1",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "",
+            "rowNumber": 2
+          }
+        ]
+      },
+      "expected": {
+        "error": null,
+        "write": [
+          {
+            "id": "N1",
+            "create": true,
+            "set": {
+              "id": "N1",
+              "name": "Cable Tie",
+              "brand": "",
+              "orderUnit": "Each",
+              "defaultUnit": "Number",
+              "category": "Other",
+              "productCode": "CT1",
+              "createdAt": 1,
+              "createdByUserId": "U-9",
+              "createdByName": "Pat Lee"
+            },
+            "remove": []
+          },
+          {
+            "id": "M1",
+            "create": false,
+            "set": {
+              "name": "Cable Tie Long"
+            },
+            "remove": []
+          }
+        ],
+        "remove": [
+          "M2",
+          "M3"
+        ],
+        "added": 1,
+        "updated": 1,
+        "unchanged": 0
+      }
+    },
+    {
+      "function": "materialCatalogueImportPlan",
+      "name": "a row could not be read: nothing removed",
+      "input": {
+        "stored": [
+          {
+            "id": "M1",
+            "data": {
+              "id": "M1",
+              "name": "Cable Tie",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": "CT1",
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          },
+          {
+            "id": "M2",
+            "data": {
+              "id": "M2",
+              "name": "Conduit",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": null,
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          },
+          {
+            "id": "M3",
+            "data": {
+              "id": "M3",
+              "name": "Old Item",
+              "brand": "",
+              "orderUnit": "Each",
+              "contentAmount": null,
+              "contentMeasure": null,
+              "defaultUnit": "Number",
+              "length": null,
+              "sizeOrLength": null,
+              "lengthUnit": null,
+              "category": "Other",
+              "productCode": "X",
+              "size": null,
+              "createdByUserId": "U-1",
+              "createdByName": "First Person"
+            }
+          }
+        ],
+        "loaded": true,
+        "newIds": [
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "createdByUserId": "U-9",
+        "createdByName": "Pat Lee",
+        "createdAt": 1,
+        "unreadRows": 1,
+        "rows": [
+          {
+            "id": "M1",
+            "name": "Cable Tie",
+            "category": "Other",
+            "brand": "",
+            "productCode": "CT1",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "",
+            "rowNumber": 2
+          }
+        ]
+      },
+      "expected": {
+        "error": null,
+        "write": [],
+        "remove": [],
+        "added": 0,
+        "updated": 0,
+        "unchanged": 1
+      }
+    },
+    {
+      "function": "materialCatalogueImportPlan",
+      "name": "the catalogue could not be read: nothing written",
+      "input": {
+        "stored": [],
+        "loaded": false,
+        "newIds": [
+          "N1",
+          "N2",
+          "N3"
+        ],
+        "createdByUserId": "U-9",
+        "createdByName": "Pat Lee",
+        "createdAt": 1,
+        "rows": [
+          {
+            "id": "",
+            "name": "Conduit",
+            "category": "Other",
+            "brand": "",
+            "productCode": "",
+            "orderUnit": "Each",
+            "contentAmount": null,
+            "contentMeasure": null,
+            "size": "",
+            "rowNumber": 2
+          }
+        ]
+      },
+      "expected": {
+        "error": "Your catalogue could not be read, so nothing was changed. Check your connection and try again.",
+        "write": [],
+        "remove": [],
+        "added": 0,
+        "updated": 0,
+        "unchanged": 0
+      }
+    },
+    {
+      "function": "jobCreateDocument",
+      "name": "a project with two managers, in summer time",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "organizationId": "ORG",
+          "collection": "projects",
+          "nowIso": "2026-06-30T09:00:00Z",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "documentId": "JOB-1",
+        "set": {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "SW1X 9HR",
+          "siteAddress": "1 High St, London, SW1X 9HR",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "CAT A",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": false,
+          "createdAt": 1782810000000
+        },
+        "timestampFields": [
+          "startDate",
+          "endDate",
+          "createdAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "jobCreateDocument",
+      "name": "small works on a map pin with its own type",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "",
+          "addressLine2": "",
+          "townCity": "",
+          "postcode": "",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "Heritage",
+          "managerIds": [
+            "M1"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": "",
+          "useMapPin": true,
+          "latitude": 51.5,
+          "longitude": -0.1
+        },
+        {
+          "organizationId": "ORG",
+          "collection": "smallWorks",
+          "nowIso": "2026-06-30T09:00:00Z",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "documentId": "JOB-1",
+        "set": {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "",
+          "addressLine2": "",
+          "townCity": "",
+          "postcode": "",
+          "siteAddress": "",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "Small Works",
+          "customJobType": "Heritage",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": true,
+          "latitude": 51.5,
+          "longitude": -0.1,
+          "createdAt": 1782810000000
+        },
+        "timestampFields": [
+          "startDate",
+          "endDate",
+          "createdAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "jobCreateDocument",
+      "name": "no client and no managers",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": null,
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "organizationId": "ORG",
+          "collection": "projects",
+          "nowIso": "2026-06-30T09:00:00Z",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "errors": [
+          "missing_client",
+          "missing_managers"
+        ]
+      }
+    },
+    {
+      "function": "jobSaveFields",
+      "name": "nothing changed",
+      "input": null,
+      "args": [
+        {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "SW1X 9HR",
+          "siteAddress": "1 High St, London, SW1X 9HR",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "CAT A",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": false,
+          "createdAt": 1782810000000
+        },
+        {
+          "id": "JOB-1",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": "",
+          "useMapPin": false
+        },
+        {
+          "collection": "projects",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "set": {},
+        "remove": [],
+        "timestampFields": [],
+        "serverTimeFields": [],
+        "changed": false
+      }
+    },
+    {
+      "function": "jobSaveFields",
+      "name": "the name and the start day",
+      "input": null,
+      "args": [
+        {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "SW1X 9HR",
+          "siteAddress": "1 High St, London, SW1X 9HR",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "CAT A",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": false,
+          "createdAt": 1782810000000
+        },
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-02",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "collection": "projects",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "set": {
+          "siteName": "Lancelot",
+          "startDate": 1782946800000
+        },
+        "remove": [],
+        "timestampFields": [
+          "startDate"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "changed": true
+      }
+    },
+    {
+      "function": "jobSaveFields",
+      "name": "from a map pin to the address",
+      "input": null,
+      "args": [
+        {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "SW1X 9HR",
+          "siteAddress": "1 High St, London, SW1X 9HR",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "CAT A",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": true,
+          "createdAt": 1782810000000,
+          "latitude": 51.5,
+          "longitude": -0.1
+        },
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": "",
+          "useMapPin": false
+        },
+        {
+          "collection": "projects",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "set": {
+          "usesMapPinForLocation": false
+        },
+        "remove": [
+          "latitude",
+          "longitude"
+        ],
+        "timestampFields": [],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "changed": true
+      }
+    },
+    {
+      "function": "jobSaveFields",
+      "name": "a manager removed",
+      "input": null,
+      "args": [
+        {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "SW1X 9HR",
+          "siteAddress": "1 High St, London, SW1X 9HR",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "CAT A",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": false,
+          "createdAt": 1782810000000
+        },
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M2"
+          ],
+          "primaryManagerName": "Al Smith",
+          "description": ""
+        },
+        {
+          "collection": "projects",
+          "timeZone": "Europe/London",
+          "managers": [
+            {
+              "id": "M1",
+              "email": "jo@x.test"
+            }
+          ],
+          "accounts": [
+            {
+              "id": "U1",
+              "email": "jo@x.test",
+              "isActive": true
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "set": {
+          "managerIds": [
+            "M2"
+          ],
+          "managerId": "M2",
+          "manager": "Al Smith"
+        },
+        "remove": [
+          "managerUserIds"
+        ],
+        "timestampFields": [],
+        "serverTimeFields": [
+          "updatedAt"
+        ],
+        "changed": true
+      }
+    },
+    {
+      "function": "jobSaveFields",
+      "name": "a viewer who may not change managers",
+      "input": null,
+      "args": [
+        {
+          "organizationId": "ORG",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "SW1X 9HR",
+          "siteAddress": "1 High St, London, SW1X 9HR",
+          "client": {
+            "id": "C1",
+            "name": "Acme",
+            "email": "",
+            "phone": ""
+          },
+          "startDate": 1782860400000,
+          "endDate": 1785452400000,
+          "jobType": "CAT A",
+          "manager": "Jo Bloggs",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "managerId": "M1",
+          "managerUserIds": [
+            "U1"
+          ],
+          "isLive": true,
+          "description": "",
+          "hiddenOperativeUserIds": [],
+          "usesMapPinForLocation": false,
+          "createdAt": 1782810000000
+        },
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "collection": "projects",
+          "timeZone": "Europe/London",
+          "mayChangeManagers": false
+        }
+      ],
+      "expected": {
+        "set": {},
+        "remove": [],
+        "timestampFields": [],
+        "serverTimeFields": [],
+        "changed": false
+      }
+    },
+    {
+      "function": "jobFormRequiredProgress",
+      "name": "complete",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "collection": "projects"
+        }
+      ],
+      "expected": {
+        "missing": [],
+        "filled": 7,
+        "total": 7,
+        "firstError": null,
+        "complete": true
+      }
+    },
+    {
+      "function": "jobFormRequiredProgress",
+      "name": "only the client missing",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": null,
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "collection": "projects"
+        }
+      ],
+      "expected": {
+        "missing": [
+          "client"
+        ],
+        "filled": 6,
+        "total": 7,
+        "firstError": "Please select a client",
+        "complete": false
+      }
+    },
+    {
+      "function": "jobFormRequiredProgress",
+      "name": "only the managers missing",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-07-31",
+          "jobTypeName": "CAT A",
+          "managerIds": [],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "collection": "projects"
+        }
+      ],
+      "expected": {
+        "missing": [
+          "managers"
+        ],
+        "filled": 6,
+        "total": 7,
+        "firstError": "Please assign at least one manager",
+        "complete": false
+      }
+    },
+    {
+      "function": "jobFormRequiredProgress",
+      "name": "nothing filled",
+      "input": null,
+      "args": [
+        {},
+        {
+          "collection": "projects"
+        }
+      ],
+      "expected": {
+        "missing": [
+          "jobNumber",
+          "siteName",
+          "client",
+          "managers",
+          "addressLine1",
+          "townCity",
+          "postcode"
+        ],
+        "filled": 0,
+        "total": 7,
+        "firstError": "Fill the 7 required fields to continue",
+        "complete": false
+      }
+    },
+    {
+      "function": "jobFormRequiredProgress",
+      "name": "end before start",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": " C646 ",
+          "siteName": "Lancelot Place",
+          "addressLine1": "1 High St",
+          "addressLine2": "",
+          "townCity": "London",
+          "postcode": "sw1x9hr",
+          "client": {
+            "id": "C1",
+            "name": "Acme"
+          },
+          "startDay": "2026-07-01",
+          "endDay": "2026-06-30",
+          "jobTypeName": "CAT A",
+          "managerIds": [
+            "M1",
+            "M2"
+          ],
+          "primaryManagerName": "Jo Bloggs",
+          "description": ""
+        },
+        {
+          "collection": "projects"
+        }
+      ],
+      "expected": {
+        "missing": [],
+        "filled": 7,
+        "total": 7,
+        "firstError": "End date must be on or after start date.",
+        "complete": false
+      }
+    },
+    {
+      "function": "jobFormDefaultEndDay",
+      "name": "a project",
+      "input": null,
+      "args": [
+        "2026-12-10",
+        "projects"
+      ],
+      "expected": "2027-01-09"
+    },
+    {
+      "function": "jobFormDefaultEndDay",
+      "name": "small works",
+      "input": null,
+      "args": [
+        "2026-12-28",
+        "smallWorks"
+      ],
+      "expected": "2027-01-04"
+    },
+    {
+      "function": "jobDurationText",
+      "name": "2026-12-10 to 2027-01-09",
+      "input": null,
+      "args": [
+        "2026-12-10",
+        "2027-01-09"
+      ],
+      "expected": "0 months, 30 days"
+    },
+    {
+      "function": "jobDurationText",
+      "name": "2026-01-31 to 2026-02-28",
+      "input": null,
+      "args": [
+        "2026-01-31",
+        "2026-02-28"
+      ],
+      "expected": "1 months, 0 days"
+    },
+    {
+      "function": "jobDurationText",
+      "name": "2026-01-31 to 2026-03-01",
+      "input": null,
+      "args": [
+        "2026-01-31",
+        "2026-03-01"
+      ],
+      "expected": "1 months, 1 days"
+    },
+    {
+      "function": "jobCreatedNotices",
+      "name": "a project, told to the other admin",
+      "input": null,
+      "args": [
+        {
+          "id": "JOB-1",
+          "jobNumber": "C646",
+          "siteName": "Lancelot Place"
+        },
+        {
+          "collection": "projects",
+          "organizationId": "ORG",
+          "actorUserId": "A1",
+          "actorName": "Jo Bloggs",
+          "roster": [
+            {
+              "id": "A1",
+              "email": "a1@x.test",
+              "isActive": true,
+              "role": {
+                "isSuperAdmin": false,
+                "isAdmin": true,
+                "isManager": false,
+                "isOperativeMode": false
+              }
+            },
+            {
+              "id": "A2",
+              "email": "a2@x.test",
+              "isActive": true,
+              "role": {
+                "isSuperAdmin": false,
+                "isAdmin": true,
+                "isManager": false,
+                "isOperativeMode": false
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "9C9DEAEB-848D-4A63-BAC1-4C140AA41CC0",
+          "type": "project_created",
+          "title": "New Project",
+          "message": "Jo Bloggs added a new project: C646 · Lancelot Place",
+          "userId": "A2",
+          "actorUserId": "A1",
+          "organizationId": "ORG",
+          "relatedId": "JOB-1",
+          "catalogue": "projects"
+        }
+      ]
+    },
+    {
+      "function": "operativeCreatedNotices",
+      "name": "added by an admin",
+      "input": null,
+      "args": [
+        {
+          "id": "U5",
+          "firstName": "Sam",
+          "surname": "Lee"
+        },
+        {
+          "organizationId": "ORG",
+          "actorUserId": "A1",
+          "roster": [
+            {
+              "id": "A1",
+              "email": "a1@x.test",
+              "isActive": true,
+              "role": {
+                "isSuperAdmin": false,
+                "isAdmin": true,
+                "isManager": false,
+                "isOperativeMode": false
+              }
+            },
+            {
+              "id": "A2",
+              "email": "a2@x.test",
+              "isActive": true,
+              "role": {
+                "isSuperAdmin": false,
+                "isAdmin": true,
+                "isManager": false,
+                "isOperativeMode": false
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "7921CC57-8BA2-4C8B-8F99-AEFA6A67C9A2",
+          "type": "operative_created",
+          "title": "Operative added",
+          "message": "Sam Lee was added as an operative.",
+          "userId": "A2",
+          "actorUserId": "A1",
+          "organizationId": "ORG",
+          "relatedId": "U5",
+          "catalogue": null
+        }
+      ]
+    },
+    {
+      "function": "operativeCreatedNotices",
+      "name": "added by an Operatives manager",
+      "input": null,
+      "args": [
+        {
+          "id": "U5",
+          "firstName": "Sam",
+          "surname": "Lee"
+        },
+        {
+          "organizationId": "ORG",
+          "actorUserId": "OM",
+          "roster": [
+            {
+              "id": "A1",
+              "email": "a1@x.test",
+              "isActive": true,
+              "role": {
+                "isSuperAdmin": false,
+                "isAdmin": true,
+                "isManager": false,
+                "isOperativeMode": false
+              }
+            },
+            {
+              "id": "A2",
+              "email": "a2@x.test",
+              "isActive": true,
+              "role": {
+                "isSuperAdmin": false,
+                "isAdmin": true,
+                "isManager": false,
+                "isOperativeMode": false
+              }
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "id": "EC7A695A-B697-4784-B715-8CD5E025052C",
+          "type": "operative_created",
+          "title": "Operative added",
+          "message": "Sam Lee was added as an operative.",
+          "userId": "A1",
+          "actorUserId": "OM",
+          "organizationId": "ORG",
+          "relatedId": "U5",
+          "catalogue": null
+        },
+        {
+          "id": "7921CC57-8BA2-4C8B-8F99-AEFA6A67C9A2",
+          "type": "operative_created",
+          "title": "Operative added",
+          "message": "Sam Lee was added as an operative.",
+          "userId": "A2",
+          "actorUserId": "OM",
+          "organizationId": "ORG",
+          "relatedId": "U5",
+          "catalogue": null
+        }
+      ]
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an admin and a manager",
+      "input": null,
+      "args": [
+        {
+          "id": "AD",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "id": "MG",
+          "role": "manager",
+          "manager": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "sections": {
+          "lineManagers": true,
+          "allowance": true,
+          "sensitive": true,
+          "permissions": true,
+          "changeUserType": true,
+          "activeAction": true,
+          "adminMembershipWrite": true
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an admin and the creator with no stored flag",
+      "input": null,
+      "args": [
+        {
+          "id": "AD",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "id": "CR",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": false,
+        "sections": {
+          "lineManagers": false,
+          "allowance": false,
+          "sensitive": false,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": false,
+          "adminMembershipWrite": false
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "the creator and themself",
+      "input": null,
+      "args": [
+        {
+          "id": "CR",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "id": "CR",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "sections": {
+          "lineManagers": false,
+          "allowance": true,
+          "sensitive": true,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": false,
+          "adminMembershipWrite": true
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an Operatives manager and an operative",
+      "input": null,
+      "args": [
+        {
+          "id": "OM",
+          "role": "manager",
+          "manager": true,
+          "operatives": true
+        },
+        {
+          "id": "OP",
+          "role": "operative",
+          "operativeMode": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "sections": {
+          "lineManagers": false,
+          "allowance": true,
+          "sensitive": false,
+          "permissions": true,
+          "changeUserType": false,
+          "activeAction": true,
+          "adminMembershipWrite": false
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an Operatives manager and a manager",
+      "input": null,
+      "args": [
+        {
+          "id": "OM",
+          "role": "manager",
+          "manager": true,
+          "operatives": true
+        },
+        {
+          "id": "MG",
+          "role": "manager",
+          "manager": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": false,
+        "sections": {
+          "lineManagers": false,
+          "allowance": false,
+          "sensitive": false,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": false,
+          "adminMembershipWrite": false
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "a viewer in operative mode",
+      "input": null,
+      "args": [
+        {
+          "id": "OP",
+          "role": "operative",
+          "operativeMode": true
+        },
+        {
+          "id": "MG",
+          "role": "manager",
+          "manager": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": false,
+        "sections": {
+          "lineManagers": false,
+          "allowance": false,
+          "sensitive": false,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": false,
+          "adminMembershipWrite": false
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "an admin and a ghost",
+      "input": null,
+      "args": [
+        {
+          "id": "AD",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "id": "OP",
+          "role": "operative",
+          "operativeMode": true,
+          "ghost": true
+        },
+        {
+          "creatorUserId": "CR"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "sections": {
+          "lineManagers": true,
+          "allowance": true,
+          "sensitive": false,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": true,
+          "adminMembershipWrite": true
+        }
+      }
+    },
+    {
+      "function": "invitePlaceholderUserCreateFields",
+      "name": "an operative on a day rate",
+      "input": null,
+      "args": [
+        {
+          "email": "sam@x.test",
+          "organizationId": "ORG",
+          "firstName": "Sam",
+          "surname": "Lee",
+          "employmentType": "self_employed",
+          "timesheetsEnabled": true,
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 25,
+          "role": "operative",
+          "permissions": {
+            "operativeMode": true,
+            "materials": true
+          },
+          "assignedManagerUserIds": [
+            "OM"
+          ],
+          "payBasis": "day",
+          "dayRate": 200,
+          "tradeTypePreset": "Plumber"
+        },
+        {
+          "userId": "U5"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "path": "users/U5",
+        "documentId": "U5",
+        "set": {
+          "email": "sam@x.test",
+          "organizationId": "ORG",
+          "role": "operative",
+          "firstName": "Sam",
+          "surname": "Lee",
+          "passwordSet": false,
+          "isActive": true,
+          "isSuperAdmin": false,
+          "policyAccepted": false,
+          "employmentType": "self_employed",
+          "permissions": {
+            "operativeMode": true,
+            "materials": true
+          },
+          "operativeMode": true,
+          "materials": true,
+          "timesheetsEnabled": true,
+          "tradeTypePreset": "Plumber",
+          "assignedManagerUserIds": [
+            "OM"
+          ],
+          "assignedManagerUserId": "OM",
+          "hasNoLineManager": false,
+          "payBasis": "day",
+          "dayRate": 200,
+          "annualLeaveEnabled": true,
+          "annualLeaveDaysPerYear": 25
+        },
+        "serverTimeFields": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "invitePlaceholderUserCreateFields",
+      "name": "a manager on an hourly rate, leave off",
+      "input": null,
+      "args": [
+        {
+          "email": "sam@x.test",
+          "organizationId": "ORG",
+          "firstName": "Sam",
+          "surname": "Lee",
+          "employmentType": "self_employed",
+          "timesheetsEnabled": true,
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 25,
+          "role": "manager",
+          "permissions": {
+            "manager": true,
+            "projects": true
+          },
+          "assignedManagerUserId": "AD",
+          "payBasis": "hourly",
+          "hourlyRate": 25
+        },
+        {
+          "userId": "U5"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "path": "users/U5",
+        "documentId": "U5",
+        "set": {
+          "email": "sam@x.test",
+          "organizationId": "ORG",
+          "role": "manager",
+          "firstName": "Sam",
+          "surname": "Lee",
+          "passwordSet": false,
+          "isActive": true,
+          "isSuperAdmin": false,
+          "policyAccepted": false,
+          "employmentType": "self_employed",
+          "permissions": {
+            "manager": true,
+            "projects": true
+          },
+          "manager": true,
+          "projects": true,
+          "timesheetsEnabled": true,
+          "assignedManagerUserIds": [
+            "AD"
+          ],
+          "assignedManagerUserId": "AD",
+          "hasNoLineManager": false,
+          "payBasis": "hourly",
+          "hourlyRate": 25,
+          "annualLeaveEnabled": false,
+          "annualLeaveDaysPerYear": 25
+        },
+        "serverTimeFields": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "invitePlaceholderUserCreateFields",
+      "name": "a PAYE admin with no line manager and no rate",
+      "input": null,
+      "args": [
+        {
+          "email": "ad@x.test",
+          "organizationId": "ORG",
+          "firstName": "Ada",
+          "surname": "Min",
+          "role": "admin",
+          "permissions": {
+            "adminAccess": true
+          },
+          "employmentType": "paye",
+          "hasNoLineManager": true
+        },
+        {
+          "userId": "U5"
+        }
+      ],
+      "expected": {
+        "ok": true,
+        "path": "users/U5",
+        "documentId": "U5",
+        "set": {
+          "email": "ad@x.test",
+          "organizationId": "ORG",
+          "role": "admin",
+          "firstName": "Ada",
+          "surname": "Min",
+          "passwordSet": false,
+          "isActive": true,
+          "isSuperAdmin": false,
+          "policyAccepted": false,
+          "employmentType": "paye",
+          "permissions": {
+            "adminAccess": true
+          },
+          "adminAccess": true,
+          "timesheetsEnabled": false,
+          "hasNoLineManager": true
+        },
+        "serverTimeFields": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "invitePlaceholderUserCreateFields",
+      "name": "no level",
+      "input": null,
+      "args": [
+        {
+          "email": "x@x.test",
+          "organizationId": "ORG",
+          "permissions": {}
+        },
+        {
+          "userId": "U5"
+        }
+      ],
+      "expected": {
+        "ok": false,
+        "errors": [
+          "missing_level"
+        ]
+      }
+    },
+    {
+      "function": "inviteEmailValid",
+      "name": "\"a@b\"",
+      "input": null,
+      "args": [
+        "a@b"
+      ],
+      "expected": false
+    },
+    {
+      "function": "inviteEmailValid",
+      "name": "\"a@b.co\"",
+      "input": null,
+      "args": [
+        "a@b.co"
+      ],
+      "expected": true
+    },
+    {
+      "function": "inviteEmailValid",
+      "name": "\" sam@x.test \"",
+      "input": null,
+      "args": [
+        " sam@x.test "
+      ],
+      "expected": true
+    },
+    {
+      "function": "inviteDetailsError",
+      "name": "blank names",
+      "input": null,
+      "args": [
+        {
+          "firstName": " ",
+          "surname": "",
+          "email": "a@b.co",
+          "level": "operative"
+        }
+      ],
+      "expected": "First name and surname are required."
+    },
+    {
+      "function": "inviteDetailsError",
+      "name": "\"Other\" with no words",
+      "input": null,
+      "args": [
+        {
+          "firstName": "Sam",
+          "surname": "Lee",
+          "email": "a@b.co",
+          "level": "operative",
+          "tradeTypePreset": "Other"
+        }
+      ],
+      "expected": "Trade is required."
+    },
+    {
+      "function": "inviteDetailsError",
+      "name": "an admin needs no trade",
+      "input": null,
+      "args": [
+        {
+          "firstName": "Sam",
+          "surname": "Lee",
+          "email": "a@b.co",
+          "level": "admin"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "addUserLeaveDays",
+      "name": "\"\"",
+      "input": null,
+      "args": [
+        "",
+        {
+          "daysPerYear": 25
+        }
+      ],
+      "expected": 25
+    },
+    {
+      "function": "addUserLeaveDays",
+      "name": "\"0\"",
+      "input": null,
+      "args": [
+        "0",
+        {
+          "daysPerYear": 25
+        }
+      ],
+      "expected": 25
+    },
+    {
+      "function": "addUserLeaveDays",
+      "name": "\"40\"",
+      "input": null,
+      "args": [
+        "40",
+        {
+          "daysPerYear": 25
+        }
+      ],
+      "expected": 40
+    },
+    {
+      "function": "addUserLeaveDays",
+      "name": "\"400\"",
+      "input": null,
+      "args": [
+        "400",
+        {
+          "daysPerYear": 25
+        }
+      ],
+      "expected": 366
+    },
+    {
+      "function": "addUserDefaultLineManagers",
+      "name": "a manager adding an operative",
+      "input": null,
+      "args": [
+        {
+          "id": "OM",
+          "role": "manager",
+          "manager": true,
+          "operatives": true
+        },
+        {
+          "level": "operative"
+        }
+      ],
+      "expected": [
+        "OM"
+      ]
+    },
+    {
+      "function": "addUserDefaultLineManagers",
+      "name": "an admin adding a manager",
+      "input": null,
+      "args": [
+        {
+          "id": "AD",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "level": "manager"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "staffTradeComplete",
+      "name": "\"Other\" with its own words",
+      "input": null,
+      "args": [
+        "Other",
+        "Signwriter"
+      ],
+      "expected": true
+    },
+    {
+      "function": "staffTradeComplete",
+      "name": "\"Other\" without",
+      "input": null,
+      "args": [
+        "Other",
+        ""
+      ],
+      "expected": false
+    },
+    {
+      "function": "employmentEffectiveLabel",
+      "name": "2026-06-30",
+      "input": null,
+      "args": [
+        {
+          "employmentType": "paye",
+          "employmentTypeTransitionFrom": "self_employed",
+          "employmentTypeEffectiveAt": "2026-06-30T23:00:00Z"
+        },
+        "2026-06-30",
+        "Europe/London"
+      ],
+      "expected": "1 Jul 2026"
+    },
+    {
+      "function": "employmentEffectiveLabel",
+      "name": "2026-07-01",
+      "input": null,
+      "args": [
+        {
+          "employmentType": "paye",
+          "employmentTypeTransitionFrom": "self_employed",
+          "employmentTypeEffectiveAt": "2026-06-30T23:00:00Z"
+        },
+        "2026-07-01",
+        "Europe/London"
+      ],
+      "expected": "Effective immediately"
+    },
+    {
+      "function": "employmentEffectiveLabel",
+      "name": "2026-07-02",
+      "input": null,
+      "args": [
+        {
+          "employmentType": "paye",
+          "employmentTypeTransitionFrom": "self_employed",
+          "employmentTypeEffectiveAt": "2026-06-30T23:00:00Z"
+        },
+        "2026-07-02",
+        "Europe/London"
+      ],
+      "expected": "Effective immediately"
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "one contact dropped, the first ticked is the primary, a phone cleared",
+      "input": null,
+      "args": [
+        {
+          "name": " City ",
+          "trade": "",
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Al",
+              "email": "al@x.test",
+              "phone": ""
+            },
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": true
+            },
+            {
+              "id": "K3",
+              "name": "Cy",
+              "email": "cy@x.test",
+              "isPrimary": true
+            },
+            {
+              "id": "K4",
+              "name": "",
+              "email": "d@x.test"
+            }
+          ]
+        },
+        [
+          {
+            "id": "K1",
+            "name": "Al",
+            "email": "al@x.test",
+            "phone": "01",
+            "createdAt": 1700000000000
+          }
+        ],
+        {
+          "nowIso": "2026-12-17T10:00:00Z"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "name": "City",
+          "address": null,
+          "trade": null,
+          "accountNumber": null,
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Al",
+              "email": "al@x.test",
+              "createdAt": 1700000000000,
+              "isPrimary": false,
+              "phone": ""
+            },
+            {
+              "id": "K2",
+              "name": "Bo",
+              "email": "bo@x.test",
+              "isPrimary": true,
+              "createdAt": 1797501600000
+            },
+            {
+              "id": "K3",
+              "name": "Cy",
+              "email": "cy@x.test",
+              "isPrimary": false,
+              "createdAt": 1797501600000
+            }
+          ],
+          "primaryContactId": "K2"
+        },
+        "contactTimestampFields": [
+          "createdAt"
+        ],
+        "error": null
+      }
+    },
+    {
+      "function": "wholesalerFields",
+      "name": "no usable contact",
+      "input": null,
+      "args": [
+        {
+          "name": "City",
+          "contacts": [
+            {
+              "id": "K1",
+              "name": "Al",
+              "email": ""
+            }
+          ]
+        },
+        [],
+        {
+          "nowIso": "2026-12-17T10:00:00Z"
+        }
+      ],
+      "expected": {
+        "fields": null,
+        "contactTimestampFields": [],
+        "error": "Add at least one contact with name and email."
+      }
+    },
+    {
+      "function": "customHoursTimesError",
+      "name": "a finish after the start",
+      "input": null,
+      "args": [
+        "7:30",
+        "16:00"
+      ],
+      "expected": null
+    },
+    {
+      "function": "customHoursTimesError",
+      "name": "finish before start",
+      "input": null,
+      "args": [
+        "16:00",
+        "07:30"
+      ],
+      "expected": "Choose an end time after the start time."
+    },
+    {
+      "function": "customHoursTimesError",
+      "name": "equal times",
+      "input": null,
+      "args": [
+        "07:30",
+        "07:30"
+      ],
+      "expected": "Choose an end time after the start time."
+    },
+    {
+      "function": "customHoursTimesError",
+      "name": "no finish",
+      "input": null,
+      "args": [
+        "07:30",
+        null
+      ],
+      "expected": "Choose a start and an end time."
+    },
+    {
+      "function": "customHoursTimesError",
+      "name": "overnight timesheet line",
+      "input": null,
+      "args": [
+        "22:00",
+        "06:00",
+        {
+          "allowOvernight": true
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "homeQuickActionDefaults",
+      "name": "operative",
+      "input": null,
+      "args": [
+        {
+          "role": "operative",
+          "operativeMode": true,
+          "siteAudit": true,
+          "employmentType": "self_employed",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "op-projects",
+        "op-small",
+        "op-leave",
+        "op-audit",
+        "staff-invoicing",
+        "op-schedule",
+        "op-settings"
+      ]
+    },
+    {
+      "function": "homeQuickActionChoices",
+      "name": "operative",
+      "input": null,
+      "args": [
+        {
+          "role": "operative",
+          "operativeMode": true,
+          "siteAudit": true,
+          "employmentType": "self_employed",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "op-audit",
+        "op-leave",
+        "op-projects",
+        "op-schedule",
+        "op-settings",
+        "op-small",
+        "staff-invoicing",
+        "staff-my-qualifications"
+      ]
+    },
+    {
+      "function": "homeQuickActionDefaults",
+      "name": "operatives manager",
+      "input": null,
+      "args": [
+        {
+          "role": "manager",
+          "manager": true,
+          "operatives": true,
+          "projects": true,
+          "smallWorks": false,
+          "dailyOverview": true,
+          "subContractors": true,
+          "wholesalersOrderHistory": false,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "staff-daily",
+        "staff-tasks",
+        "staff-projects",
+        "staff-small",
+        "staff-leave",
+        "staff-schedule",
+        "staff-audit",
+        "staff-operatives",
+        "staff-subs",
+        "staff-settings",
+        "staff-invoicing"
+      ]
+    },
+    {
+      "function": "homeQuickActionChoices",
+      "name": "operatives manager",
+      "input": null,
+      "args": [
+        {
+          "role": "manager",
+          "manager": true,
+          "operatives": true,
+          "projects": true,
+          "smallWorks": false,
+          "dailyOverview": true,
+          "subContractors": true,
+          "wholesalersOrderHistory": false,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "staff-add-user",
+        "staff-audit",
+        "staff-clients",
+        "staff-create-project",
+        "staff-daily",
+        "staff-help",
+        "staff-invoicing",
+        "staff-leave",
+        "staff-operatives",
+        "staff-projects",
+        "staff-qualifications",
+        "staff-schedule",
+        "staff-settings",
+        "staff-small",
+        "staff-subs",
+        "staff-tasks"
+      ]
+    },
+    {
+      "function": "homeQuickActionDefaults",
+      "name": "admin",
+      "input": null,
+      "args": [
+        {
+          "role": "admin",
+          "adminAccess": true,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "staff-weekly",
+        "staff-daily",
+        "staff-tasks",
+        "staff-projects",
+        "staff-small",
+        "staff-leave",
+        "staff-schedule",
+        "staff-audit",
+        "staff-managers",
+        "staff-operatives",
+        "staff-subs",
+        "staff-map",
+        "staff-settings",
+        "staff-invoicing"
+      ]
+    },
+    {
+      "function": "homeQuickActionChoices",
+      "name": "admin",
+      "input": null,
+      "args": [
+        {
+          "role": "admin",
+          "adminAccess": true,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "staff-add-user",
+        "staff-audit",
+        "staff-clients",
+        "staff-create-project",
+        "staff-create-small",
+        "staff-daily",
+        "staff-help",
+        "staff-invoicing",
+        "staff-job-types",
+        "staff-leave",
+        "staff-manage-users",
+        "staff-managers",
+        "staff-map",
+        "staff-material-catalogue",
+        "staff-operatives",
+        "staff-projects",
+        "staff-qualifications",
+        "staff-schedule",
+        "staff-settings",
+        "staff-small",
+        "staff-subs",
+        "staff-tasks",
+        "staff-weekly",
+        "staff-wholesalers"
+      ]
+    },
+    {
+      "function": "homeQuickActionDefaults",
+      "name": "not loaded",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": [
+        "staff-weekly",
+        "staff-daily",
+        "staff-tasks",
+        "staff-projects",
+        "staff-small",
+        "staff-leave",
+        "staff-schedule",
+        "staff-audit",
+        "staff-settings"
+      ]
+    },
+    {
+      "function": "homeQuickActionChoices",
+      "name": "not loaded",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": [
+        "staff-audit",
+        "staff-clients",
+        "staff-daily",
+        "staff-help",
+        "staff-leave",
+        "staff-projects",
+        "staff-schedule",
+        "staff-settings",
+        "staff-small",
+        "staff-tasks",
+        "staff-weekly"
+      ]
+    },
+    {
+      "function": "homeQuickActionChoices",
+      "name": "operatives manager whose flags are only in the permissions map: no Add user",
+      "input": null,
+      "args": [
+        {
+          "role": "manager",
+          "organizationId": "ORG",
+          "permissions": {
+            "manager": true,
+            "operatives": true
+          }
+        }
+      ],
+      "expected": [
+        "staff-audit",
+        "staff-clients",
+        "staff-daily",
+        "staff-help",
+        "staff-invoicing",
+        "staff-leave",
+        "staff-operatives",
+        "staff-projects",
+        "staff-qualifications",
+        "staff-schedule",
+        "staff-settings",
+        "staff-small",
+        "staff-tasks",
+        "staff-wholesalers"
+      ]
+    },
+    {
+      "function": "homeQuickActionLayout",
+      "name": "operative: a missing standard tile goes back at the end",
+      "input": null,
+      "args": [
+        [
+          "op-settings",
+          "staff-my-qualifications",
+          "op-projects",
+          "staff-general-app",
+          "op-settings"
+        ],
+        {
+          "role": "operative",
+          "operativeMode": true,
+          "siteAudit": true,
+          "employmentType": "self_employed",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "op-settings",
+        "staff-my-qualifications",
+        "op-projects",
+        "op-small",
+        "op-leave",
+        "op-audit",
+        "staff-invoicing",
+        "op-schedule"
+      ]
+    },
+    {
+      "function": "homeQuickActionLayout",
+      "name": "admin: removed tiles stay off, unknown and barred ids dropped",
+      "input": null,
+      "args": [
+        [
+          "staff-tasks",
+          "staff-general-app",
+          "nope",
+          "staff-map"
+        ],
+        {
+          "role": "admin",
+          "adminAccess": true,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "staff-tasks",
+        "staff-map"
+      ]
+    },
+    {
+      "function": "homeQuickActionLayout",
+      "name": "nothing left: the defaults",
+      "input": null,
+      "args": [
+        [
+          "op-projects"
+        ],
+        {
+          "role": "manager",
+          "manager": true,
+          "operatives": true,
+          "projects": true,
+          "smallWorks": false,
+          "dailyOverview": true,
+          "subContractors": true,
+          "wholesalersOrderHistory": false,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": [
+        "staff-daily",
+        "staff-tasks",
+        "staff-projects",
+        "staff-small",
+        "staff-leave",
+        "staff-schedule",
+        "staff-audit",
+        "staff-operatives",
+        "staff-subs",
+        "staff-settings",
+        "staff-invoicing"
+      ]
+    },
+    {
+      "function": "homeQuickActionRemovable",
+      "name": "operative standard tile",
+      "input": null,
+      "args": [
+        "op-projects",
+        {
+          "role": "operative",
+          "operativeMode": true,
+          "siteAudit": true,
+          "employmentType": "self_employed",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "homeQuickActionRemovable",
+      "name": "operative extra tile",
+      "input": null,
+      "args": [
+        "staff-my-qualifications",
+        {
+          "role": "operative",
+          "operativeMode": true,
+          "siteAudit": true,
+          "employmentType": "self_employed",
+          "organizationId": "ORG"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "homePendingTasks",
+      "name": "operative: own open tasks and own expiring qualifications",
+      "input": {
+        "viewer": {
+          "id": "U-1",
+          "email": "pat@x.test"
+        },
+        "roster": [
+          {
+            "id": "U-1",
+            "email": "pat@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-1",
+            "email": "Pat@x.test"
+          }
+        ],
+        "managers": [],
+        "tasks": [
+          {
+            "status": "To Do",
+            "assignedOperativeIds": [
+              "r-1"
+            ]
+          },
+          {
+            "status": "In Progress",
+            "assignedManagerIds": [
+              "U-1"
+            ],
+            "dueDate": 1796083200000
+          },
+          {
+            "status": "Completed",
+            "assignedOperativeIds": [
+              "R-1"
+            ]
+          },
+          {
+            "status": "To Do",
+            "assignedOperativeIds": [
+              "R-9"
+            ]
+          }
+        ],
+        "user": {
+          "role": "operative",
+          "operativeMode": true,
+          "siteAudit": true,
+          "employmentType": "self_employed",
+          "organizationId": "ORG"
+        },
+        "leave": {
+          "viewer": {
+            "id": "U-1",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          "requests": [
+            {
+              "userId": "U-2",
+              "status": "pending"
+            },
+            {
+              "userId": "U-1",
+              "status": "pending"
+            },
+            {
+              "userId": "U-2",
+              "status": "approved"
+            }
+          ],
+          "roster": [
+            {
+              "id": "U-1",
+              "email": "pat@x.test",
+              "role": "admin"
+            },
+            {
+              "id": "U-2",
+              "email": "mo@x.test",
+              "role": "operative"
+            }
+          ]
+        },
+        "qualifications": {
+          "referenceIso": "2026-12-16T09:00:00.000Z",
+          "timeZone": "Europe/London",
+          "operatives": [
+            {
+              "id": "R-1",
+              "isActive": true,
+              "name": "Pat Old",
+              "email": "pat@x.test",
+              "expiries": [
+                {
+                  "qualificationId": "q1",
+                  "name": "IPAF",
+                  "expiryIso": "2026-12-20T00:00:00.000Z"
+                },
+                {
+                  "qualificationId": "q2",
+                  "name": "CSCS",
+                  "expiryIso": "2027-12-20T00:00:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "R-9",
+              "isActive": true,
+              "name": "Mo Lee",
+              "email": "mo@x.test",
+              "expiries": [
+                {
+                  "qualificationId": "q1",
+                  "name": "IPAF",
+                  "expiryIso": "2026-12-20T00:00:00.000Z"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "count": 3,
+        "label": "3 pending",
+        "ownOpenTasks": 2,
+        "leaveRequests": 0,
+        "qualifications": 1
+      }
+    },
+    {
+      "function": "homePendingTasks",
+      "name": "admin: own open tasks and leave to decide",
+      "input": {
+        "viewer": {
+          "id": "U-1",
+          "email": "pat@x.test"
+        },
+        "roster": [
+          {
+            "id": "U-1",
+            "email": "pat@x.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "R-1",
+            "email": "Pat@x.test"
+          }
+        ],
+        "managers": [],
+        "tasks": [
+          {
+            "status": "To Do",
+            "assignedOperativeIds": [
+              "r-1"
+            ]
+          },
+          {
+            "status": "In Progress",
+            "assignedManagerIds": [
+              "U-1"
+            ],
+            "dueDate": 1796083200000
+          },
+          {
+            "status": "Completed",
+            "assignedOperativeIds": [
+              "R-1"
+            ]
+          },
+          {
+            "status": "To Do",
+            "assignedOperativeIds": [
+              "R-9"
+            ]
+          }
+        ],
+        "user": {
+          "role": "admin",
+          "adminAccess": true,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        },
+        "leave": {
+          "viewer": {
+            "id": "U-1",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          "requests": [
+            {
+              "userId": "U-2",
+              "status": "pending"
+            },
+            {
+              "userId": "U-1",
+              "status": "pending"
+            },
+            {
+              "userId": "U-2",
+              "status": "approved"
+            }
+          ],
+          "roster": [
+            {
+              "id": "U-1",
+              "email": "pat@x.test",
+              "role": "admin"
+            },
+            {
+              "id": "U-2",
+              "email": "mo@x.test",
+              "role": "operative"
+            }
+          ]
+        },
+        "qualifications": {
+          "referenceIso": "2026-12-16T09:00:00.000Z",
+          "timeZone": "Europe/London",
+          "operatives": [
+            {
+              "id": "R-1",
+              "isActive": true,
+              "name": "Pat Old",
+              "email": "pat@x.test",
+              "expiries": [
+                {
+                  "qualificationId": "q1",
+                  "name": "IPAF",
+                  "expiryIso": "2026-12-20T00:00:00.000Z"
+                },
+                {
+                  "qualificationId": "q2",
+                  "name": "CSCS",
+                  "expiryIso": "2027-12-20T00:00:00.000Z"
+                }
+              ]
+            },
+            {
+              "id": "R-9",
+              "isActive": true,
+              "name": "Mo Lee",
+              "email": "mo@x.test",
+              "expiries": [
+                {
+                  "qualificationId": "q1",
+                  "name": "IPAF",
+                  "expiryIso": "2026-12-20T00:00:00.000Z"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "count": 3,
+        "label": "3 pending",
+        "ownOpenTasks": 2,
+        "leaveRequests": 1,
+        "qualifications": 0
+      }
+    },
+    {
+      "function": "jobTaskLimitError",
+      "name": "under the limit",
+      "input": null,
+      "args": [
+        "job-1",
+        [
+          {
+            "projectId": "JOB-1"
+          }
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "function": "homeTaskLimitBanner",
+      "name": "no job is full",
+      "input": {
+        "jobs": [
+          {
+            "id": "job-1",
+            "jobNumber": "C646"
+          }
+        ],
+        "tasks": [
+          {
+            "projectId": "job-1"
+          }
+        ],
+        "user": {
+          "role": "admin",
+          "adminAccess": true,
+          "employmentType": "paye",
+          "organizationId": "ORG"
+        }
+      },
+      "expected": null
+    },
+    {
+      "function": "appUpdateRequired",
+      "name": "android below minimumAndroidBuild",
+      "input": null,
+      "args": [
+        {
+          "platform": "android",
+          "runningBuild": 41
+        },
+        {
+          "minimumAndroidBuild": 42
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "appUpdateRequired",
+      "name": "android equal to minimumAndroidBuild",
+      "input": null,
+      "args": [
+        {
+          "platform": "android",
+          "runningBuild": 42
+        },
+        {
+          "minimumAndroidBuild": 42
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "appUpdateRequired",
+      "name": "android above minimumAndroidBuild",
+      "input": null,
+      "args": [
+        {
+          "platform": "android",
+          "runningBuild": 43
+        },
+        {
+          "minimumAndroidBuild": 42
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "appUpdateRequired",
+      "name": "android with no minimumAndroidBuild (only iOS set)",
+      "input": null,
+      "args": [
+        {
+          "platform": "android",
+          "runningBuild": 1
+        },
+        {
+          "minimumIosBuild": 500
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "appUpdateRequired",
+      "name": "android minimum not a number",
+      "input": null,
+      "args": [
+        {
+          "platform": "android",
+          "runningBuild": 1
+        },
+        {
+          "minimumAndroidBuild": "soon"
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "appUpdateRequired",
+      "name": "android running build unreadable",
+      "input": null,
+      "args": [
+        {
+          "platform": "android",
+          "runningBuild": "x"
+        },
+        {
+          "minimumAndroidBuild": 42
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "organizationSessionUser",
+      "name": "operative in another company: home pay, leave and admin level not carried",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membership": {
+          "role": "operative",
+          "permissions": {
+            "operativeMode": true,
+            "siteAudit": true
+          },
+          "accountActive": true
+        },
+        "membersRole": "operative",
+        "creatorUserId": "X",
+        "lineManagerRecord": {
+          "assignedManagerUserIds": [
+            "M-B"
+          ],
+          "assignedManagerUserId": "M-B"
+        }
+      },
+      "expected": {
+        "profile": {
+          "organizationId": "ORG-B",
+          "home": false,
+          "level": "operative",
+          "isSuperAdmin": false,
+          "isActive": true,
+          "source": "membership",
+          "permissions": {
+            "adminAccess": false,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": true,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "assignedManagerUserIds": [
+            "M-B"
+          ],
+          "assignedManagerUserId": "M-B",
+          "hasNoLineManager": false
+        },
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-B",
+          "role": "operative",
+          "adminAccess": false,
+          "isSuperAdmin": false,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-B"
+          ],
+          "manager": false,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": true,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": true,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": true,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true,
+          "homeOrganizationId": "ORG-A",
+          "organizationSuperAdmin": false,
+          "isActive": true,
+          "permissions": {
+            "adminAccess": false,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": true,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "assignedManagerUserId": "M-B",
+          "hasNoLineManager": false
+        }
+      }
+    },
+    {
+      "function": "organizationSessionUser",
+      "name": "manager known only through the members map",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membership": null,
+        "membersRole": "manager",
+        "creatorUserId": "X"
+      },
+      "expected": {
+        "profile": {
+          "organizationId": "ORG-B",
+          "home": false,
+          "level": "manager",
+          "isSuperAdmin": false,
+          "isActive": true,
+          "source": "members",
+          "permissions": {
+            "adminAccess": false,
+            "manager": true,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "assignedManagerUserIds": [],
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        },
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-B",
+          "role": "manager",
+          "adminAccess": false,
+          "isSuperAdmin": false,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [],
+          "manager": true,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": true,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": false,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": true,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true,
+          "homeOrganizationId": "ORG-A",
+          "organizationSuperAdmin": false,
+          "isActive": true,
+          "permissions": {
+            "adminAccess": false,
+            "manager": true,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        }
+      }
+    },
+    {
+      "function": "organizationSessionUser",
+      "name": "home company: the users document as stored",
+      "input": {
+        "organizationId": "ORG-A",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        }
+      },
+      "expected": {
+        "profile": {
+          "organizationId": "ORG-A",
+          "home": true,
+          "level": "admin",
+          "isSuperAdmin": true,
+          "isActive": true,
+          "source": "users",
+          "permissions": {
+            "adminAccess": true,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "annualLeaveSelfBook": true,
+          "timesheetSelfSign": true,
+          "assignedManagerUserIds": [
+            "M-A"
+          ],
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        },
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        }
+      }
+    },
+    {
+      "function": "organizationOpenDecision",
+      "name": "membership read now",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membershipRead": "loaded",
+        "membership": {
+          "role": "manager"
+        }
+      },
+      "expected": {
+        "decision": "open",
+        "source": "membership",
+        "stale": false,
+        "message": null
+      }
+    },
+    {
+      "function": "organizationOpenDecision",
+      "name": "cached membership, live read failed",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membershipRead": "cached",
+        "membership": {
+          "role": "manager"
+        }
+      },
+      "expected": {
+        "decision": "open",
+        "source": "membership",
+        "stale": true,
+        "message": null
+      }
+    },
+    {
+      "function": "organizationOpenDecision",
+      "name": "no membership, listed in the members map",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membershipRead": "failed",
+        "membersRole": "operative"
+      },
+      "expected": {
+        "decision": "open",
+        "source": "members",
+        "stale": true,
+        "message": null
+      }
+    },
+    {
+      "function": "organizationOpenDecision",
+      "name": "nothing yet, read pending",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membershipRead": "pending"
+      },
+      "expected": {
+        "decision": "wait",
+        "source": null,
+        "stale": false,
+        "message": null
+      }
+    },
+    {
+      "function": "organizationOpenDecision",
+      "name": "nothing, read failed: refused",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membershipRead": "failed"
+      },
+      "expected": {
+        "decision": "refuse",
+        "source": null,
+        "stale": false,
+        "message": "Couldn't load your account in this company. Check the connection and try again."
+      }
+    },
+    {
+      "function": "organizationOpenDecision",
+      "name": "read answered, not a member",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membershipRead": "loaded"
+      },
+      "expected": {
+        "decision": "refuse",
+        "source": null,
+        "stale": false,
+        "message": "You're not a member of this company."
+      }
+    },
+    {
+      "function": "organizationSessionUser",
+      "name": "membership Super Admin flag is not the Super Admin",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membership": {
+          "role": "admin",
+          "isSuperAdmin": true,
+          "accountActive": true
+        },
+        "creatorUserId": "X"
+      },
+      "expected": {
+        "profile": {
+          "organizationId": "ORG-B",
+          "home": false,
+          "level": "admin",
+          "isSuperAdmin": true,
+          "isActive": true,
+          "source": "membership",
+          "permissions": {
+            "adminAccess": false,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "assignedManagerUserIds": [],
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        },
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-B",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": false,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [],
+          "manager": false,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": true,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": false,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": true,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true,
+          "homeOrganizationId": "ORG-A",
+          "organizationSuperAdmin": false,
+          "isActive": true,
+          "permissions": {
+            "adminAccess": true,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        }
+      }
+    },
+    {
+      "function": "organizationSessionUser",
+      "name": "deactivated membership",
+      "input": {
+        "organizationId": "ORG-B",
+        "userId": "U-1",
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-A",
+          "role": "admin",
+          "adminAccess": true,
+          "isSuperAdmin": true,
+          "dayRate": 250,
+          "payBasis": "day",
+          "employmentType": "paye",
+          "annualLeaveDaysPerYear": 30,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [
+            "M-A"
+          ]
+        },
+        "membership": {
+          "role": "manager",
+          "accountActive": false
+        },
+        "creatorUserId": "X"
+      },
+      "expected": {
+        "profile": {
+          "organizationId": "ORG-B",
+          "home": false,
+          "level": "manager",
+          "isSuperAdmin": false,
+          "isActive": false,
+          "source": "membership",
+          "permissions": {
+            "adminAccess": false,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "assignedManagerUserIds": [],
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        },
+        "user": {
+          "id": "U-1",
+          "email": "jo@x.test",
+          "firstName": "Jo",
+          "surname": "Bloggs",
+          "organizationId": "ORG-B",
+          "role": "manager",
+          "adminAccess": false,
+          "isSuperAdmin": false,
+          "notificationPreferences": {
+            "tasks": false
+          },
+          "assignedManagerUserIds": [],
+          "manager": false,
+          "operatives": false,
+          "skills": false,
+          "qualifications": false,
+          "materials": true,
+          "projects": false,
+          "smallWorks": false,
+          "operativeMode": false,
+          "siteAudit": true,
+          "subContractors": false,
+          "wholesalersOrderHistory": true,
+          "annualLeaveSelfBook": false,
+          "timesheetSelfSign": false,
+          "weeklyReports": false,
+          "dailyOverview": true,
+          "homeOrganizationId": "ORG-A",
+          "organizationSuperAdmin": false,
+          "isActive": false,
+          "permissions": {
+            "adminAccess": false,
+            "manager": false,
+            "operatives": false,
+            "skills": false,
+            "qualifications": false,
+            "materials": true,
+            "projects": false,
+            "smallWorks": false,
+            "operativeMode": false,
+            "siteAudit": true,
+            "subContractors": false,
+            "wholesalersOrderHistory": true,
+            "annualLeaveSelfBook": false,
+            "timesheetSelfSign": false,
+            "weeklyReports": false,
+            "dailyOverview": true
+          },
+          "assignedManagerUserId": null,
+          "hasNoLineManager": false
+        }
+      }
+    },
+    {
+      "function": "ownLeaveRowAction",
+      "name": "approved, not a self-booker: request cancellation",
+      "input": null,
+      "args": [
+        {
+          "status": "approved"
+        },
+        {
+          "selfBooks": false
+        }
+      ],
+      "expected": "requestCancellation"
+    },
+    {
+      "function": "ownLeaveRowAction",
+      "name": "cancellation already asked (by user id only)",
+      "input": null,
+      "args": [
+        {
+          "status": "approved",
+          "cancellationRequestedByUserId": "OP"
+        },
+        {
+          "selfBooks": false
+        }
+      ],
+      "expected": "none"
+    },
+    {
+      "function": "ownLeaveRowAction",
+      "name": "self-booker: remove",
+      "input": null,
+      "args": [
+        {
+          "status": "pending"
+        },
+        {
+          "selfBooks": true
+        }
+      ],
+      "expected": "remove"
+    },
+    {
+      "function": "leaveDecisionActions",
+      "name": "line manager, pending request",
+      "input": null,
+      "args": [
+        {
+          "id": "LM",
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": false,
+            "isManager": true,
+            "isOperativeMode": false
+          }
+        },
+        {
+          "userId": "OP",
+          "status": "pending"
+        },
+        [
+          {
+            "id": "A",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "LM",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "OP",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "LM"
+            ]
+          }
+        ]
+      ],
+      "expected": [
+        "approve",
+        "decline"
+      ]
+    },
+    {
+      "function": "leaveDecisionActions",
+      "name": "admin, cancellation asked",
+      "input": null,
+      "args": [
+        {
+          "id": "A",
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": true,
+            "isManager": false,
+            "isOperativeMode": false
+          }
+        },
+        {
+          "userId": "OP",
+          "status": "approved",
+          "cancellationRequestedAt": "2026-12-01T09:00:00Z"
+        },
+        [
+          {
+            "id": "A",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "LM",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "OP",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "LM"
+            ]
+          }
+        ]
+      ],
+      "expected": [
+        "approveCancellation",
+        "keepBooking"
+      ]
+    },
+    {
+      "function": "leaveDecisionActions",
+      "name": "the requester themself: nothing",
+      "input": null,
+      "args": [
+        {
+          "id": "OP",
+          "role": {
+            "isSuperAdmin": false,
+            "isAdmin": false,
+            "isManager": false,
+            "isOperativeMode": true
+          }
+        },
+        {
+          "userId": "OP",
+          "status": "pending"
+        },
+        [
+          {
+            "id": "A",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "LM",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "OP",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "LM"
+            ]
+          }
+        ]
+      ],
+      "expected": []
+    },
+    {
+      "function": "holidayDecisionNotice",
+      "name": "declined with a reason",
+      "input": {
+        "kind": "declined",
+        "holidayId": "H1",
+        "recipientUserId": "OP",
+        "decidedByName": "Pat Lee",
+        "startDayKey": "2026-12-08",
+        "endDayKey": "2026-12-10",
+        "timeSlot": "AM",
+        "reason": "Busy week"
+      },
+      "expected": {
+        "id": "02E3CD33-8729-414C-8713-6BD3ED2396C4",
+        "type": "holiday_request_declined",
+        "title": "Annual Leave Declined",
+        "message": "Pat Lee declined your annual leave request for 8 Dec 2026 – 10 Dec 2026 (AM). Busy week",
+        "userId": "OP",
+        "relatedId": "H1"
+      }
+    },
+    {
+      "function": "holidayDecisionNotice",
+      "name": "cancellation approved",
+      "input": {
+        "kind": "cancellationApproved",
+        "holidayId": "H1",
+        "recipientUserId": "OP",
+        "decidedByName": "Pat Lee",
+        "startDayKey": "2026-12-08"
+      },
+      "expected": {
+        "id": "8C84FCE0-93F3-4D0C-B2E9-EFC8B5959409",
+        "type": "holiday_request_approved",
+        "title": "Annual Leave Cancelled",
+        "message": "Pat Lee accepted your request to cancel annual leave for 8 Dec 2026 (FULL DAY).",
+        "userId": "OP",
+        "relatedId": "H1"
+      }
+    },
+    {
+      "function": "holidayDecisionNotice",
+      "name": "cancellation declined",
+      "input": {
+        "kind": "cancellationDeclined",
+        "holidayId": "H1",
+        "recipientUserId": "OP",
+        "startDayKey": "2026-12-08"
+      },
+      "expected": {
+        "id": "E4C3C8D1-A603-4F75-94C4-888F5E40C6D0",
+        "type": "holiday_request_declined",
+        "title": "Leave Cancellation Declined",
+        "message": "Manager declined your request to cancel annual leave for 8 Dec 2026 (FULL DAY). Your leave still stands.",
+        "userId": "OP",
+        "relatedId": "H1"
+      }
+    },
+    {
+      "function": "holidayCancellationRefusalWriteFields",
+      "name": "keep booking",
+      "input": null,
+      "args": [],
+      "expected": {
+        "set": {
+          "cancellationRequestedAt": null,
+          "cancellationRequestedByUserId": null
+        },
+        "withWriteMetadata": true
+      }
+    },
+    {
+      "function": "offlineAvailability",
+      "name": "leave adjustment is online only",
+      "input": "annual_leave.adjust",
+      "expected": "onlineOnly"
+    },
+    {
+      "function": "annualLeaveAdjustmentPreview",
+      "name": "below zero",
+      "input": {
+        "remaining": 1,
+        "days": -2
+      },
+      "expected": {
+        "after": -1,
+        "belowZero": true,
+        "text": "Remaining becomes −1 day — below zero."
+      }
+    },
+    {
+      "function": "annualLeaveAdjustedNotices",
+      "name": "one row per other admin",
+      "input": {
+        "adjustmentId": "ADJ-1",
+        "personId": "OP",
+        "days": 1.5,
+        "reason": "Long service",
+        "personName": "Joe",
+        "actorName": "Ann",
+        "organizationId": "org1",
+        "actorUserId": "A",
+        "roster": [
+          {
+            "id": "A",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "LM",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "OP",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "LM"
+            ]
+          },
+          {
+            "id": "A2",
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "5466A8AA-D23F-4008-97C8-6E07FBCB427B",
+          "type": "annual_leave_adjusted",
+          "title": "Annual leave adjusted",
+          "message": "Ann adjusted Joe's annual leave by +1.5 days this leave year.",
+          "userId": "A2",
+          "actorUserId": "A",
+          "organizationId": "org1",
+          "relatedId": "OP",
+          "catalogue": null,
+          "detail": "Reason: Long service"
+        }
+      ]
     }
   ],
   "worksCards": [
