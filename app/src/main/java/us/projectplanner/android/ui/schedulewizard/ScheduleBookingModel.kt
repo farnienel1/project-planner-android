@@ -111,6 +111,8 @@ data class WizardPersonUi(
      * answer; the role is shown alone).
      */
     val hoursLine: String? = null,
+    /** No `bookingPersonHoursText` answer: the line says "Couldn't load the rules — try again" (AGENTS.md rule 3). */
+    val hoursLineUnavailable: Boolean = false,
 )
 
 /** Why Confirm is greyed out (iOS `confirmDisabledReason`), in iOS's order. The screen words each one. */
@@ -221,6 +223,8 @@ sealed interface ScheduleBookingUi {
          * on the green hours line; null leaves it out (no finish after the start, or no answer).
          */
         val firstDayOnSite: String? = null,
+        /** No `bookingOnSiteHours` answer: the green line says "Couldn't load the rules — try again" in its place. */
+        val firstDayOnSiteUnavailable: Boolean = false,
     ) : ScheduleBookingUi {
         val readyToReview: Boolean get() = selectedDays.isNotEmpty() && people.isNotEmpty()
     }
@@ -420,8 +424,8 @@ class ScheduleBookingModel(
         val shifts = totals.shifts
         // Each person's hours line (`bookingPersonHoursText`, 1.127.0 P210; iOS `operativeHoursSubtitle`): their hours on
         // every chosen day (today with none chosen, as iOS), everyone's where they have none of their own, and Custom
-        // with no times set yet as custom hours without times (the rulebook gives no line for those). An extra line: with
-        // no answer it is left out and the role shows alone.
+        // with no times set yet as custom hours without times (the rulebook gives no line for those). The rulebook's ""
+        // leaves the line out; no answer shows the rules failure on that line (AGENTS.md rule 3), not a guess.
         val lineDays = d.days.ifEmpty { listOf(snap.todayKey) }
         val unsetCustom = if (shared == null) customWord()?.let { ScheduleHoursChoice(it) } else null
         val people = picked.map { person ->
@@ -430,8 +434,9 @@ class ScheduleBookingModel(
                 val choice = overrides[ScheduleBookingData.requestId(person.key, day)] ?: shared ?: unsetCustom
                 choice?.let { BookingPersonHoursDay(day, it.json()) }
             }
-            val line = if (lineChoices.any { it == null }) null
-            else engine.bookingPersonHoursText(lineChoices.filterNotNull(), policyState, session.timeZone)?.ifEmpty { null }
+            val answer = if (lineChoices.any { it == null }) ""
+            else engine.bookingPersonHoursText(lineChoices.filterNotNull(), policyState, session.timeZone)
+            val line = answer?.ifEmpty { null }
             WizardPersonUi(
                 key = person.key,
                 name = person.name,
@@ -440,10 +445,14 @@ class ScheduleBookingModel(
                 hours = theirs.hoursText,
                 rows = rows.filter { it.personKey == person.key },
                 hoursLine = line,
+                hoursLineUnavailable = answer == null,
             )
         }
-        // "9h on site" on the green hours line (`bookingOnSiteHours`, 1.127.0 P211); no answer: left out.
-        val firstDayOnSite = first?.let { engine.bookingOnSiteHours(it.start, it.end)?.value?.text }
+        // "9h on site" on the green hours line (`bookingOnSiteHours`, 1.127.0 P211): a null value (no finish after the
+        // start) leaves it out; no answer shows the rules failure in its place, as the Hours sheet does.
+        val onSiteAnswer = first?.let { engine.bookingOnSiteHours(it.start, it.end) }
+        val firstDayOnSite = onSiteAnswer?.value?.text
+        val firstDayOnSiteUnavailable = first != null && onSiteAnswer == null
         val blocks = plan?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return unavailable }, b.message) }
         val unacknowledged = plan != null && plan.unresolvedRequestIds.isNotEmpty()
         val blocked = when {
@@ -510,6 +519,7 @@ class ScheduleBookingModel(
             saving = d.saving,
             offline = snap.failedSources > 0,
             firstDayOnSite = firstDayOnSite,
+            firstDayOnSiteUnavailable = firstDayOnSiteUnavailable,
         )
     }
 

@@ -875,12 +875,13 @@ open class ScheduleBookingModelTest {
         assertEquals("9h on site", ready.firstDayOnSite)
     }
 
-    /** No `bookingPersonHoursText` answer: the role shows alone (an extra line, never one worked out here). */
+    /** No `bookingPersonHoursText` answer: no line is worked out here, and the row says the rules failed (AGENTS.md rule 3). */
     @Test
     fun noPersonLineAnswerLeavesTheRoleAlone() = runTest(UnconfinedTestDispatcher()) {
         val h = backgroundScope.harness(Source(), noClash())
         choose(h, listOf(MONDAY, TUESDAY), listOf(ann))
         assertEquals(listOf<String?>(null), h.model.ready().people.map { it.hoursLine })
+        assertEquals(listOf(true), h.model.ready().people.map { it.hoursLineUnavailable })
     }
 
     @Test

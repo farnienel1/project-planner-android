@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
  * The wizard's person line, time on site and the time wheels (BookingWizardRules.kt, rulebook 1.127.0, Android P210–P212)
  * answer from the real packed rulebook. The cases are web's own (`canonical.test.ts`, "1.127.0 P210 / P211 / P212"), plus
  * the inputs the JVM tests of Edit booking and the wizard can (`booking-editor-canned.json` `wheel` / `onSite`,
- * `ScheduleWizardAnswers.kt`), so those canned answers are checked here against the engine.
+ * `ScheduleWizardHoursAnswers.kt`), so those canned answers are checked here against the engine.
  */
 @RunWith(AndroidJUnit4::class)
 class BookingWizardHoursRulesTest {

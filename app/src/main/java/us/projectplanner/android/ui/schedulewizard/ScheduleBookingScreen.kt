@@ -493,7 +493,8 @@ private fun HoursSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
             }
             r.firstDay?.let { day ->
                 // iOS `bulkHoursConfirmationText`: the hours, "9h on site" (`bookingOnSiteHours`, P211), then the break.
-                val withOnSite = r.firstDayOnSite?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
+                val onSite = r.firstDayOnSite ?: if (r.firstDayOnSiteUnavailable) stringResource(R.string.engine_failed) else null
+                val withOnSite = onSite?.let { stringResource(R.string.schedule_booking_hours_line, day.label, it) } ?: day.label
                 val line = day.breakText?.let { stringResource(R.string.schedule_booking_hours_line, withOnSite, it) } ?: withOnSite
                 Text(line, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText, modifier = Modifier.testTag("scheduleOperative.hoursLine"))
             }
@@ -583,7 +584,8 @@ private fun PeopleSection(r: ScheduleBookingUi.Ready, expanded: List<String>, ac
                         }
                         // iOS `Text("\(person.roleLabel) · \(operativeHoursSubtitle(for:))")`: the role, then the rulebook's
                         // hours line (`bookingPersonHoursText`, 1.127.0 P210); the role alone when there is none.
-                        val line = person.hoursLine?.let { stringResource(R.string.schedule_booking_hours_line, person.role, it) } ?: person.role
+                        val hoursLine = person.hoursLine ?: if (person.hoursLineUnavailable) stringResource(R.string.engine_failed) else null
+                        val line = hoursLine?.let { stringResource(R.string.schedule_booking_hours_line, person.role, it) } ?: person.role
                         Text(line, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("scheduleOperative.row.${person.key}.line"))
                     } }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
