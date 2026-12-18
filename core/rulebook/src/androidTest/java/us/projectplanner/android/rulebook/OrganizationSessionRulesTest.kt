@@ -7,10 +7,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Opening another company (OrganizationSessionRules.kt, RULEBOOK §36, P46): the wrappers against the real packed rulebook. */
+/**
+ * Opening another company (OrganizationSessionRules.kt, RULEBOOK §14, P46, P264, P265): the wrappers against the real
+ * packed rulebook.
+ */
 @RunWith(AndroidJUnit4::class)
 class OrganizationSessionRulesTest {
     private val engine get() = TestEngine.engine
@@ -84,6 +88,107 @@ class OrganizationSessionRulesTest {
     @Test fun theLineManagerRecordPath() = runTest {
         assertEquals(Answered("organizations/orgB/memberLineManagers/u1"), engine.memberLineManagerPathAnswer("orgB", "u1"))
         assertEquals(Answered<String>(null), engine.memberLineManagerPathAnswer("org/B", "u1"))
+    }
+
+    // organizationSessionUser (1.130.0, 1.130.1)
+
+    private val homeAdmin = obj(
+        "organizationId" to "home", "role" to "admin", "isSuperAdmin" to true, "displayName" to "Alice Home",
+        "employmentType" to "paye", "dayRate" to "200", "annualLeaveDaysPerYear" to "28", "timesheetsEnabled" to true,
+        "notificationPreferences" to obj("bookings" to false),
+    )
+
+    @Test fun theHomeCompanysDocumentIsAsStored() = runTest {
+        val a = answered(engine.organizationSessionUser("home", "u", homeAdmin, null, null, null, null))
+        assertEquals(true, a.profile.home)
+        assertEquals(homeAdmin, a.user)
+    }
+
+    @Test fun anotherCompanysDocumentHasItsLevelAndNoHomeOnlyFields() = runTest {
+        val a = answered(engine.organizationSessionUser(
+            organizationId = "other",
+            userId = "u",
+            user = homeAdmin,
+            membership = obj("role" to "manager", "permissions" to obj("manager" to true)),
+            membersRole = null,
+            creatorUserId = null,
+            lineManagerRecord = null,
+        ))
+        assertEquals(false, a.profile.home)
+        assertEquals("manager", a.profile.level)
+        assertEquals(JsonPrimitive("other"), a.user["organizationId"])
+        assertEquals(JsonPrimitive("home"), a.user["homeOrganizationId"])
+        assertEquals(JsonPrimitive("manager"), a.user["role"])
+        assertEquals(JsonPrimitive(false), a.user["adminAccess"])
+        assertEquals(JsonPrimitive(false), a.user["isSuperAdmin"])
+        // HOME_COMPANY_ONLY_USER_FIELDS are gone; the person's own name and notification preferences stay.
+        for (key in listOf("employmentType", "dayRate", "annualLeaveDaysPerYear", "timesheetsEnabled")) assertNull(key, a.user[key])
+        assertEquals(JsonPrimitive("Alice Home"), a.user["displayName"])
+        assertEquals(obj("bookings" to false), a.user["notificationPreferences"])
+        // The rest of the app reads the same level from it.
+        assertEquals("manager", engine.permissionLevelOf(a.user))
+    }
+
+    @Test fun theCreatorIsTheSuperAdminThere() = runTest {
+        val a = answered(engine.organizationSessionUser("other", "u", visitor, null, null, "u", null))
+        assertEquals("creator", a.profile.source)
+        assertEquals(JsonPrimitive("admin"), a.user["role"])
+        assertEquals(JsonPrimitive(true), a.user["isSuperAdmin"])
+        assertEquals(JsonPrimitive(true), a.user["organizationSuperAdmin"])
+    }
+
+    @Test fun aMembershipsSuperAdminFlagDoesNotCount() = runTest {
+        val a = answered(engine.organizationSessionUser(
+            "other", "u", visitor, obj("role" to "admin", "isSuperAdmin" to true), null, null, null,
+        ))
+        assertEquals("admin", a.profile.level)
+        assertEquals(JsonPrimitive("admin"), a.user["role"])
+        assertEquals(JsonPrimitive(false), a.user["isSuperAdmin"])
+        assertEquals(JsonPrimitive(false), a.user["organizationSuperAdmin"])
+    }
+
+    // organizationOpenDecision (1.130.0, 1.130.1)
+
+    @Test fun theHomeCompanyOpensFromTheUsersDocument() = runTest {
+        val d = answered(engine.organizationOpenDecision("home", "u", visitor, "failed", null, null, null))
+        assertEquals("open", d.decision)
+        assertEquals("users", d.source)
+    }
+
+    @Test fun aCachedMembershipOpensStale() = runTest {
+        val d = answered(engine.organizationOpenDecision("other", "u", visitor, "cached", obj("role" to "manager"), null, null))
+        assertEquals("open", d.decision)
+        assertEquals("membership", d.source)
+        assertTrue(d.stale)
+    }
+
+    @Test fun theCreatorOpensAsCreator() = runTest {
+        val d = answered(engine.organizationOpenDecision("other", "u", visitor, "loaded", null, null, "u"))
+        assertEquals("open", d.decision)
+        assertEquals("creator", d.source)
+    }
+
+    @Test fun aMembersEntryOpensWhenTheMembershipReadFailed() = runTest {
+        val d = answered(engine.organizationOpenDecision("other", "u", visitor, "failed", null, "manager", null))
+        assertEquals("open", d.decision)
+        assertEquals("members", d.source)
+    }
+
+    @Test fun nothingAndAFailedReadIsRefusedNeverTheHomeRights() = runTest {
+        val d = answered(engine.organizationOpenDecision("other", "u", visitor, "failed", null, null, null))
+        assertEquals("refuse", d.decision)
+        assertEquals("Couldn't load your account in this company. Check the connection and try again.", d.message)
+        assertEquals((engine.constant("ORGANIZATION_OPEN_REFUSED_MESSAGE") as RuleAnswer.Value).json, JsonPrimitive(d.message!!))
+    }
+
+    @Test fun nothingAndAnAnsweredReadIsNotAMember() = runTest {
+        val d = answered(engine.organizationOpenDecision("other", "u", visitor, "loaded", null, null, null))
+        assertEquals("refuse", d.decision)
+        assertEquals("You're not a member of this company.", d.message)
+    }
+
+    @Test fun nothingYetWhileTheReadIsPendingWaits() = runTest {
+        assertEquals("wait", answered(engine.organizationOpenDecision("other", "u", visitor, "pending", null, null, null)).decision)
     }
 
     private fun <T : Any> answered(value: T?): T = requireNotNull(value) { "the rulebook did not answer" }

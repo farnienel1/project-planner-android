@@ -100,7 +100,7 @@ class SessionRepositoryTest {
         org("orgA", "Acme Build")
         docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
         // The probe failed (unknown), so orgB is kept. orgB is not her home company: her rights there need its
-        // document (`organizationSessionProfile`), which couldn't be read, so nothing is guessed.
+        // document (`organizationOpenDecision`, `organizationSessionUser`), which couldn't be read, so nothing is guessed.
         assertEquals(SessionGate.Unreadable, repo.open(alice))
         assertEquals("orgB", store.rememberedOrganizationId())
     }
@@ -195,7 +195,7 @@ class SessionRepositoryTest {
     }
 
     @Test fun anotherCompanyOpensWithItsOwnRightsNotTheHomeCompanys() = runTest(timeout = 60.seconds) {
-        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", "displayName" to "Alice", *accepted)
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", "displayName" to "Alice", "employmentType" to "paye", *accepted)
         org("orgA", "Acme Build")
         // Alice is listed in orgB as an operative: her admin rights from orgA are never used there (P46).
         docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "operative"))
@@ -206,6 +206,9 @@ class SessionRepositoryTest {
         assertEquals(JsonPrimitive("operative"), session.userDocument["role"])
         assertEquals(JsonPrimitive(false), session.userDocument["adminAccess"])
         assertEquals(JsonPrimitive("Alice"), session.userDocument["displayName"])
+        // `organizationSessionUser` (P264, review M1): the home company's employment type does not come along.
+        assertNull(session.userDocument["employmentType"])
+        assertEquals("operative", session.otherCompany?.membersRole)
     }
 
     @Test fun anotherCompanysMembershipDecidesTheLevelAndActive() = runTest(timeout = 60.seconds) {
@@ -217,13 +220,41 @@ class SessionRepositoryTest {
         // Turned off in orgB only (`accountActive`): orgB stops at Deactivated, whatever the users document says.
         docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "manager", "accountActive" to false)
         assertEquals(SessionGate.Deactivated("orgB"), repo.open(alice, explicitOrganizationId = "orgB"))
-        // Role and toggles that disagree (manager with adminAccess): the profile and `permissionLevelOf` of the session
-        // document would give two levels, so nothing opens (review H1).
+        // Role and toggles that disagree (manager with adminAccess): `organizationSessionUser` writes the level's own
+        // flags, so the session document is a manager's too (review H1, 1.130.0).
         docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "manager", "permissions" to mapOf("adminAccess" to true))
-        assertEquals(SessionGate.RulesUnavailable, repo.open(alice, explicitOrganizationId = "orgB"))
-        // A membership that can be read neither from the server nor from this phone: nothing is guessed.
+        val mixed = (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session
+        assertEquals("manager", mixed.permissionLevel)
+        assertEquals(JsonPrimitive(false), mixed.userDocument["adminAccess"])
+        // A membership's `isSuperAdmin` never makes her the Super Admin there (1.130.1).
+        docs["users/alice-uid/orgMemberships/orgB"] = found("role" to "admin", "isSuperAdmin" to true)
+        val admin = (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session
+        assertEquals("admin", admin.permissionLevel)
+        assertEquals(JsonPrimitive(false), admin.userDocument["isSuperAdmin"])
+        // A membership that can be read neither from the server nor from this phone, with a `members` entry: the
+        // rulebook opens at that entry's level (`organizationOpenDecision`, source "members").
         docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
-        assertEquals(SessionGate.Unreadable, repo.open(alice, explicitOrganizationId = "orgB"))
+        assertEquals("manager", (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session.permissionLevel)
+    }
+
+    @Test fun anotherCompanysCreatorIsItsSuperAdmin() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "operative", *accepted)
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "creatorUserId" to "alice-uid")
+        val session = (repo.open(alice, explicitOrganizationId = "orgB") as SessionGate.Open).session
+        assertEquals("admin", session.permissionLevel)
+        assertEquals(JsonPrimitive(true), session.userDocument["isSuperAdmin"])
+        assertEquals(JsonPrimitive(true), session.userDocument["organizationSuperAdmin"])
+    }
+
+    @Test fun anotherCompanyWithNoMembershipNoEntryAndAFailedReadIsRefused() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "role" to "admin", *accepted)
+        org("orgA", "Acme Build")
+        docs["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ")
+        docs["users/alice-uid/orgMemberships/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
+        // The failed probe is "unknown", so orgB is kept; the rulebook refuses it with its own words, never her orgA rights.
+        val message = (engine.constant("ORGANIZATION_OPEN_REFUSED_MESSAGE") as RuleAnswer.Value).json as JsonPrimitive
+        assertEquals(SessionGate.OrganizationRefused(message.content, "orgB"), repo.open(alice, explicitOrganizationId = "orgB"))
     }
 
     @Test fun anotherCompanyIsNotJudgedByTheHomeDocumentsActiveFlag() = runTest(timeout = 60.seconds) {

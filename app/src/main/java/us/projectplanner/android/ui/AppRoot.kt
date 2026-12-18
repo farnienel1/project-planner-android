@@ -163,6 +163,9 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
         is SessionUi.SignedIn -> when (val gate = s.gate) {
             SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
             SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+            // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again.
+            is SessionGate.OrganizationRefused ->
+                AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message)
             // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
             is SessionGate.Deactivated -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, delete ->
                 val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")

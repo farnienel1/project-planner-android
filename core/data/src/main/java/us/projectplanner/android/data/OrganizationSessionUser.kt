@@ -1,33 +1,54 @@
 package us.projectplanner.android.data
 
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.rulebook.OrganizationSessionProfile
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.memberLineManagerPathAnswer
-import us.projectplanner.android.rulebook.organizationSessionProfile
+import us.projectplanner.android.rulebook.organizationOpenDecision
+import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.permissionLevelOf
-import us.projectplanner.android.rulebook.taskViewerRole
 
 /**
- * The person as a company that is not their home one sees them (P46; iOS `loadDeviceSessionProfile`). Reads, as iOS
- * does, `users/{uid}/orgMemberships/{org}` and `organizations/{org}/memberLineManagers/{uid}` (server, then this
- * phone's copy), and takes every decision from the rulebook's `organizationSessionProfile`: level, toggles, active,
- * self-manage toggles and line manager. Nothing is written (iOS: "Does not write `users/{uid}`").
+ * What a company that is not the person's home one knows about them, as the session read it: the inputs of the
+ * rulebook's `organizationSessionUser` other than the users document. Kept on the [Session] so that every later copy
+ * of `users/{uid}` (the live listeners, review M2) is read the same way ([sessionUserDocument]).
+ */
+data class OrganizationSessionInputs(
+    /** `users/{uid}/orgMemberships/{org}` as read, or none. */
+    val membership: JsonObject?,
+    /** The company's `members[uid]` as stored. */
+    val membersRole: String?,
+    /** The company's `creatorUserId` as stored. */
+    val creatorUserId: String?,
+    /** `organizations/{org}/memberLineManagers/{uid}` as read, or none. */
+    val lineManagerRecord: JsonObject?,
+)
+
+/**
+ * The person as a company that is not their home one sees them (P46, P264, P265; RULEBOOK §14 "Opening a company that
+ * is not the home company"; iOS `loadDeviceSessionProfile`). Reads, as iOS does, `users/{uid}/orgMemberships/{org}`
+ * and `organizations/{org}/memberLineManagers/{uid}` (server, then this phone's copy). Whether the company opens is the
+ * rulebook's `organizationOpenDecision`; the users document the app reads there is the rulebook's
+ * `organizationSessionUser`. Nothing is written (iOS: "Does not write `users/{uid}`").
  */
 class OrganizationSessionUser(private val engine: RulebookEngine, private val reader: DocumentReader) {
     sealed interface Result {
         /**
-         * [userDocument] is what the rest of the app reads as the person's `users/{uid}` in this company: the stored
-         * document with the profile's fields in place of the home company's ([sessionUserDocument]).
+         * [userDocument] is what the rest of the app reads as the person's `users/{uid}` in this company: the
+         * `user` of the rulebook's `organizationSessionUser`. [inputs] are kept with the session ([Session.otherCompany]).
          */
-        data class Ready(val profile: OrganizationSessionProfile, val userDocument: JsonObject) : Result
+        data class Ready(
+            val profile: OrganizationSessionProfile,
+            val userDocument: JsonObject,
+            val inputs: OrganizationSessionInputs,
+        ) : Result
 
-        /** The membership could be read neither from the server nor from this phone. */
-        data object Unreadable : Result
+        /**
+         * `organizationOpenDecision` refused: [message] is the rulebook's (`ORGANIZATION_OPEN_REFUSED_MESSAGE` when the
+         * membership could be read neither from the server nor from this phone, `ORGANIZATION_NOT_MEMBER_MESSAGE` when
+         * the server answered that there is none). Never the home company's rights instead.
+         */
+        data class Refused(val message: String) : Result
 
         data object RulesUnavailable : Result
     }
@@ -37,67 +58,71 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
      * `creatorUserId` are passed to the rulebook as stored).
      */
     suspend fun load(uid: String, organizationId: String, user: JsonObject, organization: Map<String, Any?>): Result {
-        // iOS reads the membership with a 4-second server limit and the cached copy after. When neither answers, iOS
-        // keeps the home company's rights; Android opens nothing rather than use them (known issue #173).
-        val membership = when (val read = reader.serverThenCache("users/$uid/orgMemberships/$organizationId")) {
-            is DocumentRead.Found -> FirestoreJson.document(read.data)
-            DocumentRead.Missing -> null
-            is DocumentRead.Failed -> return Result.Unreadable
+        // How the membership read went, in the rulebook's words: "loaded" when the server answered (a document or
+        // none), "cached" for this phone's copy (used at any age, RULEBOOK §14), "failed" when neither answered. Android
+        // waits for the read before it decides, so it never asks with "pending".
+        val read = reader.serverThenCache("users/$uid/orgMemberships/$organizationId")
+        val membership = (read as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
+        val membershipRead = when (read) {
+            is DocumentRead.Found -> if (read.fromCache) "cached" else "loaded"
+            DocumentRead.Missing -> "loaded"
+            is DocumentRead.Failed -> "failed"
+        }
+        val membersRole = (organization["members"] as? Map<*, *>)?.get(uid) as? String
+        val creatorUserId = organization["creatorUserId"] as? String
+        val decision = engine.organizationOpenDecision(
+            organizationId = organizationId,
+            userId = uid,
+            user = user,
+            membershipRead = membershipRead,
+            membership = membership,
+            membersRole = membersRole,
+            creatorUserId = creatorUserId,
+        ) ?: return Result.RulesUnavailable
+        if (decision.decision != "open") {
+            // "refuse" carries the rulebook's words; "wait" is never asked for here (no "pending" read).
+            return decision.message?.let { Result.Refused(it) } ?: Result.RulesUnavailable
         }
         // iOS `readMemberLineManagerRecord`: a failed read is no record (the rulebook then gives none here).
         val path = engine.memberLineManagerPathAnswer(organizationId, uid) ?: return Result.RulesUnavailable
         val record = path.value?.let { p ->
             (reader.serverThenCache(p) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
         }
-        val profile = engine.organizationSessionProfile(
+        val inputs = OrganizationSessionInputs(membership, membersRole, creatorUserId, record)
+        val answer = engine.organizationSessionUser(
             organizationId = organizationId,
             userId = uid,
             user = user,
-            membership = membership,
-            membersRole = (organization["members"] as? Map<*, *>)?.get(uid) as? String,
-            creatorUserId = organization["creatorUserId"] as? String,
-            lineManagerRecord = record,
+            membership = inputs.membership,
+            membersRole = inputs.membersRole,
+            creatorUserId = inputs.creatorUserId,
+            lineManagerRecord = inputs.lineManagerRecord,
         ) ?: return Result.RulesUnavailable
-        val document = sessionUserDocument(user, profile)
-        // The rest of the app reads the level and super-admin from this document (`permissionLevelOf`,
-        // `taskViewerRole`). When those rulebook answers disagree with the profile's (a membership whose role and
-        // toggles disagree, such as role "manager" with `adminAccess` on), nothing opens rather than give two screens
-        // two different levels (review H1; known issue #173, P264).
-        val level = engine.permissionLevelOf(document) ?: return Result.RulesUnavailable
-        val superAdmin = (engine.taskViewerRole(document)?.get("isSuperAdmin") as? JsonPrimitive)
-            ?.takeUnless { it.isString }?.booleanOrNull ?: return Result.RulesUnavailable
-        if (level != profile.level || superAdmin != profile.isSuperAdmin) return Result.RulesUnavailable
-        return Result.Ready(profile, document)
+        // The rest of the app reads the level from this document (`permissionLevelOf`). The rulebook guarantees it is
+        // the profile's; if a later rulebook ever disagreed, nothing opens rather than give two screens two different
+        // levels (review H1). The super admin is read from the document only (`taskViewerRole`): the profile's
+        // `isSuperAdmin` also counts a membership's flag, which the document does not (1.130.1).
+        val level = engine.permissionLevelOf(answer.user) ?: return Result.RulesUnavailable
+        if (level != answer.profile.level) return Result.RulesUnavailable
+        return Result.Ready(answer.profile, answer.user, inputs)
     }
 }
 
 /**
- * The stored `users/{uid}` with every field the profile answers replaced by the profile's answer, as iOS replaces them
- * on its `AppUser` (`organizationId`, `role`, `permissions`, `isSuperAdmin`, `isActive`, the self-manage toggles and the
- * line manager); the name, email, phone, photo and terms acceptance stay the person's own. No value is worked out
- * here: each is copied from [profile]. The toggles are written both flat and under `permissions`, so a reader that
- * looks in either finds the profile's.
+ * [stored], a copy of `users/{uid}` read after the session opened (a live listener's snapshot), as the session's
+ * company sees it: as stored in the home company; in another company the rulebook's `organizationSessionUser` over it
+ * with the inputs the session read ([Session.otherCompany]), so a snapshot never puts the home company's document
+ * back in its place (review M2). Null when the engine had no answer.
  */
-internal fun sessionUserDocument(user: JsonObject, profile: OrganizationSessionProfile): JsonObject =
-    JsonObject(buildMap<String, JsonElement> {
-        putAll(user)
-        put("organizationId", JsonPrimitive(profile.organizationId))
-        put("role", JsonPrimitive(profile.level))
-        put("isSuperAdmin", JsonPrimitive(profile.isSuperAdmin))
-        put("organizationSuperAdmin", JsonPrimitive(profile.isSuperAdmin))
-        put("isActive", JsonPrimitive(profile.isActive))
-        for ((key, value) in profile.permissions) put(key, value)
-        put("annualLeaveSelfBook", JsonPrimitive(profile.annualLeaveSelfBook))
-        put("timesheetSelfSign", JsonPrimitive(profile.timesheetSelfSign))
-        put(
-            "permissions",
-            JsonObject(profile.permissions + mapOf(
-                "annualLeaveSelfBook" to JsonPrimitive(profile.annualLeaveSelfBook),
-                "timesheetSelfSign" to JsonPrimitive(profile.timesheetSelfSign),
-            )),
-        )
-        put("assignedManagerUserIds", JsonArray(profile.assignedManagerUserIds.map(::JsonPrimitive)))
-        val single = profile.assignedManagerUserId
-        if (single != null) put("assignedManagerUserId", JsonPrimitive(single)) else remove("assignedManagerUserId")
-        put("hasNoLineManager", JsonPrimitive(profile.hasNoLineManager))
-    })
+suspend fun RulebookEngine.sessionUserDocument(session: Session, stored: JsonObject): JsonObject? {
+    val inputs = session.otherCompany ?: return stored
+    return organizationSessionUser(
+        organizationId = session.organizationId,
+        userId = session.uid,
+        user = stored,
+        membership = inputs.membership,
+        membersRole = inputs.membersRole,
+        creatorUserId = inputs.creatorUserId,
+        lineManagerRecord = inputs.lineManagerRecord,
+    )?.user
+}

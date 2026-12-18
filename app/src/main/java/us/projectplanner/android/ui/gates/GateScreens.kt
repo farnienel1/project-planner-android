@@ -81,9 +81,9 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
 }
 
 @Composable
-fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit) {
+fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null) {
     Centered {
-        Text(stringResource(R.string.account_unreadable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(message ?: stringResource(R.string.account_unreadable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
         Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
         Spacer(Modifier.height(12.dp))

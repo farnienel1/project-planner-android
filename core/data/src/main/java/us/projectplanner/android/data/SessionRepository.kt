@@ -40,8 +40,9 @@ data class Session(
     val user: JsonObject,
     /**
      * The raw `users/{uid}` document, for rules that read the stored flags (`taskViewerRole`, `effectivePermissions`).
-     * In a company that is not the person's home one, the stored document with the fields `organizationSessionProfile`
-     * answers in their place (P46, [sessionUserDocument]), as iOS's `deviceSessionProfile`.
+     * In a company that is not the person's home one, the rulebook's `organizationSessionUser` of it (P46, P264:
+     * without the home company's pay, employment and leave-allowance fields, with this company's level, toggles and
+     * line manager), as iOS's `deviceSessionProfile`.
      */
     val userDocument: JsonObject,
     /**
@@ -50,6 +51,11 @@ data class Session(
      * none: the rulebook's default year then applies, as iOS before its organisation loads.
      */
     val annualLeaveDefaults: JsonObject? = null,
+    /**
+     * In a company that is not the person's home one, what the session read about them there, so a live copy of
+     * `users/{uid}` is read the same way ([sessionUserDocument], review M2). Null in the home company.
+     */
+    val otherCompany: OrganizationSessionInputs? = null,
 )
 
 /** Where a signed-in person lands, in the order iOS `ProjectPlannerRootView.authenticatedShell` checks. */
@@ -59,6 +65,13 @@ sealed interface SessionGate {
 
     /** Neither the server nor this phone has a copy of the account or the organisation. */
     data object Unreadable : SessionGate
+
+    /**
+     * The rulebook's `organizationOpenDecision` refused a company that is not the person's home one (RULEBOOK §14,
+     * P265): [message] is its words (`ORGANIZATION_OPEN_REFUSED_MESSAGE` or `ORGANIZATION_NOT_MEMBER_MESSAGE`), shown
+     * with Try again and Sign out. The home company's rights are never used there instead.
+     */
+    data class OrganizationRefused(val message: String, val organizationId: String) : SessionGate
 
     /**
      * `isActive` is false on `users/{uid}`. [organizationId] is the organisation chosen for the session (iOS
@@ -98,8 +111,9 @@ sealed interface SessionGate {
  *     and remember its `persistOrganizationId`;
  *  4. read the organisation; its name, country and zone (`parseOrganizationName`, `parseCompanyDetails`,
  *     `organizationTimeZone`);
- *  5. in a company that is not the person's home one (`isHomeOrganization` false), the person as that company sees
- *     them (`organizationSessionProfile`, P46, [OrganizationSessionUser]);
+ *  5. in a company that is not the person's home one (`isHomeOrganization` false), whether it opens
+ *     (`organizationOpenDecision`) and the person as that company sees them (`organizationSessionUser`; P46, P264,
+ *     P265, [OrganizationSessionUser]);
  *  6. the gates: deactivated, deleted (`organizationDeletionState`), lapsed (`subscriptionAccess`), no organisation,
  *     then the customer terms (`legalPackNeedsAcceptance`).
  *
@@ -231,11 +245,13 @@ class SessionRepository(
 
         // 5. Whether the users document is this organisation's (§14). Every gate below reads the person (`isActive`,
         // the level), so in another company they are read as that company sees them (iOS `loadDeviceSessionProfile`):
-        // the rulebook's `organizationSessionProfile`, which needs the company's document (its `members` entry and
-        // creator). An account whose users document has no organisation id has no home company: every company is
-        // opened this way (known issue #40).
+        // whether it opens is the rulebook's `organizationOpenDecision`, and the users document is its
+        // `organizationSessionUser`; both need the company's document (its `members` entry and creator). An account
+        // whose users document has no organisation id has no home company: every company is opened this way (known
+        // issue #40).
         val home = organizationId.isEmpty() || engine.isHomeOrganization(userData, organizationId).orNoAnswer()
         var profileLevel: String? = null
+        var otherCompanyInputs: OrganizationSessionInputs? = null
         val sessionUserData: JsonObject = if (home) {
             userData
         } else {
@@ -248,9 +264,10 @@ class SessionRepository(
             when (val other = otherCompany.load(uid, organizationId, userData, organizationData)) {
                 is OrganizationSessionUser.Result.Ready -> {
                     profileLevel = other.profile.level
+                    otherCompanyInputs = other.inputs
                     other.userDocument
                 }
-                OrganizationSessionUser.Result.Unreadable -> return SessionGate.Unreadable
+                is OrganizationSessionUser.Result.Refused -> return SessionGate.OrganizationRefused(other.message, organizationId)
                 OrganizationSessionUser.Result.RulesUnavailable -> throw NoAnswer()
             }
         }
@@ -278,7 +295,8 @@ class SessionRepository(
             return SessionGate.OrganizationDeleted(name, message, organizationId)
         }
 
-        // In another company the profile's level (`organizationLevelFor`), as iOS's `userRole = profile.role`.
+        // In another company the profile's level (`organizationLevelFor`; `permissionLevelOf` of the session document
+        // gives the same, checked in [OrganizationSessionUser]), as iOS's `userRole = profile.role`.
         val level = profileLevel ?: engine.permissionLevelOf(userData).orNoAnswer()
         val access = engine.subscriptionAccess(
             billing = FirestoreJson.organizationMap(organizationData["billing"]),
@@ -298,6 +316,7 @@ class SessionRepository(
             user = person,
             userDocument = sessionUserData,
             annualLeaveDefaults = leaveDefaults,
+            otherCompany = otherCompanyInputs,
         )
         val needsTerms = engine.legalPackNeedsAcceptance(
             policyAccepted = person.flag("policyAccepted"),
