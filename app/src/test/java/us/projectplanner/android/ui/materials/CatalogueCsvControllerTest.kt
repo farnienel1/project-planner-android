@@ -325,7 +325,7 @@ class CatalogueCsvControllerTest {
         settle()
         assertTrue(c.alert.value is CsvAlert.RowErrors)
         // Another upload (another page of the app) starts while the alert is up.
-        assertTrue(runner.start(session, emptyList(), 0, CatalogueUploadMode.Update))
+        assertTrue(runner.start(session, emptyList(), 0, 0, CatalogueUploadMode.Update))
         settle()
         c.importOtherRows()
         settle()
@@ -401,7 +401,7 @@ class CatalogueCsvControllerTest {
         c.askDownload(CsvDownload.Template)
         settle()
         assertNull(c.alert.value)
-        assertFalse(runner.start(session, emptyList(), 0, CatalogueUploadMode.Update))
+        assertFalse(runner.start(session, emptyList(), 0, 0, CatalogueUploadMode.Update))
         fake.gate!!.complete(Unit)
         settle()
         assertEquals(1, fake.calls.size)
@@ -430,6 +430,7 @@ class CatalogueCsvControllerTest {
         val batches = mutableListOf<List<SinkOp>>()
         override val serverTimestamp: Any = "SERVER_TIME"
         override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("no update")
         override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("no set")
         override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("no transaction")
