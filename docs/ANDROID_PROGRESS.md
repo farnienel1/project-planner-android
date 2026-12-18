@@ -7,7 +7,7 @@ rulebooks 1.126.0–1.128.0 and Android switched on everything they unlocked, bu
 another company (P264/P265) and the leave rules (P272–P281) still wait on web. 73 of the 82 screen rows in
 `docs/ANDROID_PARITY_CHECKLIST.md` are 🟡 (75 yesterday); 7 are ✅ (5 yesterday).
 
-**Merged on 18 Dec** (squash merges on `main`; CI green at merge; #260–#264 each had an independent review first):
+**Merged on 18 Dec** (squash merges on `main`; the latest run of every check was green at merge (#260's PR-body check failed once, then passed after the body was fixed); #260–#264 each had an independent review in the working session before merge, with its findings fixed, but the reviews are not recorded on GitHub and some PR bodies still say "no review yet"):
 
 | PR | What |
 |---|---|
