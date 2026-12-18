@@ -1,5 +1,48 @@
 # Android progress
 
+## Status on 18 Dec 2026, 12:45 UK (parity push to Sat 19 Dec 03:00)
+
+Plain answer: **Android will not be at parity with the iPhone by Sat 19 Dec 03:00.** [Likely: a forecast] Today web shipped
+rulebooks 1.126.0–1.128.0 and Android switched on everything they unlocked, but the forced-update gate (P1), opening
+another company (P264/P265) and the leave rules (P272–P281) still wait on web. 73 of the 82 screen rows in
+`docs/ANDROID_PARITY_CHECKLIST.md` are 🟡 (75 yesterday); 7 are ✅ (5 yesterday).
+
+**Merged on 18 Dec** (squash merges on `main`; CI green at merge; #260–#264 each had an independent review first):
+
+| PR | What |
+|---|---|
+| #260 | Sync rulebook 1.128.0 (web 1.126.0–1.128.0: 67 exports added, none removed) |
+| #261 | Wholesaler editor on (P68a, P256): only managers and admins, online only |
+| #262 | Create project, Create small works and Edit job on (P222–P224): online only, no map pin yet |
+| #263 | Edit user and Add user by email on (P226–P231); trade picker in Add user |
+| #264 | Save a catalogue CSV upload, Update and Replace (replaces #70); every batch confirmed before the next, no delete before the writes are confirmed |
+| #258, #259 | The flaky `FileViewerContentTest` crash: every screen test moved to the v2 compose test rule (from the separate flake chat; [Likely] the cause, not yet proven over many runs) |
+
+**Waiting to merge.** Draft #216, Quick add on an empty grid tile (S6): reviewed, fixes in (double-tap Save guard;
+the person is the one the rulebook picked), screen tests running.
+
+**Still waiting on web.**
+
+| Waiting on web | What it unlocks | Where |
+|---|---|---|
+| P1 `minimumAndroidBuild` | the forced-update screen; **needed before any tester build** | gate, not built yet |
+| P264, P265 | Opening another company (A8, P46) | held draft PR #248 |
+| P272 (then P274, P275, P280, P281) | Request cancellation of your own leave (A61) and the leave notices | `LeaveRow.canRequestCancellation` |
+| P282–P287, P290, P295, P296 | small gaps left by today's PRs (see known issues #148–#151, #165, #201) | `docs/reports/WEB_PROMPT_P282_P285.md` and the known-issue rows |
+
+**Owner question open.** P284: when an admin adds an operative, should the admin become the line manager, as on the
+iPhone? The rulebook does it only for a manager today, so Android does too.
+
+**Not yet verified.**
+- Nothing from this week has been tried on a real phone or on the owner's test organisation, only on CI emulators.
+- Adding someone by email now sends a real set-up email (server-built, as on the iPhone). Try it first on the test organisation.
+- Android 10 and a budget phone are unchecked (known issues #3, #5).
+
+**Next.**
+1. When web ships a rulebook, sync it and switch on what it unlocks (P1 first).
+2. Recommendation (Q122, not yet answered by the owner): no tester upload until P1 is synced.
+3. The owner checks the app on a real phone.
+
 ## Status on 17 Dec 2026, 16:45 UK (parity push to Sat 19 Dec 03:00)
 
 Plain answer: **Android will not be at parity with the iPhone by Sat 19 Dec 03:00.** [Likely: a forecast] Much of what
