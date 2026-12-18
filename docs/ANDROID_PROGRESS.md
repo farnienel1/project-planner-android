@@ -23,7 +23,6 @@ whole iPhone screen matches.
 | P229 | email invites in Add user (A57; ghosts already work) | `UserAdder.INVITES_ON` |
 | P264 | Opening another company (A8, P46): held draft PR #248, which also waits on P265 | not merged |
 | P272 | Request cancellation of your own leave (A61) | `LeaveRow.canRequestCancellation` |
-| P222–P225 | editing a job | `JobEditFlags.ENABLED` |
 | P68, P71, P255, P256 | the wholesaler editor | `WholesalerEditFlags.ENABLED` |
 
 P1, P264 and P265 went to web separately (brief `docs/reports/WEB_BRIEFS_P1_P8_P10.md`). P272, P274, P275, P280 and P281 are in

@@ -141,6 +141,33 @@ class BookingLeaveNoticesTest {
             ))
         },
         "notificationRelatedId" to { a -> a[1].jsonObject["userId"] ?: JsonNull },
+        // leave.ts for the cases here: the roster row's first name and surname, else "Someone".
+        "annualLeaveAdjustmentAuthorName" to { a ->
+            val by = text(a[0].jsonObject["createdBy"])
+            val row = a[1].jsonArray.map { it.jsonObject }.firstOrNull { text(it["id"]) == by }
+            val name = row?.let { listOfNotNull(text(it["firstName"]), text(it["surname"])).joinToString(" ") }.orEmpty()
+            JsonPrimitive(name.ifBlank { "Someone" })
+        },
+        // jobForm.ts `jobCreatedNotices` (1.128.0, P223) for the cases here: one row per roster row but the creator.
+        "jobCreatedNotices" to { a ->
+            val job = a[0].jsonObject
+            val c = a[1].jsonObject
+            val small = text(c["collection"]) == "smallWorks"
+            val ids = c["roster"]!!.jsonArray.mapNotNull { text(it.jsonObject["id"]) }.filter { it != text(c["actorUserId"]) }
+            JsonArray(ids.map { uid ->
+                JsonObject(mapOf(
+                    "id" to JsonPrimitive("ID(${if (small) "smallWorksCreated" else "projectCreated"}|${text(job["id"])}|$uid)"),
+                    "type" to JsonPrimitive(if (small) "small_works_created" else "project_created"),
+                    "title" to JsonPrimitive(if (small) "New Small Works" else "New Project"),
+                    "message" to JsonPrimitive("${text(c["actorName"])} added ${if (small) "new small works" else "a new project"}: ${text(job["jobNumber"])} · ${text(job["siteName"])}"),
+                    "userId" to JsonPrimitive(uid),
+                    "actorUserId" to c["actorUserId"]!!,
+                    "organizationId" to c["organizationId"]!!,
+                    "relatedId" to job["id"]!!,
+                    "catalogue" to JsonPrimitive(if (small) "smallWorks" else "projects"),
+                ))
+            })
+        },
         "notificationDocumentId" to { a -> JsonPrimitive("ID(${text(a[0])})") },
     )
 
@@ -505,6 +532,52 @@ class BookingLeaveNoticesTest {
             personName = "Sam Lee", actorName = "Lee Manager", days = 2.0, reason = "x",
         ))
         assertEquals(NoticeReport(notWritten = 1), report)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - New job
+
+    private fun newJob(org: String = "o1", collection: String = "projects") = JobCreatedNotice(
+        organizationId = org, actorUid = "uid-lee", actorEmail = "lee@example.test", collection = collection,
+        jobId = "JOB-1", jobNumber = "C700", siteName = "Kings Road",
+    )
+
+    @Test fun aNewJobTellsEveryAdminButTheCreatorInTheRulebooksWords() = runTest {
+        val lee = JsonObject(mapOf("id" to JsonPrimitive("uid-lee"), "firstName" to JsonPrimitive("Lee"), "surname" to JsonPrimitive("Manager")))
+        rosters["o1"] = listOf(lee, person("uid-admin"))
+        val report = notices().jobCreated(newJob())
+        assertEquals(NoticeReport(written = 1), report)
+        // The row id is the rulebook's (iOS's de-dupe key `projectCreated|{job id}|{recipient}`).
+        assertEquals(listOf("organizations/o1/notifications/ID(projectCreated|JOB-1|uid-admin)"), sink.sets.map { it.first })
+        val fields = sink.sets.single().second
+        assertEquals("project_created", fields["type"])
+        assertEquals("New Project", fields["title"])
+        assertEquals("Lee Manager added a new project: C700 · Kings Road", fields["message"])
+        assertEquals("JOB-1", fields["relatedId"])
+        assertEquals("projects", fields["catalogue"])
+        assertEquals("uid-lee", fields["actorUserId"])
+        assertEquals("SERVER_TIME", fields["createdAt"])
+        assertFalse("no write metadata on an inbox row", "updatedBy" in fields)
+    }
+
+    @Test fun aNewSmallWorksJobSaysSmallWorks() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"))
+        notices().jobCreated(newJob(collection = "smallWorks"))
+        val fields = sink.sets.single().second
+        assertEquals("small_works_created", fields["type"])
+        assertEquals("Someone added new small works: C700 · Kings Road", fields["message"])
+        assertEquals("smallWorks", fields["catalogue"])
+    }
+
+    @Test fun aNewJobWithNoRosterTellsNobody() = runTest {
+        assertEquals(NoticeReport(notWritten = 1), notices().jobCreated(newJob(org = "o-none")))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aNewJobWithoutTheRulebooksRowsWritesNothing() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"))
+        val e = CannedEngine(cannedWriteRules + (noticeRules - "jobCreatedNotices"))
+        assertEquals(NoticeReport(rulesUnavailable = true), notices(e).jobCreated(newJob()))
         assertTrue(sink.written.isEmpty())
     }
 }

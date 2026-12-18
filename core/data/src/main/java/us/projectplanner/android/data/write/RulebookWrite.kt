@@ -94,21 +94,24 @@ object CreateDocumentFields {
      * A safety catch, not a business rule: it decides nothing about the data, it only keeps a document out of a
      * collection whose builder did not make it (a labour booking is never written as a leave request). The collections
      * are where RULEBOOK §1 "Create documents" (labour booking, subcontractor booking, leave request, manager schedule
-     * booking) and §2 store them.
+     * booking), §2 and §21 (a job: `projects` or `smallWorks`) store them.
      */
-    val BUILDER_COLLECTIONS: Map<String, String> = mapOf(
-        CreateDocumentBuilder.BOOKING to "bookings",
-        CreateDocumentBuilder.SUBCONTRACTOR_BOOKING to "subcontractorBookings",
-        CreateDocumentBuilder.HOLIDAY_REQUEST to "holidayBookings",
-        CreateDocumentBuilder.MANAGER_SITE_BOOKING to "managerSiteBookings",
-        CreateDocumentBuilder.NOTIFICATION to "notifications",
+    val BUILDER_COLLECTIONS: Map<String, Set<String>> = mapOf(
+        CreateDocumentBuilder.BOOKING to setOf("bookings"),
+        CreateDocumentBuilder.SUBCONTRACTOR_BOOKING to setOf("subcontractorBookings"),
+        CreateDocumentBuilder.HOLIDAY_REQUEST to setOf("holidayBookings"),
+        CreateDocumentBuilder.MANAGER_SITE_BOOKING to setOf("managerSiteBookings"),
+        CreateDocumentBuilder.NOTIFICATION to setOf("notifications"),
+        // 1.128.0 (web P222): one builder for both job kinds.
+        CreateDocumentBuilder.JOB to setOf("projects", "smallWorks"),
     )
 
     /**
-     * Builders whose `set` may carry no `id` field (today's `notificationCreateDocument` has none): for them the id is
-     * checked when there is one, so a later pack that adds `id` (equal to `documentId`) keeps every inbox row written.
+     * Builders whose `set` may carry no `id` field (today's `notificationCreateDocument` and `jobCreateDocument` have
+     * none): for them the id is checked when there is one, so a later pack that adds `id` (equal to `documentId`) keeps
+     * every document written.
      */
-    private val ID_FIELD_OPTIONAL: Set<String> = setOf(CreateDocumentBuilder.NOTIFICATION)
+    private val ID_FIELD_OPTIONAL: Set<String> = setOf(CreateDocumentBuilder.NOTIFICATION, CreateDocumentBuilder.JOB)
 
     /**
      * What is wrong with [doc] for [path] before anything is converted: [CreateFields.NotAllowed] (wrong collection for
@@ -117,7 +120,8 @@ object CreateDocumentFields {
      * sink, so a queued create is checked before it is sent ([us.projectplanner.android.data.offline.BookingReplay]).
      */
     fun problem(doc: CreateDocument, path: String): CreateFields? {
-        if (BUILDER_COLLECTIONS[doc.builder] != CreateGuard.organizationCollection(path)) return CreateFields.NotAllowed
+        val collection = CreateGuard.organizationCollection(path) ?: return CreateFields.NotAllowed
+        if (collection !in BUILDER_COLLECTIONS[doc.builder].orEmpty()) return CreateFields.NotAllowed
         val id = (doc.set["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val idMatches = id == doc.documentId || (doc.builder in ID_FIELD_OPTIONAL && "id" !in doc.set)
         if (!idMatches || path.trim().trimEnd('/').substringAfterLast('/') != doc.documentId) return CreateFields.NotAllowed

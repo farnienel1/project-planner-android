@@ -31,9 +31,12 @@ import us.projectplanner.android.data.JobSaveOutcome
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.calendarDaysBetween
+import us.projectplanner.android.rulebook.jobDurationText
+import us.projectplanner.android.rulebook.jobFormDefaultEndDay
 import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -47,11 +50,17 @@ data class ManagerPickRow(val key: String, val name: String, val email: String, 
 
 /** Why a save did not go through, worded by the screen. */
 sealed interface JobFormError {
-    data object NoClient : JobFormError
+    /** The rulebook's words (the form check's `firstError`, the online-only message, a refusal). */
     data class Message(val text: String) : JobFormError
-    data object EndBeforeStart : JobFormError
     data object RulesUnavailable : JobFormError
     data class Failed(val message: String?) : JobFormError
+}
+
+/** `jobFormRequiredProgress` of the form as it stands: still asked, no answer, or the answer. */
+sealed interface RequiredCheck {
+    data object Asking : RequiredCheck
+    data object NoAnswer : RequiredCheck
+    data class Answer(val progress: JobFormProgress) : RequiredCheck
 }
 
 /** What the job form shows. Display only: every decision is the rulebook's ([JobFormData], [JobEditor]). */
@@ -74,25 +83,25 @@ sealed interface JobFormUi {
         /** No `jobManagerCandidates` row at all: the pick sheet shows [noCandidatesMessage]. */
         val hasNoCandidates: Boolean,
         val noCandidatesMessage: String,
-        /** Create: how many of the iPhone's 7 required fields are filled (form presentation, proposal P222). */
+        /** `jobFormRequiredProgress`: how many of [requiredTotal] required fields are filled (0 of 0 while asked). */
         val requiredFilled: Int,
-        /** `calendarDaysBetween(start, end)`; null while it is asked. */
+        val requiredTotal: Int,
+        /** `jobFormRequiredProgress`'s `firstError`: the one message while the form is not complete; null when it is. */
+        val requiredMessage: String?,
+        /** The form check had no answer: "Couldn't load the rules — try again", and Save stays greyed. */
+        val rulesUnanswered: Boolean,
+        /** Create: `calendarDaysBetween(start, end)`; null while it is asked. */
         val durationDays: Int?,
+        /** Edit: `jobDurationText(start, end)` ("2 months, 3 days"); '' when there is nothing to show. */
+        val durationText: String,
         /** The opened job had a map pin, or the form holds one (the Edit "Map pin" card). */
         val pin: Pair<Double, Double>?,
         val canSave: Boolean,
         val busy: Boolean,
-        /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline (the save is online only until P225); null online. */
+        /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline (`OFFLINE_ACTIONS`: `works.create` / `works.edit` online only, P225); null online. */
         val offlineMessage: String?,
         val error: JobFormError?,
-    ) : JobFormUi {
-        val requiredTotal: Int get() = REQUIRED_TOTAL
-    }
-
-    companion object {
-        /** iOS `requiredFieldTotal`. */
-        const val REQUIRED_TOTAL = 7
-    }
+    ) : JobFormUi
 }
 
 /**
@@ -125,6 +134,20 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         .mapLatest { (start, end) -> engine?.calendarDaysBetween(start, end) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val durationText: StateFlow<String> = input.filterNotNull()
+        .map { it.startDayKey to it.endDayKey }
+        .distinctUntilChanged()
+        .mapLatest { (start, end) -> engine?.jobDurationText(start, end).orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    /** `jobFormRequiredProgress` of the form as it stands, asked again on every change. */
+    private val required: StateFlow<RequiredCheck> = combine(state, input) { s, form -> (s as? JobFormState.Ready)?.context to form }
+        .mapLatest { (context, form) ->
+            if (context == null || form == null) RequiredCheck.Asking
+            else editor.progress(context, form)?.let { RequiredCheck.Answer(it) } ?: RequiredCheck.NoAnswer
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RequiredCheck.Asking)
+
     private val creating = MutableStateFlow(true)
 
     private val offline: StateFlow<String?> = creating
@@ -132,13 +155,13 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val ui: StateFlow<JobFormUi> = combine(
-        listOf(state, input, duration, offline, busy, error),
+        listOf(state, input, duration, durationText, required, offline, busy, error),
     ) { it.toList() }
         .map { values ->
             @Suppress("UNCHECKED_CAST")
             present(
-                values[0] as JobFormState, values[1] as JobFormInput?, values[2] as Int?, values[3] as String?,
-                values[4] as Boolean, values[5] as JobFormError?, baseline,
+                values[0] as JobFormState, values[1] as JobFormInput?, values[2] as Int?, values[3] as String,
+                values[4] as RequiredCheck, values[5] as String?, values[6] as Boolean, values[7] as JobFormError?, baseline,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobFormUi.Loading)
@@ -213,9 +236,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
             when (outcome) {
                 // Firestore holds a queued save and sends it when it can; the job's page shows it at once (as iOS closes).
                 JobSaveOutcome.Saved, JobSaveOutcome.NothingChanged, is JobSaveOutcome.PendingSync -> _closed.value = true
-                JobSaveOutcome.NoClient -> error.value = JobFormError.NoClient
-                is JobSaveOutcome.ManagerRequired -> error.value = JobFormError.Message(outcome.message)
-                JobSaveOutcome.EndBeforeStart -> error.value = JobFormError.EndBeforeStart
+                is JobSaveOutcome.Incomplete -> error.value = JobFormError.Message(outcome.message)
                 is JobSaveOutcome.Offline -> error.value = JobFormError.Message(outcome.message)
                 JobSaveOutcome.RulesUnavailable -> error.value = JobFormError.RulesUnavailable
                 is JobSaveOutcome.Refused -> error.value = JobFormError.Message(outcome.message)
@@ -228,14 +249,14 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
         private fun number(job: JsonObject, name: String): Double? = (job[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
         /**
-         * The form as it opens. A new job: today to the iPhone's default end (`addCalendarDayKeys` +30 for a project,
-         * +7 for small works), and on small works the first client chosen (iOS `CreateSmallWorksView.onAppear`). An
-         * edit: the job's stored values, the postcode as `formatPostcodeForDisplay` shows it.
+         * The form as it opens. A new job: the organisation's today to `jobFormDefaultEndDay` (30 days on for a
+         * project, 7 for small works), and on small works the first client chosen (iOS `CreateSmallWorksView.onAppear`).
+         * An edit: the job's stored values, the postcode as `formatPostcodeForDisplay` shows it.
          */
         internal suspend fun initialInput(engine: RulebookEngine, context: JobFormContext): JobFormInput? {
             val job = context.job
             if (job == null) {
-                val end = JobEditor.defaultEnd(engine, context.today, context.collection) ?: return null
+                val end = engine.jobFormDefaultEndDay(context.today, context.collection)?.takeIf { it.isNotEmpty() } ?: return null
                 return JobFormInput(
                     startDayKey = context.today,
                     endDayKey = end,
@@ -260,33 +281,6 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
                 description = job.text("description").orEmpty(),
                 managers = context.assigned,
             )
-        }
-
-        /**
-         * iOS `requiredFilledCount` (form presentation until web has a job form check, proposal P222): reference, site
-         * name, the three address fields (all three when a pin is set), client and at least one manager.
-         */
-        internal fun requiredFilled(input: JobFormInput): Int {
-            var n = 0
-            if (input.jobNumber.isNotBlank()) n++
-            if (input.siteName.isNotBlank()) n++
-            if (input.latitude != null && input.longitude != null) {
-                n += 3
-            } else {
-                if (input.addressLine1.isNotBlank()) n++
-                if (input.townCity.isNotBlank()) n++
-                if (input.postcode.isNotBlank()) n++
-            }
-            if (input.clientId != null) n++
-            if (input.managers.isNotEmpty()) n++
-            return n
-        }
-
-        /** iOS `EditProjectView.isFormValid`. */
-        internal fun editValid(input: JobFormInput): Boolean {
-            if (input.jobNumber.isEmpty() || input.siteName.isEmpty() || input.clientId == null) return false
-            if (input.usesPin) return input.latitude != null && input.longitude != null
-            return input.addressLine1.isNotEmpty() && input.townCity.isNotEmpty() && input.postcode.isNotEmpty()
         }
 
         /**
@@ -330,6 +324,8 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
             state: JobFormState,
             input: JobFormInput?,
             durationDays: Int?,
+            durationText: String,
+            required: RequiredCheck,
             offlineMessage: String?,
             busy: Boolean,
             error: JobFormError?,
@@ -346,12 +342,10 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
                 val storedClient = context.job?.get("client") as? JsonObject
                 val clientName = clients.firstOrNull { it.id == input.clientId }?.name
                     ?: storedClient?.takeIf { input.clientId != null && it.text("id") == input.clientId }?.text("name")
-                val filled = requiredFilled(input)
-                val valid = if (creating) {
-                    filled == JobFormUi.REQUIRED_TOTAL && (durationDays ?: -1) >= 0
-                } else {
-                    editValid(input) && input != baseline
-                }
+                val progress = (required as? RequiredCheck.Answer)?.progress
+                // Every check is `jobFormRequiredProgress`'s (`complete`); an edit also needs a change to save.
+                val complete = progress?.complete == true
+                val valid = if (creating) complete else complete && input != baseline
                 JobFormUi.Ready(
                     creating = creating,
                     smallWorks = context.collection == "smallWorks",
@@ -363,8 +357,12 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor) : View
                     pickRows = pickerRows(input.managers, context.candidates),
                     hasNoCandidates = context.candidates.isEmpty(),
                     noCandidatesMessage = context.noCandidatesMessage,
-                    requiredFilled = filled,
+                    requiredFilled = progress?.filled ?: 0,
+                    requiredTotal = progress?.total ?: 0,
+                    requiredMessage = progress?.firstError,
+                    rulesUnanswered = required is RequiredCheck.NoAnswer,
                     durationDays = durationDays,
+                    durationText = durationText,
                     pin = input.latitude?.let { lat -> input.longitude?.let { lng -> lat to lng } },
                     canSave = valid && !busy && offlineMessage == null,
                     busy = busy,
