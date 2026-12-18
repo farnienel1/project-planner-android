@@ -167,6 +167,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
             }))
         }
         item { SetupCard(ui, actions, tag) }
+    }
+    // `editUserAccess(...).sections.allowance` (1.128.0, P226).
+    if (loaded.sections.allowance) {
         item { SectionTitle(loaded.allowance.title) }
         item {
             Card {
@@ -180,7 +183,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
         item { SectionTitle(stringResource(R.string.edit_user_employment_timesheets)) }
         item { TaxIdsCard(ui, actions, tag) }
     }
-    if (loaded.viewerIsAdmin && loaded.canEdit && !loaded.superAdmin) {
+    // The Active switch writes the membership too: admins only (`sections.activeAction` and `adminMembershipWrite`, P226).
+    if (loaded.sections.activeAction && loaded.sections.adminMembershipWrite) {
         item { SectionTitle(stringResource(R.string.edit_user_account_status)) }
         item {
             Card {
@@ -193,8 +197,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
     ui.blockingMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.saveBlockingMessage")) }
     }
-    val changeType = loaded.viewerIsAdmin && loaded.canEdit && !loaded.ghost && !loaded.superAdmin
-    val activeAction = loaded.canEdit && !loaded.superAdmin
+    // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
+    val changeType = loaded.sections.changeUserType
+    val activeAction = loaded.sections.activeAction
     if (changeType || activeAction) {
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
         if (changeType) item {
@@ -314,7 +319,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
             RowDivider(start = 60.dp)
         }
-        // The trade picker's list and its "complete" check are Swift only (web proposal P227): the stored trade is shown.
+        // Read only: Edit user has no trade picker yet (known issue #150; Add user has one); the stored trade is shown (`staffTradeLabel`).
         StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
     }
     if (picking) {
@@ -338,7 +343,8 @@ private fun TaxIdsCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
                 HeldRow(Icons.Rounded.Tag, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.edit_user_utr), sensitive.copy, "$tag.utrNumber")
             }
             is SensitiveFields.Shown -> {
-                val enabled = ui.loaded.canEdit
+                // `sections.sensitive`: admins edit VAT and UTR (P226).
+                val enabled = ui.loaded.sections.sensitive
                 fun limit(text: String) = text.take(sensitive.maxLength)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp)) {
                     IconChip(Icons.Rounded.Description, PPInk.Violet, PPInk.VioletTint)
@@ -403,7 +409,7 @@ private fun ColumnScope.PermissionRows(rows: List<PermissionToggleRow>, loaded: 
     rows.forEachIndexed { index, row ->
         if (index > 0) RowDivider(start = 60.dp)
         val icon = permissionIcon(row.field)
-        val editable = row.editable && loaded.canEdit
+        val editable = row.editable && loaded.sections.permissions
         ToggleRow(
             icon.first, icon.second, icon.third, row.label, row.help, row.value, enabled = editable, tag = "$tag.permission.${row.field}",
             onLockedTap = if (!editable && row.note == null && loaded.level == TypeSheet.ADMIN) ({ lockedAlert = true }) else null,

@@ -242,7 +242,7 @@ class BookingLeaveNotices(
      * the account that asked is still signed in ([settled]); queued entries are checked by the replayer itself.
      */
     private val signedInUid: () -> String?,
-) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices, AnnualLeaveAdjustedNotices, JobCreatedNotices {
+) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices, AnnualLeaveAdjustedNotices, CompanyActivityNotices, JobCreatedNotices {
 
     // MARK: - Bookings
 
@@ -402,6 +402,35 @@ class BookingLeaveNotices(
                     recipient, null, SyncWriteTrigger.USER_ACTION, detail = words.detail,
                 )
             }
+        }
+        return report
+    }
+
+    // MARK: - Company activity
+
+    /**
+     * Company activity rows the rulebook has already worded and addressed — today `operativeCreatedNotices` (1.128.0,
+     * P231: "Operative added" to the admins, never the adder; iOS `notifyOperativeInvited` → `saveCompanyActivityNotice`).
+     * Each row is a `notificationCreateDocument` input with its id, words, recipient and `relatedId`; a row missing any
+     * of them is not written. Sent at once (adding a person is online only).
+     */
+    override suspend fun companyActivity(rows: List<JsonObject>, actorUid: String): NoticeReport {
+        var report = NoticeReport()
+        for (row in rows) {
+            val id = row.text("id")
+            val organizationId = row.text("organizationId")
+            val type = row.text("type")
+            val title = row.text("title")
+            val message = row.text("message")
+            val userId = row.text("userId")
+            if (id == null || organizationId == null || type == null || title == null || message == null || userId == null) {
+                report += NoticeReport(notWritten = 1)
+                continue
+            }
+            report += write(
+                organizationId, actorUid, type, NoticeText(id, title, message, null, row.text("relatedId")),
+                userId, row.text("catalogue"), SyncWriteTrigger.USER_ACTION,
+            )
         }
         return report
     }

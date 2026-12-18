@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.SameNamePerson
+import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -79,6 +80,8 @@ class AddUserContentTest {
         canProceed = canProceed, onlineOnlyMessage = "You're offline. This needs an internet connection.",
         disabledTitle = if (canProceed) null else "Fill in the required fields to continue", online = online,
         invitesOn = invitesOn,
+        tradeTypes = listOf(StaffTradeType("Electrician", "Electrician"), StaffTradeType("Other", "Other")),
+        tradeShown = true,
     )
 
     private val filled = AddUserForm(
@@ -129,6 +132,8 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.enterEmailAddress").assertDoesNotExist()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostPayBasis.hourly"))
         rule.onNodeWithTag("addUser.ghostPayBasis.hourly").assertUsable()
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.tradeType"))
+        rule.onNodeWithTag("addUser.tradeType").assertUsable()
         rule.onNodeWithTag("addUser.tradeNote").assertUsable()
     }
 

@@ -339,7 +339,9 @@ private fun DetailsStep(ui: AddUserUi, actions: AddUserActions, onPickLineManage
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (ui.ghostMode) GhostPay(ui, actions) else EmploymentFields(ui, actions)
-                Text(stringResource(R.string.add_user_trade_note), fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$TAG.tradeNote"))
+                // `STAFF_TRADE_TYPES` and `staffTradeComplete` (1.128.0, P227): required for an operative or a manager
+                // (`inviteDetailsError`), optional for a ghost.
+                if (ui.tradeShown) TradePicker(ui, actions)
             }
         }
         SectionTitle(stringResource(R.string.add_user_line_managers))
@@ -729,6 +731,42 @@ private fun Pills(items: List<Pair<String, String>>, selected: String, tag: Stri
 
 /** English month names for the leave year (display only; the months are the rulebook's numbers). */
 private fun monthName(month: Int): String = DateFormatSymbols(Locale.UK).months.getOrNull(month - 1).orEmpty()
+
+/** The trade picker (iOS `StaffTradeTypeFormSection`): the rulebook's list, and "Other"'s own words when it needs them. */
+@Composable
+private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
+    val f = ui.form
+    var open by remember { mutableStateOf(false) }
+    val chosen = ui.tradeTypes.firstOrNull { it.value == f.tradePreset }?.label ?: f.tradePreset
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label(stringResource(R.string.add_user_trade_type))
+        Box {
+            Text(
+                chosen.ifEmpty { stringResource(R.string.add_user_trade_select) }, fontWeight = FontWeight.Medium, color = PPInk.Blue,
+                modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { open = true }.padding(vertical = 12.dp).testTag("$TAG.tradeType"),
+            )
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                ui.tradeTypes.forEach { trade ->
+                    DropdownMenuItem(
+                        text = { Text(trade.label) },
+                        onClick = {
+                            open = false
+                            actions.update { it.copy(tradePreset = trade.value, tradeCustom = if (trade.value == it.tradePreset) it.tradeCustom else "") }
+                        },
+                        modifier = Modifier.testTag("$TAG.tradeType.${trade.value}"),
+                    )
+                }
+            }
+        }
+        if (ui.tradeCustomShown) {
+            Input(f.tradeCustom, stringResource(R.string.add_user_trade_custom_hint), "$TAG.tradeCustom") { v -> actions.update { it.copy(tradeCustom = v) } }
+        }
+        Text(
+            stringResource(if (ui.ghostMode) R.string.add_user_trade_optional_note else R.string.add_user_trade_required_note),
+            fontSize = 12.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$TAG.tradeNote"),
+        )
+    }
+}
 
 @Composable
 private fun MonthPicker(month: Int, tag: String, onSelect: (Int) -> Unit) {
