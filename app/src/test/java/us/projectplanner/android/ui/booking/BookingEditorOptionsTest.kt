@@ -77,6 +77,10 @@ class BookingEditorOptionsTest {
                 "payrollBreakOnDay" -> byKey(base, "dayBreak", day(args, 1))
                 "weekendBookingNotes" -> byKey(base, "notes", day(args, 1))
                 "customHoursPrefillForDays" -> byKey(base, "prefill", day(args, 1))
+                // `bookingWheelTimes` / `bookingOnSiteHours` (1.127.0, P212 / P211), per times asked (the canned `wheel` /
+                // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
+                "bookingWheelTimes" -> byKey(base, "wheel", "${text(args[0])}|${text(args[1])}")
+                "bookingOnSiteHours" -> byKey(base, "onSite", "${text(args[0])}|${text(args[1])}")
                 "halfDayWindows" -> base["windows"]!!
                 "formatClockMinutes" -> byKey(base, "clock", text(args[0])!!)
                 "payrollHoursResult" -> base["result"]!!

@@ -33,6 +33,8 @@ import us.projectplanner.android.rulebook.bookingBreakText
 import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
 import us.projectplanner.android.rulebook.bookingHoursCountText
 import us.projectplanner.android.rulebook.bookingHoursTiles
+import us.projectplanner.android.rulebook.bookingOnSiteHours
+import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
@@ -116,8 +118,10 @@ sealed interface EditorMessage {
  * in trips of 250 (`batchInTrips`, known issue #125), `formatOverviewHours` in one trip (a sheet's few figures); the same
  * JSON per figure as the single calls (iOS calls them one by one).
  *
- * Display arithmetic only, as iOS: the quarter-hour wheels (`BookingHMTimePickerSupport`) and the on-site hours
- * (finish − start on the wheels, "owner decision 2").
+ * What the quarter-hour wheels open on is `bookingWheelTimes` (1.127.0, P212; iOS `clampToQuarterHour`): the nearest
+ * quarter hour, and a wheel that opened moved off a stored time and is not touched saves the stored time. The
+ * "Xh on site" line is `bookingOnSiteHours` (1.127.0, P211; iOS `onSiteHours`, "owner decision 2"). Display only: the
+ * wheels' quarter-hour steps and the timeline's positions.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BookingEditorController(
@@ -143,12 +147,19 @@ class BookingEditorController(
         data class Ready(val fixed: Fixed) : Load
     }
 
+    /** The wheels' opening minutes, and the time an untouched wheel saves when the rulebook moved it (else null). */
+    private data class Wheels(val start: Int, val end: Int, val keepStart: String?, val keepEnd: String?) {
+        val minutes: Pair<Int, Int> get() = start to end
+    }
+
     /** What does not change while the editor is open. */
     private data class Fixed(
         val stored: BookingEditRouting.Stored,
         val chips: List<String>,
         val wordOf: Map<String, String>,
         val namedTimes: Map<String, Pair<Int, Int>>,
+        /** Where the wheels open, and the time each keeps when it opened moved and is not touched. */
+        val openWheels: Wheels,
         /** What the editor opened with: `next` holds only what changed since ([BookingEditRouting.next]). */
         val opened: BookingEditRouting.Opened,
         val weekend: Boolean,
@@ -162,6 +173,9 @@ class BookingEditorController(
         val slot: String = CUSTOM,
         val start: Int = 0,
         val end: Int = 0,
+        /** The start wheel (or a chip) moved it since the editor opened. */
+        val startTouched: Boolean = false,
+        val endTouched: Boolean = false,
         val breakOn: Boolean = true,
         val rate: Double? = null,
         val openField: TimeField? = null,
@@ -216,8 +230,8 @@ class BookingEditorController(
             val opened = fixed.opened
             inputs.value = Inputs(
                 slot = opened.slot,
-                start = minutesOf(opened.start) ?: 0,
-                end = minutesOf(opened.end) ?: 0,
+                start = fixed.openWheels.start,
+                end = fixed.openWheels.end,
                 // iOS `initialBreakIncluded`: the booking's own stored break.
                 breakOn = !opened.breakRemoved,
                 rate = fixed.stored.rate,
@@ -274,28 +288,27 @@ class BookingEditorController(
         }
         if (CUSTOM !in wordOf) return null
 
-        // iOS `namedSlotTimes`: a labour booking's own stored times for its stored slot; else `halfDayWindows`.
+        // iOS `namedSlotTimes`: a labour booking's own stored times for its stored slot; else `halfDayWindows`. Every
+        // time opens the wheels where `bookingWheelTimes` says (1.127.0, P212: the nearest quarter hour).
         val windows = engine.halfDayWindows(policy) ?: return null
-        suspend fun window(name: String): Pair<Int, Int>? {
+        suspend fun window(name: String): Wheels? {
             val w = windows[name] as? JsonObject ?: return null
             val start = engine.formatClockMinutes(w.int("start") ?: return null) ?: return null
             val end = engine.formatClockMinutes(w.int("end") ?: return null) ?: return null
-            return quarterHour(start, START_FALLBACK) to quarterHour(end, END_FALLBACK)
+            return wheels(start, end)
         }
-        val storedTimes = if (stored.start != null && stored.end != null) {
-            quarterHour(stored.start, START_FALLBACK) to quarterHour(stored.end, END_FALLBACK)
-        } else null
+        val storedTimes = if (stored.start != null && stored.end != null) (wheels(stored.start, stored.end) ?: return null) else null
         val dayWindow = window("day") ?: return null
         val namedTimes = LinkedHashMap<String, Pair<Int, Int>>()
         for (slot in named) {
-            namedTimes[slot] = if (!manager && slot == kind && storedTimes != null) storedTimes
-            else window(
+            namedTimes[slot] = if (!manager && slot == kind && storedTimes != null) storedTimes.minutes
+            else (window(
                 when (slot) {
                     BookingEditRouting.AM -> "am"
                     BookingEditRouting.PM -> "pm"
                     else -> "day"
                 },
-            ) ?: return null
+            ) ?: return null).minutes
         }
 
         // iOS `openingHoursAndMinutes`: the booking's own times; a named slot with none opens on the rulebook's window for
@@ -315,26 +328,52 @@ class BookingEditorController(
                 val p = prefill.value?.takeIf { it.text("kind") != "none" }
                 val start = p?.text("start")
                 val end = p?.text("end")
-                if (start != null && end != null) quarterHour(start, START_FALLBACK) to quarterHour(end, END_FALLBACK) else dayWindow
+                if (start != null && end != null) (wheels(start, end) ?: return null) else dayWindow
             }
         }
         // Opens on the stored slot's chip when the rulebook offers it, else on Custom.
         val openSlot = if (kind in named) kind else CUSTOM
-        val openTimes = namedTimes[openSlot] ?: opening
+        val openWheels = when {
+            // The stored slot's own stored times (they keep the stored time, as Custom's do).
+            openSlot != CUSTOM && openSlot == kind && !manager && storedTimes != null -> storedTimes
+            else -> namedTimes[openSlot]?.let { (start, end) -> Wheels(start, end, null, null) } ?: opening
+        }
         // No break controls: iOS opens the switch off (`isBreakRemoved: true`), and nothing can move it, so it is never sent.
         val openedBreakRemoved = if (options.showsBreakControls) stored.breakRemoved else true
-        val opened = BookingEditRouting.Opened(openSlot, clock(openTimes.first), clock(openTimes.second), openedBreakRemoved)
+        // "What it opened with" is the time each untouched wheel saves: the stored time where the wheel moved off it.
+        val opened = BookingEditRouting.Opened(
+            openSlot,
+            openWheels.keepStart ?: clock(openWheels.start),
+            openWheels.keepEnd ?: clock(openWheels.end),
+            openedBreakRemoved,
+        )
         return Fixed(
             stored = stored,
             chips = chips,
             wordOf = wordOf,
             namedTimes = namedTimes,
+            openWheels = openWheels,
             opened = opened,
             weekend = weekend,
             breakApplies = breakApplies,
             breakText = breakText.value,
             dayBreak = dayBreak.value,
             weekendNotes = notes,
+        )
+    }
+
+    /**
+     * `bookingWheelTimes(start, end)` (1.127.0, P212) as the wheels' minutes, with the time each wheel keeps when it is
+     * not touched ([start] / [end] as given, where the rulebook moved it off them). Null: no answer, or an answer the
+     * wheels cannot show.
+     */
+    private suspend fun wheels(start: String, end: String): Wheels? {
+        val w = engine.bookingWheelTimes(start, end) ?: return null
+        return Wheels(
+            start = minutesOf(w.start) ?: return null,
+            end = minutesOf(w.end) ?: return null,
+            keepStart = if (w.startMoved) start.trim() else null,
+            keepEnd = if (w.endMoved) end.trim() else null,
         )
     }
 
@@ -402,11 +441,9 @@ class BookingEditorController(
         val clockNow = if (choices != null && i.rateSheetOpen) multiplied.value?.dbl("clockHours")?.takeIf { it > 0.005 } else null
 
         // Every hour figure on screen as the rulebook writes it (`formatOverviewHours`; iOS `ScheduleCoverageFormat.hours`),
-        // in one trip: the on-site span, the rate titles, each rate's paid and overtime hours, the sheet's overtime hours.
-        val onSiteHours = if (showsGlance) (i.end - i.start) / 60.0 else null
+        // in one trip: the rate titles, each rate's paid and overtime hours, the sheet's overtime hours.
         val titleValues: List<Double?> = if (choices != null) listOf<Double?>(null) + choices + listOfNotNull(i.rate) else emptyList()
         val hoursAsked = buildList<Double> {
-            onSiteHours?.let { add(it) }
             titleValues.forEach { v -> (v ?: orgMultiplier)?.let { add(it) } }
             figures.values.forEach { fig ->
                 fig.paidHours?.let { add(it) }
@@ -420,9 +457,11 @@ class BookingEditorController(
         val glance = if (showsGlance) {
             val count = engine.bookingHoursCountText(total) ?: return null
             val tiles = engine.bookingHoursTiles(policy, day, probe, timeZone) ?: return null
+            // "9h on site" (`bookingOnSiteHours`, 1.127.0 P211): finish minus start of the wheels; none, no line.
+            val onSite = engine.bookingOnSiteHours(clock(i.start), clock(i.end)) ?: return null
             Glance(
                 primary = count,
-                onSiteHours = hours(onSiteHours!!),
+                onSiteHours = onSite.value?.text,
                 tiles = tiles.map { t ->
                     val overtime = t.text("kind") == "overtime"
                     Tile(t.text("value").orEmpty(), t.text("label").orEmpty(), if (overtime) multiplied.value?.text("text") else null, overtime)
@@ -558,7 +597,10 @@ class BookingEditorController(
         val f = ready() ?: return
         if (!options.showsSlotChips || slot !in f.chips) return
         val times = f.namedTimes[slot]
-        inputs.update { i -> if (times == null) i.copy(slot = slot) else i.copy(slot = slot, start = times.first, end = times.second) }
+        inputs.update { i ->
+            if (times == null) i.copy(slot = slot)
+            else i.copy(slot = slot, start = times.first, end = times.second, startTouched = true, endTouched = true)
+        }
     }
 
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
@@ -567,10 +609,10 @@ class BookingEditorController(
      * The start wheel moved. Any time is kept: whether a finish is after the start is the rulebook's question at Save
      * (`customHoursBookingFields`, 1.125.0 P196), so the iPhone's Swift guard (`applyStartChange`) is not copied.
      */
-    fun setStart(minutes: Int) = inputs.update { synced(it.copy(start = minutes)) }
+    fun setStart(minutes: Int) = inputs.update { synced(it.copy(start = minutes, startTouched = true)) }
 
     /** The end wheel moved; as [setStart] (iOS `applyEndChange`'s guard is not copied). */
-    fun setEnd(minutes: Int) = inputs.update { synced(it.copy(end = minutes)) }
+    fun setEnd(minutes: Int) = inputs.update { synced(it.copy(end = minutes, endTouched = true)) }
 
     /** iOS `syncSlotWithTimes`: wheels moved off a named slot's times make it custom hours. */
     private fun synced(i: Inputs): Inputs {
@@ -683,17 +725,18 @@ class BookingEditorController(
             val next = withHiddenBreak(BookingEditRouting.next(stored, f.opened, i.slot, clock(i.start), clock(i.end), !i.breakOn, word), stored)
             return BookingEditRequest.Save(next, rate.choice, summary(word, null, null))
         }
+        // `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off the stored time and was not touched keeps it.
+        val start = if (!i.startTouched) f.openWheels.keepStart ?: clock(i.start) else clock(i.start)
+        val end = if (!i.endTouched) f.openWheels.keepEnd ?: clock(i.end) else clock(i.end)
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): a time missing or a finish not after the start is refused
         // in the rulebook's words (`CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`). The rate is not passed:
         // Edit booking keeps, sets or removes it with `overtimeMultiplierMoveFields` below.
-        when (val fields = engine.customHoursBookingFields(clock(i.start), clock(i.end), !i.breakOn, null, null)) {
+        when (val fields = engine.customHoursBookingFields(start, end, !i.breakOn, null, null)) {
             null -> return fail(EditorMessage.RulesUnavailable)
             is CustomHoursFields.Refused -> return fail(EditorMessage.Text(fields.message))
             is CustomHoursFields.Ok -> Unit
         }
         val customWord = f.wordOf[CUSTOM] ?: return fail(EditorMessage.RulesUnavailable)
-        val start = clock(i.start)
-        val end = clock(i.end)
         val next = withHiddenBreak(BookingEditRouting.next(stored, f.opened, CUSTOM, start, end, !i.breakOn, customWord), stored)
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
         val untouched = next.isEmpty() && i.rate == stored.rate
@@ -701,8 +744,8 @@ class BookingEditorController(
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
             val custom = JsonObject(mapOf(
                 "timeSlot" to JsonPrimitive(CUSTOM_HOURS),
-                "workStartTime" to JsonPrimitive(clock(i.start)),
-                "workEndTime" to JsonPrimitive(clock(i.end)),
+                "workStartTime" to JsonPrimitive(start),
+                "workEndTime" to JsonPrimitive(end),
                 "isBreakRemoved" to JsonPrimitive(!i.breakOn),
             ))
             val warning = engine.customHoursBreakWarning(target.policy, target.dayKey, custom, timeZone)
@@ -780,8 +823,6 @@ class BookingEditorController(
     companion object {
         /** The custom hours word the iOS sheet's probes use (`TimeSlot.customHours`). */
         private const val CUSTOM_HOURS = "CUSTOM_HOURS"
-        private const val START_FALLBACK = 8 * 60
-        private const val END_FALLBACK = 16 * 60 + 30
         val QUARTERS = listOf(0, 15, 30, 45)
 
         /** The slot fields `next` can carry (`BookingEditRouting.next`): any of them means the times are being saved. */
@@ -789,19 +830,6 @@ class BookingEditorController(
 
         /** "HH:mm" for minutes from midnight (the wheels' text). */
         fun clock(minutes: Int): String = String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
-
-        /**
-         * iOS `BookingHMTimePickerSupport.clampToQuarterHour`: "HH:mm" on a quarter hour as minutes, else [fallback]
-         * (the wheels only hold quarter hours).
-         */
-        fun quarterHour(text: String, fallback: Int): Int {
-            val parts = text.trim().split(":")
-            if (parts.size != 2) return fallback
-            val h = parts[0].toIntOrNull() ?: return fallback
-            val m = parts[1].toIntOrNull() ?: return fallback
-            if (h !in 0..23 || m !in QUARTERS) return fallback
-            return h * 60 + m
-        }
 
         /** "HH:mm" as minutes, for drawing the timeline (display only). */
         fun minutesOf(text: String?): Int? {

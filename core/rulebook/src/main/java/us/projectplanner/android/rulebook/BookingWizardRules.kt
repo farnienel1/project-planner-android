@@ -12,12 +12,15 @@ import kotlinx.serialization.json.doubleOrNull
  * The Schedule booking wizard's rules (RULEBOOK §37, 1.125.0, Android P193–P196; web lib/canonical/bookingWizard.ts):
  * who can be picked (`schedulablePeople`, `schedulablePersonKind`), whether Full day may be booked
  * (`canBookStandardDayWindow`), the fields of a custom-hours booking (`customHoursBookingFields`,
- * `CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`) and the hours figures (`scheduleBookingHoursTotals`).
+ * `CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`) and the hours figures (`scheduleBookingHoursTotals`);
+ * since 1.127.0 (P210–P212) a person's hours line (`bookingPersonHoursText`), the time on site (`bookingOnSiteHours`)
+ * and what the quarter-hour wheels open on (`bookingWheelTimes`).
  *
  * iOS twins: none yet. iOS hand-off v1.125.0 replaces `ScheduleBookablePersonBuilder` (`operativesForScheduling`,
  * `build`, `labourKind`), `ScheduleOperativeView.canBookStandardDayWindow` (~100), the custom-hours checks of
  * `ScheduleQuickAddSheet` / `BookingHoursEditSheet` / `MyScheduleView`, and `ScheduleOperativeView.totalPlannedHours`
- * / `paidHoursPerDay` with these exports.
+ * / `paidHoursPerDay` with these exports; hand-off v1.127.0 replaces `operativeHoursSubtitle` / `operativeLineForChoice`,
+ * `BookingHoursEditSheet.onSiteHours` and `BookingHMTimePickerSupport.clampToQuarterHour` (iOS 9ca3b11 still has them).
  *
  * Kotlin passes the input and reads the answer. Null: the engine gave no answer (the screen says "Couldn't load the
  * rules — try again"; nothing is booked on a guess).
@@ -30,6 +33,8 @@ private fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it.
 private fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
 
 private fun JsonElement?.num(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+private fun clockArg(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
 
 /**
  * One person `schedulablePeople` offers (`SchedulablePerson`, 1.125.0 P193).
@@ -234,3 +239,79 @@ internal fun readScheduleHoursTotals(answer: JsonElement?): ScheduleHoursTotals?
  */
 suspend fun RulebookEngine.scheduleBookingHoursTotals(input: JsonObject): ScheduleHoursTotals? =
     readScheduleHoursTotals(call("scheduleBookingHoursTotals", args(input)).valueOrNull())
+
+// MARK: - One person's line, on site, wheels (RULEBOOK §37, 1.127.0, Android P210–P212)
+
+/** One chosen day and the hours booked on it, for [bookingPersonHoursText]. */
+data class BookingPersonHoursDay(
+    val dayKey: String,
+    /** `{ timeSlot, workStartTime?, workEndTime?, isBreakRemoved, otMultiplierOverride? }` (`ScheduleBookingChoice`). */
+    val choice: JsonObject,
+)
+
+/**
+ * `bookingPersonHoursText({ days, policy, timeZone })` (1.127.0, P210): the hours line under a person in the Schedule
+ * booking wizard: "FULL DAY · 07:30–16:00", "AM", "PM", or their own times with " · no break" (only on a day that takes
+ * an unpaid break off) and " · OT 2×"; days that read differently give `BOOKING_PERSON_HOURS_VARY_TEXT` ("Varies by day ·
+ * tap to edit"); "" with no day, or custom hours still missing a time. [policy] is the `OrgPayrollTimePolicy` or
+ * `PayrollTimePolicyState` (each day's working hours are read from it). Null without an answer. iOS:
+ * `ScheduleOperativeView.operativeHoursSubtitle` / `operativeLineForChoice` until it syncs 1.127.0.
+ */
+suspend fun RulebookEngine.bookingPersonHoursText(days: List<BookingPersonHoursDay>, policy: JsonElement?, timeZone: String): String? =
+    call(
+        "bookingPersonHoursText",
+        args(JsonObject(mapOf(
+            "days" to JsonArray(days.map { JsonObject(mapOf("dayKey" to JsonPrimitive(it.dayKey), "choice" to it.choice)) }),
+            "policy" to (policy ?: JsonNull),
+            "timeZone" to JsonPrimitive(timeZone),
+        ))),
+    ).valueOrNull().str()
+
+/** `bookingOnSiteHours`' answer: the hours on site and their line ("9h on site"). */
+data class BookingOnSiteHours(val hours: Double, val text: String)
+
+internal fun readBookingOnSiteHours(answer: JsonElement?): Answered<BookingOnSiteHours>? {
+    if (answer == null) return null
+    if (answer is JsonNull) return Answered(null)
+    val o = answer as? JsonObject ?: return null
+    return Answered(BookingOnSiteHours(hours = o["hours"].num() ?: return null, text = o["text"].str() ?: return null))
+}
+
+/**
+ * `bookingOnSiteHours(start, end, { allowOvernight })` (1.127.0, P211): time on site, finish minus start with breaks
+ * included ("9h on site"). The value is null without two times or when the finish is not after the start (the line is
+ * left out); [allowOvernight] (a reviewed timesheet line) reads an earlier finish as the next day. Outer null: no answer.
+ * iOS: `BookingHoursEditSheet.onSiteHours` and `ScheduleOperativeView.bulkHoursConfirmationText` until it syncs 1.127.0.
+ */
+suspend fun RulebookEngine.bookingOnSiteHours(start: String?, end: String?, allowOvernight: Boolean = false): Answered<BookingOnSiteHours>? {
+    val values = if (allowOvernight) {
+        args(clockArg(start), clockArg(end), JsonObject(mapOf("allowOvernight" to JsonPrimitive(true))))
+    } else args(clockArg(start), clockArg(end))
+    return readBookingOnSiteHours(call("bookingOnSiteHours", values).valueOrNull())
+}
+
+/**
+ * `bookingWheelTimes`' answer: what the quarter-hour wheels open on ("HH:mm"), and whether each is moved off the time
+ * given ([startMoved], [endMoved]: that time is not on a quarter hour). A wheel that opened moved and is not touched
+ * keeps the time given when saved.
+ */
+data class BookingWheelTimes(val start: String, val end: String, val startMoved: Boolean, val endMoved: Boolean)
+
+internal fun readBookingWheelTimes(answer: JsonElement?): BookingWheelTimes? {
+    val o = answer as? JsonObject ?: return null
+    return BookingWheelTimes(
+        start = o["start"].str() ?: return null,
+        end = o["end"].str() ?: return null,
+        startMoved = o["startMoved"].bool() ?: return null,
+        endMoved = o["endMoved"].bool() ?: return null,
+    )
+}
+
+/**
+ * `bookingWheelTimes(start, end)` (1.127.0, P212): the quarter-hour wheels open on the nearest quarter hour to each time
+ * (07:20 → 07:15; never past 23:45), and on `BOOKING_WHEEL_FALLBACK` (08:00 / 16:30) only for a missing or unreadable
+ * time. Null without an answer. iOS: `BookingHMTimePickerSupport.clampToQuarterHour` and its callers in
+ * `BookingHoursEditSheet.swift` until it syncs 1.127.0.
+ */
+suspend fun RulebookEngine.bookingWheelTimes(start: String?, end: String?): BookingWheelTimes? =
+    readBookingWheelTimes(call("bookingWheelTimes", args(clockArg(start), clockArg(end))).valueOrNull())
