@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,6 +46,16 @@ import java.util.UUID
  */
 @RunWith(AndroidJUnit4::class)
 class FileViewerContentTest {
+    /**
+     * The v2 rule (`junit4.v2`), not the deprecated v1 one. The v1 rule runs the screen's coroutines
+     * (`rememberCoroutineScope`, `produceState`) on an `UnconfinedTestDispatcher`, so after the viewer's real
+     * `withContext(Dispatchers.IO)` hops (download inspection, image decode, PDF page render) the rest of the coroutine
+     * ran on the IO worker, and the test framework's `ApplyingContinuationInterceptor` then applied snapshot changes
+     * from that worker. Compose UI work for this Owner then happened on two threads at once, which is the flaky
+     * "Detected multithreaded access to SnapshotStateObserver: previousThreadId=54/58" (17 Dec 2026, PRs #252, #254).
+     * The v2 rule queues those coroutines on a `StandardTestDispatcher` that the test clock runs on the main thread, as
+     * `AndroidUiDispatcher.Main` does in the app.
+     */
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     /**
@@ -53,8 +63,9 @@ class FileViewerContentTest {
      * multithreaded access to SnapshotStateObserver: previousThreadId=N" (17 Dec 2026, PRs #252 and #254). That message
      * names the other thread only by its id. When a test here fails, this adds the id, name and state of every live
      * thread to the failure (and logs them with their top frames under tag "FileViewerThreads"), so the next failure
-     * says whether thread N is a Dispatchers.IO worker, the test runner's thread or something else. Remove it once the
-     * cause is found. It sits outside the compose rule (lower order runs outside), so it sees that rule's failure.
+     * says whether thread N is a Dispatchers.IO worker, the test runner's thread or something else. Kept after the
+     * switch to the v2 rule (above) until that fix has run clean for a while: if the error comes back, this names the
+     * thread. It sits outside the compose rule (lower order runs outside), so it sees that rule's failure.
      */
     @get:Rule(order = -2) val threadsOnFailure = TestRule { base, _ ->
         object : Statement() {
