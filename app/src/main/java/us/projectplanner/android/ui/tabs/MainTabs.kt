@@ -226,7 +226,9 @@ fun MainTabs(
         ) {
             // Each tab keeps its scroll and saved state while another tab is shown.
             // Home's "Main Menu" link opens the same More sheet (iOS `home.mainMenu` → `showingQuickMenu`).
-            val openMenu: () -> Unit = { if (!editing) moreOpen = true }
+            // Remembered: a static local re-composes every reader when its value changes. `editing` and `moreOpen` are
+            // state, so the one lambda reads them live.
+            val openMenu: () -> Unit = remember { { if (!editing) moreOpen = true } }
             CompositionLocalProvider(LocalOpenMainMenu provides openMenu) {
                 stateHolder.SaveableStateProvider(shown.name) { content(shown) }
             }

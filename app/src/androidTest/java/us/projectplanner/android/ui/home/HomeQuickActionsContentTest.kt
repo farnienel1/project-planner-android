@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -109,6 +112,26 @@ class HomeQuickActionsContentTest {
         assertEquals(emptyList<String>(), opened)
         rule.onNodeWithTag("home.addQuickAction").performClick()
         assertEquals(1, adds)
+    }
+
+    @Test fun talkBackMovesAreOnTheLabelledTileWhileCustomising() {
+        show(ready, customising = true)
+        val tile = rule.onNodeWithTag("home.row.staff-daily").fetchSemanticsNode()
+        assertEquals(listOf("Daily overview"), tile.config.getOrNull(SemanticsProperties.ContentDescription))
+        val actions = tile.config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Move earlier", "Move later"), actions.map { it.label })
+        actions.first { it.label == "Move earlier" }.action()
+        assertEquals(listOf("staff-daily" to "staff-weekly"), moved)
+        // The first tile has nowhere earlier to go.
+        val first = rule.onNodeWithTag("home.row.staff-weekly").fetchSemanticsNode()
+        assertEquals(listOf("Move later"), first.config[SemanticsActions.CustomActions].map { it.label })
+    }
+
+    @Test fun outsideCustomiseATileHasItsWordsAndNoMoves() {
+        show(ready)
+        val tile = rule.onNodeWithTag("home.row.staff-daily").fetchSemanticsNode()
+        assertEquals(listOf("Daily overview"), tile.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals(null, tile.config.getOrNull(SemanticsActions.CustomActions))
     }
 
     @Test fun nothingToAddHidesThePlus() {

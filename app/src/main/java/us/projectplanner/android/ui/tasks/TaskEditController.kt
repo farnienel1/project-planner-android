@@ -128,6 +128,12 @@ class TaskEditController(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** The phone's clock (UTC ms); only ever turned into a day by the rulebook, in the organisation's zone. */
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /**
+     * Every task of the organisation as the session's tasks listener holds it now ([TaskBoardState.Ready.allTasks]),
+     * read when Create task is pressed, as iOS `ProjectTaskStore.addTask` counts its live store. Null: no board yet,
+     * so the tasks held when New task opened are counted.
+     */
+    private val latestTasks: () -> List<JsonObject>? = { null },
 ) {
     private val _form = MutableStateFlow<TaskFormUi?>(null)
     val form: StateFlow<TaskFormUi?> = _form
@@ -171,10 +177,7 @@ class TaskEditController(
         }
     }
 
-    /**
-     * Every task of the organisation when New task opened (the session's tasks listener, [TaskBoardState.Ready.allTasks]):
-     * `jobTaskLimitError` counts them before a new task is written (P209).
-     */
+    /** Every task of the organisation when New task opened: counted only when [latestTasks] has none. */
     private var limitTasks: List<JsonObject> = emptyList()
 
     /** "Edit" on a task's page: the form filled with the task as the rulebook's reader gave it. */
@@ -280,7 +283,7 @@ class TaskEditController(
             // RULEBOOK §34 (P209): a job holding `JOB_TASK_LIMIT` tasks refuses the next new one, in the rulebook's
             // words, before anything is written. An edit is never refused.
             if (ui.editingId == null) {
-                val limit = engine.jobTaskLimitError(ui.draft.locationId, limitTasks)
+                val limit = engine.jobTaskLimitError(ui.draft.locationId, latestTasks() ?: limitTasks)
                 if (limit == null) {
                     _form.update { it?.copy(busy = false) }
                     return@launch rulesUnavailable(::saveForm)

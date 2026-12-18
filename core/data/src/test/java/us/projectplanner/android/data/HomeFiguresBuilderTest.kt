@@ -193,8 +193,8 @@ class HomeFiguresBuilderTest {
         val leave = input["leave"]!!.jsonObject
         assertEquals(obj("id" to "u1", "role" to obj("isOperativeMode" to false)), leave["viewer"])
         assertEquals(1, leave["requests"]!!.jsonArray.size)
-        // Not an operative (the session's `permissionLevelOf` answer): no qualifications are read.
-        assertEquals(JsonNull, input["qualifications"])
+        // Qualifications go in for everyone: whether they count is the rulebook's (`permissionLevelOf(user)`), not Kotlin's.
+        assertEquals("Europe/London", input["qualifications"]!!.jsonObject["timeZone"]!!.jsonPrimitive.content)
     }
 
     @Test fun anOperativesTasksCountReadsTheirQualifications() = runTest {

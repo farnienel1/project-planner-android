@@ -55,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -216,12 +217,12 @@ internal fun HomeQuickActionsHeader(
                 Icons.Rounded.AddCircle,
                 contentDescription = label,
                 tint = PPColor.Brand,
-                modifier = Modifier.size(24.dp).clickable(role = Role.Button, onClick = onAdd).testTag("home.addQuickAction"),
+                modifier = Modifier.clickable(role = Role.Button, onClick = onAdd).minimumInteractiveComponentSize().size(24.dp).testTag("home.addQuickAction"),
             )
         }
         if (onMainMenu != null) {
             Row(
-                Modifier.clickable(role = Role.Button, onClick = onMainMenu).padding(vertical = 4.dp).testTag("home.mainMenu"),
+                Modifier.clickable(role = Role.Button, onClick = onMainMenu).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.mainMenu"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.OpenInFull, contentDescription = null, tint = PPColor.Brand, modifier = Modifier.size(16.dp))
@@ -242,7 +243,7 @@ internal fun HomeQuickActionsHeader(
             // iOS `.foregroundStyle(.secondary)`: Ink2 (small text, 4.5:1).
             color = PPInk.Ink2,
             maxLines = 1,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onCustomise).padding(vertical = 4.dp).testTag("home.done2"),
+            modifier = Modifier.clickable(role = Role.Button, onClick = onCustomise).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.done2"),
         )
     }
 }
@@ -327,24 +328,23 @@ internal fun HomeQuickActionsGrid(
                                             },
                                         )
                                     }
-                                    .semantics {
-                                        customActions = listOfNotNull(
-                                            earlier?.let { target -> CustomAccessibilityAction(earlierLabel) { move(tile.id, target); true } },
-                                            later?.let { target ->
-                                                // iOS's move puts the tile before its target, so "later" drops it on the tile after next.
-                                                val after = ids.getOrNull(index + 2)
-                                                CustomAccessibilityAction(laterLabel) {
-                                                    if (after != null) move(tile.id, after) else move(target, tile.id)
-                                                    true
-                                                }
-                                            },
-                                        )
-                                    }
                             }
+                            val actions = if (!customising) emptyList() else listOfNotNull(
+                                earlier?.let { target -> CustomAccessibilityAction(earlierLabel) { move(tile.id, target); true } },
+                                later?.let { target ->
+                                    // iOS's move puts the tile before its target, so "later" drops it on the tile after next.
+                                    val after = ids.getOrNull(index + 2)
+                                    CustomAccessibilityAction(laterLabel) {
+                                        if (after != null) move(tile.id, after) else move(target, tile.id)
+                                        true
+                                    }
+                                },
+                            )
                             QuickActionTile(
                                 tile = tile,
                                 removable = customising && tile.id in state.removable,
                                 onRemove = { onRemove(tile.id) },
+                                actions = actions,
                                 modifier = Modifier.weight(1f).then(tileModifier).testTag("home.row.${tile.id}"),
                             )
                         }
@@ -361,11 +361,24 @@ internal fun HomeQuickActionsGrid(
  * reserved, shrinking to 85 %, at most 82 wide; with the remove badge (iOS `PPRemoveBadgeLabel`) on its top-left corner.
  */
 @Composable
-private fun QuickActionTile(tile: HomeQuickTile, removable: Boolean, onRemove: () -> Unit, modifier: Modifier) {
+private fun QuickActionTile(
+    tile: HomeQuickTile,
+    removable: Boolean,
+    onRemove: () -> Unit,
+    actions: List<CustomAccessibilityAction>,
+    modifier: Modifier,
+) {
     val spoken = spokenTitle(tile.title)
-    Box(modifier) {
+    // One TalkBack node per tile, on the same node as its tap: the words on one line and, while customising, the moves.
+    // The remove badge is its own button.
+    Box(
+        modifier.semantics(mergeDescendants = true) {
+            contentDescription = spoken
+            if (actions.isNotEmpty()) customActions = actions
+        },
+    ) {
         Column(
-            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = spoken },
+            Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             IconTile(quickActionIcon(tile.id), quickActionFamily(tile.id), size = TILE_ICON)
@@ -387,17 +400,20 @@ private fun QuickActionTile(tile: HomeQuickTile, removable: Boolean, onRemove: (
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = (-4).dp, y = (-4).dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(PPFamily.System.bottom)
-                    .border(2.dp, PPInk.Page, CircleShape)
+                    // The 22-point badge drawn as iOS, centred in a 48 dp touch area.
+                    .offset(x = (-17).dp, y = (-17).dp)
                     .clickable(role = Role.Button, onClick = onRemove)
+                    .minimumInteractiveComponentSize()
                     .semantics { contentDescription = label }
                     .testTag("home.removeFromQuickActions.${tile.id}"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(PPFamily.System.bottom).border(2.dp, PPInk.Page, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                }
             }
         }
     }

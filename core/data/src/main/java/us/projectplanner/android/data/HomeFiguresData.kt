@@ -187,10 +187,9 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
     /**
      * `homePendingTasks` as iOS `HomeView.assignedTasksCount` counts: the viewer's own open tasks among those they see,
      * the leave requests they may decide (`leaveDecisionQueue` with the viewer's id and role, every leave record and the
-     * users rows, as the Annual leave page asks), and for an operative their qualifications (each catalogue row's
-     * `assignedQualificationExpiries`, now, the organisation's zone; the rulebook keeps the viewer's own rows). The
-     * qualifications are read only for someone the session's `permissionLevelOf` answer calls an operative: the
-     * rulebook counts them for nobody else. Null: no answer.
+     * users rows, as the Annual leave page asks), and the qualifications (each catalogue row's
+     * `assignedQualificationExpiries`, now, the organisation's zone), always passed: the rulebook keeps the viewer's own
+     * rows and counts them only for an operative (`permissionLevelOf(user)`). Null: no answer.
      */
     private suspend fun pendingTasks(
         inputs: HomeFiguresInputs,
@@ -199,7 +198,8 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
         visible: List<JsonObject>,
         emailJson: kotlinx.serialization.json.JsonElement,
     ): us.projectplanner.android.rulebook.HomePendingTasks? {
-        val qualifications = if (session.permissionLevel != OPERATIVE_LEVEL) JsonNull else {
+        // Always passed: whose qualifications count is the rulebook's (`permissionLevelOf(user)`), not Kotlin's.
+        val qualifications = run {
             val rows = inputs.operatives.map { row ->
                 val expiries = engine.assignedQualificationExpiries(row) ?: return null
                 JsonObject(mapOf(
@@ -283,6 +283,3 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
         return HomeCustomise(chosen, catalog.max, rows)
     }
 }
-
-/** `permissionLevelOf`'s answer for an operative, as the session read it ([Session.permissionLevel]). */
-private const val OPERATIVE_LEVEL = "operative"
