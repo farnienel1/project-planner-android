@@ -30,8 +30,9 @@ the person is the one the rulebook picked), screen tests running.
 | P272 (then P274, P275, P280, P281) | Request cancellation of your own leave (A61) and the leave notices | `LeaveRow.canRequestCancellation` |
 | P282–P287, P290, P295, P296 | small gaps left by today's PRs (see known issues #148–#151, #165, #201) | `docs/reports/WEB_PROMPT_P282_P285.md` and the known-issue rows |
 
-**Owner question open.** P284: when an admin adds an operative, should the admin become the line manager, as on the
-iPhone? The rulebook does it only for a manager today, so Android does too.
+**Owner answer, 18 Dec 2026.** P284: copy the iPhone. An admin who adds an operative from Operatives "+" starts as
+that operative's line manager. The rule changes in web first (`addUserDefaultLineManagers`); until that rulebook is
+synced, Android keeps the 1.128.0 rule (only a manager starts as line manager).
 
 **Not yet verified.**
 - Nothing from this week has been tried on a real phone or on the owner's test organisation, only on CI emulators.

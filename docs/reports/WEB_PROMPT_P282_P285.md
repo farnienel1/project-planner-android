@@ -4,7 +4,7 @@ Written 18 Dec 2026 from the Android chat (PR #263, branch `people-p226-p231`), 
 
 ## For you
 
-1. Open a **web** chat in `project-planner-web` and paste **PART A**. P284 has a question for you: answer it in that chat.
+1. Open a **web** chat in `project-planner-web` and paste **PART A**. P284 is answered (18 Dec 2026: copy the iPhone), so the web chat does not need to ask you.
 2. Let it finish, get its independent review, and merge it when the checks are green.
 3. When web reports the new rulebook version, type `rulebook <VERSION> merged` in the Android chat.
 
@@ -25,7 +25,7 @@ Ask: decide whether the suggestions are a shared rule. If they are: STAFF_TRADE_
 
 P284 — the starting line manager when an admin adds an operative (owner question)
 Today: iOS AddUserView.swift L331-336 seeds the adder as line manager whenever Add user opens in managerAddingOperative mode (Operatives "+"), whoever the adder is, an admin included. addUserDefaultLineManagers (1.128.0) gives the viewer only when the viewer's level is manager, so an admin adding an operative on Android starts with none.
-Question for the owner: should the rulebook copy iOS (an admin opening Add user for an operative starts as its line manager), or should iOS copy the rulebook (only a manager starts as line manager)? Change whichever side loses; if the rulebook changes, take the opening mode as an option (e.g. { level, ghost, mode: "operativeOnly" }). Fixtures: an admin adding an operative from Operatives; an admin adding a manager; a manager adding an operative and a ghost.
+Owner answer (18 Dec 2026): copy iOS. The rulebook changes: an admin who opens Add user for an operative from Operatives "+" starts as that operative's line manager, as on the iPhone. iOS does not change. Android switches it on after the sync. Original question: should the rulebook copy iOS (an admin opening Add user for an operative starts as its line manager), or should iOS copy the rulebook (only a manager starts as line manager)? Change whichever side loses; if the rulebook changes, take the opening mode as an option (e.g. { level, ghost, mode: "operativeOnly" }). Fixtures: an admin adding an operative from Operatives; an admin adding a manager; a manager adding an operative and a ghost.
 
 P285 — inviteNeedsTrade(level)
 Today: inviteDetailsError (1.128.0) refuses a blank trade for any level but admin, and the iPhone shows StaffTradeTypeFormSection when the invited type is operative or manager (AddUserView.swift L922, L1381). There is no export that says which levels need a trade, so Android asks inviteDetailsError with a filled-in draft and a blank trade and compares the answer with INVITE_TRADE_REQUIRED_MESSAGE to decide whether the picker shows.
