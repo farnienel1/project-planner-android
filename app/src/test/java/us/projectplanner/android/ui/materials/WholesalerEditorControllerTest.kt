@@ -6,7 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -23,8 +25,9 @@ import us.projectplanner.android.data.write.ServerConfirmation
 
 /**
  * The wholesaler editor sheet and Delete (parity A51). The writes are a fake [WholesalerEditing] answering each outcome
- * (the primary contact after a remove is the rulebook's answer there, `parseWholesalerDocument`), so these tests check
- * only what the sheet shows and when it closes. The writes themselves are `WholesalerEditorTest`'s.
+ * (the primary contact after a remove is the rulebook's answer there, `parseWholesalerDocument`; the form check is
+ * `wholesalerFields`' answer, canned here with its two refusals), so these tests check only what the sheet shows and
+ * when it closes. The writes themselves are `WholesalerEditorTest`'s.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WholesalerEditorControllerTest {
@@ -36,7 +39,30 @@ class WholesalerEditorControllerTest {
         val deleted = mutableListOf<String>()
         /** The rulebook's pick after a remove (the first contact), or null for no answer. */
         var primary: ((List<WholesalerContactInput>) -> String?) = { it.firstOrNull()?.id }
+        /** `canManageWholesalers`' canned answer (null: no answer). */
+        var may: Boolean? = true
+        /** `wholesalerFields`' canned form check: its two refusals in its own words, as 1.128.0 answers them. */
+        var form: (WholesalerInput) -> WholesalerSave? = { input ->
+            when {
+                input.name.isBlank() -> WholesalerSave.Incomplete(NAME_REQUIRED)
+                input.contacts.none { it.name.isNotBlank() && it.email.isNotBlank() } -> WholesalerSave.Incomplete(CONTACT_REQUIRED)
+                else -> null
+            }
+        }
+        val checkedStored = mutableListOf<JsonElement?>()
+        /** The firm's contacts exactly as stored (null: the document could not be read). */
+        var raw: JsonElement? = RAW_CONTACTS
+        val loaded = mutableListOf<String>()
+        override suspend fun storedContacts(session: Session, id: String): JsonElement? {
+            loaded += id
+            return raw
+        }
         private var ids = 0
+        override suspend fun mayManage(session: Session): Boolean? = may
+        override suspend fun formCheck(input: WholesalerInput, storedContacts: JsonElement?): WholesalerSave? {
+            checkedStored += storedContacts
+            return form(input)
+        }
         override suspend fun blocked(): WholesalerSave? = blockedAnswer
         override fun newContactId(): String = "new${++ids}"
         override suspend fun save(session: Session, id: String?, input: WholesalerInput): WholesalerSave {
@@ -48,6 +74,16 @@ class WholesalerEditorControllerTest {
             return answers.removeFirst()
         }
         override suspend fun primaryContactId(contacts: List<WholesalerContactInput>): String? = primary(contacts)
+    }
+
+    private companion object {
+        const val NAME_REQUIRED = "Add the wholesaler’s name."
+        const val CONTACT_REQUIRED = "Add at least one contact with name and email."
+        /** Bolt Trade's contacts as stored: C2 without an id, as the reader's derived id says. */
+        val RAW_CONTACTS: JsonElement = Json.parseToJsonElement(
+            """[{"id":"C1","name":"Al","email":"al@bolt.test","isPrimary":true,"phone":"07700 900001"},
+               {"name":"Bea","email":"bea@bolt.test","isPrimary":false}]""",
+        )
     }
 
     private val session = Session(
@@ -128,11 +164,54 @@ class WholesalerEditorControllerTest {
         assertEquals("", input.accountNumber)
         assertEquals(
             listOf(
-                WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true, idStored = true, createdAtMs = 1_700_000_100_123),
-                WholesalerContactInput("C2", "Bea", "bea@bolt.test", "", isPrimary = false, idStored = false, createdAtMs = null),
+                WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true),
+                WholesalerContactInput("C2", "Bea", "bea@bolt.test", "", isPrimary = false),
             ),
             input.contacts,
         )
+    }
+
+    /**
+     * The form check is asked with the stored contacts exactly as stored (the rows Save gives `wholesalerFields`), never
+     * the reader's view, and with none for a new firm.
+     */
+    @Test fun theFormCheckIsGivenTheStoredContactsAsStored() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        c.openEdit(bolt)
+        assertEquals(listOf("w2"), editing.loaded)
+        assertEquals(RAW_CONTACTS, editing.checkedStored.last())
+        assertTrue(editing.checkedStored.none { it == boltRow["contacts"] })
+        assertTrue(c.ui().saveEnabled)
+        c.cancel()
+        c.openNew()
+        assertNull(editing.checkedStored.last())
+    }
+
+    @Test fun storedContactsNotReadKeepSaveOffUntilTryAgainReadsThem() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { raw = null }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        assertTrue(c.ui().formUnavailable)
+        assertFalse(c.ui().saveEnabled)
+        assertTrue("nothing asked without the stored rows", editing.checkedStored.isEmpty())
+        editing.raw = RAW_CONTACTS
+        c.retryBlocked()
+        assertEquals(listOf("w2", "w2"), editing.loaded)
+        assertFalse(c.ui().formUnavailable)
+        assertTrue(c.ui().saveEnabled)
+    }
+
+    @Test fun withoutAFormAnswerSaveIsOffAndTryAgainAsksAgain() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { form = { WholesalerSave.RulesUnavailable } }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        assertTrue(c.ui().formUnavailable)
+        assertFalse(c.ui().saveEnabled)
+        editing.form = { null }
+        c.retryBlocked()
+        assertFalse(c.ui().formUnavailable)
+        assertTrue(c.ui().saveEnabled)
     }
 
     /** The sheet starts from the reader's row, so the page's display values (its trimmed email) never reach a write. */
@@ -147,18 +226,40 @@ class WholesalerEditorControllerTest {
         assertNull(d.editor.value)
     }
 
-    /** The form check and the contacts saved are not in the rulebook yet (web P68(a)): every way in stays off. */
-    @Test fun theWaysInAreOffUntilTheRulebookBuildsTheWholesaler() {
-        assertFalse(WholesalerEditFlags.ENABLED)
+    /** Rulebook 1.128.0 has `wholesalerFields` and `canManageWholesalers` (P68 a, P256): the ways in are on. */
+    @Test fun theWaysInAreOnSinceTheRulebookBuildsTheWholesaler() {
+        assertTrue(WholesalerEditFlags.ENABLED)
     }
 
-    @Test fun anIncompleteFirmSaysWhatIsMissing() = runTest(UnconfinedTestDispatcher()) {
-        val editing = FakeEditing().apply { answers += WholesalerSave.Incomplete }
+    @Test fun anIncompleteFirmSaysWhatIsMissingInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += WholesalerSave.Incomplete(CONTACT_REQUIRED) }
         val c = controller(editing)
         c.openEdit(bolt)
         c.save()
-        assertEquals(WholesalerAlert.Incomplete, c.alert.value)
+        assertEquals(WholesalerAlert.Incomplete(CONTACT_REQUIRED), c.alert.value)
         assertEquals("w2", c.ui().editingId)
+    }
+
+    @Test fun saveFollowsTheRulebooksFormCheck() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing())
+        c.openEdit(bolt)
+        assertTrue(c.ui().saveEnabled)
+        c.change(c.ui().input.copy(name = " "))
+        assertEquals(NAME_REQUIRED, c.ui().formError)
+        assertFalse(c.ui().saveEnabled)
+        c.change(c.ui().input.copy(name = "Bolt"))
+        assertNull(c.ui().formError)
+        assertTrue(c.ui().saveEnabled)
+    }
+
+    @Test fun whoMayManageIsTheRulebooks() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val retries = MutableStateFlow(0)
+        assertEquals(WholesalerManage.Allowed, wholesalerManage(editing, session, retries).first())
+        editing.may = false
+        assertEquals(WholesalerManage.ReadOnly, wholesalerManage(editing, session, retries).first())
+        editing.may = null
+        assertEquals(WholesalerManage.RulesUnavailable, wholesalerManage(editing, session, retries).first())
     }
 
     @Test fun withoutRulesDeleteIsNotOffered() = runTest(UnconfinedTestDispatcher()) {

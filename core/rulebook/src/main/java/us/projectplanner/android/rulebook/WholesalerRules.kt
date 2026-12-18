@@ -5,14 +5,65 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // The wholesaler editor (parity A51: Add Wholesaler, Edit Wholesaler, Delete Wholesaler; RULEBOOK §1 "Document readers"
 // and "Partial writes only"; web `lib/canonical/operationsDocuments.ts`). iOS: the `CanonicalBusinessEngine` wrappers
-// `parseWholesalerDocument`, `mergeStoredRows` and `peopleDocumentWrite("wholesalerWriteFields", before:next:)`, which
-// `FirebaseBackend.saveWholesaler` / `wholesalerPayload` call. Kotlin passes the typed values in and returns the
-// answers; it picks no primary contact and builds no stored field itself.
+// `parseWholesalerDocument` and `peopleDocumentWrite("wholesalerWriteFields", before:next:)`, which
+// `FirebaseBackend.saveWholesaler` / `wholesalerPayload` call (iOS also lays its rows over the stored ones with
+// `mergeStoredRows`; Android's `wholesalerFields` does that now, so the `mergeStoredRows` wrapper is gone). Rulebook 1.128.0 (RULEBOOK §28 "Saving a wholesaler",
+// P68 a, P256) adds `wholesalerFields` and `canManageWholesalers`, which iOS does not wrap yet (its `canSave` and
+// `wholesalerPayload` still decide in Swift). Kotlin passes the typed values in and returns the answers; it picks no
+// primary contact, checks no form and builds no stored field itself.
 
 private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+/**
+ * `canManageWholesalers(role)`: whether this person may add, edit and delete wholesalers (admins and super admins, and
+ * managers outside operative mode, as web `firestore.rules` `isOrgManagerOrAdmin`). [role] is the rulebook's role
+ * (`taskViewerRole`). iOS: no wrapper yet (every iPhone user who reaches Wholesalers sees "+" and Edit; known issue
+ * #165). Null without an answer.
+ */
+suspend fun RulebookEngine.canManageWholesalers(role: JsonElement): Boolean? =
+    call("canManageWholesalers", args(role)).valueOrNull().asBool()
+
+/**
+ * `wholesalerFields(input, storedContacts, { nowIso })`'s answer.
+ *
+ * @param fields the firm's fields to save (`name`, `address`, `trade`, `accountNumber`, `contacts`,
+ *   `primaryContactId`), null when refused.
+ * @param contactTimestampFields the fields of each contact that are moments (epoch milliseconds in [fields]) and are
+ *   stored as Firestore Timestamps.
+ * @param error the rulebook's words when refused ("Add the wholesaler’s name.", "Add at least one contact with name
+ *   and email."), null when [fields] is the answer.
+ */
+data class WholesalerFieldsAnswer(val fields: JsonObject?, val contactTimestampFields: List<String>, val error: String?)
+
+/**
+ * `wholesalerFields(input, storedContacts, { nowIso })` (1.128.0, P68 a): the form check (a name and a contact with a
+ * name and an email), which contacts are kept, the primary contact (the first ticked, else the first) and each
+ * contact's stored id and `createdAt` (a new contact gets [nowIso]). [input] is the sheet as typed (`name`, `trade`,
+ * `address`, `accountNumber`, `contacts` of `id`, `name`, `email`, `phone`, `isPrimary`); [storedContacts] the stored
+ * document's `contacts` exactly as stored (null for a new firm), so a field another app wrote on a contact is kept.
+ * [nowIso] is an ISO-8601 UTC moment. iOS: no wrapper yet (`WholesalerEditorSheet.canSave` / `save` and
+ * `FirebaseBackend.wholesalerPayload` in Swift). Null without an answer, or when the answer has neither fields nor an
+ * error.
+ */
+suspend fun RulebookEngine.wholesalerFields(input: JsonObject, storedContacts: JsonElement?, nowIso: String): WholesalerFieldsAnswer? {
+    val answer = call(
+        "wholesalerFields",
+        args(input, storedContacts ?: JsonArray(emptyList()), JsonObject(mapOf("nowIso" to JsonPrimitive(nowIso)))),
+    ).valueOrNull() as? JsonObject ?: return null
+    val fields = answer["fields"] as? JsonObject
+    val error = (answer["error"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    if ((fields == null) == (error == null)) return null
+    val timestamps = (answer["contactTimestampFields"] as? JsonArray).orEmpty().map {
+        (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null
+    }
+    return WholesalerFieldsAnswer(fields, timestamps, error)
+}
 
 /**
  * `parseWholesalerDocument(id, data)` for one document: the firm as every app reads it, with exactly one primary contact
@@ -22,15 +73,6 @@ private fun args(vararg values: JsonElement) = JsonArray(values.toList())
  */
 suspend fun RulebookEngine.parseWholesaler(id: String, data: JsonObject): JsonObject? =
     call("parseWholesalerDocument", args(JsonPrimitive(id), data)).valueOrNull() as? JsonObject
-
-/**
- * `mergeStoredRows(stored, next)`: each row of [next] laid over the stored row with the same id, so fields another app
- * wrote on a contact are kept (a null in [next] keeps the stored value). iOS: `CanonicalBusinessEngine.mergeStoredRows`
- * (in `FirebaseBackend.wholesalerPayload`). Null without an answer.
- */
-suspend fun RulebookEngine.mergeStoredRows(stored: JsonElement?, next: List<JsonObject>): List<JsonObject>? =
-    (call("mergeStoredRows", args(stored ?: JsonNull, JsonArray(next))).valueOrNull() as? JsonArray)
-        ?.map { it as? JsonObject ?: return null }
 
 /**
  * `wholesalerWriteFields(before, next)`: the `{ set, remove }` partial write of `wholesalers/{id}` ([before] null for a

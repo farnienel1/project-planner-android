@@ -39,8 +39,8 @@ class WholesalerEditContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val offline = "Connect to the internet to change this"
-    private val al = WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true, idStored = true)
-    private val bea = WholesalerContactInput("C2", "Bea", "bea@bolt.test", "07700 900002", idStored = true)
+    private val al = WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true)
+    private val bea = WholesalerContactInput("C2", "Bea", "bea@bolt.test", "07700 900002")
     private val bolt = WholesalerInput("Bolt Trade", "Fixings", "1 High Street", "ACC-9", listOf(al, bea))
     private val acme = WholesalerUi("w-acme", "Acme", null, null, null, listOf(ContactUi("c1", "Al", "al@acme.test", true)))
 
@@ -68,6 +68,16 @@ class WholesalerEditContentTest {
         assertEquals(2, adds)
     }
 
+    /** No rulebook answer for who may (`canManageWholesalers`): the rulebook's words with Try again, no "+". */
+    @Test fun withoutAnAnswerForWhoMayTheListSaysSo() {
+        var retries = 0
+        rule.setContent { WholesalersContent(PageState.Ready(listOf(acme)), onBack = {}, onWholesaler = {}, onRetryManage = { retries++ }) }
+        rule.onNodeWithTag("wholesalers.add").assertDoesNotExist()
+        rule.onNodeWithTag("wholesalers.actions.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("wholesalers.actions.retry").performClick()
+        assertEquals(1, retries)
+    }
+
     @Test fun theDetailOffersEdit() {
         var edits = 0
         rule.setContent { WholesalerContent(PageState.Ready(acme), onBack = {}, onEdit = { edits++ }) }
@@ -84,7 +94,7 @@ class WholesalerEditContentTest {
         )
         rule.onNodeWithText("Add Wholesaler").assertIsDisplayed()
         rule.onNodeWithText("WHOLESALER DETAILS").assertIsDisplayed()
-        // Save is greyed out until there is a name and a contact with name and email (iOS `canSave`).
+        // Save is greyed out until the rulebook's form check passes (`wholesalerFields`, iOS `canSave`).
         rule.onNodeWithTag("wholesalerEditor.save").assertIsNotEnabled()
         rule.onNodeWithTag("wholesalerEditor.name").performTextInput("Acme")
         assertEquals("Acme", typed.last().name)
@@ -104,7 +114,7 @@ class WholesalerEditContentTest {
         var deletes = 0
         var saves = 0
         sheet(
-            WholesalerEditorUi("w2", bolt),
+            WholesalerEditorUi("w2", bolt, checked = bolt),
             onSave = { saves++ }, onAddContact = { adds++ }, onMakePrimary = { primaries += it }, onRemove = { removed += it }, onDelete = { deletes++ },
         )
         rule.onNodeWithText("Edit Wholesaler").assertIsDisplayed()
@@ -152,7 +162,7 @@ class WholesalerEditContentTest {
         rule.onNodeWithTag("wholesaler.alert.message").assertTextEquals("Missing or insufficient permissions.")
         alert = WholesalerAlert.DeleteFailed("Missing or insufficient permissions.")
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not delete wholesaler")
-        alert = WholesalerAlert.Incomplete
+        alert = WholesalerAlert.Incomplete("Add at least one contact with name and email.")
         rule.onNodeWithTag("wholesaler.alert.title").assertTextEquals("Could not save wholesaler")
         rule.onNodeWithTag("wholesaler.alert.message").assertTextEquals("Add at least one contact with name and email.")
         alert = WholesalerAlert.RulesUnavailable {}
@@ -174,7 +184,7 @@ class WholesalerEditContentTest {
         var saves = 0
         rule.showUnderEachCondition(content = {
             WholesalerEditorContent(
-                WholesalerEditorUi("w2", bolt), onCancel = {}, onSave = { saves++ }, onChange = {}, onContact = {}, onAddContact = {},
+                WholesalerEditorUi("w2", bolt, checked = bolt), onCancel = {}, onSave = { saves++ }, onChange = {}, onContact = {}, onAddContact = {},
                 onMakePrimary = {}, onRemoveContact = {}, onDelete = {}, onRetry = {},
             )
         }) { condition ->
