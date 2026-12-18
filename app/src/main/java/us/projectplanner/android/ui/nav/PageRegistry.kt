@@ -153,13 +153,13 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         // Add user (A57): the menu and Manage Users open it as the admin wizard; Operatives' "+" opens it for an
         // operative only ("mode" = "operative", iOS `managerAddingOperative`). AddUserController also keeps a non-admin to
-        // operatives (the session's level as the rulebook reads it). While invites are off (`UserAdder.INVITES_ON`, web
-        // P229) it is the ghost form, and the "Add" and "+" entries show only when `ghostToggleVisible` (`addEntryAvailable`).
+        // operatives (the session's level as the rulebook reads it). Adding by email is on since rulebook 1.128.0
+        // (`UserAdder.INVITES_ON`, web P229); while it is off the page is the ghost form only (`addEntryAvailable`).
         Routes.ADD_USER -> {
             val vm: AddUserViewModel = hiltViewModel(key = page.encode())
             AddUserScreen(session, shared, vm, operativeOnly = page.arg("mode") == "operative", startAsGhost = page.arg("ghost") == "true", onClose = nav::back)
         }
-        // Off until web P226 (`PeopleFeatures.editUser`, known issue #150): the page is built but not opened.
+        // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
             EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)

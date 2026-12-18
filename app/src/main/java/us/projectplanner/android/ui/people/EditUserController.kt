@@ -254,21 +254,25 @@ class EditUserController(
         )
     }
 
-    /** What a save of [d] writes: only what differs from what was loaded. */
+    /**
+     * What a save of [d] writes: only what differs from what was loaded, and only in the sections `editUserAccess` lets
+     * the viewer change ([EditUserState.Ready.sections], P226).
+     */
     internal fun edit(loaded: EditUserState.Ready, d: EditUserDraft): UserEdit {
+        val sections = loaded.sections
         val pick = d.lineManagers?.takeUnless { it.none == loaded.hasNoLineManager && it.ids.toSet() == loaded.selectedLineManagerIds.toSet() }
-        val editable = loaded.permissionRows.filter { it.editable }
+        val editable = if (sections.permissions) loaded.permissionRows.filter { it.editable } else emptyList()
         val togglesChanged = editable.any { row -> (d.toggles[row.field] ?: row.value) != row.value }
         val toggles = if (togglesChanged) editable.associate { it.field to (d.toggles[it.field] ?: it.value) } else null
-        val sensitive = (loaded.sensitive as? SensitiveFields.Shown)?.let { shown ->
+        val sensitive = (loaded.sensitive as? SensitiveFields.Shown)?.takeIf { sections.sensitive }?.let { shown ->
             if (d.vat.isDirty(shown.vat) || d.utr.isDirty(shown.utr)) d.vat.valueToSave(shown.vat) to d.utr.valueToSave(shown.utr) else null
         }
         return UserEdit(
             loaded = loaded,
             lineManagers = pick,
             toggles = toggles,
-            annualLeaveEnabled = d.annualLeave?.takeIf { it != loaded.allowance.on },
-            active = d.active?.takeIf { it != loaded.active },
+            annualLeaveEnabled = d.annualLeave?.takeIf { sections.allowance && it != loaded.allowance.on },
+            active = d.active?.takeIf { sections.activeAction && it != loaded.active },
             sensitive = sensitive,
         )
     }
@@ -302,7 +306,8 @@ class EditUserController(
     override fun setActiveNow(active: Boolean) {
         confirmDeactivate.value = false
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (saving.value || !loaded.canEdit || !editing.connection.value) return
+        // Deactivate / Reactivate only where `editUserAccess` offers it (`sections.activeAction`, P226).
+        if (saving.value || !loaded.sections.activeAction || !editing.connection.value) return
         run(UserEdit(loaded.copy(repairLevel = null), active = active), closeOnSave = true)
     }
 
@@ -324,6 +329,7 @@ class EditUserController(
     /** Change user type: opens on the person's stored type (iOS `storedAccountKind`). */
     override fun openTypeSheet() {
         val loaded = latest.value as? EditUserState.Ready ?: return
+        if (!loaded.sections.changeUserType) return
         chooseKind(loaded, loaded.level, loaded.level)
     }
 
@@ -348,6 +354,7 @@ class EditUserController(
     /** Apply: an administrator promotion asks first ("Make this user an administrator?"). */
     override fun applyType(confirmed: Boolean) {
         val loaded = latest.value as? EditUserState.Ready ?: return
+        if (!loaded.sections.changeUserType) return
         val current = sheet.value ?: return
         val rows = current.rows ?: return
         if (current.busy || current.isNoOp) return

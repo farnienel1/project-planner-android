@@ -1,0 +1,265 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+
+// Edit user's access and the Add user form (1.128.0, web P226, P227, P229–P231; RULEBOOK §11). Web
+// lib/canonical/userForms.ts (`editUserAccess`, `INVITE_EMAIL_PATTERN`, `inviteEmailValid`, `inviteDetailsError`,
+// `addUserLeaveDays`, `addUserDefaultLineManagers`, `invitePlaceholderUserCreateFields`, `operativeCreatedNotices`) and
+// staffTrade.ts (`STAFF_TRADE_TYPES`, `staffTradeComplete`).
+//
+// iOS twins: none yet (iOS hand-off 1.128.0). Until iOS syncs, iOS decides these in Swift: `UserStore.canOpenEditProfile`
+// / `canEditTargetUserPermissions` and the `EditUserView` section conditions (editUserAccess), `StaffTradeType` /
+// `StaffTradeTypeFormSection.isValid` (the trade list and check), `AddUserView.isValidEmail` and `canProceed` (the
+// details check), `parseAnnualLeaveDaysForInvite` (leave days), the `managerAddingOperative` seed (default line
+// manager), `FirebaseBackend.createUserInvitation`'s `AppUser(...)` (the placeholder) and
+// `NotificationService.notifyOperativeInvited` (the notice). Kotlin passes the inputs and reads the answers back; a null
+// return is "no answer".
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.asNumber(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+private fun JsonElement?.asTexts(): List<String>? =
+    (this as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+
+private fun JsonElement?.asObjects(): List<JsonObject>? = (this as? JsonArray)?.map { it as? JsonObject ?: return null }
+
+private suspend fun RulebookEngine.answer(function: String, vararg values: JsonElement): JsonElement? =
+    call(function, args(*values)).valueOrNull()
+
+// MARK: Edit user (P226)
+
+/**
+ * What the viewer may change on Edit user (`editUserAccess(...).sections`). Every field false when [EditUserAccess.canEdit]
+ * is false.
+ *
+ * @property lineManagers the line managers row is editable (`canChangeLineManager`; never their own or the Super Admin's).
+ * @property allowance the leave allowance switch.
+ * @property sensitive VAT and UTR are editable (admins; not a ghost).
+ * @property permissions the permission toggles are editable (not a ghost or the Super Admin).
+ * @property changeUserType Change user type shows (admins; not a ghost or the Super Admin).
+ * @property activeAction Deactivate / Reactivate shows (not themself or the Super Admin).
+ * @property adminMembershipWrite the membership update is sent with Active (admins; web `setUserActive`).
+ */
+data class EditUserSections(
+    val lineManagers: Boolean,
+    val allowance: Boolean,
+    val sensitive: Boolean,
+    val permissions: Boolean,
+    val changeUserType: Boolean,
+    val activeAction: Boolean,
+    val adminMembershipWrite: Boolean,
+) {
+    companion object {
+        /** View only: nothing may be changed. */
+        val NONE = EditUserSections(false, false, false, false, false, false, false)
+    }
+}
+
+/** `editUserAccess`'s answer: [canEdit] "Edit profile" (true) or "View full profile" / View only (false). */
+data class EditUserAccess(val canEdit: Boolean, val sections: EditUserSections)
+
+/**
+ * `editUserAccess(viewer, target, { creatorUserId, organizationId })` (1.128.0, P226): who may edit whom on Edit user and
+ * which sections show. [viewer] and [target] are users documents as stored, each with its `id`; [creatorUserId] the open
+ * organisation's `creatorUserId` (the creator counts as the Super Admin even without `isSuperAdmin` stored);
+ * [organizationId] the open organisation (an Operatives manager edits only an operative of this company). iOS:
+ * `UserStore.canOpenEditProfile` / `canEditTargetUserPermissions` and `EditUserView`'s section conditions (Swift; no
+ * wrapper yet).
+ */
+suspend fun RulebookEngine.editUserAccess(viewer: JsonObject, target: JsonObject, creatorUserId: String?, organizationId: String?): EditUserAccess? {
+    val options = JsonObject(buildMap {
+        put("creatorUserId", creatorUserId?.let(::JsonPrimitive) ?: JsonNull)
+        if (organizationId != null) put("organizationId", JsonPrimitive(organizationId))
+    })
+    val o = answer("editUserAccess", viewer, target, options) as? JsonObject ?: return null
+    val s = o["sections"] as? JsonObject ?: return null
+    return EditUserAccess(
+        canEdit = o["canEdit"].asBool() ?: return null,
+        sections = EditUserSections(
+            lineManagers = s["lineManagers"].asBool() ?: return null,
+            allowance = s["allowance"].asBool() ?: return null,
+            sensitive = s["sensitive"].asBool() ?: return null,
+            permissions = s["permissions"].asBool() ?: return null,
+            changeUserType = s["changeUserType"].asBool() ?: return null,
+            activeAction = s["activeAction"].asBool() ?: return null,
+            adminMembershipWrite = s["adminMembershipWrite"].asBool() ?: return null,
+        ),
+    )
+}
+
+// MARK: Trade (P227)
+
+/** One trade the picker offers (`STAFF_TRADE_TYPES`): [value] is stored as `tradeTypePreset`, [label] is shown. */
+data class StaffTradeType(val value: String, val label: String)
+
+/** `STAFF_TRADE_TYPES`: the trades in the iPhone's order, "Other" last. iOS: `StaffTradeType.pickerCases`. */
+suspend fun RulebookEngine.staffTradeTypes(): List<StaffTradeType>? =
+    constant("STAFF_TRADE_TYPES").valueOrNull().asObjects()?.map { row ->
+        StaffTradeType(row["value"].asText() ?: return null, row["label"].asText() ?: return null)
+    }
+
+/**
+ * `staffTradeComplete(preset, custom)`: a trade is chosen, and "Other" has its own words. iOS:
+ * `StaffTradeTypeFormSection.isValid(presetRaw:customText:)`.
+ */
+suspend fun RulebookEngine.staffTradeComplete(preset: String, custom: String): Boolean? =
+    answer("staffTradeComplete", JsonPrimitive(preset), JsonPrimitive(custom)).asBool()
+
+// MARK: The Add user details step (P230)
+
+/** `INVITE_EMAIL_PATTERN`: the iPhone's email expression, as text. */
+suspend fun RulebookEngine.inviteEmailPattern(): String? = constant("INVITE_EMAIL_PATTERN").valueOrNull().asText()
+
+/** `inviteEmailValid(email)`: the iPhone's email check (spaces around it ignored). iOS: `AddUserView.isValidEmail`. */
+suspend fun RulebookEngine.inviteEmailValid(email: String): Boolean? = answer("inviteEmailValid", JsonPrimitive(email)).asBool()
+
+/**
+ * `inviteDetailsError({ firstName, surname, email, level, tradeTypePreset, tradeTypeCustom })`: the message that stops
+ * Next on Add user's details step (names, the email, and for an operative or a manager a complete trade), or
+ * `Answered(null)` when nothing does. iOS: `AddUserView.canProceed` step 2 with `tradeRequiredAndValid`.
+ */
+suspend fun RulebookEngine.inviteDetailsError(
+    firstName: String,
+    surname: String,
+    email: String,
+    level: String,
+    tradeTypePreset: String,
+    tradeTypeCustom: String,
+): Answered<String>? {
+    val draft = JsonObject(mapOf(
+        "firstName" to JsonPrimitive(firstName),
+        "surname" to JsonPrimitive(surname),
+        "email" to JsonPrimitive(email),
+        "level" to JsonPrimitive(level),
+        "tradeTypePreset" to JsonPrimitive(tradeTypePreset),
+        "tradeTypeCustom" to JsonPrimitive(tradeTypeCustom),
+    ))
+    return when (val v = answer("inviteDetailsError", draft)) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+}
+
+/**
+ * Whether an invite at [level] must name a trade (the trade picker shows), asked of `inviteDetailsError` itself: a draft
+ * whose names and email pass and whose trade is blank is refused with `INVITE_TRADE_REQUIRED_MESSAGE` exactly when the
+ * level needs a trade. Kotlin keeps no list of levels. Null: no answer, or an answer that is neither (the rules changed).
+ * Stands in until web proposal P285 (`inviteNeedsTrade(level)`). iOS: `StaffTradeTypeFormSection` shown for an
+ * invited operative or manager (`AddUserView.swift` :922).
+ */
+suspend fun RulebookEngine.inviteTradeRequired(level: String): Boolean? {
+    val tradeMessage = constant("INVITE_TRADE_REQUIRED_MESSAGE").valueOrNull().asText() ?: return null
+    val answer = inviteDetailsError(TRADE_PROBE_NAME, TRADE_PROBE_NAME, TRADE_PROBE_EMAIL, level, "", "") ?: return null
+    return when (answer.value) {
+        null -> false
+        tradeMessage -> true
+        else -> null
+    }
+}
+
+/** The probe draft's names and email: any that pass `inviteDetailsError`'s first two checks. */
+private const val TRADE_PROBE_NAME = "Probe"
+private const val TRADE_PROBE_EMAIL = "probe@example.com"
+
+// MARK: Around the save (P231)
+
+/**
+ * `addUserLeaveDays(typed, { daysPerYear })`: the leave days a new person (an invite or a ghost) is stored with — the
+ * figure typed, at most 366; blank, 0 or words are the organisation's default [orgDaysPerYear]. iOS:
+ * `AddUserView.parseAnnualLeaveDaysForInvite`.
+ */
+suspend fun RulebookEngine.addUserLeaveDays(typed: String, orgDaysPerYear: Double?): Double? =
+    answer(
+        "addUserLeaveDays",
+        JsonPrimitive(typed),
+        JsonObject(mapOf("daysPerYear" to (orgDaysPerYear?.let(::JsonPrimitive) ?: JsonNull))),
+    ).asNumber()
+
+/**
+ * `addUserDefaultLineManagers(viewer, { level, ghost })`: the line managers Add user starts with (a manager adding an
+ * operative, a ghost included, starts with themself). [viewer] is the adder's users document with its `id`. iOS: the
+ * `managerAddingOperative` seed in `AddUserView`.
+ */
+suspend fun RulebookEngine.addUserDefaultLineManagers(viewer: JsonObject, level: String, ghost: Boolean): List<String>? =
+    answer(
+        "addUserDefaultLineManagers",
+        viewer,
+        JsonObject(mapOf("level" to JsonPrimitive(level), "ghost" to JsonPrimitive(ghost))),
+    ).asTexts()
+
+/** What `invitePlaceholderUserCreateFields` came to. */
+sealed interface InvitePlaceholder {
+    /**
+     * The whole placeholder: [set] written at [path] as a create, [serverTimeFields] the server's time, the write
+     * metadata added when [withWriteMetadata].
+     */
+    data class Fields(
+        val path: String,
+        val documentId: String,
+        val set: JsonObject,
+        val serverTimeFields: List<String>,
+        val withWriteMetadata: Boolean,
+    ) : InvitePlaceholder
+
+    /** [errors]: `missing_id`, `missing_email`, `missing_organization`, `missing_level`. */
+    data class Refused(val errors: List<String>) : InvitePlaceholder
+}
+
+/**
+ * `invitePlaceholderUserCreateFields(invitation, { userId })` (1.128.0, P229): the whole placeholder `users/{userId}` of an
+ * invitation, from the invitation as stored ([invitation] is `invitationCreateFields`' answer). Pay is split after it as
+ * before (`sharedDocumentPayWrite`, `payProfileWriteFieldsFromProfileWrite`). iOS: `FirebaseBackend.createUserInvitation`'s
+ * `AppUser(...)` (Swift; no wrapper yet).
+ */
+suspend fun RulebookEngine.invitePlaceholderUserCreateFields(invitation: JsonObject, userId: String): InvitePlaceholder? {
+    val o = answer("invitePlaceholderUserCreateFields", invitation, JsonObject(mapOf("userId" to JsonPrimitive(userId)))) as? JsonObject
+        ?: return null
+    return when (o["ok"].asBool()) {
+        true -> InvitePlaceholder.Fields(
+            path = o["path"].asText() ?: return null,
+            documentId = o["documentId"].asText() ?: return null,
+            set = o["set"] as? JsonObject ?: return null,
+            serverTimeFields = o["serverTimeFields"].asTexts() ?: return null,
+            withWriteMetadata = o["withWriteMetadata"].asBool() ?: return null,
+        )
+        false -> InvitePlaceholder.Refused(o["errors"].asTexts() ?: return null)
+        null -> null
+    }
+}
+
+/**
+ * `operativeCreatedNotices(person, { organizationId, actorUserId, actorEmail, roster })` (1.128.0, P231): "Operative
+ * added" to the organisation's admins, never the adder. [person] is `{ id, firstName, surname, email }`; [roster] the
+ * organisation's people as `parseUserDocument` reads them. Each row is a `notificationCreateDocument` input (`id`,
+ * `type`, `title`, `message`, `userId`, `actorUserId`, `organizationId`, `relatedId`, `catalogue`). iOS:
+ * `NotificationService.notifyOperativeInvited` (Swift; no wrapper yet).
+ */
+suspend fun RulebookEngine.operativeCreatedNotices(
+    person: JsonObject,
+    organizationId: String,
+    actorUserId: String,
+    actorEmail: String?,
+    roster: List<JsonObject>,
+): List<JsonObject>? =
+    answer(
+        "operativeCreatedNotices",
+        person,
+        JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(organizationId),
+            "actorUserId" to JsonPrimitive(actorUserId),
+            "actorEmail" to (actorEmail?.let(::JsonPrimitive) ?: JsonNull),
+            "roster" to JsonArray(roster),
+        )),
+    ).asObjects()

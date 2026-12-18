@@ -36,8 +36,9 @@ import us.projectplanner.android.ui.components.PageState
 
 /**
  * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
- * running the packed `canonical-business.js` 1.124.0 with node for exactly the calls these tests make (the fake engine
- * answers only a call whose arguments match). The tests check that the page shows what the rulebook answers and hands
+ * running the packed `canonical-business.js` with node (1.124.0; the 1.128.0 entries — `addUserDefaultLineManagers`,
+ * `addUserLeaveDays`, `inviteDetailsError`, `staffTradeComplete`, `STAFF_TRADE_TYPES` — with 1.128.0) for exactly the calls
+ * these tests make (the fake engine answers only a call whose arguments match). The tests check that the page shows what the rulebook answers and hands
  * the adder what was typed; the writes themselves are `UserAdderTest`'s.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -133,26 +134,37 @@ class AddUserControllerTest {
     }
 
     @Test
-    fun fromOperativesItAddsAnOperativeWithTheAdderAsLineManager() = runTest {
+    fun fromOperativesItAddsAnOperativeWithTheRulebooksStartingLineManagers() = runTest {
         val s = setup(operativeOnly = true)
         val ui = s.ui()
         assertTrue(ui.operativeOnly)
         assertEquals("operative", ui.form.level)
-        assertEquals(listOf("a1"), ui.form.lineManagerIds)
+        // `addUserDefaultLineManagers` (1.128.0, P231): only a manager starts as the line manager; an admin starts with none.
+        assertEquals(emptyList<String>(), ui.form.lineManagerIds)
         s.controller.selectLevel("admin")
         runCurrent()
         assertEquals("operative", s.ui().form.level)
     }
 
     @Test
-    fun theDetailsStepNeedsNamesAValidEmailAndALineManager() = runTest {
+    fun theDetailsStepNeedsNamesAValidEmailATradeAndALineManager() = runTest {
         val s = setup()
         s.controller.selectLevel("operative")
         runCurrent()
         s.controller.next()
         s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test") }
         runCurrent()
+        // `inviteDetailsError`: an operative needs a trade; its message is not the line manager's.
+        val noTrade = s.ui()
+        assertTrue(noTrade.tradeShown)
+        assertEquals(25, noTrade.tradeTypes.size)
+        assertFalse(noTrade.canProceed)
+        assertNull(noTrade.lineManagerMessage)
+        assertEquals(AddUserController.FILL_IN, noTrade.disabledTitle)
+        s.controller.update { it.copy(tradePreset = "Electrician") }
+        runCurrent()
         val blocked = s.ui()
+        assertFalse(blocked.tradeCustomShown)
         assertEquals(2, blocked.step)
         assertFalse(blocked.canProceed)
         assertNotNull(blocked.lineManagerMessage)
@@ -160,6 +172,14 @@ class AddUserControllerTest {
         assertTrue(blocked.lineManagerRequired)
         assertEquals(listOf("a1", "m1"), blocked.candidates.map { it.id })
         s.controller.setLineManagers(listOf("m1"), none = false)
+        runCurrent()
+        assertTrue(s.ui().canProceed)
+        // "Other" needs its own words (`staffTradeComplete`).
+        s.controller.update { it.copy(tradePreset = "Other") }
+        runCurrent()
+        assertTrue(s.ui().tradeCustomShown)
+        assertFalse(s.ui().canProceed)
+        s.controller.update { it.copy(tradeCustom = "Mason") }
         runCurrent()
         assertTrue(s.ui().canProceed)
         s.controller.update { it.copy(email = "not an email") }
@@ -256,14 +276,15 @@ class AddUserControllerTest {
     }
 
     @Test
-    fun aGhostSendsOnlyTheTypedLeaveFigure() = runTest {
+    fun aGhostWithNoLeaveFigureGetsTheOrganisationsDefault() = runTest {
         val s = setup(context = context(ghosts = true), invitesOn = false)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "") }
         repeat(3) { s.controller.next() }
         runCurrent()
         s.controller.create()
         runCurrent()
-        assertNull(s.adding.ghosts.single().leave.daysPerYear)
+        // `addUserLeaveDays` (1.128.0, P231): blank is the organisation's figure.
+        assertEquals(25.0, s.adding.ghosts.single().leave.daysPerYear!!, 0.0)
     }
 
     @Test
@@ -284,12 +305,15 @@ class AddUserControllerTest {
     @Test
     fun aNewLevelGetsItsOwnDefaultsAndLeaveYear() = runTest {
         val s = setup()
+        // The trade picker shows when `inviteDetailsError` asks a manager for a trade, and not for an admin (`inviteTradeRequired`).
+        assertTrue(s.ui().tradeShown)
         s.controller.setToggle("weeklyReports", true)
         s.controller.update { it.copy(leaveDays = "30") }
         runCurrent()
         s.controller.selectLevel("admin")
         runCurrent()
         val ui = s.ui()
+        assertFalse(ui.tradeShown)
         assertEquals("admin", ui.form.level)
         assertEquals(true, ui.form.toggles["adminAccess"])
         assertEquals("25", ui.form.leaveDays)

@@ -54,7 +54,11 @@
     <string name="add_user_utr">UTR number (optional)</string>
     <string name="add_user_utr_hint">Unique Taxpayer Reference</string>
     <string name="add_user_timesheets_info">Timesheets follow employment type. Self-employed users get My Timesheets; PAYE users keep the current pay run until it is paid, then schedule no longer fills timesheets.</string>
-    <string name="add_user_trade_note">Trade type is set on the iPhone or web for now (known issue #151).</string>
+    <string name="add_user_trade_type">Trade type</string>
+    <string name="add_user_trade_required_note">Required for operatives and managers.</string>
+    <string name="add_user_trade_optional_note">Optional.</string>
+    <string name="add_user_trade_select">Select trade</string>
+    <string name="add_user_trade_custom_hint">Type the trade</string>
     <string name="add_user_line_managers">Line manager(s)</string>
     <string name="add_user_line_manager_required">Required. Timesheets and annual leave requests from this person go to these line manager(s).</string>
     <string name="add_user_line_manager_optional">Optional while Annual Leave Management and Timesheet self-sign are on. Otherwise timesheets and annual leave requests from this person go to these line manager(s).</string>
@@ -107,7 +111,7 @@
     <string name="add_user_success">User Created Successfully!</string>
     <string name="add_user_success_invite">An invitation email has been sent to %1$s</string>
     <string name="add_user_success_ghost">%1$s has been added. They have no app login and can be booked straight away.</string>
-    <string name="add_user_success_email_problem">The invitation was created, but the email to %1$s was not sent: %2$s. Use Resend on their profile in Manage Users.</string>
+    <string name="add_user_success_email_problem">The invitation was created, but the email to %1$s was not sent: %2$s. Resend it from the iPhone or web app.</string>
     <string name="add_user_success_not_saved">%1$s was added, but: %2$s</string>
     <string name="add_user_done">Done</string>
     <string name="add_user_add">Add</string>

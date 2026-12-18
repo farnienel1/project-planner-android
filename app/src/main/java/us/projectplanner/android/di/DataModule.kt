@@ -494,9 +494,11 @@ object DataModule {
     ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
 
     /**
-     * The Add user writes (parity A57): the invitation, placeholder and email claim in one batch, the pay profile and tax
-     * ids, then the set-up email through the `sendEmail` function iOS calls (off until web P229, `UserAdder.INVITES_ON`);
-     * a ghost from `ghostCreateWrites`. Online only.
+     * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0
+     * P229) and the email claim in one batch, the pay profile and tax ids, then the set-up email through the `sendEmail`
+     * function iOS calls (`invite_setup`, rendered by the function from the stored invitation); a ghost from
+     * `ghostCreateWrites`; "Operative added" to the admins through [BookingLeaveNotices] (`operativeCreatedNotices`, P231).
+     * Online only.
      */
     @Provides @Singleton
     fun provideUserAdder(
@@ -504,6 +506,7 @@ object DataModule {
         writer: FirestoreWriter,
         listener: PlannedListener,
         connectivity: Connectivity,
+        notices: BookingLeaveNotices,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
         FirebaseInviteEmailSender(
@@ -513,6 +516,7 @@ object DataModule {
             appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
         ),
         newId = { java.util.UUID.randomUUID().toString() },
+        notices = notices,
     )
 
     /**
