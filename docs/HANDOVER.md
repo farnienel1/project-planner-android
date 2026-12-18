@@ -255,3 +255,4 @@ Read this first in every new chat. Update it before a chat gets long.
 - Known issues: `docs/ANDROID_KNOWN_ISSUES.md`
 - Phase reports and web briefs: `docs/reports/` (what to paste, in order: `PARITY_ROADMAP.md`; the newest prompts: `WEB_PROMPT_P172_P176.md`, `IOS_PROMPT_P177_P182.md`)
 - **18 Dec 2026: rulebook 1.128.0 synced** (web 1.126.0 P206–P209, 1.127.0 P201–P213, 1.128.0 P68a, P71, P222–P231, P255, P256). 67 exports added, none removed. Features switch on in their own PRs.
+- **18 Dec 2026: rulebook 1.131.0 synced** (web 1.129.0 P1 forced update for Android; 1.130.0/1.130.1 P264, P265 opening another company; 1.131.0 P272, P274, P275, P280, P281 leave decisions and notices). 20 exports added, none removed. `appUpdateRequired` now answers for Android (`minimumAndroidBuild`), so the existing forced-update gate (`ForcedUpdateViewModel`) blocks an older build as soon as the owner sets it; the other features switch on in their own PRs.
