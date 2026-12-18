@@ -41,6 +41,16 @@ class AccountGatesContentTest {
         assertEquals(1, signOuts)
     }
 
+    @Test fun aRefusedCompanyShowsTheRulebooksWordsWithTryAgain() {
+        // SessionGate.OrganizationRefused (RULEBOOK §14, P265): the message is the rulebook's, passed as given.
+        val words = "Couldn't load your account in this company. Check the connection and try again."
+        rule.setContent { AccountUnreadableScreen(onRetry = { retries++ }, onSignOut = {}, message = words) }
+        rule.onNodeWithText(words).assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load your account — try again").assertDoesNotExist()
+        rule.onNodeWithText("Try again").assertIsDisplayed().performClick()
+        assertEquals(1, retries)
+    }
+
     @Test fun atTwiceTheFontSizeTheUnreadableAccountsButtonsCanStillBeReached() {
         rule.setContent { SmallPhoneLargeFont { AccountUnreadableScreen(onRetry = { retries++ }, onSignOut = {}) } }
         rule.onNodeWithText("Try again").scrollIntoReach().assertIsDisplayed().performClick()
