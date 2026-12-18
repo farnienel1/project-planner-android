@@ -5,11 +5,19 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.FormManager
+import us.projectplanner.android.data.JobFormContext
 import us.projectplanner.android.data.JobFormInput
+import us.projectplanner.android.data.JobFormState
+import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
 
-/** The form's presentation (iOS `requiredFilledCount`, `isFormValid`, `applyMutualExclusion`, `pickerRows`, `applyingPicks`). */
+/**
+ * The form's presentation (iOS `applyMutualExclusion`, `pickerRows`, `applyingPicks`). The required count, its message
+ * and whether Save may be pressed are `jobFormRequiredProgress`'s answer (rulebook 1.128.0, P222), shown as given.
+ */
 class JobFormViewModelTest {
     private val mo = JobManagerCandidate("u-mo", listOf("u-mo"), "mo@example.com", "Mo Manager", "manager")
     private val al = JobManagerCandidate("u-al", listOf("u-al"), "al@example.com", "Al Admin", "admin")
@@ -21,27 +29,55 @@ class JobFormViewModelTest {
         startDayKey = "2027-01-01", endDayKey = "2027-01-15", clientId = "c1", managers = listOf(moOnForm),
     )
 
-    @Test fun allSevenRequiredFieldsCount() {
-        assertEquals(7, JobFormViewModel.requiredFilled(full))
-        assertEquals(0, JobFormViewModel.requiredFilled(JobFormInput()))
+    private fun context(job: JsonObject? = null) = JobFormContext(
+        collection = "projects", job = job, canChangeManagers = true, candidates = listOf(mo, al), assigned = emptyList(),
+        clients = listOf(JsonObject(mapOf("id" to JsonPrimitive("c1"), "name" to JsonPrimitive("Acme")))),
+        jobTypes = listOf("CAT A"), today = "2027-01-01", openedType = "",
+    )
+
+    private val complete = RequiredCheck.Answer(JobFormProgress(emptyList(), 7, 7, null, true))
+    private val incomplete = RequiredCheck.Answer(
+        JobFormProgress(listOf("siteName", "managers"), 5, 7, "Fill the 7 required fields to continue", false),
+    )
+
+    private fun present(required: RequiredCheck, job: JsonObject? = null, input: JobFormInput = full, baseline: JobFormInput? = null, offline: String? = null) =
+        JobFormViewModel.present(
+            JobFormState.Ready(context(job)), input, 14, "0 months, 14 days", required, offline, busy = false, error = null, baseline = baseline,
+        ) as JobFormUi.Ready
+
+    @Test fun theCountAndMessageAreTheRulebooks() {
+        val ui = present(incomplete)
+        assertEquals(5, ui.requiredFilled)
+        assertEquals(7, ui.requiredTotal)
+        assertEquals("Fill the 7 required fields to continue", ui.requiredMessage)
+        assertFalse(ui.canSave)
+        assertFalse(ui.rulesUnanswered)
     }
 
-    @Test fun aPinStandsForTheThreeAddressFields() {
-        val pinned = full.copy(addressLine1 = "", townCity = "", postcode = "", usesPin = true, latitude = 51.5, longitude = -0.1)
-        assertEquals(7, JobFormViewModel.requiredFilled(pinned))
+    @Test fun aCompleteCreateMaySave() {
+        val ui = present(complete)
+        assertTrue(ui.canSave)
+        assertNull(ui.requiredMessage)
     }
 
-    @Test fun blankTextDoesNotCount() {
-        assertEquals(6, JobFormViewModel.requiredFilled(full.copy(siteName = "   ")))
-        assertEquals(6, JobFormViewModel.requiredFilled(full.copy(managers = emptyList())))
+    @Test fun withoutTheRulebooksAnswerSaveStaysGreyed() {
+        val asking = present(RequiredCheck.Asking)
+        assertFalse(asking.canSave)
+        assertEquals(0, asking.requiredTotal)
+        val none = present(RequiredCheck.NoAnswer)
+        assertFalse(none.canSave)
+        assertTrue(none.rulesUnanswered)
     }
 
-    @Test fun editNeedsReferenceSiteClientAndAPlace() {
-        assertTrue(JobFormViewModel.editValid(full))
-        assertFalse(JobFormViewModel.editValid(full.copy(clientId = null)))
-        assertFalse(JobFormViewModel.editValid(full.copy(postcode = "")))
-        assertFalse(JobFormViewModel.editValid(full.copy(usesPin = true, latitude = null, longitude = null)))
-        assertTrue(JobFormViewModel.editValid(full.copy(usesPin = true, latitude = 51.5, longitude = -0.1)))
+    @Test fun anEditSavesOnlyAChange() {
+        val job = JsonObject(mapOf("id" to JsonPrimitive("job1")))
+        assertFalse(present(complete, job = job, baseline = full).canSave)
+        assertTrue(present(complete, job = job, baseline = full.copy(siteName = "Old")).canSave)
+        assertEquals("0 months, 14 days", present(complete, job = job).durationText)
+    }
+
+    @Test fun offlineNothingSaves() {
+        assertFalse(present(complete, offline = "Connect to the internet to change this").canSave)
     }
 
     @Test fun switchingToAPinKeepsTheAddressAsideAndBringsItBack() {
@@ -80,8 +116,8 @@ class JobFormViewModelTest {
         assertTrue(JobFormViewModel.applyingPicks(listOf(moOnForm), listOf(mo), emptySet()).isEmpty())
     }
 
-    /** The job document and the form's checks aren't in the rulebook yet (web P222): every way in stays off. */
-    @Test fun theWaysInAreOffUntilTheRulebookBuildsTheJob() {
-        assertFalse(JobEditFlags.ENABLED)
+    /** The job document and the form's checks are the rulebook's since 1.128.0 (web P222–P224): the ways in are on. */
+    @Test fun theWaysInAreOnNowTheRulebookBuildsTheJob() {
+        assertTrue(JobEditFlags.ENABLED)
     }
 }

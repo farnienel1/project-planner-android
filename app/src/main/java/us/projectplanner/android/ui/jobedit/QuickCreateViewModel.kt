@@ -31,7 +31,7 @@ class QuickCreateViewModel @Inject constructor() : ViewModel() {
 
     val kinds: StateFlow<List<String>> = opened
         .flatMapLatest { open ->
-            // Off until web proposal P222 ([JobEditFlags]): no tile.
+            // Only while the forms are switched on ([JobEditFlags]).
             if (!JobEditFlags.ENABLED) return@flatMapLatest flowOf(emptyList())
             val (engine, org) = open ?: return@flatMapLatest flowOf(emptyList())
             org.viewer.mapLatest { viewer -> if (viewer is ViewerState.Ready) creatable(engine, viewer) else emptyList() }

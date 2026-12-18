@@ -351,7 +351,7 @@ private fun RequiredProgress(ui: JobFormUi.Ready) {
         }
         Spacer(Modifier.height(6.dp))
         Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(PPInk.Line)) {
-            val fraction = (ui.requiredFilled.toFloat() / ui.requiredTotal).coerceIn(0.04f, 1f)
+            val fraction = if (ui.requiredTotal > 0) (ui.requiredFilled.toFloat() / ui.requiredTotal).coerceIn(0.04f, 1f) else 0.04f
             Box(Modifier.fillMaxWidth(fraction).height(4.dp).clip(CircleShape).background(accent(ui.smallWorks)))
         }
     }
@@ -523,6 +523,21 @@ private fun DurationBanner(ui: JobFormUi.Ready) {
     }
 }
 
+/** iOS Edit "Project duration: m months, d days" (`EditProjectView.durationBanner`), the words `jobDurationText`'s. */
+@Composable
+private fun EditDurationBanner(ui: JobFormUi.Ready) {
+    if (ui.durationText.isEmpty()) return
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(accentTint(ui.smallWorks)).padding(10.dp).testTag("jobForm.editDuration"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = accent(ui.smallWorks), modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.job_form_project_duration, ui.durationText), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = accent(ui.smallWorks))
+    }
+}
+
 @Composable
 private fun ClassificationCard(ui: JobFormUi.Ready, actions: JobFormActions) {
     FormCard(tag = "jobForm.classification") {
@@ -617,9 +632,7 @@ private fun DescriptionCard(value: String, placeholder: String, onChange: (Strin
 @Composable
 private fun ErrorText(error: JobFormError, smallWorks: Boolean) {
     val text = when (error) {
-        JobFormError.NoClient -> stringResource(R.string.job_form_error_client)
         is JobFormError.Message -> error.text
-        JobFormError.EndBeforeStart -> stringResource(if (smallWorks) R.string.job_form_error_end_small_works else R.string.job_form_error_end_project)
         JobFormError.RulesUnavailable -> stringResource(R.string.engine_failed)
         is JobFormError.Failed -> stringResource(
             if (smallWorks) R.string.job_form_error_failed_small_works else R.string.job_form_error_failed_project,
@@ -650,10 +663,12 @@ private fun CreateBar(ui: JobFormUi.Ready, onCreate: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(stringResource(if (ui.smallWorks) R.string.job_form_create_small_works else R.string.job_form_create_project), fontWeight = FontWeight.Medium)
         }
+        // The rulebook's one message (`jobFormRequiredProgress`'s `firstError`: "Fill the 7 required fields to continue",
+        // "Please select a client", the dates…); none once the form is complete.
         val hint = when {
             ui.offlineMessage != null -> ui.offlineMessage
-            ui.requiredFilled < ui.requiredTotal -> stringResource(R.string.job_form_fill_required, ui.requiredTotal)
-            else -> null
+            ui.rulesUnanswered -> stringResource(R.string.engine_failed)
+            else -> ui.requiredMessage
         }
         if (hint != null) {
             Spacer(Modifier.height(8.dp))
@@ -701,7 +716,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
             DateRow(null, Color.Transparent, Color.Transparent, stringResource(R.string.job_form_end), input.endDayKey, "jobForm.end") { onPickDay("end") }
         }
     }
-    // The iPhone's "Project duration: m months, d days" is worked out in Swift only (proposal P224, known issue #149).
+    item { EditDurationBanner(ui) }
     item { SectionHeader(stringResource(R.string.job_form_section_classification)) }
     item { ClassificationCard(ui, actions) }
     item { SectionHeader(stringResource(R.string.job_form_section_team)) }
@@ -710,6 +725,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editBody(
     }
     item { SectionHeader(stringResource(R.string.job_form_description_optional)) }
     item { DescriptionCard(input.description, stringResource(R.string.job_form_description_hint_edit)) { v -> actions.onEdit { it.copy(description = v) } } }
+    if (ui.rulesUnanswered && ui.error == null) item { ErrorText(JobFormError.RulesUnavailable, ui.smallWorks) }
     ui.error?.let { item { ErrorText(it, ui.smallWorks) } }
     item { Spacer(Modifier.height(28.dp)) }
 }

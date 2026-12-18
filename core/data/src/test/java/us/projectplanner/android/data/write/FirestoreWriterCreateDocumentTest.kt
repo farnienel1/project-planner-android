@@ -129,7 +129,7 @@ class FirestoreWriterCreateDocumentTest {
         val collections = listOf("bookings", "subcontractorBookings", "holidayBookings", "managerSiteBookings", "users")
         for (doc in docs) for (collection in collections) {
             val path = "organizations/o1/$collection/${doc.documentId}"
-            val own = CreateDocumentFields.BUILDER_COLLECTIONS[doc.builder] == collection
+            val own = collection in CreateDocumentFields.BUILDER_COLLECTIONS[doc.builder].orEmpty()
             val result = w.createDocument(path, doc, "u1", SyncWriteTrigger.USER_ACTION)
             if (own) assertEquals("${doc.builder} into $collection", WriteResult.Saved, result)
             else assertEquals("${doc.builder} into $collection", WriteResult.NotAllowed, result)
