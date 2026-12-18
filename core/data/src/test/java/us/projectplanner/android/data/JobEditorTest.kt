@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -12,25 +13,27 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
- * Create project, Create small works and Edit job saves (parity A40) against canned rulebook answers.
- * `job-editor-canned.json` was produced by running these same tests against the packed `canonical-business.js` 1.124.0
- * with node and recording every call: the function, the exact arguments Android passed and the rulebook's answer. The
- * fake engine answers only a call whose arguments match exactly, so a change in what Android passes fails here. Nothing
- * here decides what a job holds: the tests check the editor writes the rulebook's `jobWriteFields` answer plus
- * `writeMetadataFields(uid, 'android')`, where it says, and nothing when the rulebook (or the form) says no. The wrappers
- * against the real engine are `JobEditRulesTest` (emulator).
+ * Create project, Create small works and Edit job saves (parity A40, rulebook 1.128.0 P222–P224) against canned
+ * rulebook answers. `job-editor-canned.json` was recorded with node from the packed `canonical-business.js` 1.128.0:
+ * the function, the exact arguments Android passes and the rulebook's answer. The fake engine answers only a call whose
+ * arguments match exactly, so a change in what Android passes fails here. Nothing here decides what a job holds: the
+ * tests check the editor writes `jobCreateDocument` / `jobSaveFields` plus `writeMetadataFields(uid, 'android')`,
+ * refuses with `jobFormRequiredProgress`'s words, and writes nothing when the rulebook says no or has no answer. The
+ * wrappers against the real engine are `JobFormRulesTest` (emulator).
  */
 class JobEditorTest {
     private val canned: List<JsonObject> =
@@ -123,19 +126,22 @@ class JobEditorTest {
         managers = listOf(ann),
     )
 
-    private fun editor(engine: RulebookEngine, sink: FakeSink, online: Boolean = true) = JobEditor(
-        engine,
-        FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
-        OfflineGate(engine),
-        MutableStateFlow(online),
+    /** The notices handed on after a create. */
+    private val told = mutableListOf<JobCreatedNotice>()
+
+    private fun TestScope.editor(engine: RulebookEngine, sink: FakeSink, online: Boolean = true) = JobEditor(
+        engine = engine,
+        writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        gate = OfflineGate(engine),
+        online = MutableStateFlow(online),
+        notices = JobCreatedNotices { notice -> told += notice; NoticeReport(written = 1) },
+        scope = backgroundScope,
         newId = { "NEW-ID" },
+        // 1 Dec 2026, 09:30 UTC: the create instant (`nowIso`).
+        nowMs = { 1796117400000L },
     )
 
-    /**
-     * The iPhone's document shape (`jobDocumentPayload`), built in Kotlin: the rulebook has no job create builder yet
-     * (web proposal P222), so no screen reaches this (`JobEditFlags.ENABLED` is off).
-     */
-    @Test fun aNewProjectIsWrittenWholeAtANewIdInTheIphonesShape() = runTest {
+    @Test fun aNewProjectIsWrittenWholeAsTheRulebookBuildsIt() = runTest {
         val engine = Canned(canned)
         val sink = FakeSink()
         val outcome = editor(engine, sink).save(session, context(), newProject)
@@ -145,6 +151,7 @@ class JobEditorTest {
         assertFalse("a new job is written whole", merge)
         assertEquals(
             mapOf(
+                "organizationId" to "org1",
                 "jobNumber" to "C700",
                 "siteName" to "Kings Road",
                 "addressLine1" to "2 Kings Road",
@@ -153,26 +160,30 @@ class JobEditorTest {
                 "postcode" to "SW3 4RP",
                 "siteAddress" to "2 Kings Road, London, SW3 4RP",
                 "client" to mapOf("id" to "c1", "name" to "Acme", "email" to "a@acme.test", "phone" to ""),
-                // Organisation-zone midnights (`organizationDayStartMs`) as SDK Timestamps.
+                // The organisation's first instant of each day, as SDK Timestamps.
                 "startDate" to "TIMESTAMP(1796083200000)",
                 "endDate" to "TIMESTAMP(1798675200000)",
                 "jobType" to "Maintenance",
                 "customJobType" to "Maintenance",
+                "manager" to "Ann Lee",
                 "managerIds" to listOf("u1"),
                 "managerId" to "u1",
                 "managerUserIds" to listOf("u1"),
-                "description" to "",
-                "usesMapPinForLocation" to false,
                 "isLive" to true,
-                "organizationId" to "org1",
+                "description" to "",
                 "hiddenOperativeUserIds" to emptyList<Any>(),
-                "manager" to "Ann Lee",
-                "createdAt" to "SERVER_TIME",
+                "usesMapPinForLocation" to false,
+                "createdAt" to "TIMESTAMP(1796117400000)",
                 "updatedBy" to "u1",
                 "updatedFrom" to "android",
                 "updatedAt" to "SERVER_TIME",
             ),
             fields,
+        )
+        // Every admin but the creator is told once the job is saved (`jobCreatedNotices`).
+        assertEquals(
+            listOf(JobCreatedNotice("org1", "u1", "ann@x.test", "projects", "NEW-ID", "C700", "Kings Road")),
+            told,
         )
     }
 
@@ -185,25 +196,39 @@ class JobEditorTest {
         assertEquals("organizations/org1/smallWorks/NEW-ID", path)
         assertEquals("Small Works", fields["jobType"])
         assertFalse("no custom type is written", "customJobType" in fields)
+        assertEquals("smallWorks", told.single().collection)
     }
 
     @Test fun aNewJobWithoutAManagerIsRefusedWithTheRulebooksWords() = runTest {
         val sink = FakeSink()
-        val outcome = editor(Canned(canned), sink).save(session, context(), newProject.copy(managers = emptyList()))
-        assertEquals(JobSaveOutcome.ManagerRequired("Please assign at least one manager"), outcome)
+        val engine = Canned(canned)
+        val outcome = editor(engine, sink).save(session, context(), newProject.copy(managers = emptyList()))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Incomplete("Please assign at least one manager"), outcome)
         assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
     }
 
     @Test fun aNewJobNeedsAClient() = runTest {
         val sink = FakeSink()
-        assertEquals(JobSaveOutcome.NoClient, editor(Canned(canned), sink).save(session, context(), newProject.copy(clientId = null)))
+        val engine = Canned(canned)
+        val outcome = editor(engine, sink).save(session, context(), newProject.copy(clientId = null))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Incomplete("Please select a client"), outcome)
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun aNewJobEndingBeforeItStartsIsNotSaved() = runTest {
         val sink = FakeSink()
-        val outcome = editor(Canned(canned), sink).save(session, context(), newProject.copy(endDayKey = "2026-11-30"))
-        assertEquals(JobSaveOutcome.EndBeforeStart, outcome)
+        val engine = Canned(canned)
+        val outcome = editor(engine, sink).save(session, context(), newProject.copy(endDayKey = "2026-11-30"))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Incomplete("End date must be on or after start date."), outcome)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aNewJobMissingSeveralFieldsSaysFillTheRequiredFields() = runTest {
+        val sink = FakeSink()
+        val engine = Canned(canned)
+        val outcome = editor(engine, sink).save(session, context(), newProject.copy(siteName = " ", managers = emptyList()))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Incomplete("Fill the 7 required fields to continue"), outcome)
         assertTrue(sink.written.isEmpty())
     }
 
@@ -212,6 +237,14 @@ class JobEditorTest {
         val outcome = editor(Canned(canned), sink, online = false).save(session, context(), newProject)
         assertEquals(JobSaveOutcome.Offline("Connect to the internet to change this"), outcome)
         assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aRefusedCreateTellsNobody() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val outcome = editor(engine, sink).save(session, context(), newProject)
+        assertNotEquals(JobSaveOutcome.Saved, outcome)
+        assertTrue(told.isEmpty())
     }
 
     @Test fun anEditWritesOnlyWhatChangedWithTheWholeAddress() = runTest {
@@ -235,6 +268,7 @@ class JobEditorTest {
             ),
             fields,
         )
+        assertTrue("an edit tells nobody", told.isEmpty())
     }
 
     @Test fun anEditOfTheDaysWritesTheOrganisationMidnight() = runTest {
@@ -252,6 +286,14 @@ class JobEditorTest {
         val engine = Canned(canned)
         val sink = FakeSink()
         assertEquals(engine.missed.toString(), JobSaveOutcome.NothingChanged, editor(engine, sink).save(session, context(job = stored), opened))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anEditWithoutAPlaceSaysEnterAnAddressOrDropAPin() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val outcome = editor(engine, sink).save(session, context(job = stored), opened.copy(addressLine1 = "", townCity = "", postcode = ""))
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Incomplete("Enter an address or drop a map pin."), outcome)
         assertTrue(sink.written.isEmpty())
     }
 
@@ -337,6 +379,21 @@ class JobEditorTest {
         assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
     }
 
+    /** Edit's Address switch on a pinned job: the coordinates go, as the rulebook says (iOS `applyMutualExclusion`). */
+    @Test fun movingFromAPinToTheAddressRemovesTheCoordinates() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val pinned = JsonObject(
+            stored + mapOf("usesMapPinForLocation" to JsonPrimitive(true), "latitude" to JsonPrimitive(51.4975), "longitude" to JsonPrimitive(-0.1612)),
+        )
+        val outcome = editor(engine, sink).save(session, context(job = pinned), opened)
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        val (_, fields) = sink.written.single()
+        assertEquals(false, fields["usesMapPinForLocation"])
+        assertEquals("DELETE", fields["latitude"])
+        assertEquals("DELETE", fields["longitude"])
+    }
+
     /** The job's client was deleted since: an edit keeping it keeps the stored client and writes no client. */
     @Test fun anEditKeepsADeletedClientAsStored() = runTest {
         val engine = Canned(canned)
@@ -347,14 +404,15 @@ class JobEditorTest {
         assertEquals(setOf("jobNumber", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
     }
 
-    /** iOS trims the address lines on a create only: Edit saves them as typed. */
-    @Test fun anEditSavesTheAddressLinesAsTyped() = runTest {
+    /** The rulebook trims an edit's text too (RULEBOOK §21; the iPhone's Edit saved it as typed). */
+    @Test fun anEditTrimsTheAddressLinesAsTheRulebookSays() = runTest {
         val engine = Canned(canned)
         val sink = FakeSink()
         val outcome = editor(engine, sink).save(session, context(job = stored), opened.copy(addressLine2 = "Flat 2 "))
         assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
         val (_, fields) = sink.written.single()
-        assertEquals("Flat 2 ", fields["addressLine2"])
+        assertEquals("Flat 2", fields["addressLine2"])
+        assertEquals("1 Lancelot Place, Flat 2, London, SW7 1DR", fields["siteAddress"])
     }
 
     /** A point stored on a job placed by its address (web keeps one) survives an Android edit, as on iOS and web. */
@@ -367,5 +425,20 @@ class JobEditorTest {
         assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
         val (_, fields) = sink.written.single()
         assertEquals(setOf("siteName", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+    }
+
+    /** The form's count and message (`jobFormRequiredProgress`) are the rulebook's, as the screen shows them. */
+    @Test fun theRequiredProgressIsTheRulebooksAnswer() = runTest {
+        val engine = Canned(canned)
+        val editor = editor(engine, FakeSink())
+        val full = editor.progress(context(), newProject)!!
+        assertEquals(engine.missed.toString(), 7, full.filled)
+        assertEquals(7, full.total)
+        assertTrue(full.complete)
+        val partial = editor.progress(context(), newProject.copy(siteName = " ", managers = emptyList()))!!
+        assertEquals(5, partial.filled)
+        assertEquals(listOf("siteName", "managers"), partial.missing)
+        assertEquals("Fill the 7 required fields to continue", partial.firstError)
+        assertFalse(partial.complete)
     }
 }
