@@ -516,12 +516,25 @@ object DataModule {
     )
 
     /**
-     * Create project, Create small works and Edit job (parity A40): the rulebook's `jobWriteFields` plus
-     * `writeMetadataFields(uid, 'android')` through the one writer, online only until `OFFLINE_ACTIONS` lists them (P225).
+     * Create project, Create small works and Edit job (parity A40, rulebook 1.128.0 P222–P224): `jobCreateDocument` /
+     * `jobSaveFields` plus `writeMetadataFields(uid, 'android')` through the one writer, the admins told through
+     * [BookingLeaveNotices] (`jobCreatedNotices`), online only as `OFFLINE_ACTIONS` says (P225).
      */
     @Provides @Singleton
-    fun provideJobEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobEditor =
-        JobEditor(engine, writer, gate, connectivity.isOnline)
+    fun provideJobEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        notices: BookingLeaveNotices,
+    ): JobEditor = JobEditor(
+        engine = engine,
+        writer = writer,
+        gate = gate,
+        online = connectivity.isOnline,
+        notices = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /**
      * The task writes (parity A42): New task, Edit task, Start / Complete / Reopen, Save progress and Delete, through

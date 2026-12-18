@@ -37,6 +37,8 @@
     <string name="job_form_start">Start date</string>
     <string name="job_form_end">End date</string>
     <string name="job_form_duration">Duration: %1$d days</string>
+    <!-- iOS EditProjectView "Project duration: …"; the duration itself is the rulebook's jobDurationText. -->
+    <string name="job_form_project_duration">Project duration: %1$s</string>
     <string name="job_form_section_classification">Classification</string>
     <string name="job_form_client">Client</string>
     <string name="job_form_choose_client">Choose a client</string>
@@ -49,11 +51,7 @@
     <string name="job_form_description_hint_small_works">Add notes, scope, key contacts or anything else the team should know about this job…</string>
     <string name="job_form_create_project">Create project</string>
     <string name="job_form_create_small_works">Create small works</string>
-    <string name="job_form_fill_required">Fill the %1$d required fields to continue</string>
     <string name="job_form_saving">Saving…</string>
-    <string name="job_form_error_client">Please select a client</string>
-    <string name="job_form_error_end_project">End date must be on or after start date.</string>
-    <string name="job_form_error_end_small_works">End date must be after start date.</string>
     <string name="job_form_error_failed_project">Failed to save project: %1$s. Please try again.</string>
     <string name="job_form_error_failed_small_works">Failed to save Small Works project: %1$s. Please try again.</string>
     <string name="job_form_edit_hint">Update details, dates and team</string>

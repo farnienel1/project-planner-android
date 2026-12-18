@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -10,49 +11,43 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.CreateDocumentAnswer
+import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.addCalendarDayKeys
-import us.projectplanner.android.rulebook.calendarDaysBetween
 import us.projectplanner.android.rulebook.canChangeJobManagers
 import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
-import us.projectplanner.android.rulebook.formatPostcodeForSave
-import us.projectplanner.android.rulebook.formatSiteAddress
+import us.projectplanner.android.rulebook.jobCreateDocument
+import us.projectplanner.android.rulebook.jobFormRequiredProgress
 import us.projectplanner.android.rulebook.jobManagerAssignmentsOnRoster
 import us.projectplanner.android.rulebook.jobManagerCandidates
-import us.projectplanner.android.rulebook.jobManagerRequiredError
 import us.projectplanner.android.rulebook.jobManagerRoster
-import us.projectplanner.android.rulebook.jobManagerUserIds
+import us.projectplanner.android.rulebook.jobSaveFields
 import us.projectplanner.android.rulebook.jobTypeDisplayName
-import us.projectplanner.android.rulebook.jobTypeStoredFields
-import us.projectplanner.android.rulebook.jobWriteFields
-import us.projectplanner.android.rulebook.jobWriteWithoutManagerList
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
-import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
 
 /**
- * The offline action ids of a job create and a job edit. The rulebook's `OFFLINE_ACTIONS` does not list them yet, so
- * `offlineAvailability` answers online only (an unknown id), and the save is greyed out offline with
- * `OFFLINE_ONLINE_ONLY_MESSAGE` (proposal P225, known issue #149).
+ * The offline action ids of a job create and a job edit. The rulebook's `OFFLINE_ACTIONS` lists both as `onlineOnly`
+ * (1.128.0, P225, as the iPhone), so the save is greyed out offline with `OFFLINE_ONLINE_ONLY_MESSAGE`.
  */
 const val JOB_CREATE_ACTION = "works.create"
 const val JOB_EDIT_ACTION = "works.edit"
@@ -155,14 +150,12 @@ sealed interface JobSaveOutcome {
     /** Firestore holds it until the server answers ("Pending sync"). */
     data class PendingSync(val label: String?) : JobSaveOutcome
 
-    /** iOS "Please select a client" (Swift-only text, P222). Nothing written. */
-    data object NoClient : JobSaveOutcome
-
-    /** `jobManagerRequiredError`: a new job needs a manager. Nothing written. */
-    data class ManagerRequired(val message: String) : JobSaveOutcome
-
-    /** The end day is before the start day (`calendarDaysBetween` < 0). Nothing written. */
-    data object EndBeforeStart : JobSaveOutcome
+    /**
+     * The form is not complete: [message] is `jobFormRequiredProgress`'s `firstError` ("Please select a client",
+     * "Please assign at least one manager", "Fill the 7 required fields to continue", "End date must be on or after
+     * start date.", …). Nothing written.
+     */
+    data class Incomplete(val message: String) : JobSaveOutcome
 
     /** Offline and the save is online only: [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing written. */
     data class Offline(val message: String) : JobSaveOutcome
@@ -176,6 +169,27 @@ sealed interface JobSaveOutcome {
     /** The server refused it or it could not be sent; [message] is Firestore's. */
     data class Failed(val message: String?) : JobSaveOutcome
 }
+
+/** Where a new job hands its admins' "New Project" / "New Small Works" notice ([BookingLeaveNotices]; a fake in tests). */
+fun interface JobCreatedNotices {
+    suspend fun jobCreated(notice: JobCreatedNotice): NoticeReport
+}
+
+/**
+ * One new job's notice (iOS `NotificationService.notifyProjectCreated` / `notifySmallWorksCreated`), worded and
+ * addressed by `jobCreatedNotices`.
+ *
+ * @property jobNumber / [siteName] as the new document stores them (`jobCreateDocument`'s `set`).
+ */
+data class JobCreatedNotice(
+    val organizationId: String,
+    val actorUid: String,
+    val actorEmail: String,
+    val collection: String,
+    val jobId: String,
+    val jobNumber: String,
+    val siteName: String,
+)
 
 /**
  * The context Create project, Create small works and Edit job open with (iOS `CreateProjectView`,
@@ -262,35 +276,43 @@ class JobFormData(
 
 /**
  * Saves a new project or small works job, or an edit of one (iOS `ProjectStore.addProject` / `addSmallWorks` /
- * `updateProject` through `FirebaseBackend.saveJobDocument`). Every decision is the rulebook's:
+ * `updateProject` through `FirebaseBackend.saveJobDocument`). Every decision is the rulebook's (1.128.0, web P222–P224,
+ * RULEBOOK §21 "The job form and the job it saves"):
  *
- * - a new job needs a manager: `jobManagerRequiredError`; its end day is checked with `calendarDaysBetween`;
- * - the picker's type is stored by `jobTypeStoredFields` (small works always `Small Works`); an edit that leaves the
- *   type as opened (`jobTypeDisplayName`) keeps the stored fields as they are;
- * - the postcode is stored by `formatPostcodeForSave`, the one-line `siteAddress` by `formatSiteAddress`;
- * - days are organisation-zone midnights (`organizationDayStartMs`, RULEBOOK §21 "dates are organisation-zone day keys"),
- *   written as Timestamps; an edit that leaves a day as opened keeps the stored instant;
- * - `managerUserIds` is `jobManagerUserIds(job, managers, accounts)`; someone who may not change the manager list
- *   (`canChangeJobManagers` false) sends none of it (`jobWriteWithoutManagerList`);
- * - the write is `jobWriteFields(before, next)` (before null for a create) plus `writeMetadataFields(uid, 'android')`
- *   through [FirestoreWriter]: a create is a whole new document at a new upper-case UUID (`NEW_DOCUMENT_ID_FORM`) with
- *   `createdAt` as the server time; an edit is a partial update of the fields that changed, diffed against the job as
- *   it was opened (iOS diffs `jobDocumentPayload(previous)`).
+ * - whether the form may be saved, and the one message when not: `jobFormRequiredProgress` (with `editing` on an edit);
+ * - a new job: `jobCreateDocument` builds the whole document (trimmed text, postcode, `siteAddress`, `client`, the
+ *   organisation's first instant of each day as a Timestamp, type, the legacy `manager` label, the three manager
+ *   fields, `isLive`, `hiddenOperativeUserIds`, the pin only when there is one, `createdAt`), written whole at a new
+ *   upper-case UUID by [FirestoreWriter.createDocument] with `writeMetadataFields(uid, 'android')` and the server
+ *   `updatedAt`. Once saved, `jobCreatedNotices` tells every admin but the creator ([JobCreatedNotices], P223);
+ * - an edit: `jobSaveFields` gives the partial update against the job as it was opened (iOS diffs
+ *   `jobDocumentPayload(previous)`), never a newer copy; someone who may not change the managers
+ *   (`canChangeJobManagers` false, `mayChangeManagers`) never writes them. Written by [FirestoreWriter.update] with the
+ *   write metadata, its `timestampFields` as Timestamps.
  *
- * The document shape (which fields a job holds, as iOS `jobDocumentPayload` and web `buildProjectFirestorePayload`) is
- * built here, which the rulebook does not yet allow: no screen reaches this until web adds `jobCreateDocument` /
- * `jobSaveFields` (proposal P222, known issue #149); the ways in are off (`JobEditFlags.ENABLED`). No company-activity notice is sent
- * (iOS `notifyProjectCreated`'s text is Swift-only: proposal P223).
+ * Online only: `OFFLINE_ACTIONS` lists `works.create` / `works.edit` as `onlineOnly` (1.128.0, P225, as the iPhone), so
+ * offline the form says `OFFLINE_ONLINE_ONLY_MESSAGE`.
  */
 class JobEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val gate: OfflineGate,
     val online: StateFlow<Boolean>,
+    private val notices: JobCreatedNotices,
+    /** Where a notice held past the save's wait is sent once the server confirms the job; it outlives any screen. */
+    private val scope: CoroutineScope,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    /** Whether Save may be pressed now ([JOB_CREATE_ACTION] / [JOB_EDIT_ACTION], online only until P225). */
+    /** Whether Save may be pressed now ([JOB_CREATE_ACTION] / [JOB_EDIT_ACTION], online only: `OFFLINE_ACTIONS`, P225). */
     suspend fun gate(creating: Boolean): ActionGate = gate.gate(if (creating) JOB_CREATE_ACTION else JOB_EDIT_ACTION, online.value)
+
+    /**
+     * `jobFormRequiredProgress` of what the form holds now (`editing` on an edit): the required count, the one message
+     * and whether Save may be pressed. Null without an answer.
+     */
+    suspend fun progress(context: JobFormContext, input: JobFormInput): JobFormProgress? =
+        engine.jobFormRequiredProgress(formInput(context, input, id = null), editing = context.job != null, collection = context.collection)
 
     /**
      * Writes [input]. [context] is the form as opened ([JobFormContext.refreshedFrom] the latest lookups): an edit is
@@ -303,152 +325,86 @@ class JobEditor(
             is ActionGate.Disabled -> return JobSaveOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return JobSaveOutcome.RulesUnavailable
         }
-        // The chosen client; an edit that keeps the job's own client keeps it as stored even when the client was since
-        // deleted (iOS keeps `project.client`).
-        val storedClient = context.job?.get("client") as? JsonObject
-        val client = context.clients.firstOrNull { it.text("id") == input.clientId }
-            ?: storedClient?.takeIf { input.clientId != null && it.text("id") == input.clientId }
-            ?: return JobSaveOutcome.NoClient
-        val managerIds = input.managers.map { it.id }
-        if (creating) {
-            when (val required = engine.jobManagerRequiredError(managerIds)) {
-                null -> return JobSaveOutcome.RulesUnavailable
-                else -> required.value?.let { return JobSaveOutcome.ManagerRequired(it) }
-            }
-        }
-        // iOS checks the days on a create only (`CreateProjectView.createProject`); Edit saves the days as picked.
-        if (creating) {
-            val span = engine.calendarDaysBetween(input.startDayKey, input.endDayKey) ?: return JobSaveOutcome.RulesUnavailable
-            if (span < 0) return JobSaveOutcome.EndBeforeStart
-        }
-
-        val zone = session.timeZone
-        val opened = context.job
-        val startMs = dayMs(opened, "startDayKey", "startMs", input.startDayKey, zone) ?: return JobSaveOutcome.RulesUnavailable
-        val endMs = dayMs(opened, "endDayKey", "endMs", input.endDayKey, zone) ?: return JobSaveOutcome.RulesUnavailable
-        val type = if (opened != null && input.jobType == context.openedType) {
-            JsonObject(mapOf("jobType" to (opened["jobType"] ?: JsonNull), "customJobType" to (opened["customJobType"] ?: JsonNull)))
-        } else {
-            engine.jobTypeStoredFields(input.jobType, context.collection) ?: return JobSaveOutcome.RulesUnavailable
-        }
-        val postcode = engine.formatPostcodeForSave(input.postcode.trim()) ?: return JobSaveOutcome.RulesUnavailable
-        // iOS trims the address lines on a create only (`CreateProjectView`); Edit saves them as typed (`editedJob`).
-        val lines = if (creating) Lines(input.addressLine1.trim(), input.addressLine2.trim(), input.townCity.trim(), postcode)
-        else Lines(input.addressLine1, input.addressLine2, input.townCity, postcode)
-        val siteAddress = if (opened != null && lines == linesOf(opened)) opened.text("siteAddress").orEmpty() else {
-            engine.formatSiteAddress(lines.json()) ?: return JobSaveOutcome.RulesUnavailable
-        }
-        // The manager fields are sent only when the list changed (a create always): an edit that leaves the managers as
-        // opened does not rewrite `managerUserIds` from today's accounts. Someone who may not change managers sends none.
-        val sendManagers = context.canChangeManagers && (creating || managerIds != context.assigned.map { it.id })
-        val managerFields = if (sendManagers) {
-            managerFields(managerIds, context.managerRows, context.userRows) ?: return JobSaveOutcome.RulesUnavailable
-        } else emptyMap()
-
-        val next = LinkedHashMap<String, JsonElement>()
-        next["jobNumber"] = JsonPrimitive(input.jobNumber.trim())
-        // iOS trims the site name on a create only (`CreateProjectView`); Edit saves it as typed (`editedJob`).
-        next["siteName"] = JsonPrimitive(if (creating) input.siteName.trim() else input.siteName)
-        lines.into(next)
-        next["siteAddress"] = JsonPrimitive(siteAddress)
-        next["client"] = clientMap(client)
-        next[START] = JsonPrimitive(startMs)
-        next[END] = JsonPrimitive(endMs)
-        next["jobType"] = type["jobType"] ?: JsonNull
-        next["customJobType"] = type["customJobType"] ?: JsonNull
-        next.putAll(managerFields)
-        // iOS: a blank description is stored as ''; any other is stored as typed.
-        next["description"] = JsonPrimitive(input.description.takeUnless { it.isBlank() }.orEmpty())
-        next["usesMapPinForLocation"] = JsonPrimitive(input.usesPin)
-        // iOS `orDelete(job.latitude)` and web `buildProjectFirestorePayload` keep a stored point when the job is placed by
-        // its address; only the Address / Map pin switch clears it (iOS `applyMutualExclusion`).
-        next["latitude"] = input.latitude?.let(::JsonPrimitive) ?: JsonNull
-        next["longitude"] = input.longitude?.let(::JsonPrimitive) ?: JsonNull
-
-        val before = opened?.let { openedPayload(it) }
-        if (creating) {
-            next["isLive"] = JsonPrimitive(true)
-            next["organizationId"] = JsonPrimitive(session.organizationId)
-            next["hiddenOperativeUserIds"] = JsonArray(emptyList())
-            // iOS: the primary manager's name in the legacy `manager` label (web `managerLegacy`), never "Custom".
-            input.managers.firstOrNull()?.name?.trim()?.takeIf { it.isNotEmpty() }?.let { next["manager"] = JsonPrimitive(it) }
-        }
-
-        var nextFields = JsonObject(next)
-        var beforeFields = before
-        if (!sendManagers) {
-            nextFields = engine.jobWriteWithoutManagerList(nextFields) ?: return JobSaveOutcome.RulesUnavailable
-            beforeFields = beforeFields?.let { engine.jobWriteWithoutManagerList(it) ?: return JobSaveOutcome.RulesUnavailable }
-        }
-        val write = RulebookWrite.fromAnswer(engine.jobWriteFields(beforeFields, nextFields)) ?: return JobSaveOutcome.RulesUnavailable
-        val (set, tokens) = withTimestamps(write.set, writer::timestamp)
-
-        return if (creating) {
-            val id = newId()
-            val path = "organizations/${session.organizationId}/${context.collection}/$id"
-            outcome(writer.create(path, set, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = listOf("createdAt"), tokens = tokens))
-        } else {
-            val id = opened!!.text("id") ?: return JobSaveOutcome.RulesUnavailable
-            val path = "organizations/${session.organizationId}/${context.collection}/$id"
-            val result = writer.update(path, RulebookWrite(set, write.remove), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens)
-            if (result == WriteResult.NothingToWrite) JobSaveOutcome.NothingChanged else outcome(result)
-        }
+        val progress = progress(context, input) ?: return JobSaveOutcome.RulesUnavailable
+        if (!progress.complete) return JobSaveOutcome.Incomplete(progress.firstError ?: return JobSaveOutcome.RulesUnavailable)
+        return if (creating) create(session, context, input) else edit(session, context, input)
     }
 
-    /** The day's instant: the stored one when the day is as opened, else the organisation-zone midnight of [key]. */
-    private suspend fun dayMs(opened: JsonObject?, keyField: String, msField: String, key: String, zone: String): Long? {
-        if (opened != null && opened.text(keyField) == key) number(opened[msField])?.toLong()?.let { return it }
-        return engine.organizationDayStartMs(key, zone)
-    }
-
-    /** `managerIds` / `managerId` / `managerUserIds` as a save writes them (null removes all three when none is left). */
-    private suspend fun managerFields(ids: List<String>, managers: List<JsonObject>, users: List<JsonObject>): Map<String, JsonElement>? {
-        if (ids.isEmpty()) return mapOf("managerIds" to JsonNull, "managerId" to JsonNull, "managerUserIds" to JsonNull)
-        val job = JsonObject(mapOf("managerIds" to JsonArray(ids.map(::JsonPrimitive)), "managerId" to JsonPrimitive(ids.first())))
-        val accounts = users.map { row ->
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
+    private suspend fun create(session: Session, context: JobFormContext, input: JobFormInput): JobSaveOutcome {
+        val buildContext = JsonObject(mapOf(
+            "organizationId" to JsonPrimitive(session.organizationId),
+            "collection" to JsonPrimitive(context.collection),
+            "nowIso" to JsonPrimitive(DailyOverviewInput.iso(nowMs())),
+            "timeZone" to JsonPrimitive(session.timeZone),
+            "managers" to JsonArray(context.managerRows.map(JobFormData::idEmail)),
+            "accounts" to JsonArray(accounts(context.userRows)),
+        ))
+        val document = when (val answer = engine.jobCreateDocument(formInput(context, input, newId()), buildContext)) {
+            // The form check passed, so a refusal is nothing the person can put right: nothing is written on a guess.
+            null, is CreateDocumentAnswer.Refused -> return JobSaveOutcome.RulesUnavailable
+            is CreateDocumentAnswer.Ok -> answer.document
         }
-        val userIds = engine.jobManagerUserIds(job, managers.map(JobFormData::idEmail), accounts) ?: return null
-        return mapOf(
-            "managerIds" to JsonArray(ids.map(::JsonPrimitive)),
-            "managerId" to JsonPrimitive(ids.first()),
-            "managerUserIds" to if (userIds.isEmpty()) JsonNull else JsonArray(userIds.map(::JsonPrimitive)),
+        val notice = JobCreatedNotice(
+            organizationId = session.organizationId,
+            actorUid = session.uid,
+            actorEmail = session.email.orEmpty(),
+            collection = context.collection,
+            jobId = document.documentId,
+            jobNumber = document.set.text("jobNumber").orEmpty(),
+            siteName = document.set.text("siteName").orEmpty(),
         )
+        val path = "organizations/${session.organizationId}/${context.collection}/${document.documentId}"
+        val result = writer.createDocument(
+            path, document, session.uid, SyncWriteTrigger.USER_ACTION,
+            // A job the server confirms after the wait still tells the admins (iOS notifies once `addProject` returns).
+            onSettledAfterTimeout = { error -> if (error == null) scope.launch { tell(notice) } },
+        )
+        if (result == WriteResult.Saved) tell(notice)
+        return outcome(result)
     }
 
-    /** The job as opened, in the same shape as the save (iOS `jobDocumentPayload(previous)`), so only changes are written. */
-    private fun openedPayload(job: JsonObject): JsonObject {
-        val out = LinkedHashMap<String, JsonElement>()
-        out["jobNumber"] = job["jobNumber"] ?: JsonPrimitive("")
-        out["siteName"] = job["siteName"] ?: JsonPrimitive("")
-        linesOf(job).into(out)
-        out["siteAddress"] = job["siteAddress"] ?: JsonPrimitive("")
-        out["client"] = clientMap(job["client"] as? JsonObject ?: JsonObject(emptyMap()))
-        out[START] = job["startMs"] ?: JsonNull
-        out[END] = job["endMs"] ?: JsonNull
-        out["jobType"] = job["jobType"] ?: JsonNull
-        out["customJobType"] = job["customJobType"] ?: JsonNull
-        val ids = (job["managerIds"] as? JsonArray).orEmpty()
-        out["managerIds"] = if (ids.isEmpty()) JsonNull else JsonArray(ids)
-        out["managerId"] = job["managerId"] ?: JsonNull
-        val userIds = (job["managerUserIds"] as? JsonArray).orEmpty()
-        out["managerUserIds"] = if (userIds.isEmpty()) JsonNull else JsonArray(userIds)
-        out["description"] = job["description"]?.takeUnless { it is JsonNull } ?: JsonPrimitive("")
-        out["usesMapPinForLocation"] = job["usesMapPinForLocation"] ?: JsonPrimitive(false)
-        out["latitude"] = job["latitude"] ?: JsonNull
-        out["longitude"] = job["longitude"] ?: JsonNull
-        return JsonObject(out)
+    private suspend fun edit(session: Session, context: JobFormContext, input: JobFormInput): JobSaveOutcome {
+        val opened = context.job ?: return JobSaveOutcome.RulesUnavailable
+        val id = opened.text("id") ?: return JobSaveOutcome.RulesUnavailable
+        val saveContext = JsonObject(mapOf(
+            "collection" to JsonPrimitive(context.collection),
+            "timeZone" to JsonPrimitive(session.timeZone),
+            "mayChangeManagers" to JsonPrimitive(context.canChangeManagers),
+            "managers" to JsonArray(context.managerRows.map(JobFormData::idEmail)),
+            "accounts" to JsonArray(accounts(context.userRows)),
+        ))
+        val write = engine.jobSaveFields(storedAsOpened(opened), formInput(context, input, id), saveContext)
+            ?: return JobSaveOutcome.RulesUnavailable
+        if (!write.changed) return JobSaveOutcome.NothingChanged
+        val (set, tokens) = withTimestamps(write.set, write.timestampFields) ?: return JobSaveOutcome.RulesUnavailable
+        val path = "organizations/${session.organizationId}/${context.collection}/$id"
+        val result = writer.update(
+            path, RulebookWrite(set, write.remove), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true,
+            tokens = tokens, serverTimeFields = write.serverTimeFields,
+        )
+        return if (result == WriteResult.NothingToWrite) JobSaveOutcome.NothingChanged else outcome(result)
     }
 
-    /** The day fields of [set] swapped for tokens that become Firestore Timestamps (never a stored number). */
-    private fun withTimestamps(set: JsonObject, timestamp: (Long) -> Any): Pair<JsonObject, Map<String, Any?>> {
+    /** Notices are best effort: one that fails never undoes the save (iOS awaits `notifyProjectCreated`, no throw). */
+    private suspend fun tell(notice: JobCreatedNotice) {
+        try {
+            notices.jobCreated(notice)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // As iOS: the job is saved; its notice is not retried.
+        }
+    }
+
+    /** Each `timestampFields` field of [set] swapped for a token that becomes a Firestore Timestamp; null when one is not a number. */
+    private fun withTimestamps(set: JsonObject, fields: List<String>): Pair<JsonObject, Map<String, Any?>>? {
         val tokens = LinkedHashMap<String, Any?>()
-        val out = set.mapValues { (key, value) ->
-            if (key != START && key != END) return@mapValues value
-            val ms = (value as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return@mapValues value
+        val out = LinkedHashMap<String, JsonElement>(set)
+        for (key in fields) {
+            val ms = (set[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return null
             val token = "__job_${key}_${ms}__"
-            tokens[token] = timestamp(ms)
-            JsonPrimitive(token)
+            tokens[token] = writer.timestamp(ms)
+            out[key] = JsonPrimitive(token)
         }
         return JsonObject(out) to tokens
     }
@@ -461,45 +417,60 @@ class JobEditor(
         is WriteResult.Failed -> JobSaveOutcome.Failed(result.message)
     }
 
-    private data class Lines(val line1: String, val line2: String, val town: String, val postcode: String) {
-        fun json() = JsonObject(mapOf(
-            "addressLine1" to JsonPrimitive(line1),
-            "addressLine2" to JsonPrimitive(line2),
-            "townCity" to JsonPrimitive(town),
-            "postcode" to JsonPrimitive(postcode),
-        ))
-
-        fun into(out: MutableMap<String, JsonElement>) {
-            out["addressLine1"] = JsonPrimitive(line1)
-            out["addressLine2"] = JsonPrimitive(line2)
-            out["townCity"] = JsonPrimitive(town)
-            out["postcode"] = JsonPrimitive(postcode)
-        }
-    }
-
-    private fun linesOf(job: JsonObject) = Lines(
-        job.text("addressLine1").orEmpty(),
-        job.text("addressLine2").orEmpty(),
-        job.text("townCity").orEmpty(),
-        job.text("postcode").orEmpty(),
-    )
-
     companion object {
-        private const val START = "startDate"
-        private const val END = "endDate"
+        /**
+         * The form as jobForm.ts's `JobFormInput` takes it: what the person typed and picked, passed as typed (the
+         * rulebook trims and formats). [id] is the new job's id on a create, the job's own on an edit, null for the
+         * required check. The client is the chosen row's `{ id, name, email, phone }`, or the job's stored client when
+         * an edit keeps a client deleted since (iOS keeps `project.client`); null when none is chosen.
+         */
+        internal fun formInput(context: JobFormContext, input: JobFormInput, id: String?): JsonObject {
+            val out = LinkedHashMap<String, JsonElement>()
+            id?.let { out["id"] = JsonPrimitive(it) }
+            out["jobNumber"] = JsonPrimitive(input.jobNumber)
+            out["siteName"] = JsonPrimitive(input.siteName)
+            out["addressLine1"] = JsonPrimitive(input.addressLine1)
+            out["addressLine2"] = JsonPrimitive(input.addressLine2)
+            out["townCity"] = JsonPrimitive(input.townCity)
+            out["postcode"] = JsonPrimitive(input.postcode)
+            out["client"] = chosenClient(context, input) ?: JsonNull
+            out["startDay"] = JsonPrimitive(input.startDayKey)
+            out["endDay"] = JsonPrimitive(input.endDayKey)
+            out["jobTypeName"] = JsonPrimitive(input.jobType)
+            out["managerIds"] = JsonArray(input.managers.map { JsonPrimitive(it.id) })
+            out["primaryManagerName"] = JsonPrimitive(input.managers.firstOrNull()?.name.orEmpty())
+            out["description"] = JsonPrimitive(input.description)
+            out["useMapPin"] = JsonPrimitive(input.usesPin)
+            out["latitude"] = input.latitude?.let(::JsonPrimitive) ?: JsonNull
+            out["longitude"] = input.longitude?.let(::JsonPrimitive) ?: JsonNull
+            return JsonObject(out)
+        }
 
-        private fun number(value: JsonElement?): Double? = (value as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+        private fun chosenClient(context: JobFormContext, input: JobFormInput): JsonObject? {
+            val chosen = input.clientId ?: return null
+            val row = context.clients.firstOrNull { it.text("id") == chosen }
+                ?: (context.job?.get("client") as? JsonObject)?.takeIf { it.text("id") == chosen }
+                ?: return null
+            return JsonObject(listOf("id", "name", "email", "phone").associateWith { row[it] ?: JsonNull })
+        }
 
-        /** The job's `client` map as both apps store it: id, name, email and phone ('' when none). */
-        internal fun clientMap(client: JsonObject) = JsonObject(mapOf(
-            "id" to JsonPrimitive(client.text("id").orEmpty()),
-            "name" to JsonPrimitive(client.text("name").orEmpty()),
-            "email" to JsonPrimitive(client.text("email").orEmpty()),
-            "phone" to JsonPrimitive(client.text("phone").orEmpty()),
-        ))
+        /**
+         * The job as the editor opened it, for `jobSaveFields`' `stored`: the `parseJobDocument` row with its stored
+         * instants under the document's own names (`startDate` / `endDate` from `startMs` / `endMs`) and the legacy
+         * label (`manager` from `managerName`). Names only, no value changed (web proposal P286 asks `jobSaveFields` to
+         * take the reader's row as it is).
+         */
+        internal fun storedAsOpened(job: JsonObject): JsonObject = JsonObject(
+            job + mapOf(
+                "startDate" to (job["startMs"] ?: JsonNull),
+                "endDate" to (job["endMs"] ?: JsonNull),
+                "manager" to (job["managerName"] ?: JsonNull),
+            ),
+        )
 
-        /** The default end day of a new job: iOS adds 30 days to a project's start and 7 to a small works job's. */
-        suspend fun defaultEnd(engine: RulebookEngine, today: String, collection: String): String? =
-            engine.addCalendarDayKeys(today, if (collection == "smallWorks") 7 else 30)
+        /** The users documents as `jobManagerUserIds` reads them: `{ id, email, isActive }`. */
+        private fun accounts(users: List<JsonObject>): List<JsonObject> = users.map { row ->
+            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
+        }
     }
 }
