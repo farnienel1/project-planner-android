@@ -186,7 +186,8 @@ internal fun spokenTitle(title: String): String = title.replace("-\n", "").repla
 
 /**
  * iOS `quickActionsHeaderRow` (`PPSectionHeader("Quick actions")`): the title, then "+" while customising and something
- * can be added, "Main Menu" (opens the More sheet) and "Customise" / "Done".
+ * can be added, "Main Menu" (opens the More sheet) and "Customise" / "Done". iOS sets no line limit on those two
+ * labels (HomeView.swift `quickActionsHeaderRow`), so neither has one here: at the largest text they keep their words.
  */
 @Composable
 internal fun HomeQuickActionsHeader(
@@ -232,7 +233,6 @@ internal fun HomeQuickActionsHeader(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = PPColor.Brand,
-                    maxLines = 1,
                 )
             }
         }
@@ -242,7 +242,6 @@ internal fun HomeQuickActionsHeader(
             fontWeight = FontWeight.Medium,
             // iOS `.foregroundStyle(.secondary)`: Ink2 (small text, 4.5:1).
             color = PPInk.Ink2,
-            maxLines = 1,
             modifier = Modifier.clickable(role = Role.Button, onClick = onCustomise).minimumInteractiveComponentSize().padding(vertical = 4.dp).testTag("home.done2"),
         )
     }
