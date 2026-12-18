@@ -305,12 +305,15 @@ class AddUserControllerTest {
     @Test
     fun aNewLevelGetsItsOwnDefaultsAndLeaveYear() = runTest {
         val s = setup()
+        // The trade picker shows when `inviteDetailsError` asks a manager for a trade, and not for an admin (`inviteTradeRequired`).
+        assertTrue(s.ui().tradeShown)
         s.controller.setToggle("weeklyReports", true)
         s.controller.update { it.copy(leaveDays = "30") }
         runCurrent()
         s.controller.selectLevel("admin")
         runCurrent()
         val ui = s.ui()
+        assertFalse(ui.tradeShown)
         assertEquals("admin", ui.form.level)
         assertEquals(true, ui.form.toggles["adminAccess"])
         assertEquals("25", ui.form.leaveDays)

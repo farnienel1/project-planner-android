@@ -399,7 +399,8 @@ class UserAdder(
         // 7. The placeholder users document: the rulebook's whole document (`invitePlaceholderUserCreateFields`, P229).
         val plan = when (val built = engine.invitePlaceholderUserCreateFields(invitation, userId)) {
             null -> return rules
-            is InvitePlaceholder.Refused -> return AddUserResult.Refused(LOOKUP_MESSAGE)
+            // The refusal's reasons are codes (`missing_id` …), not words for the person: the general rules failure.
+            is InvitePlaceholder.Refused -> return rules
             is InvitePlaceholder.Fields -> built
         }
         val placeholder = plan.set

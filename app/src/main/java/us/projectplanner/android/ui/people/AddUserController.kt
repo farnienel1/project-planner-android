@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.ghostAddFormRows
 import us.projectplanner.android.rulebook.ghostCreateError
 import us.projectplanner.android.rulebook.ghostWords
 import us.projectplanner.android.rulebook.inviteDetailsError
+import us.projectplanner.android.rulebook.inviteTradeRequired
 import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
 import us.projectplanner.android.rulebook.leaveYearEndMonth
 import us.projectplanner.android.rulebook.lineManagerCandidates
@@ -146,7 +147,7 @@ data class AddUserUi(
     val lineManagerMessage: String?,
     /** `STAFF_TRADE_TYPES`: the trade picker's list (1.128.0, P227). */
     val tradeTypes: List<StaffTradeType> = emptyList(),
-    /** The trade picker shows: the ghost form, or an invite of an operative or a manager (iOS `StaffTradeTypeFormSection`). */
+    /** The trade picker shows: the ghost form, or an invite whose level needs a trade (`inviteTradeRequired`; iOS `StaffTradeTypeFormSection`). */
     val tradeShown: Boolean = false,
     /** The chosen trade needs its own words (`staffTradeComplete(preset, "")` is false): the "Other" text field shows. */
     val tradeCustomShown: Boolean = false,
@@ -303,6 +304,9 @@ class AddUserController(
         val copy = engine.annualLeaveAllowanceCopy() ?: return null
         // The trade picker (1.128.0, P227): the list, and whether the choice needs its own words ("Other").
         val tradeTypes = engine.staffTradeTypes() ?: return null
+        // A ghost may name a trade (optional, iOS); an invite shows the picker when its level needs one, asked of
+        // `inviteDetailsError` (`inviteTradeRequired`; web proposal P285).
+        val tradeShown = ghostMode || (engine.inviteTradeRequired(f.level) ?: return null)
         val tradeCustomShown = f.tradePreset.isNotBlank() && (engine.staffTradeComplete(f.tradePreset, "") ?: return null) == false
 
         // The details step's rule (iOS `footerBlockingMessage` / `canProceed`): a ghost's `ghostCreateError`; an invite's
@@ -360,7 +364,7 @@ class AddUserController(
             lineManagerLabel = label,
             mayChangeLineManager = mayChange,
             tradeTypes = tradeTypes,
-            tradeShown = ghostMode || f.level != AddUserData.ADMIN,
+            tradeShown = tradeShown,
             tradeCustomShown = tradeCustomShown,
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
@@ -487,7 +491,7 @@ class AddUserController(
             val result = if (ui.ghostMode) {
                 ghostOf(f)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
             } else {
-                inviteOf(f, c)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+                inviteOf(f, c, ui.tradeShown)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
             }
             form.update { now ->
                 val done = now.copy(saving = false)
@@ -503,7 +507,8 @@ class AddUserController(
         }
     }
 
-    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext): NewInvite? {
+    /** [tradeShown]: the picker showed (`inviteTradeRequired`); a trade picked for a level that needs none is not sent. */
+    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean): NewInvite? {
         val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
         return NewInvite(
             firstName = f.firstName.trim(),
@@ -519,9 +524,8 @@ class AddUserController(
             leave = leaveOf(f, c) ?: return null,
             vatNumber = if (c.canEnterTaxIds) f.vat else "",
             utrNumber = if (c.canEnterTaxIds) f.utr else "",
-            // An admin is asked for no trade (the picker does not show): a trade picked for another level is not sent.
-            tradeTypePreset = if (operative || f.level != AddUserData.ADMIN) f.tradePreset else "",
-            tradeTypeCustom = if (operative || f.level != AddUserData.ADMIN) f.tradeCustom else "",
+            tradeTypePreset = if (tradeShown) f.tradePreset else "",
+            tradeTypeCustom = if (tradeShown) f.tradeCustom else "",
         )
     }
 

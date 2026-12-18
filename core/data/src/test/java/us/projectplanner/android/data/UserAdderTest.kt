@@ -155,8 +155,10 @@ class UserAdderTest {
         docs: Map<String, StoredDocument> = emptyMap(),
         unreadable: Set<String> = emptySet(),
         invitesOn: Boolean = true,
+        /** Answers that come before the canned file's (the fake engine takes the first match). */
+        first: List<JsonObject> = emptyList(),
     ): Setup {
-        val engine = Canned(canned.map { it.jsonObject })
+        val engine = Canned(first + canned.map { it.jsonObject })
         val sink = FakeSink()
         val emails = Emails()
         val online = MutableStateFlow(true)
@@ -170,6 +172,25 @@ class UserAdderTest {
     }
 
     private fun Map<String, Any?>.text(key: String): String? = this[key] as? String
+
+    @Test
+    fun aRefusedPlaceholderIsTheRulesFailureAndNothingIsWritten() = runTest {
+        // The invitation as `invitationCreateFields` answers it for `invite()`, from the canned file.
+        val invitation = canned.map { it.jsonObject }.first {
+            it["function"]!!.jsonPrimitive.content == "invitePlaceholderUserCreateFields" &&
+                it["args"]!!.jsonArray[1].jsonObject["userId"]!!.jsonPrimitive.content == "id1" &&
+                it["args"]!!.jsonArray[0].jsonObject["email"]!!.jsonPrimitive.content == "nia@x.test" &&
+                it["args"]!!.jsonArray[0].jsonObject["dayRate"] != null
+        }["args"]!!.jsonArray[0]
+        val refusal = json(
+            """{"function":"invitePlaceholderUserCreateFields","args":[$invitation,{"userId":"id1"}],"answer":{"ok":false,"errors":["missing_level"]}}""",
+        )
+        val s = setup(first = listOf(refusal))
+        val result = s.adder.invite(session(), context(), invite(), nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.RulesUnavailable, result)
+        assertTrue(s.sink.batches.isEmpty())
+        assertTrue(s.emails.sent.isEmpty())
+    }
 
     @Test
     fun anInviteWritesTheInvitationPlaceholderAndClaimInOneBatchThenSendsTheEmail() = runTest {

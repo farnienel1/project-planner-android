@@ -122,5 +122,9 @@
 {"function":"inviteDetailsError","args":[{"firstName":"Nia","surname":"New","email":"not an email","level":"operative","tradeTypePreset":"Other","tradeTypeCustom":"Mason"}],"answer":"Enter a valid email address."},
 {"function":"inviteDetailsError","args":[{"firstName":"Mia","surname":"Manager","email":"mia2@x.test","level":"operative","tradeTypePreset":"","tradeTypeCustom":""}],"answer":"Trade is required."},
 {"function":"inviteDetailsError","args":[{"firstName":"Mia","surname":"Manager","email":"mia2@x.test","level":"manager","tradeTypePreset":"","tradeTypeCustom":""}],"answer":"Trade is required."},
-{"function":"inviteDetailsError","args":[{"firstName":"","surname":"","email":"","level":"manager","tradeTypePreset":"","tradeTypeCustom":""}],"answer":"First name and surname are required."}
+{"function":"inviteDetailsError","args":[{"firstName":"","surname":"","email":"","level":"manager","tradeTypePreset":"","tradeTypeCustom":""}],"answer":"First name and surname are required."},
+{"function":"INVITE_TRADE_REQUIRED_MESSAGE","args":[],"constant":true,"answer":"Trade is required."},
+{"function":"inviteDetailsError","args":[{"firstName":"Probe","surname":"Probe","email":"probe@example.com","level":"manager","tradeTypePreset":"","tradeTypeCustom":""}],"answer":"Trade is required."},
+{"function":"inviteDetailsError","args":[{"firstName":"Probe","surname":"Probe","email":"probe@example.com","level":"operative","tradeTypePreset":"","tradeTypeCustom":""}],"answer":"Trade is required."},
+{"function":"inviteDetailsError","args":[{"firstName":"Probe","surname":"Probe","email":"probe@example.com","level":"admin","tradeTypePreset":"","tradeTypeCustom":""}],"answer":null}
 ]

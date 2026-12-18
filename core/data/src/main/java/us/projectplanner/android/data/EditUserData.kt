@@ -127,6 +127,15 @@ sealed interface EditUserState {
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
  * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
  */
+/**
+ * Edit user's state while the organisation document (the creator, for `editUserAccess`) has not been read. Only the
+ * phone's cache answered and the server may still: [EditUserState.Loading]. A read failed, or the wait for the server
+ * is over ([offline], the person's page shows the offline banner): [EditUserState.RulesUnavailable], "Couldn't load the
+ * rules — try again", never a guess. The listener stays open, so the page loads by itself once the server answers.
+ */
+internal fun withoutOrganization(fromCache: Boolean, failedSources: Int, offline: Boolean): EditUserState =
+    if (fromCache && failedSources == 0 && !offline) EditUserState.Loading else EditUserState.RulesUnavailable
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
     private val engine: RulebookEngine,
@@ -189,7 +198,7 @@ class EditUserData(
         // cached copy included (it never changes); with no copy at all nothing is guessed.
         val organization = inputs.organization as? Live.Rows ?: return unavailable
         val creatorDoc = organization.items.firstOrNull()
-            ?: return if (organization.fromCache && organization.failedSources == 0) EditUserState.Loading else unavailable
+            ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
         val creatorUserId = creatorDoc.text("creatorUserId")
         val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId) ?: return unavailable
 

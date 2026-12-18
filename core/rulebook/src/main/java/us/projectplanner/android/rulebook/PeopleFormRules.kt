@@ -152,6 +152,27 @@ suspend fun RulebookEngine.inviteDetailsError(
     }
 }
 
+/**
+ * Whether an invite at [level] must name a trade (the trade picker shows), asked of `inviteDetailsError` itself: a draft
+ * whose names and email pass and whose trade is blank is refused with `INVITE_TRADE_REQUIRED_MESSAGE` exactly when the
+ * level needs a trade. Kotlin keeps no list of levels. Null: no answer, or an answer that is neither (the rules changed).
+ * Stands in until web proposal P285 (`inviteNeedsTrade(level)`). iOS: `StaffTradeTypeFormSection` shown for an
+ * invited operative or manager (`AddUserView.swift` :922).
+ */
+suspend fun RulebookEngine.inviteTradeRequired(level: String): Boolean? {
+    val tradeMessage = constant("INVITE_TRADE_REQUIRED_MESSAGE").valueOrNull().asText() ?: return null
+    val answer = inviteDetailsError(TRADE_PROBE_NAME, TRADE_PROBE_NAME, TRADE_PROBE_EMAIL, level, "", "") ?: return null
+    return when (answer.value) {
+        null -> false
+        tradeMessage -> true
+        else -> null
+    }
+}
+
+/** The probe draft's names and email: any that pass `inviteDetailsError`'s first two checks. */
+private const val TRADE_PROBE_NAME = "Probe"
+private const val TRADE_PROBE_EMAIL = "probe@example.com"
+
 // MARK: Around the save (P231)
 
 /**
