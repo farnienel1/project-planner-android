@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,12 +26,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.AssumptionViolatedException
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
 import us.projectplanner.android.data.FetchMode
 import us.projectplanner.android.data.FetchOutcome
 import java.io.File
@@ -46,41 +42,17 @@ import java.util.UUID
  */
 @RunWith(AndroidJUnit4::class)
 class FileViewerContentTest {
-    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-
     /**
-     * DIAGNOSTIC ONLY, changes no test. This class fails about once in 1,070 tests with Compose's "Detected
-     * multithreaded access to SnapshotStateObserver: previousThreadId=N" (17 Dec 2026, PRs #252 and #254). That message
-     * names the other thread only by its id. When a test here fails, this adds the id, name and state of every live
-     * thread to the failure (and logs them with their top frames under tag "FileViewerThreads"), so the next failure
-     * says whether thread N is a Dispatchers.IO worker, the test runner's thread or something else. Remove it once the
-     * cause is found. It sits outside the compose rule (lower order runs outside), so it sees that rule's failure.
+     * The v2 rule (`junit4.v2`), not the deprecated v1 one. The v1 rule runs the screen's coroutines
+     * (`rememberCoroutineScope`, `produceState`) on an `UnconfinedTestDispatcher`, so after the viewer's real
+     * `withContext(Dispatchers.IO)` hops (download inspection, image decode, PDF page render) the rest of the coroutine
+     * ran on the IO worker, and the test framework's `ApplyingContinuationInterceptor` then applied snapshot changes
+     * from that worker. Compose UI work for this Owner then happened on two threads at once, which is the flaky
+     * "Detected multithreaded access to SnapshotStateObserver: previousThreadId=54/58" (17 Dec 2026, PRs #252, #254).
+     * The v2 rule queues those coroutines on a `StandardTestDispatcher` that the test clock runs on the main thread, as
+     * `AndroidUiDispatcher.Main` does in the app.
      */
-    @get:Rule(order = -2) val threadsOnFailure = TestRule { base, _ ->
-        object : Statement() {
-            override fun evaluate() {
-                try {
-                    base.evaluate()
-                } catch (skipped: AssumptionViolatedException) {
-                    throw skipped
-                } catch (failure: Throwable) {
-                    // The diagnostic must never replace the real failure: anything it throws is dropped.
-                    try {
-                        val threads = Thread.getAllStackTraces().entries.sortedBy { it.key.id }
-                        Log.e("FileViewerThreads", "all: " + threads.joinToString { (thread, _) -> "${thread.id}=${thread.name}(${thread.state})" })
-                        threads.forEach { (thread, frames) ->
-                            Log.e("FileViewerThreads", "id=${thread.id} name=${thread.name} state=${thread.state} " + frames.take(8).joinToString(" < "))
-                        }
-                        failure.addSuppressed(
-                            AssertionError("Live threads at failure (diagnostic): " + threads.joinToString { (thread, _) -> "${thread.id}=${thread.name}(${thread.state})" }),
-                        )
-                    } catch (ignored: Throwable) {
-                    }
-                    throw failure
-                }
-            }
-        }
-    }
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val folder get() = File(rule.activity.cacheDir, "viewer").apply { mkdirs() }
 
