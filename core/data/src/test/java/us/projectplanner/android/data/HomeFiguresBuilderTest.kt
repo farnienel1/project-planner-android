@@ -57,6 +57,8 @@ class HomeFiguresBuilderTest {
     private var metricsInput: JsonObject? = null
     private var pillsInput: JsonObject? = null
     private var tasksInput: JsonObject? = null
+    private var pendingInput: JsonObject? = null
+    private var limitInput: JsonObject? = null
 
     private val ids = listOf("tasksDueTodayPersonal", "tasksDueWeekPersonal", "warnings", "operativesOnSite")
 
@@ -98,6 +100,19 @@ class HomeFiguresBuilderTest {
         "HOME_OVERVIEW_PILL_TITLES" to { _ -> obj(*ids.map { it to "Pill $it" }.toTypedArray()) },
         "HOME_OVERVIEW_METRICS_MAX" to { _ -> JsonPrimitive(3) },
         "homeOverviewMetricValue" to { a -> if (a[0].jsonPrimitive.content == "warnings") a[2] else JsonPrimitive(7) },
+        // Web `homePendingTasks`: the stand-in counts the tasks it is given plus the leave requests.
+        "homePendingTasks" to { a ->
+            pendingInput = a[0].jsonObject
+            val n = a[0].jsonObject["tasks"]!!.jsonArray.size + a[0].jsonObject["leave"]!!.jsonObject["requests"]!!.jsonArray.size
+            obj("count" to n, "label" to "$n pending", "ownOpenTasks" to 0, "leaveRequests" to 0, "qualifications" to 0)
+        },
+        // Web `homeTaskLimitBanner`: the stand-in has one full job for admins.
+        "homeTaskLimitBanner" to { a ->
+            limitInput = a[0].jsonObject
+            if (a[0].jsonObject["user"]!!.jsonObject["role"]?.jsonPrimitive?.content != "admin") JsonNull
+            else obj("title" to "Task limit reached", "rows" to listOf(obj("jobId" to "J1", "text" to "C123: Delete first 50 completed tasks to clear some space")), "moreText" to null)
+        },
+        "assignedQualificationExpiries" to { _ -> JsonArray(emptyList()) },
     )
 
     private fun viewer(operativeMode: Boolean) = ReadViewer(
@@ -156,14 +171,44 @@ class HomeFiguresBuilderTest {
         assertNull(state.customise)
     }
 
-    @Test fun anyoneElseSeesEveryRulebookFigureTheOpenTasksOneWithNoNumberYet() = runTest {
+    @Test fun anyoneElseSeesEveryRulebookFigureTheOpenTasksOneFromHomePendingTasks() = runTest {
         val state = build("manager", inputs()) as HomeFiguresState.Ready
-        // P208: no count is made here; the rulebook is told there is none, and its row is shown as it gives it.
-        assertEquals(JsonNull, pillsInput!!["assignedTasksCount"])
+        // P208: the count is `homePendingTasks`' (one visible task and one leave request here), passed to the pills as is.
+        assertEquals(JsonPrimitive(2), pillsInput!!["assignedTasksCount"])
         assertEquals(listOf("tasksDueToday", "tasksDueThisWeek", "assignedTasks"), state.figures.map { it.id })
-        assertEquals(HomeOverviewPill("assignedTasks", "Open Tasks (My Tasks)", null), state.figures[2])
+        assertEquals(HomeOverviewPill("assignedTasks", "Open Tasks (My Tasks)", 2), state.figures[2])
+        assertEquals("2 pending", state.tasksChip)
         assertEquals("2 active", state.warningsChip)
         assertNull(state.customise)
+        assertNull(state.taskLimit)
+    }
+
+    @Test fun theTasksCountGetsTheInputsAsTheRulebookReadsThem() = runTest {
+        build("manager", inputs())
+        val input = pendingInput!!
+        assertEquals(obj("role" to "manager"), input["user"])
+        assertEquals(obj("id" to "u1", "email" to "me@example.test"), input["viewer"])
+        // Only the tasks the viewer may see; every leave record with the viewer's id and role, and the users rows.
+        assertEquals(listOf("t1"), input["tasks"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content })
+        val leave = input["leave"]!!.jsonObject
+        assertEquals(obj("id" to "u1", "role" to obj("isOperativeMode" to false)), leave["viewer"])
+        assertEquals(1, leave["requests"]!!.jsonArray.size)
+        // Not an operative (the session's `permissionLevelOf` answer): no qualifications are read.
+        assertEquals(JsonNull, input["qualifications"])
+    }
+
+    @Test fun anOperativesTasksCountReadsTheirQualifications() = runTest {
+        build("operative", inputs(operativeMode = true, warnings = HomeWarningsCount.NotStaff), rules(staff = false))
+        val qualifications = pendingInput!!["qualifications"]!!.jsonObject
+        assertEquals("Europe/London", qualifications["timeZone"]!!.jsonPrimitive.content)
+        assertEquals(listOf("op1"), qualifications["operatives"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content })
+    }
+
+    @Test fun anAdminSeesTheTaskLimitBannerCountedOverEveryTask() = runTest {
+        val state = build("admin", inputs()) as HomeFiguresState.Ready
+        assertEquals("Task limit reached", state.taskLimit!!.title)
+        // Every task of the organisation, never only the visible ones.
+        assertEquals(2, limitInput!!["tasks"]!!.jsonArray.size)
     }
 
     @Test fun whileTheScanRunsTheChipSaysTheRulebooksWordsAndTheFigureHasNoNumber() = runTest {
@@ -217,7 +262,8 @@ class HomeFiguresBuilderTest {
         for (rule in listOf(
             "isAdminOutsideOperativeMode", "canViewStaffWarnings", "visibleTasksForViewer", "dailyOverviewScopeFor",
             "homeOverviewMetrics", "homeOverviewPills", "homeTodayStatus", "homeWarningsStatusLabel",
-            "homeOverviewChosenMetrics", "HOME_OVERVIEW_METRICS_MAX", "homeOverviewMetricValue",
+            "homeOverviewChosenMetrics", "HOME_OVERVIEW_METRICS_MAX", "homeOverviewMetricValue", "homePendingTasks",
+            "homeTaskLimitBanner",
         )) {
             val without = rules().apply { remove(rule) }
             assertEquals(rule, HomeFiguresState.RulesUnavailable, build("admin", inputs(), without))

@@ -5,6 +5,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.HomeOverviewPill
+import us.projectplanner.android.rulebook.HomeTaskLimitBanner
+import us.projectplanner.android.rulebook.assignedQualificationExpiries
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.dailyOverviewScopeFor
@@ -13,6 +15,8 @@ import us.projectplanner.android.rulebook.homeOverviewChosenMetrics
 import us.projectplanner.android.rulebook.homeOverviewMetricValue
 import us.projectplanner.android.rulebook.homeOverviewMetrics
 import us.projectplanner.android.rulebook.homeOverviewPills
+import us.projectplanner.android.rulebook.homePendingTasks
+import us.projectplanner.android.rulebook.homeTaskLimitBanner
 import us.projectplanner.android.rulebook.homeTodayStatus
 import us.projectplanner.android.rulebook.homeWarningsStatusLabel
 import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
@@ -55,7 +59,7 @@ sealed interface HomeFiguresState {
     data class Ready(
         /**
          * `homeOverviewPills`, every row in its order. A row with no number shows "–": the Warnings figure while the
-         * scan runs, and "Open Tasks (My Tasks)" until the rulebook can count it (proposal P208).
+         * scan runs. "Open Tasks (My Tasks)" is `homePendingTasks`' count (P208).
          */
         val figures: List<HomeOverviewPill>,
         /** `homeTodayStatus`: "Heads up" or "On track". */
@@ -65,6 +69,10 @@ sealed interface HomeFiguresState {
         /** The ⚙ sheet's metrics; null when the viewer is not an admin (`isAdminOutsideOperativeMode`). */
         val customise: HomeCustomise?,
         val fromCache: Boolean,
+        /** `homePendingTasks`' label: the Tasks chip's "5 pending" (P208). */
+        val tasksChip: String? = null,
+        /** `homeTaskLimitBanner`: the admins' task-limit banner (P209); null when there is none. */
+        val taskLimit: HomeTaskLimitBanner? = null,
     ) : HomeFiguresState
 
 }
@@ -92,9 +100,10 @@ class HomeFiguresInputs(
     val managers: List<JsonObject>,
     val bookings: List<JsonObject>,
     val managerBookings: List<JsonObject>,
+    /** Every task of the organisation (the session's tasks listener): the task-limit banner counts them all. */
     val tasks: List<JsonObject>,
     val jobs: List<JsonObject>,
-    /** The leave records (`parseHolidays`). */
+    /** The leave records (`parseHolidays`): the figures' leave and the requests `homePendingTasks` counts. */
     val leave: List<JsonObject>,
     /** The region's bank holidays loaded so far (as iOS passes `OrganizationBankHolidays.dayKeys`). */
     val nonWorkingDayKeys: List<String>,
@@ -109,7 +118,8 @@ class HomeFiguresInputs(
  * Builds Home's figures from plain inputs. Every number, title, word and gate is the rulebook's:
  * `visibleTasksForViewer` (the tasks the viewer sees), `dailyOverviewScopeFor` (whose people count),
  * `homeOverviewMetrics` (the figures), `homeOverviewPills` (which three, with titles), `homeTodayStatus`,
- * `canViewStaffWarnings` and `homeWarningsStatusLabel` (the Warnings chip), `isAdminOutsideOperativeMode` (the ⚙), and
+ * `canViewStaffWarnings` and `homeWarningsStatusLabel` (the Warnings chip), `homePendingTasks` (the Tasks chip and
+ * "Open Tasks (My Tasks)", P208), `homeTaskLimitBanner` (P209), `isAdminOutsideOperativeMode` (the ⚙), and
  * for the sheet `homeOverviewChosenMetrics`, `homeOverviewMetricValue` and the catalogue constants. iOS: `HomeView`
  * (`HomeOverviewMetrics.compute`, `overviewMetricPillsRow`, `todayOverviewIsHeadsUp`, `homeSecondaryStatusRow`), which
  * still picks the figures and the pill in Swift on 1.122.3; the shared rulebook wins where they differ.
@@ -128,37 +138,8 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
             HomeStoredChoice.Loading -> if (admin) return HomeFiguresState.Loading else null
             HomeStoredChoice.Unavailable -> if (admin) return no else null
         }
-        val metrics = metrics(inputs) ?: return no
-        val count = (inputs.warnings as? HomeWarningsCount.Count)?.active
-        val pills = engine.homeOverviewPills(
-            // P208: the rulebook has no count for "Open Tasks (My Tasks)" (iOS `assignedTasksCount`: open tasks
-            // assigned to the viewer plus their leave decisions), so none is passed and its figure shows "–".
-            operative, admin, chosen, metrics, count, assignedTasksCount = null,
-        ) ?: return no
-        val status = engine.homeTodayStatus(pills) ?: return no
-        val chip = when {
-            !staff || inputs.warnings is HomeWarningsCount.Unavailable || inputs.warnings is HomeWarningsCount.NotStaff -> null
-            else -> engine.homeWarningsStatusLabel(count) ?: return no
-        }
-        val customise = if (admin) customise(chosen, metrics, count) ?: return no else null
-        return HomeFiguresState.Ready(
-            figures = pills,
-            status = status,
-            warningsChip = chip,
-            customise = customise,
-            fromCache = inputs.fromCache,
-        )
-    }
-
-    /** `homeOverviewMetrics` as iOS `HomeOverviewMetrics.compute` asks it. Null: no answer. */
-    private suspend fun metrics(inputs: HomeFiguresInputs): JsonObject? {
-        val roster = engine.rosterPeople(inputs.users)?.people ?: return null
         val email = inputs.viewer.email ?: session.email
         val emailJson = email?.let(::JsonPrimitive) ?: JsonNull
-        val operativeRows = inputs.operatives.map { row ->
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
-        }
-        val managerRows = inputs.managers.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
         // The tasks the viewer may see, as the Tasks page asks (`TasksData`; iOS `taskStore.tasks`).
         val levelViewer = JsonObject(session.userDocument + mapOf("id" to JsonPrimitive(session.uid), "email" to emailJson))
         val visible = engine.visibleTasksForViewer(JsonObject(mapOf(
@@ -166,9 +147,100 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
             "tasks" to JsonArray(inputs.tasks),
             "jobs" to JsonArray(inputs.jobs),
             "roster" to JsonArray(inputs.users),
-            "operatives" to JsonArray(operativeRows),
-            "managers" to JsonArray(managerRows),
-        ))) ?: return null
+            "operatives" to JsonArray(operativeRows(inputs)),
+            "managers" to JsonArray(managerRows(inputs)),
+        ))) ?: return no
+        val roster = engine.rosterPeople(inputs.users)?.people ?: return no
+        val metrics = metrics(inputs, roster, visible, emailJson) ?: return no
+        val count = (inputs.warnings as? HomeWarningsCount.Count)?.active
+        // P208: "Open Tasks (My Tasks)" and the Tasks chip are `homePendingTasks` (iOS `assignedTasksCount`).
+        val pending = pendingTasks(inputs, role, roster, visible, emailJson) ?: return no
+        val pills = engine.homeOverviewPills(
+            operative, admin, chosen, metrics, count, assignedTasksCount = pending.count,
+        ) ?: return no
+        val status = engine.homeTodayStatus(pills) ?: return no
+        val chip = when {
+            !staff || inputs.warnings is HomeWarningsCount.Unavailable || inputs.warnings is HomeWarningsCount.NotStaff -> null
+            else -> engine.homeWarningsStatusLabel(count) ?: return no
+        }
+        val customise = if (admin) customise(chosen, metrics, count) ?: return no else null
+        // P209: the admins' banner over every task of the organisation (the rulebook decides who sees it).
+        val limit = engine.homeTaskLimitBanner(session.userDocument, inputs.jobs, inputs.tasks) ?: return no
+        return HomeFiguresState.Ready(
+            figures = pills,
+            status = status,
+            warningsChip = chip,
+            customise = customise,
+            fromCache = inputs.fromCache,
+            tasksChip = pending.label,
+            taskLimit = limit.value,
+        )
+    }
+
+    private fun operativeRows(inputs: HomeFiguresInputs) = inputs.operatives.map { row ->
+        JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
+    }
+
+    private fun managerRows(inputs: HomeFiguresInputs) =
+        inputs.managers.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
+
+    /**
+     * `homePendingTasks` as iOS `HomeView.assignedTasksCount` counts: the viewer's own open tasks among those they see,
+     * the leave requests they may decide (`leaveDecisionQueue` with the viewer's id and role, every leave record and the
+     * users rows, as the Annual leave page asks), and for an operative their qualifications (each catalogue row's
+     * `assignedQualificationExpiries`, now, the organisation's zone; the rulebook keeps the viewer's own rows). The
+     * qualifications are read only for someone the session's `permissionLevelOf` answer calls an operative: the
+     * rulebook counts them for nobody else. Null: no answer.
+     */
+    private suspend fun pendingTasks(
+        inputs: HomeFiguresInputs,
+        role: JsonObject,
+        roster: List<JsonObject>,
+        visible: List<JsonObject>,
+        emailJson: kotlinx.serialization.json.JsonElement,
+    ): us.projectplanner.android.rulebook.HomePendingTasks? {
+        val qualifications = if (session.permissionLevel != OPERATIVE_LEVEL) JsonNull else {
+            val rows = inputs.operatives.map { row ->
+                val expiries = engine.assignedQualificationExpiries(row) ?: return null
+                JsonObject(mapOf(
+                    "id" to (row["id"] ?: JsonNull),
+                    "isActive" to (row["isActive"] ?: JsonPrimitive(true)),
+                    "email" to JsonPrimitive(row.text("email").orEmpty().lowercase()),
+                    "name" to (row["name"] ?: JsonPrimitive("")),
+                    "expiries" to JsonArray(expiries),
+                ))
+            }
+            JsonObject(mapOf(
+                "referenceIso" to JsonPrimitive(DailyOverviewInput.iso(inputs.nowMs)),
+                "timeZone" to JsonPrimitive(session.timeZone),
+                "operatives" to JsonArray(rows),
+            ))
+        }
+        return engine.homePendingTasks(JsonObject(mapOf(
+            "user" to session.userDocument,
+            "viewer" to JsonObject(mapOf("id" to JsonPrimitive(session.uid), "email" to emailJson)),
+            "roster" to JsonArray(roster),
+            "operatives" to JsonArray(operativeRows(inputs)),
+            "managers" to JsonArray(managerRows(inputs)),
+            "tasks" to JsonArray(visible),
+            "leave" to JsonObject(mapOf(
+                "viewer" to JsonObject(mapOf("id" to JsonPrimitive(session.uid), "role" to role)),
+                "requests" to JsonArray(inputs.leave),
+                "roster" to JsonArray(inputs.users),
+            )),
+            "qualifications" to qualifications,
+        )))
+    }
+
+    /** `homeOverviewMetrics` as iOS `HomeOverviewMetrics.compute` asks it. Null: no answer. */
+    private suspend fun metrics(
+        inputs: HomeFiguresInputs,
+        roster: List<JsonObject>,
+        visible: List<JsonObject>,
+        emailJson: kotlinx.serialization.json.JsonElement,
+    ): JsonObject? {
+        val operativeRows = operativeRows(inputs)
+        val managerRows = managerRows(inputs)
         // Whose people count on site and on leave (iOS `DailyOverviewScopeSupport.scope`).
         val people = bookingPersonInputFromRoster(roster, inputs.operatives)
         val scope = engine.dailyOverviewScopeFor(scopeInputFor(inputs.viewer, inputs.users, people, emptyList(), emptyList())) ?: return null
@@ -211,3 +283,6 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
         return HomeCustomise(chosen, catalog.max, rows)
     }
 }
+
+/** `permissionLevelOf`'s answer for an operative, as the session read it ([Session.permissionLevel]). */
+private const val OPERATIVE_LEVEL = "operative"

@@ -142,7 +142,8 @@ interface TaskEditing {
  * - **Delete**: one delete in a transaction holding only it (iOS `DocumentReference.delete()`); its files are kept
  *   (RULEBOOK §24).
  * - Not here (known issue #154): attachments and proof-of-work photos (no storage path export, P66), the "New Task
- *   Assigned" and "Task Completed" notices (words and ids are Swift, P63), the 500-task limit (Swift, P24).
+ *   Assigned" and "Task Completed" notices (words and ids are Swift, P63). The 500-task limit (`jobTaskLimitError`,
+ *   P209) is asked by New task's controller (`TaskEditController.saveForm`) with every task of the organisation.
  */
 class TaskEditor(
     private val engine: RulebookEngine,
