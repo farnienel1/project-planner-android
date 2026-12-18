@@ -121,8 +121,8 @@ interface CatalogueEditing {
  *   operative mode; web `firestore.rules` `materialCatalogue`: `orgAdminEither`). Asked before every write; never a
  *   Kotlin role check.
  * - **Offline**: `offlineAvailability('catalogue.save')`. The rulebook has no catalogue id yet, so it answers
- *   `onlineOnly` (its answer for an unknown id); proposal P71 asks web to list it. iOS does not gate the catalogue in
- *   Swift (its server read fails offline), so Android is online only, as the wave 4 plan says.
+ *   `onlineOnly` (its answer for an unknown id); 1.128.0 took P71 without it, so P295 asks again. iOS does not gate
+ *   the catalogue in Swift (its server read fails offline), so Android is online only, as the wave 4 plan says.
  * - **New item**: `materialCatalogueItemFields` (with `createdByUserId` / `createdByName`), then
  *   `materialCatalogueItemWriteFields(null, fields).set` written whole on a new id ([FirestoreWriter.create], waiting for
  *   the server as iOS awaits `setData`) with
@@ -271,7 +271,7 @@ class MaterialCatalogueEditor(
 
     companion object {
         /**
-         * The offline id asked about. Not in the rulebook's `OFFLINE_ACTIONS` yet (proposal P71 names it), so the
+         * The offline id asked about. Not in the rulebook's `OFFLINE_ACTIONS` yet (proposal P295 names it), so the
          * rulebook answers `onlineOnly`, its answer for any id it does not list.
          */
         const val OFFLINE_ACTION = "catalogue.save"
