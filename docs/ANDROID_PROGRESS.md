@@ -1,5 +1,55 @@
 # Android progress
 
+## Final status for the parity push, 19 Dec 2026, 00:45 UK (deadline 03:00)
+
+Plain answer: **Android did not reach parity with the iPhone by Sat 19 Dec 03:00.** [Certain] On `main`, 7 of the 82
+screen rows in `docs/ANDROID_PARITY_CHECKLIST.md` match the iPhone (✅) and 73 are partly done (🟡), the same as on
+18 Dec at 12:45, because tonight's work is built and green but not yet merged.
+
+**Merged on 18–19 Dec** (squash merges on `main`):
+
+| PR | What |
+|---|---|
+| #216 | Quick add on an empty grid tile (S6) |
+| #265, #266 | Progress notes; the owner's P284 answer recorded |
+| #267 | Sync rulebook 1.131.0 (web 1.129.0–1.131.0: 20 exports added, none removed). Existing behaviour changed: a leave row with only `cancellationRequestedByUserId` now counts as a cancellation request; `annual_leave.adjust` is online only; `appUpdateRequired` now answers for Android |
+
+**Built, independently reviewed and green, waiting only for the owner's OK to merge** (the latest run of every check
+passed on the current head unless the row says otherwise):
+
+| PR | What it switches on | Checklist rows |
+|---|---|---|
+| #272 | Quick add test fix: the test feeds the typed notes back as the app does. It was failing on #267, #268 and #270 (`Bring ladder, `) | none (test only) |
+| #268 | Forced update for Android (P1): an older build is blocked when the owner sets `minimumAndroidBuild` | A4 |
+| #248 | Opening another company (A8, P46, P264, P265): the rulebook's open decision, with a Switch button on the refusal screen | A8 |
+| #269 | Booking hours (P210–P212) in the booking wizard; "Couldn't load the rules" in place of a missing answer | A30 |
+| #271 | Home quick actions (P207–P213): customise, add, remove, move, task-limit banner. Two header fixes tonight (no line limit, buttons wrap at the largest text) were not part of its review | A11, A12 |
+| #270 | Leave decisions (P272–P281): request cancellation, keep booking, the notices. **Red**: only the Quick add test above; it reruns once #272 is on `main` | A61–A63 |
+
+Until those merge, the checklist rows above stay as they are on `main`. After merging, each row still needs the whole
+iPhone screen checked before it is marked ✅.
+
+**Still waiting on web.**
+
+| Waiting on web | What it unlocks |
+|---|---|
+| P284 (owner answered: copy the iPhone) | an admin adding an operative from Operatives "+" starts as their line manager |
+| P232–P236 | timesheets |
+| P299–P303 (new) | leave and Home gaps found tonight (see known issues #203, #205, #206) |
+| P28, P36, P79, P110, P111, P116, P132, P133 and the rest in `docs/reports/` | smaller gaps already listed |
+
+**Not yet verified.**
+- Nothing from this week has been tried on a real phone or on the owner's test organisation, only on CI emulators.
+- Android 10 and a budget phone are unchecked (known issues #3, #5).
+- [Guessing] Quick add notes may lose or reorder a character when someone types very fast, because the text goes
+  through the screen's state flow before it shows again. No test covers it.
+
+**Next.**
+1. Owner: say whether to merge #272, #248, #268, #269 and #271, then #270 once it is green.
+2. Then: re-mark checklist rows A4, A8, A11, A12, A30 and A61–A63 against the iPhone, one by one.
+3. Owner: paste the P284 line into the web chat; sync each new rulebook in its own PR.
+4. Owner: try the app on a real phone on the test organisation before any tester upload (Q122).
+
 ## Status on 18 Dec 2026, 12:45 UK (parity push to Sat 19 Dec 03:00)
 
 Plain answer: **Android will not be at parity with the iPhone by Sat 19 Dec 03:00.** [Likely: a forecast] Today web shipped
