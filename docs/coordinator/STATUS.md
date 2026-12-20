@@ -42,7 +42,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | **merged** 9c25c831 (20 Dec) |
 | #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | reviewed; #295 merged, main merged in (562c94d7, one A79 row; kept #296 side of ProjectPlannerApp.kt — main = #295 there), checks re-running — merge when green |
 | #297 | materials-email-send | Quote emails (A49) | fixed: the send always finishes. **Owner 20 Dec: Quote only.** Order is hidden (`ORDER_EMAILS_SHOWN = false`) until web P400 / P401 ; screen tests did not compile (bad `assertDoesNotExist` import), fixed at 8c650904 — needs CI, review of the Quote-only change, then merge |
-| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed; main merged in (2670bcfc), checks re-running — merge when green |
+| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed; after the main merge its `BookActions` clashed with Book time off's, renamed to `PersonLeaveBookActions` — checks re-running, merge when green |
 
 As each PR merges, others may conflict, usually in docs rows only. `mergemain.sh` resolves those.
 
