@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -135,63 +134,79 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                 modifier = Modifier.testTag("myWorksPicker.save"),
             ) { Text(stringResource(R.string.works_picker_save), fontWeight = FontWeight.SemiBold) }
         }
-        Text(
-            stringResource(if (projects) R.string.works_picker_intro_projects else R.string.works_picker_intro_small_works),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-        when {
-            !sheet.ready -> Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.loading"), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.works_my_list_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            sheet.startsFromPrefill -> Text(
-                stringResource(R.string.works_picker_prefill),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.prefillNote"),
-            )
-        }
-        sheet.blocked?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
-        }
+        // iOS `.searchable(placement: .navigationBarDrawer(displayMode: .always))`: the search field stays under the bar,
+        // and the explanation, the chips and the rows scroll together in one list (iOS `List`).
         PickerSearch(projects, sheet.search, actions.onSearch)
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                "all" to R.string.works_all,
-                "active" to R.string.works_active,
-                "upcoming" to R.string.works_upcoming,
-                "completed" to R.string.works_completed,
-            ).forEach { (tab, label) ->
-                val selected = sheet.chip == tab
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("myWorksPicker.list")) {
+            item(key = "intro") {
                 Text(
-                    stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0),
+                    stringResource(if (projects) R.string.works_picker_intro_projects else R.string.works_picker_intro_small_works),
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selected) PPInkLight.Ink else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) kind.accent else kind.tint)
-                        .clickable(role = Role.Tab) { actions.onChip(tab) }
-                        .semantics { this.selected = selected }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                        .testTag("myWorksPicker.filter.$tab"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("myWorksPicker.intro"),
                 )
             }
-        }
-        val shown = sheet.shown
-        when {
-            shown == null -> Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp).testTag("myWorksPicker.rulesUnavailable"))
-            shown.isEmpty() -> Text(
-                stringResource(if (projects) R.string.works_picker_none_projects else R.string.works_picker_none_small_works),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 16.dp).testTag("myWorksPicker.empty"),
-            )
-            else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-                items(shown, key = { it.id }) { row ->
+            when {
+                !sheet.ready -> item(key = "loading") {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.loading"), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.works_my_list_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                sheet.startsFromPrefill -> item(key = "prefill") {
+                    Text(
+                        stringResource(R.string.works_picker_prefill),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.prefillNote"),
+                    )
+                }
+            }
+            sheet.blocked?.let { message ->
+                item(key = "offline") {
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
+                }
+            }
+            item(key = "chips") {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "all" to R.string.works_all,
+                        "active" to R.string.works_active,
+                        "upcoming" to R.string.works_upcoming,
+                        "completed" to R.string.works_completed,
+                    ).forEach { (tab, label) ->
+                        val selected = sheet.chip == tab
+                        Text(
+                            stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) PPInkLight.Ink else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) kind.accent else kind.tint)
+                                .clickable(role = Role.Tab) { actions.onChip(tab) }
+                                .semantics { this.selected = selected }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .testTag("myWorksPicker.filter.$tab"),
+                        )
+                    }
+                }
+            }
+            val shown = sheet.shown
+            when {
+                shown == null -> item(key = "rules") {
+                    Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(16.dp).testTag("myWorksPicker.rulesUnavailable"))
+                }
+                shown.isEmpty() -> item(key = "empty") {
+                    Text(
+                        stringResource(if (projects) R.string.works_picker_none_projects else R.string.works_picker_none_small_works),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 16.dp).testTag("myWorksPicker.empty"),
+                    )
+                }
+                else -> items(shown, key = { "row:${it.id}" }) { row ->
                     val on = sheet.isPicked(row.id)
                     Row(
                         Modifier

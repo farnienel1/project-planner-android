@@ -14,9 +14,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The ⚙ My list picker (A38, wave 3 slice 1) for fixed states. */
 @RunWith(AndroidJUnit4::class)
@@ -64,5 +70,39 @@ class MyWorksPickerContentTest {
     @Test fun nothingFound() {
         rule.setContent { MyWorksPickerContent(WorksKind.SmallWorks, ready.copy(kind = "smallWorks", shown = emptyList()), "My Small works") }
         rule.onNodeWithText("No small works found.").assertIsDisplayed()
+    }
+
+    /** iOS `.navigationBarDrawer`: the search field sits under the bar, above the explanation and the chips. */
+    @Test fun theSearchSitsAboveTheExplanation() {
+        rule.setContent { MyWorksPickerContent(WorksKind.Projects, ready, "My Projects") }
+        val search = rule.onNodeWithTag("myWorksPicker.search").fetchSemanticsNode().boundsInRoot
+        val intro = rule.onNodeWithTag("myWorksPicker.intro").fetchSemanticsNode().boundsInRoot
+        val chips = rule.onNodeWithTag("myWorksPicker.filter.all").fetchSemanticsNode().boundsInRoot
+        assertTrue(search.bottom <= intro.top)
+        assertTrue(intro.bottom <= chips.top)
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode and a small phone; the rows scroll with the explanation. */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val toggles = mutableListOf<Pair<String, Boolean>>()
+        var saves = 0
+        rule.showUnderEachCondition(content = {
+            MyWorksPickerContent(
+                WorksKind.Projects, ready.copy(startsFromPrefill = true), "My Projects",
+                PickerActions(onToggle = { id, on -> toggles += id to on }, onSave = { saves++ }),
+            )
+        }) { condition ->
+            rule.onNodeWithTag("myWorksPicker.cancel").assertUsable()
+            rule.onNodeWithTag("myWorksPicker.save").assertUsable().performClick()
+            rule.onNodeWithTag("myWorksPicker.search").assertUsable()
+            rule.onNodeWithTag("myWorksPicker.intro").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("myWorksPicker.prefillNote").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("myWorksPicker.filter.all").assertUsable()
+            rule.onNodeWithTag("myWorksPicker.row.j2").assertUsable().performClick()
+            if (condition.dark) rule.onNodeWithText("Baker Road", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        val times = PhoneCondition.entries.size
+        assertEquals(times, saves)
+        assertEquals(List(times) { "j2" to true }, toggles)
     }
 }
