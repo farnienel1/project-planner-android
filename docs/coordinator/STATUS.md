@@ -19,6 +19,8 @@
 
 When the chat paused, its auto-merge jobs stopped with it. Queue them again with `docs/coordinator/autoland.sh` (see `README.md`). "Fixed" means the coordinator pushed the review's fixes and the PR was queued again.
 
+**Before merging a PR marked "fixed" that does not also say "re-review passed",** run one independent re-review of only the commits after the first review (`git diff <reviewed commit> <head>`), as was done for #288. Today's fixes were sound, but a fix pushed after review has had no second pair of eyes: #276, #279, #282, #294 and #297 (#297 also needs its first review of the Quote-only change). Test-only scroll or import fixes (#286, #292) need only green CI.
+
 | PR | Branch | What | State |
 |---|---|---|---|
 | #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | **merged** (20 Dec) |
