@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #271, #272, #273, #277, #278, #284, #285, #289, #295.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #289, #295.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -26,7 +26,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; green at bfecc910; main merged in again after #271 (dfb74c01), checks re-running — merge when green |
 | #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix ; main merged in after #271 (deafcd9c), all checks re-running (this also re-runs the cancelled app-ui-tests) — merge when green |
 | #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface; then app-ui-tests failed on a small screen (row j2 not drawn yet), test now scrolls the list to it — needs CI then merge |
-| #280 | people-profile-photo | Profile photo (A58) | reviewed |
+| #280 | people-profile-photo | Profile photo (A58) | **merged** (20 Dec) |
 | #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in again (e17936fd), checks re-running — merge when green |
 | #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210 |
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
