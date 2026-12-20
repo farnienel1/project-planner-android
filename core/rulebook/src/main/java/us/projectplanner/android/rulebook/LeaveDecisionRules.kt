@@ -40,3 +40,143 @@ object HolidayDecisionStatus {
     const val APPROVED = "approved"
     const val REJECTED = "rejected"
 }
+
+// Rulebook 1.131.0 (Android P272, P274, P275; web `lib/canonical/leaveDecisions.ts`; RULEBOOK §9 "Who decides", §13).
+// iOS twins: none yet (iOS hand-off v1.131.0). iOS still decides these in Swift: `HolidayView.leaveRowAction(for:)`,
+// `isCancellationRequest`, `HolidayStore.refuseCancellation`, `NotificationService.notifyHolidayRequestDecisionToUser`
+// and `notifyAnnualLeaveCancellationRefused`.
+
+private fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/**
+ * `holidayCancellationRequested(record)`: a cancellation has been asked for (`cancellationRequestedAt` set, or
+ * `cancellationRequestedByUserId` set). Null without an answer.
+ */
+suspend fun RulebookEngine.holidayCancellationRequested(record: JsonObject): Boolean? =
+    (call("holidayCancellationRequested", args(record)).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+
+/** `ownLeaveRowAction`'s three answers. Names only; the rulebook picks one. */
+object OwnLeaveRowAction {
+    const val REMOVE = "remove"
+    const val REQUEST_CANCELLATION = "requestCancellation"
+    const val NONE = "none"
+}
+
+/**
+ * `ownLeaveRowAction(record, { selfBooks })`: what the person's own leave row offers — [OwnLeaveRowAction.REMOVE] (a
+ * self-booker, any of their records), [OwnLeaveRowAction.REQUEST_CANCELLATION] (approved, none asked yet) or
+ * [OwnLeaveRowAction.NONE]. [record] is the reader's record (`parseHolidayDocument`), [selfBooks]
+ * `canSelfBookAnnualLeave`. Null without an answer.
+ */
+suspend fun RulebookEngine.ownLeaveRowAction(record: JsonObject, selfBooks: Boolean): String? =
+    call("ownLeaveRowAction", args(record, JsonObject(mapOf("selfBooks" to JsonPrimitive(selfBooks))))).valueOrNull().textOrNull()
+
+/** `leaveDecisionActions`' answers. Names only; the rulebook picks them. */
+object LeaveDecisionAction {
+    const val APPROVE = "approve"
+    const val DECLINE = "decline"
+    const val APPROVE_CANCELLATION = "approveCancellation"
+    const val KEEP_BOOKING = "keepBooking"
+}
+
+/**
+ * `leaveDecisionActions(viewer, record, roster)`: the buttons a decider gets on one record ([LeaveDecisionAction]) —
+ * only when `canDecideLeave` allows it: pending → approve / decline; approved with a cancellation asked →
+ * approveCancellation / keepBooking; otherwise none (an empty list). [viewer] is `{ id, role }`, [record] the reader's
+ * record, [roster] the organisation's users (parsed). Null without an answer.
+ */
+suspend fun RulebookEngine.leaveDecisionActions(viewer: JsonObject, record: JsonObject, roster: List<JsonObject>): List<String>? =
+    (call("leaveDecisionActions", args(viewer, record, JsonArray(roster))).valueOrNull() as? JsonArray)
+        ?.map { it.textOrNull() ?: return null }
+
+/**
+ * `holidayCancellationRefusalWriteFields()` (Keep Booking): the partial update that refuses a request to cancel approved
+ * leave — `{ set: { cancellationRequestedAt: null, cancellationRequestedByUserId: null }, withWriteMetadata: true }`, as
+ * given. Null without an answer.
+ */
+suspend fun RulebookEngine.holidayCancellationRefusalWriteFields(): JsonObject? =
+    call("holidayCancellationRefusalWriteFields", JsonArray(emptyList())).valueOrNull() as? JsonObject
+
+/** `HOLIDAY_DECISION_SERVER_TIME_FIELDS` (`["approvedAt"]`): written as the server time with a decision. Null without an answer. */
+suspend fun RulebookEngine.holidayDecisionServerTimeFields(): List<String>? =
+    (constant("HOLIDAY_DECISION_SERVER_TIME_FIELDS").valueOrNull() as? JsonArray)?.map { it.textOrNull() ?: return null }
+
+/** `holidayDecisionNotice`'s four kinds. Names only. */
+object HolidayDecisionNoticeKind {
+    const val APPROVED = "approved"
+    const val DECLINED = "declined"
+    const val CANCELLATION_APPROVED = "cancellationApproved"
+    const val CANCELLATION_DECLINED = "cancellationDeclined"
+}
+
+/**
+ * `holidayDecisionNotice({ kind, holidayId, recipientUserId, decidedByName, startDayKey, endDayKey, timeSlot, reason })`:
+ * the requester's inbox row `{ id, type, title, message, userId, relatedId }` in web's words ("Pat Lee approved your
+ * annual leave request for 8 Dec 2026 (FULL DAY)."), its id the rulebook's of `holidayDecision|{id}|{user}|…`.
+ * `Answered(null)`: the rulebook refused the input (no record, no recipient or an unknown kind). Null without an answer.
+ */
+suspend fun RulebookEngine.holidayDecisionNotice(
+    kind: String,
+    holidayId: String,
+    recipientUserId: String,
+    decidedByName: String?,
+    startDayKey: String?,
+    endDayKey: String?,
+    timeSlot: String?,
+    reason: String?,
+): Answered<JsonObject>? {
+    val input = JsonObject(mapOf(
+        "kind" to JsonPrimitive(kind),
+        "holidayId" to JsonPrimitive(holidayId),
+        "recipientUserId" to JsonPrimitive(recipientUserId),
+        "decidedByName" to (decidedByName?.let(::JsonPrimitive) ?: JsonNull),
+        "startDayKey" to (startDayKey?.let(::JsonPrimitive) ?: JsonNull),
+        "endDayKey" to (endDayKey?.let(::JsonPrimitive) ?: JsonNull),
+        "timeSlot" to (timeSlot?.let(::JsonPrimitive) ?: JsonNull),
+        "reason" to (reason?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    return when (val answer = call("holidayDecisionNotice", args(input)).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(answer)
+        else -> null
+    }
+}
+
+/**
+ * `holidayDecisionDateText({ startDayKey, endDayKey, timeSlot })`: "8 Dec 2026 (FULL DAY)" or "8 Dec 2026 – 10 Dec 2026
+ * (AM)"; empty without a first day. Null without an answer.
+ */
+suspend fun RulebookEngine.holidayDecisionDateText(startDayKey: String, endDayKey: String?, timeSlot: String?): String? =
+    call("holidayDecisionDateText", args(JsonObject(mapOf(
+        "startDayKey" to JsonPrimitive(startDayKey),
+        "endDayKey" to (endDayKey?.let(::JsonPrimitive) ?: JsonNull),
+        "timeSlot" to (timeSlot?.let(::JsonPrimitive) ?: JsonNull),
+    )))).valueOrNull().textOrNull()
+
+/** `HOLIDAY_DECISION_NOTICE_TITLES`: kind → title ("Annual Leave Approved", …). Null without an answer. */
+suspend fun RulebookEngine.holidayDecisionNoticeTitles(): Map<String, String>? =
+    (constant("HOLIDAY_DECISION_NOTICE_TITLES").valueOrNull() as? JsonObject)?.mapValues { (_, v) -> v.textOrNull() ?: return null }
+
+/**
+ * `holidayDecisionRecipients(requester, decider, roster)`: who is told of a decision — the requester's account, never
+ * the decider (RULEBOOK §13). Null without an answer. iOS: `CanonicalBusinessEngine.holidayDecisionRecipients`
+ * (`NotificationService.notifyHolidayRequestDecisionToUser`).
+ */
+suspend fun RulebookEngine.holidayDecisionRecipients(requester: JsonObject, decider: JsonObject, roster: List<JsonObject>): List<String>? =
+    (call("holidayDecisionRecipients", args(requester, decider, JsonArray(roster))).valueOrNull() as? JsonArray)
+        ?.map { it.textOrNull() ?: return null }
+
+/**
+ * `leaveDecisionRequester(record, roster)`: whose leave [record] is — the roster row of its `userId`, else of its
+ * `operativeId`, else `{ id }` of the first. `Answered(null)` when the record names nobody. Null without an answer.
+ * iOS: `AnnualLeaveApproval.requester(for:users:operatives:)`.
+ */
+suspend fun RulebookEngine.leaveDecisionRequester(record: JsonObject, roster: List<JsonObject>): Answered<JsonObject>? =
+    when (val answer = call("leaveDecisionRequester", args(record, JsonArray(roster))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        is JsonObject -> Answered(answer)
+        else -> null
+    }
