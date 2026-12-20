@@ -98,6 +98,7 @@ internal fun editable(section: OrgSection, settings: OrganisationSettings?, edit
 data class OrgEditActions(
     val company: (us.projectplanner.android.data.CompanyDraft) -> Unit = {},
     val companyCountry: (String) -> Unit = {},
+    val companyPostcode: (String) -> Unit = {},
     val currency: (String) -> Unit = {},
     val hoursField: (List<String>, JsonElement) -> Unit = { _, _ -> },
     val hoursFrom: (String) -> Unit = {},
@@ -321,8 +322,8 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 EditField(stringResource(R.string.org_edit_line2), d.line2, "$tag.line2", enabled) { actions.company(d.copy(line2 = it)) }
                 EditField(stringResource(R.string.org_edit_city), d.city, "$tag.city", enabled) { actions.company(d.copy(city = it)) }
                 EditField(stringResource(R.string.org_edit_county), d.county, "$tag.county", enabled) { actions.company(d.copy(county = it)) }
-                // Saved exactly as typed: no postcode tidying (P23 item 25).
-                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled) { actions.company(d.copy(postcode = it)) }
+                // iOS `UKPostcodeText.inputValue` while typing: the rulebook's `postcodeInputValue`.
+                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled) { actions.companyPostcode(it) }
             }
         }
     }

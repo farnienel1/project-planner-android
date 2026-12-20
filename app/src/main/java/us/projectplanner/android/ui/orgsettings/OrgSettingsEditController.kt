@@ -167,6 +167,20 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         refreshCompanyChoices()
     }
 
+    /**
+     * The office postcode as typed, then as the rulebook's `postcodeInputValue` gives it (iOS `UKPostcodeText.inputValue`:
+     * x look-alikes become x, letters upper case). Without an answer the field keeps what was typed.
+     */
+    fun companyPostcode(text: String) {
+        val start = currentCompany() ?: return
+        company(start.copy(postcode = text))
+        scope.launch {
+            val shown = saves.postcodeInput(text) ?: return@launch
+            val now = currentCompany() ?: return@launch
+            if (now.postcode == text && shown != text) company(now.copy(postcode = shown))
+        }
+    }
+
     /** A new country picks its first region (`defaultBankHolidayRegionForCountry`), as iOS `onChange(of: countryCode)`. */
     fun companyCountry(code: String) {
         val start = currentCompany() ?: return

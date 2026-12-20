@@ -1,6 +1,6 @@
 {
  "rulebook": "1.125.0",
- "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments).",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, the exact arguments TaskEditController passes and the rulebook answer (constants have no arguments). jobTaskLimitError(\"J1\", []) was added by hand for 1.128.0 (P209): with no task on the job it refuses nothing (null), as the packed rule's `>= JOB_TASK_LIMIT` count of 0 gives.",
  "refs": {
   "managers": [
    {
@@ -680,6 +680,14 @@
     }
    ],
    "answer": "Delete Fix gate?"
+  },
+  {
+   "function": "jobTaskLimitError",
+   "args": [
+    "J1",
+    []
+   ],
+   "answer": null
   }
  ]
 }

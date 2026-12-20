@@ -48,6 +48,8 @@ class OrganisationSettingsEditorTest {
         "companyDetailsWriteFields" to { _ ->
             json("""{"set":{"name":"Acme","countryCode":"GB","officeAddressLine1":"1 High St","officeCity":"Leeds","officePostcode":"ls1 1aa","documentAbbreviation":"ACM","bankHolidayRegionId":"GB-ENG-WLS","settings.bankHolidayRegionId":"GB-ENG-WLS"},"remove":["officeAddress","officeAddressLine2","officeCounty"]}""")
         },
+        // As the rulebook answers for "sw1x 9hr" (x look-alikes become x, letters upper case).
+        "postcodeInputValue" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.uppercase()) },
         "organizationCurrencyWriteFields" to { a ->
             if (a[0] == JsonPrimitive("EUR")) json("""{"currencyCode":"EUR","currency":"EUR","settings.currencyCode":"EUR"}""") else JsonNull
         },
@@ -197,6 +199,12 @@ class OrganisationSettingsEditorTest {
         assertEquals(saved, input["previous"])
         assertFalse("defaultLatitude" in input)
         assertFalse("companyLogoURL" in input)
+    }
+
+    @Test fun thePostcodeFieldIsTheRulebooksInputValue() = runTest {
+        assertEquals("SW1X 9HR", editor().postcodeInput("sw1x 9hr"))
+        assertEquals(listOf(JsonArray(listOf(JsonPrimitive("sw1x 9hr")))), asked.getValue("postcodeInputValue"))
+        assertNull(editor(engine(silent = setOf("postcodeInputValue"))).postcodeInput("sw1x 9hr"))
     }
 
     @Test fun withoutAnOfficeAddressNoAddressGoesIn() = runTest {

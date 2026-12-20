@@ -54,6 +54,7 @@ import us.projectplanner.android.rulebook.payrollTimePolicyScheduleDateError
 import us.projectplanner.android.rulebook.payrollTimePolicyScheduleWriteFields
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.scheduleOptionsWriteFields
+import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
 import us.projectplanner.android.rulebook.validatePayrollTimePolicy
 import us.projectplanner.android.rulebook.withDerivedWeekdayPaidHours
@@ -111,8 +112,8 @@ sealed interface SettingsSave {
 }
 
 /**
- * Company details as typed (iOS `CompanyDetailsEditView`'s fields). Saved exactly as typed: the postcode is not tidied
- * (P23 item 25), the map centre (`defaultLatitude` / `defaultLongitude`) and the logo are not part of it (P111 (b), (e);
+ * Company details as typed (iOS `CompanyDetailsEditView`'s fields). The postcode is shown while typing as the rulebook's
+ * `postcodeInputValue` gives it (iOS `UKPostcodeText.inputValue`) and saved as it then stands, as iOS; the map centre (`defaultLatitude` / `defaultLongitude`) and the logo are not part of it (P111 (b), (e);
  * known issue #73).
  */
 data class CompanyDraft(
@@ -347,6 +348,9 @@ interface OrgSettingsSaves {
     /** The region a country change picks first (`defaultBankHolidayRegionForCountry`), "" when none; null without an answer. */
     suspend fun defaultRegion(countryCode: String): String?
 
+    /** The office postcode field while typing (`postcodeInputValue`, iOS `UKPostcodeText.inputValue`); null without an answer. */
+    suspend fun postcodeInput(text: String): String?
+
     suspend fun currencyChoices(): List<CurrencyChoice>?
 
     suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String): HoursPreview?
@@ -439,6 +443,8 @@ class OrganisationSettingsEditor(
 
     override suspend fun defaultRegion(countryCode: String): String? =
         engine.defaultBankHolidayRegionForCountry(countryCode)?.let { it.value.orEmpty() }
+
+    override suspend fun postcodeInput(text: String): String? = engine.postcodeInputValue(text)
 
     override suspend fun currencyChoices(): List<CurrencyChoice>? = engine.currencyOptions()?.map { o ->
         val code = o.text("code") ?: return null
@@ -567,7 +573,7 @@ class OrganisationSettingsEditor(
             fields["officeAddressLine2"] = JsonPrimitive(draft.line2)
             fields["officeCity"] = JsonPrimitive(draft.city)
             fields["officeCounty"] = JsonPrimitive(draft.county)
-            // As typed: no postcode tidying (iOS `UKPostcodeText.inputValue` is Swift, P23 item 25).
+            // As the field stands: `postcodeInputValue` while typing (iOS `UKPostcodeText.inputValue`), no further tidying, as iOS.
             fields["officePostcode"] = JsonPrimitive(draft.postcode)
         }
         return JsonObject(fields)

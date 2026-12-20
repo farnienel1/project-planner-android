@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
@@ -692,7 +693,8 @@ internal fun PersonContent(
 @Composable
 private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        GradientAvatar(p.initials, PeopleColors.Plan, size = 64.dp)
+        // iOS `ProfilePhotoAvatar` over the initials (UserProfileSummaryView.swift header): the initials until it loads.
+        RemotePhoto(p.photoUrl, 64.dp, Modifier.testTag("$tag.avatar")) { GradientAvatar(p.initials, PeopleColors.Plan, size = 64.dp) }
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(p.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, modifier = Modifier.testTag("$tag.name"))

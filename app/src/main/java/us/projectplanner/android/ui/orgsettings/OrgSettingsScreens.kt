@@ -363,6 +363,7 @@ fun OrgSettingsPageScreen(
             OrgEditActions(
                 company = e::company,
                 companyCountry = e::companyCountry,
+                companyPostcode = e::companyPostcode,
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,
