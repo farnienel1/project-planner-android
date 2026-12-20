@@ -127,20 +127,26 @@ class BookingLeaveNoticesTest {
             }
         },
         "HOLIDAY_REQUEST_SUBMITTED_TYPE" to { _ -> JsonPrimitive("holiday_request_submitted") },
-        // annualLeaveAdjustments.ts / notificationRecipients.ts for the cases here: every roster row but the actor.
-        "annualLeaveAdjustedRecipients" to { a ->
-            JsonArray(a[1].jsonArray.mapNotNull { text(it.jsonObject["id"]) }.filter { it != text(a[0].jsonObject["id"]) }.map(::JsonPrimitive))
-        },
-        "ANNUAL_LEAVE_ADJUSTED_NOTICE_TYPE" to { _ -> JsonPrimitive("annual_leave_adjusted") },
-        "annualLeaveAdjustedNoticeText" to { a ->
+        // leaveDecisions.ts `annualLeaveAdjustedNotices` (1.131.0, P281) for the cases here: one row per roster row but
+        // the actor, the reason as `detail`.
+        "annualLeaveAdjustedNotices" to { a ->
             val i = a[0].jsonObject
-            JsonObject(mapOf(
-                "title" to JsonPrimitive("Annual leave adjusted"),
-                "message" to JsonPrimitive("${text(i["actorName"])} adjusted ${text(i["personName"])}'s annual leave by +2 days this leave year."),
-                "detail" to JsonPrimitive("Reason: ${text(i["reason"])}"),
-            ))
+            val actor = text(i["actorUserId"])
+            JsonArray(i["roster"]!!.jsonArray.mapNotNull { text(it.jsonObject["id"]) }.filter { it != actor }.map { uid ->
+                JsonObject(mapOf(
+                    "id" to JsonPrimitive("ID(annualLeaveAdjusted|${text(i["adjustmentId"])}|$uid)"),
+                    "type" to JsonPrimitive("annual_leave_adjusted"),
+                    "title" to JsonPrimitive("Annual leave adjusted"),
+                    "message" to JsonPrimitive("${text(i["actorName"])} adjusted ${text(i["personName"])}'s annual leave by +2 days this leave year."),
+                    "userId" to JsonPrimitive(uid),
+                    "actorUserId" to i["actorUserId"]!!,
+                    "organizationId" to i["organizationId"]!!,
+                    "relatedId" to i["personId"]!!,
+                    "catalogue" to JsonNull,
+                    "detail" to JsonPrimitive("Reason: ${text(i["reason"])}"),
+                ))
+            })
         },
-        "notificationRelatedId" to { a -> a[1].jsonObject["userId"] ?: JsonNull },
         // leave.ts for the cases here: the roster row's first name and surname, else "Someone".
         "annualLeaveAdjustmentAuthorName" to { a ->
             val by = text(a[0].jsonObject["createdBy"])
@@ -533,6 +539,42 @@ class BookingLeaveNoticesTest {
         ))
         assertEquals(NoticeReport(notWritten = 1), report)
         assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anAdjustmentWithoutTheRulebooksRowsWritesNothing() = runTest {
+        rosters["o1"] = listOf(person("uid-lee"), person("uid-admin"))
+        val e = CannedEngine(cannedWriteRules + (noticeRules - "annualLeaveAdjustedNotices"))
+        val report = notices(e).annualLeaveAdjusted(AnnualLeaveAdjustedNotice(
+            organizationId = "o1", actorUid = "uid-lee", actor = person("uid-lee"), adjustmentId = "ADJ-1", personUserId = "uid-sam",
+            personName = "Sam Lee", actorName = "Lee Manager", days = 2.0, reason = "x",
+        ))
+        assertEquals(NoticeReport(rulesUnavailable = true), report)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - A leave decision (rows the rulebook worded)
+
+    @Test fun aDecisionsRowIsWrittenWholeAtTheRulebooksId() = runTest {
+        // `holidayDecisionNotice`'s row with where and by whom (LeaveDecider adds `organizationId` and `actorUserId`).
+        val row = JsonObject(mapOf(
+            "id" to JsonPrimitive("ID(holidayDecision|H-1|uid-ann|true)"),
+            "type" to JsonPrimitive("holiday_request_approved"),
+            "title" to JsonPrimitive("Annual Leave Approved"),
+            "message" to JsonPrimitive("Lee Manager approved your annual leave request for 21 Dec 2026 (AM)."),
+            "userId" to JsonPrimitive("uid-ann"),
+            "relatedId" to JsonPrimitive("H-1"),
+            "organizationId" to JsonPrimitive("o1"),
+            "actorUserId" to JsonPrimitive("uid-lee"),
+        ))
+        assertEquals(NoticeReport(written = 1), notices().companyActivity(listOf(row), "uid-lee"))
+        assertEquals(listOf("organizations/o1/notifications/ID(holidayDecision|H-1|uid-ann|true)"), sink.sets.map { it.first })
+        val fields = sink.sets.single().second
+        assertEquals("holiday_request_approved", fields["type"])
+        assertEquals("Annual Leave Approved", fields["title"])
+        assertEquals("uid-ann", fields["userId"])
+        assertEquals("H-1", fields["relatedId"])
+        assertEquals("uid-lee", fields["actorUserId"])
+        assertFalse("no write metadata on an inbox row", "updatedBy" in fields)
     }
 
     // MARK: - New job

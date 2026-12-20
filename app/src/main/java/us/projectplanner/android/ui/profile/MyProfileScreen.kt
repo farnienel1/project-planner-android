@@ -641,6 +641,8 @@ private fun ProfilePage(
 ) {
     PPPage(
         plainBar = true,
+        // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.
+        inlineTitle = true,
         title = stringResource(R.string.account_my_profile),
         tag = "settingsProfileDetail",
         onBack = onBack,

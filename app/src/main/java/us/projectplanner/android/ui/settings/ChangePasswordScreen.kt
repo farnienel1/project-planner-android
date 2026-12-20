@@ -228,7 +228,8 @@ internal fun ChangePasswordContent(
         WithSaveBar(
             bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
         ) {
-            PPPage(plainBar = true, title = title, tag = "changePassword", onBack = back) {
+            // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.
+            PPPage(plainBar = true, title = title, tag = "changePassword", onBack = back, inlineTitle = true) {
                 item { GroupTitle(stringResource(R.string.password_section)) }
                 item {
                     SettingsCard {
