@@ -18,6 +18,7 @@ import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TaskCompleteStep
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.jobTaskLimitError
 import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskActionLabels
 import us.projectplanner.android.rulebook.taskActions
@@ -127,6 +128,12 @@ class TaskEditController(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** The phone's clock (UTC ms); only ever turned into a day by the rulebook, in the organisation's zone. */
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /**
+     * Every task of the organisation as the session's tasks listener holds it now ([TaskBoardState.Ready.allTasks]),
+     * read when Create task is pressed, as iOS `ProjectTaskStore.addTask` counts its live store. Null: no board yet,
+     * so the tasks held when New task opened are counted.
+     */
+    private val latestTasks: () -> List<JsonObject>? = { null },
 ) {
     private val _form = MutableStateFlow<TaskFormUi?>(null)
     val form: StateFlow<TaskFormUi?> = _form
@@ -165,9 +172,13 @@ class TaskEditController(
             val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry)
             val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry)
             val draft = TaskDraft(locationId = jobId, priority = priority, dueDayKey = today)
+            limitTasks = board.allTasks
             open(board, null, draft, jobId)
         }
     }
+
+    /** Every task of the organisation when New task opened: counted only when [latestTasks] has none. */
+    private var limitTasks: List<JsonObject> = emptyList()
 
     /** "Edit" on a task's page: the form filled with the task as the rulebook's reader gave it. */
     fun openEdit(board: TaskBoardState.Ready, task: JsonObject) {
@@ -269,6 +280,20 @@ class TaskEditController(
         if (ui.busy) return
         _form.value = ui.copy(busy = true, errors = emptyMap())
         scope.launch {
+            // RULEBOOK §34 (P209): a job holding `JOB_TASK_LIMIT` tasks refuses the next new one, in the rulebook's
+            // words, before anything is written. An edit is never refused.
+            if (ui.editingId == null) {
+                val limit = engine.jobTaskLimitError(ui.draft.locationId, latestTasks() ?: limitTasks)
+                if (limit == null) {
+                    _form.update { it?.copy(busy = false) }
+                    return@launch rulesUnavailable(::saveForm)
+                }
+                limit.value?.let { message ->
+                    _form.update { it?.copy(busy = false) }
+                    _alert.value = TaskAlert.Failed(message)
+                    return@launch
+                }
+            }
             val result = if (ui.editingId == null) editing.create(session, ui.draft) else editing.update(session, ui.editingId, ui.draft)
             _form.update { it?.copy(busy = false) }
             Feedback.saved(FeedbackOutcomes.task(result))
