@@ -21,6 +21,8 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 
 **20 Dec, 18:35:** after #291 merged, main was merged into every open PR (heads: #275 a3ff7c39, #279 44350c2b, #281 050bd9ee, #282 e6589996, #283 634935a3, #286 f57bdc2d, #287 25f7e8eb, #292 55fc653b, #293 bf427935, #297 dc34da18, #298 76554228; #276 was not in conflict). `dupdecl.py` found no class declared twice in one package on any of them. All are re-running CI; the head ids in the rows below may be older than these.
 
+**#299 (CI: screen tests get 90 minutes, not 60):** passing runs take 43–55 minutes and both runs of #276 were cut off at 60. Reviewed (PASS). Merge it first once green, then re-run #276's screen tests.
+
 **Before merging a PR marked "fixed" that does not also say "re-review passed",** run one independent re-review of only the commits after the first review (`git diff <reviewed commit> <head>`), as was done for #288. A fix pushed after review has had no second pair of eyes yet: #276, #279, #282 and #297 (#297 also needs its first review of the Quote-only change). Test-only scroll or import fixes (#286, #292) and #298's rename (`PersonLeaveBookActions`) need only green CI.
 
 | PR | Branch | What | State |
