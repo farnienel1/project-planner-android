@@ -46,6 +46,8 @@ class OrgSettingsEditControllerTest {
         override suspend fun companyChoices(saved: JsonObject, draft: CompanyDraft) =
             CompanyChoices(listOf(OrgChoice("GB", "United Kingdom"), OrgChoice("IE", "Ireland")), emptyList(), if (draft.countryCode == "IE") "Choose a region" else null)
         override suspend fun defaultRegion(countryCode: String) = if (countryCode == "IE") "IE" else ""
+        var postcodeAnswer: String? = "SW1X 9HR"
+        override suspend fun postcodeInput(text: String) = postcodeAnswer
         override suspend fun currencyChoices() = listOf(CurrencyChoice("GBP", "Pound", "£", "£1,250.00"), CurrencyChoice("EUR", "Euro", "€", "€1,250.00"))
         override suspend fun hoursPreview(policy: JsonObject, loaded: JsonObject, timeZone: String) =
             HoursPreview(if (policy["standardDayStart"] == JsonPrimitive("07:15")) "30-minute steps" else null, "line", "sat", "sun")
@@ -175,6 +177,19 @@ class OrgSettingsEditControllerTest {
         c.companyCountry("IE")
         assertEquals("IE", c.state.value.company!!.regionId)
         assertEquals("Choose a region", c.state.value.companyChoices!!.regionPrompt)
+    }
+
+    @Test fun thePostcodeIsShownAsTheRulebookTypesIt() = scope {
+        val (c, _) = controller()
+        c.companyPostcode("sw1x 9hr")
+        assertEquals("SW1X 9HR", c.state.value.company!!.postcode)
+    }
+
+    @Test fun withoutAPostcodeAnswerTheFieldKeepsWhatWasTyped() = scope {
+        val (c, saves) = controller()
+        saves.postcodeAnswer = null
+        c.companyPostcode("sw1x 9hr")
+        assertEquals("sw1x 9hr", c.state.value.company!!.postcode)
     }
 
     @Test fun workingHoursKeepTheBaseFromWhenTheDraftStarted() = scope {

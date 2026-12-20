@@ -29,6 +29,8 @@ import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.LastSeenHeartbeat
+import us.projectplanner.android.data.recordLastSeen
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
@@ -470,15 +472,17 @@ object DataModule {
     ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
-     * A manager's leave decisions (parity A62, A63): Approve, Decline and Approve Cancellation through the rulebook
-     * (`leaveDecisionQueue` with the reader's status, `holidayDecisionWriteFields`), online only.
+     * A manager's leave decisions (parity A62, A63): Approve, Decline, Approve Cancellation and Keep Booking through the
+     * rulebook (`leaveDecisionActions`, `holidayDecisionWriteFields`, `holidayCancellationRefusalWriteFields`), online
+     * only; the requester told with `holidayDecisionNotice` through [BookingLeaveNotices].
      */
     @Provides @Singleton
     fun provideLeaveDecider(
         engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
-    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline)
+        notices: BookingLeaveNotices,
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, notices)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
@@ -629,6 +633,14 @@ object DataModule {
     @Provides @Singleton
     fun providePushTapResolver(engine: RulebookEngine, memberships: OrganizationMemberships): PushTapResolver =
         PushTapResolver(engine, memberships)
+
+    /**
+     * Records the signed-in person's `lastSeenAt` while the app is open (parity A79; started by `ProjectPlannerApp`): a
+     * device-owned write (RULEBOOK §1) through [FirestoreWriter.deviceOwnedTransaction].
+     */
+    @Provides @Singleton
+    fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
+        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
 
     /**
      * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the

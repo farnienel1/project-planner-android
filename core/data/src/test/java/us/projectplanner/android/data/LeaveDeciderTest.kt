@@ -53,6 +53,8 @@ class LeaveDeciderTest {
         waiting: Boolean = true,
         silent: Set<String> = emptySet(),
         unreadable: Boolean = false,
+        /** The refusal answer's `withWriteMetadata`; null leaves it out. */
+        refusalMetadata: JsonElement? = JsonPrimitive(true),
     ) = CannedEngine(
         (cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
             "offlineAvailability" to { _: JsonArray -> JsonPrimitive(availability) },
@@ -64,9 +66,47 @@ class LeaveDeciderTest {
                     JsonObject(d["data"]!!.jsonObject + ("id" to d["id"]!!))
                 })
             },
-            // The queue (canned): every record it is given waits, or none. Who and which are its answer, not the decider's.
-            "leaveDecisionQueue" to { a: JsonArray -> if (waiting) a[1] else JsonArray(emptyList()) },
+            // The actions (canned, as leaveDecisions.ts for the records here): pending → approve / decline; approved with a
+            // cancellation asked → approveCancellation / keepBooking; or none when this viewer may not decide.
+            "leaveDecisionActions" to { a: JsonArray ->
+                val r = a[1].jsonObject
+                val status = (r["status"] as? JsonPrimitive)?.content
+                val asked = (r["cancellationRequestedByUserId"] as? JsonPrimitive)?.takeIf { it.isString } != null
+                JsonArray(
+                    when {
+                        !waiting -> emptyList()
+                        status == "pending" -> listOf("approve", "decline")
+                        status == "approved" && asked -> listOf("approveCancellation", "keepBooking")
+                        else -> emptyList()
+                    }.map(::JsonPrimitive),
+                )
+            },
             "holidayDecisionWriteFields" to { a: JsonArray -> decisionFields(a[0].jsonObject) },
+            "HOLIDAY_DECISION_SERVER_TIME_FIELDS" to { _: JsonArray -> JsonArray(listOf(JsonPrimitive("approvedAt"))) },
+            "holidayCancellationRefusalWriteFields" to { _: JsonArray ->
+                JsonObject(
+                    mapOf("set" to JsonObject(mapOf("cancellationRequestedAt" to JsonNull, "cancellationRequestedByUserId" to JsonNull))) +
+                        (refusalMetadata?.let { mapOf("withWriteMetadata" to it) } ?: emptyMap()),
+                )
+            },
+            // The notice's rules (canned): the record's person, told unless they decided it; the decider's roster name.
+            "leaveDecisionRequester" to { a: JsonArray -> JsonObject(mapOf("id" to a[0].jsonObject["userId"]!!)) },
+            "holidayDecisionRecipients" to { a: JsonArray ->
+                val requester = a[0].jsonObject["id"]!!.jsonPrimitive.content
+                JsonArray(if (requester == a[1].jsonObject["id"]!!.jsonPrimitive.content) emptyList() else listOf(JsonPrimitive(requester)))
+            },
+            "annualLeaveAdjustmentAuthorName" to { _: JsonArray -> JsonPrimitive("Lee Boss") },
+            "holidayDecisionNotice" to { a: JsonArray ->
+                val i = a[0].jsonObject
+                JsonObject(mapOf(
+                    "id" to JsonPrimitive("N-${i["kind"]!!.jsonPrimitive.content}-${i["holidayId"]!!.jsonPrimitive.content}"),
+                    "type" to JsonPrimitive("holiday_request_approved"),
+                    "title" to JsonPrimitive("Annual Leave Approved"),
+                    "message" to JsonPrimitive("${i["decidedByName"]!!.jsonPrimitive.content}: ${(i["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "-"}"),
+                    "userId" to i["recipientUserId"]!!,
+                    "relatedId" to i["holidayId"]!!,
+                ))
+            },
         )).filterKeys { it !in silent },
     )
 
@@ -79,8 +119,17 @@ class LeaveDeciderTest {
         )
     }
 
+    /** The notice rows handed on, with the actor (a fake [BookingLeaveNotices.companyActivity]). */
+    private val told = mutableListOf<Pair<List<JsonObject>, String>>()
+    private var noticeFails = false
+    private val notices = CompanyActivityNotices { rows, actor ->
+        if (noticeFails) throw IllegalStateException("inbox down")
+        told += rows to actor
+        NoticeReport(written = rows.size)
+    }
+
     private fun decider(engine: CannedEngine, sink: FakeSink, online: Boolean = true) =
-        LeaveDecider(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online))
+        LeaveDecider(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), MutableStateFlow(online), notices)
 
     @Test fun approveWritesTheRulebooksFieldsWithTheServerTimeAndMetadata() = runTest {
         val engine = engine()
@@ -159,7 +208,7 @@ class LeaveDeciderTest {
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
-        for (silent in listOf("offlineAvailability", "parseHolidayDocuments", "leaveDecisionQueue", "holidayDecisionWriteFields")) {
+        for (silent in listOf("offlineAvailability", "parseHolidayDocuments", "leaveDecisionActions", "holidayDecisionWriteFields", "HOLIDAY_DECISION_SERVER_TIME_FIELDS")) {
             val sink = sink()
             assertEquals(silent, LeaveDecisionResult.RulesUnavailable, decider(engine(silent = setOf(silent)), sink).decide(session, basis, "h1", LeaveDecision.Approve))
             assertTrue(silent, sink.committedUpdates.isEmpty())
@@ -168,15 +217,94 @@ class LeaveDeciderTest {
 
     private fun record(status: String) = JsonObject(mapOf("id" to JsonPrimitive("h1"), "userId" to JsonPrimitive("u1"), "status" to JsonPrimitive(status)))
 
-    @Test fun theQueueAndTheReadersStatusSayWhichDecisionsARecordOffers() = runTest {
+    @Test fun theRulebooksActionsSayWhichDecisionsARecordOffers() = runTest {
         val d = decider(engine(), sink())
-        // Kept by the queue: pending is a request; approved (kept only with a cancellation request) is a cancellation.
+        val asked = JsonObject(record("approved") + ("cancellationRequestedByUserId" to JsonPrimitive("u1")))
         assertEquals(Answered(LeaveDecisionKind.REQUEST), d.offers(basis, record("pending")))
-        assertEquals(Answered(LeaveDecisionKind.CANCELLATION), d.offers(basis, record("approved")))
-        // Any other status the queue might keep offers nothing; nor does a record it leaves out.
+        assertEquals(Answered(LeaveDecisionKind.CANCELLATION), d.offers(basis, asked))
+        // Approved with nothing asked, or another status, or not this viewer's to decide: nothing.
+        assertEquals(Answered<LeaveDecisionKind>(null), d.offers(basis, record("approved")))
         assertEquals(Answered<LeaveDecisionKind>(null), d.offers(basis, record("rejected")))
         assertEquals(Answered<LeaveDecisionKind>(null), decider(engine(waiting = false), sink()).offers(basis, record("pending")))
         // No answer: no buttons, never a guess.
-        assertEquals(null, decider(engine(silent = setOf("leaveDecisionQueue")), sink()).offers(basis, record("pending")))
+        assertEquals(null, decider(engine(silent = setOf("leaveDecisionActions")), sink()).offers(basis, record("pending")))
+    }
+
+    // MARK: - Keep Booking (P275)
+
+    @Test fun keepBookingWritesTheRulebooksRefusalOnly() = runTest {
+        val sink = sink(cancellation = true)
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(), sink).decide(session, basis, "h1", LeaveDecision.KeepBooking))
+        val (written, fields) = sink.committedUpdates.single()
+        assertEquals(path, written)
+        assertEquals(
+            mapOf(
+                "cancellationRequestedAt" to null, "cancellationRequestedByUserId" to null,
+                "updatedBy" to "boss", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME",
+            ),
+            fields,
+        )
+    }
+
+    @Test fun keepBookingNeedsACancellationRequest() = runTest {
+        val pending = sink()
+        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), pending).decide(session, basis, "h1", LeaveDecision.KeepBooking))
+        val notAsked = sink(cancellation = true, requested = false)
+        assertEquals(LeaveDecisionResult.NoLongerWaiting, decider(engine(), notAsked).decide(session, basis, "h1", LeaveDecision.KeepBooking))
+        assertTrue(pending.committedUpdates.isEmpty() && notAsked.committedUpdates.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun keepBookingWithoutTheRulebooksWriteWritesNothing() = runTest {
+        val sink = sink(cancellation = true)
+        val result = decider(engine(silent = setOf("holidayCancellationRefusalWriteFields")), sink).decide(session, basis, "h1", LeaveDecision.KeepBooking)
+        assertEquals(LeaveDecisionResult.RulesUnavailable, result)
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun keepBookingWithoutABooleanWriteMetadataIsNoAnswer() = runTest {
+        // Missing, a string or null: no answer, never "false" (review #270 Low 1).
+        for (metadata in listOf(null, JsonPrimitive("true"), JsonNull)) {
+            val sink = sink(cancellation = true)
+            val result = decider(engine(refusalMetadata = metadata), sink).decide(session, basis, "h1", LeaveDecision.KeepBooking)
+            assertEquals("withWriteMetadata = $metadata", LeaveDecisionResult.RulesUnavailable, result)
+            assertTrue(sink.committedUpdates.isEmpty())
+        }
+    }
+
+    // MARK: - The requester's notice (P274)
+
+    @Test fun eachDecisionTellsTheRequesterInTheRulebooksWords() = runTest {
+        decider(engine(), sink()).decide(session, basis, "h1", LeaveDecision.Decline(" Busy "))
+        val (rows, actor) = told.single()
+        assertEquals("boss", actor)
+        val row = rows.single()
+        assertEquals("N-declined-h1", row["id"]!!.jsonPrimitive.content)
+        assertEquals("u1", row["userId"]!!.jsonPrimitive.content)
+        assertEquals("Lee Boss:  Busy ", row["message"]!!.jsonPrimitive.content)
+        assertEquals("org1", row["organizationId"]!!.jsonPrimitive.content)
+        assertEquals("boss", row["actorUserId"]!!.jsonPrimitive.content)
+        told.clear()
+        decider(engine(), sink(cancellation = true)).decide(session, basis, "h1", LeaveDecision.KeepBooking)
+        assertEquals("N-cancellationDeclined-h1", told.single().first.single()["id"]!!.jsonPrimitive.content)
+        told.clear()
+        decider(engine(), sink(cancellation = true)).decide(session, basis, "h1", LeaveDecision.ApproveCancellation)
+        assertEquals("N-cancellationApproved-h1", told.single().first.single()["id"]!!.jsonPrimitive.content)
+        told.clear()
+        decider(engine(), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
+        assertEquals("N-approved-h1", told.single().first.single()["id"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun nothingWrittenTellsNobody() = runTest {
+        decider(engine(waiting = false), sink()).decide(session, basis, "h1", LeaveDecision.Approve)
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun aNoticeThatFailsOrHasNoAnswerNeverUndoesTheDecision() = runTest {
+        noticeFails = true
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+        noticeFails = false
+        assertEquals(LeaveDecisionResult.Saved, decider(engine(silent = setOf("holidayDecisionNotice")), sink()).decide(session, basis, "h1", LeaveDecision.Approve))
+        assertTrue(told.isEmpty())
     }
 }
