@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Booking and changing a Team person's leave from their calendar (parity A63; iOS OperativeAnnualLeaveCalendarView
+         bookPanel, changePanel and their alerts; words as iOS). Cancel and OK are the app's; "Error" is
+         leave_book_error_title. The slot words FULL DAY / AM / PM in the confirm messages are the stored slot, as iOS. -->
+    <string name="person_leave_book_title">Book annual leave for %1$s</string>
+    <string name="person_leave_book_not_allowed">Only this person\'s line manager or an admin can book their annual leave.</string>
+    <string name="person_leave_book_confirm_button">Confirm annual leave booking</string>
+    <string name="person_leave_book_confirm_title">Confirm annual leave booking</string>
+    <string name="person_leave_book_confirm_message">Book %1$s annual leave for %2$s on %3$s?</string>
+    <string name="person_leave_book_confirm_yes">Book leave</string>
+    <string name="person_leave_change_title">Change approved booking</string>
+    <string name="person_leave_change_day">%1$s · currently %2$s</string>
+    <string name="person_leave_change_confirm_button">Confirm annual leave booking change</string>
+    <string name="person_leave_change_confirm_title">Confirm annual leave booking change</string>
+    <string name="person_leave_change_confirm_message">Change booking on %1$s to %2$s?</string>
+    <string name="person_leave_change_confirm_yes">Save change</string>
+    <string name="person_leave_slot_full_day">Full day</string>
+    <string name="person_leave_slot_am">AM</string>
+    <string name="person_leave_slot_pm">PM</string>
+    <string name="person_leave_success_title">Success</string>
+    <string name="person_leave_booked">Annual leave booked.</string>
+    <string name="person_leave_booking_updated">Annual leave booking updated.</string>
+    <!-- iOS: when no record came back from the save. -->
+    <string name="person_leave_book_failed">Annual leave could not be booked.</string>
+    <!-- iOS "Annual leave calendar" tooltips for a blocked day (the person's page says "the allowance"). -->
+    <string name="person_leave_weekend_title">Weekend</string>
+    <string name="person_leave_weekend_text">Weekends cannot be booked as annual leave.</string>
+    <string name="person_leave_bank_holiday_text">%1$s is a bank holiday. It cannot be booked as annual leave and it is not taken out of the allowance.</string>
+</resources>

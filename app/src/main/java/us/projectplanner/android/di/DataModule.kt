@@ -82,6 +82,7 @@ import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
+import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
 import us.projectplanner.android.data.OwnAccountWriter
@@ -481,6 +482,19 @@ object DataModule {
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
     ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, notices)
+
+    /**
+     * Booking or changing a Team person's leave from their calendar (parity A63; iOS `bookSelectedDay`,
+     * `saveBookingChange`): `canBookLeaveFor`, `holidayRequestCreateDocument` (approved) and
+     * `holidaySlotChangeWriteFields`, online only as `offlineAvailability('annual_leave.book_for_other')` says.
+     */
+    @Provides @Singleton
+    fun providePersonLeaveBooker(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        lateRefusals: LateRefusals,
+    ): PersonLeaveBooker = PersonLeaveBooker(engine, writer, connectivity.isOnline, lateRefused = lateRefusals::refused)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
