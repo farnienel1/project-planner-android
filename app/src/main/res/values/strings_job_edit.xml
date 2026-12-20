@@ -83,4 +83,6 @@
     <string name="menu_quick_create">Quick create</string>
     <string name="menu_quick_project">Project</string>
     <string name="menu_quick_small_work">Small work</string>
+    <string name="menu_quick_user">User</string>
+    <string name="menu_quick_task">Task</string>
 </resources>
