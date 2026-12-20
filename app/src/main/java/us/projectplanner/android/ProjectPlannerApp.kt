@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.AppForegrounds
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LastSeenHeartbeat
@@ -32,6 +33,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var feedback: FeedbackCenter
     @Inject lateinit var pushTokens: PushTokenRegistrar
     @Inject lateinit var lastSeen: LastSeenHeartbeat
+    @Inject lateinit var foregrounds: AppForegrounds
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -71,6 +73,9 @@ class ProjectPlannerApp : Application() {
                 AppForegroundTracker(startedInForeground, onBackground = { inForeground.value = false }) {
                     inForeground.value = true
                     outboxSync.appForegrounded()
+                    // Parity A79: every live listener that failed is attached again now, not at its next retry (up to
+                    // a minute away); working listeners are untouched (iOS `ReloadOnForeground.swift`).
+                    foregrounds.post()
                     // Parity A15: save this phone's push token again (an Android addition, known issue #166 f): a token
                     // removal queued by an offline sign-out may have landed after the last save. Writes nothing when
                     // the stored list is already right; does nothing signed out.
