@@ -80,6 +80,7 @@ import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.TaskEditor
@@ -456,6 +457,18 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * A job's material lines (parity A48): Add material, Edit material and Delete, online only, through
+     * `materialQuantityError`, `materialContentError`, `materialLineFields`, `materialLineWriteFields` and the writer.
+     */
+    @Provides @Singleton
+    fun provideMaterialLineEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): MaterialLineEditor = MaterialLineEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,

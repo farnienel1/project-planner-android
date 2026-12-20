@@ -1,0 +1,244 @@
+package us.projectplanner.android.ui.materials
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.MaterialLineEditing
+import us.projectplanner.android.data.MaterialLineInput
+import us.projectplanner.android.data.MaterialLineSave
+import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.data.MaterialSuggestionPool
+import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * Add material / Edit material and a line's Delete (parity A48). The units and the permission words are the rulebook's
+ * (`MATERIAL_ORDER_UNITS`, `MATERIAL_ORDER_UNIT_DETAILS`, `OFFLINE_SYNC_RESULT_DETAIL_PERMISSION` from
+ * `material-catalogue-canned.json`, produced with node from the packed `canonical-business.js`); the writes are a fake
+ * [MaterialLineEditing] answering each outcome, so these tests check only what the sheet shows, what it hands over and
+ * when it closes. The writes themselves are `MaterialLineEditorTest`'s.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class MaterialLineEditorControllerTest {
+    private val canned: JsonObject =
+        Json.parseToJsonElement(javaClass.getResource("/material-catalogue-canned.json")!!.readText()).jsonObject
+
+    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String> = emptySet()) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
+                ?: return RuleAnswer.NoAnswer("not canned: $function $args")
+            return RuleAnswer.Value(hit["answer"]!!)
+        }
+    }
+
+    private class FakeEditing(online: Boolean = true) : MaterialLineEditing {
+        override val connection = MutableStateFlow(online)
+        val answers = ArrayDeque<MaterialLineSave>()
+        val created = mutableListOf<MaterialLineInput>()
+        val updated = mutableListOf<List<Any?>>()
+        val deleted = mutableListOf<String>()
+        override suspend fun blocked(): MaterialLineSave? =
+            if (connection.value) null else MaterialLineSave.OnlineOnly("Connect to the internet to change this")
+        override suspend fun create(session: Session, jobId: String, input: MaterialLineInput): MaterialLineSave {
+            created += input
+            return answers.removeFirst()
+        }
+        override suspend fun update(
+            session: Session, jobId: String, id: String, input: MaterialLineInput, opened: MaterialLineInput,
+            openedEditor: Pair<String?, String?>,
+        ): MaterialLineSave {
+            updated += listOf(id, input, opened, openedEditor)
+            return answers.removeFirst()
+        }
+        override suspend fun delete(session: Session, id: String): MaterialLineSave {
+            deleted += id
+            return answers.removeFirst()
+        }
+    }
+
+    private val session = Session(
+        uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
+        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+    )
+
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+
+    private fun TestScope.controller(editing: FakeEditing, rules: Canned = engine()) =
+        MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, session, "job1")
+
+    private val drumItem = MaterialSuggestion(
+        id = "cat:cat1", fromCatalogue = true, name = "Cable 2.5mm", brand = "Prysmian", brandText = "Prysmian",
+        productCode = "CB25", unitLabel = "Drum", content = "50 m", size = "2.5mm", sizeText = "2.5mm", category = "Electrical",
+        orderUnit = "Drum", contentAmount = "50", contentMeasure = "m", catalogueItemId = "cat1",
+    )
+
+    @Test fun anAddStartsAsOneEachOnTheDayShownAndSavesADraft() = runTest {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
+        val c = controller(editing)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        val ui = c.editor.value!!
+        assertNull(ui.opened)
+        assertEquals("1", ui.form.quantity)
+        assertEquals("Each", ui.form.orderUnit)
+        assertEquals("2026-12-21", ui.form.dayKey)
+        assertFalse("no name yet", ui.saveEnabled)
+        c.change(ui.form.copy(name = "Glue", query = "Glue", prefersCustom = true))
+        assertTrue(c.editor.value!!.saveEnabled)
+        c.save()
+        advanceUntilIdle()
+        val saved = editing.created.single()
+        assertEquals("Glue", saved.name)
+        assertEquals("draft", saved.status)
+        assertEquals("Other", saved.category)
+        assertNull("a saved line closes the sheet", c.editor.value)
+    }
+
+    @Test fun aRefusedSaveKeepsTheSheetAndSaysWhy() = runTest {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Invalid("Enter a quantity above 0.") }
+        val c = controller(editing)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Glue"))
+        c.save()
+        advanceUntilIdle()
+        assertEquals(MaterialLineAlert.SaveFailed("Enter a quantity above 0."), c.alert.value)
+        assertEquals("Glue", c.editor.value!!.form.name)
+    }
+
+    @Test fun offlineSaveIsGreyedOutWithTheRulebooksWords() = runTest {
+        val c = controller(FakeEditing(online = false))
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Glue"))
+        assertEquals("Connect to the internet to change this", c.editor.value!!.blocked)
+        assertFalse(c.editor.value!!.saveEnabled)
+    }
+
+    @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest {
+        val c = controller(FakeEditing(), engine(setOf("MATERIAL_ORDER_UNITS")))
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        assertNull(c.editor.value!!.units)
+        c.change(c.editor.value!!.form.copy(name = "Glue"))
+        assertFalse(c.editor.value!!.saveEnabled)
+    }
+
+    @Test fun aPickedCatalogueItemIsMatchedAndFitsItsUnit() = runTest {
+        val c = controller(FakeEditing())
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.pick(drumItem)
+        val form = c.editor.value!!.form
+        assertEquals(drumItem, form.selected)
+        assertEquals("Drum", form.orderUnit)
+        assertEquals("m", form.contentMeasure)
+        assertFalse("ITEM DETAILS hidden until the ⚙", form.showsDetails)
+        val input = form.input("draft")
+        assertEquals("cat1", input.catalogueItemId)
+        assertEquals("Prysmian", input.brand)
+        assertEquals("Electrical", input.category)
+        // After ⚙ a typed brand is this line's own; a blank one falls back to the item's.
+        val overridden = form.copy(editMatched = true, brand = "Doncaster", productCode = "").input("draft")
+        assertEquals("Doncaster", overridden.brand)
+        assertEquals("CB25", overridden.productCode)
+        c.clearMatch()
+        assertNull(c.editor.value!!.form.selected)
+        assertEquals("Cable 2.5mm", c.editor.value!!.form.name)
+    }
+
+    @Test fun anEditHandsOverTheLineAsOpenedAndKeepsItsStatus() = runTest {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
+        val c = controller(editing)
+        val stored = MaterialLineInput(name = "Glue", dayKey = "2026-12-21", quantity = "3", status = "ordered")
+        val opened = MaterialLineOpened("line1", stored, editedBy = "Ann", editedByUserId = "u9")
+        c.openEdit(opened)
+        advanceUntilIdle()
+        assertTrue("a line without a catalogue item is a custom entry", c.editor.value!!.form.prefersCustom)
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        c.save()
+        advanceUntilIdle()
+        val (id, input, before, editor) = editing.updated.single()
+        assertEquals("line1", id)
+        assertEquals("ordered", (input as MaterialLineInput).status)
+        assertEquals("Level 3", input.notes)
+        assertEquals(stored, before)
+        assertEquals("Ann" to "u9", editor)
+    }
+
+    @Test fun anOpenedCatalogueLineIsMatchedOnceTheCatalogueIsRead() = runTest {
+        val c = controller(FakeEditing())
+        val stored = MaterialLineInput(name = "Cable 2.5mm", dayKey = "2026-12-21", orderUnit = "Drum", catalogueItemId = "cat1")
+        c.openEdit(MaterialLineOpened("line1", stored, null, null))
+        advanceUntilIdle()
+        assertNull(c.editor.value!!.form.selected)
+        c.setPool(MaterialSuggestionPool(listOf(drumItem), emptyList()))
+        advanceUntilIdle()
+        assertEquals(drumItem, c.editor.value!!.form.selected)
+        assertTrue("its details open, as iOS", c.editor.value!!.form.editMatched)
+    }
+
+    @Test fun aDeleteRefusedForThisPersonSaysSoInTheRulebooksWords() = runTest {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.NotAllowed }
+        val c = controller(editing)
+        c.delete("line1")
+        advanceUntilIdle()
+        assertEquals(listOf("line1"), editing.deleted)
+        val alert = c.alert.value as MaterialLineAlert.DeleteFailed
+        assertTrue(alert.message.isNotBlank())
+        assertNull(c.deleting.value)
+    }
+
+    @Test fun aDeleteWithoutTheRulesOffersTryAgain() = runTest {
+        val editing = FakeEditing().apply {
+            answers += MaterialLineSave.RulesUnavailable
+            answers += MaterialLineSave.Saved
+        }
+        val c = controller(editing)
+        c.delete("line1")
+        advanceUntilIdle()
+        assertTrue(c.alert.value is MaterialLineAlert.RulesUnavailable)
+        c.retryAlert()
+        advanceUntilIdle()
+        assertNull(c.alert.value)
+        assertEquals(listOf("line1", "line1"), editing.deleted)
+    }
+
+    @Test fun aStoredLineOpensAsTheReaderPrintedIt() {
+        val row = Json.parseToJsonElement(
+            """{"id":"line1","material":"Cable","dayKey":"2026-12-21","quantity":2,"orderUnit":"Drum","contentAmount":50,
+               "contentMeasure":"m","catalogueItemId":"cat1","brand":"","category":"Electrical","status":"ordered","editedBy":"Ann"}""",
+        ).jsonObject
+        val opened = materialLineOpened(row)
+        assertEquals("line1", opened.id)
+        assertEquals("2", opened.input.quantity)
+        assertEquals("50", opened.input.contentAmount)
+        assertNull("a blank brand is none", opened.input.brand)
+        assertEquals("ordered", opened.input.status)
+        assertEquals("Ann", opened.editedBy)
+        assertNull(opened.editedByUserId)
+    }
+}

@@ -34,6 +34,13 @@ import us.projectplanner.android.data.JobMaterialsData
 import us.projectplanner.android.data.MaterialCatalogueData
 import us.projectplanner.android.data.MaterialLine
 import us.projectplanner.android.data.MaterialSend
+import us.projectplanner.android.data.MaterialCatalogue
+import us.projectplanner.android.data.MaterialLineEditor
+import us.projectplanner.android.data.MaterialSuggestionPool
+import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.rulebook.materialOrderUnitDetails
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditing
@@ -122,6 +129,8 @@ data class MaterialLineUi(
     /** Who last edited or added it, and when it was last sent, for the meta line of a sent line. */
     val who: String,
     val sent: SentAgo?,
+    /** The line as Edit material opens it ([materialLineOpened]); null in tests that do not edit. */
+    val opened: MaterialLineOpened? = null,
 )
 
 data class JobMaterialsUi(
@@ -137,11 +146,15 @@ data class JobMaterialsUi(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobMaterialsViewModel @Inject constructor() : ViewModel() {
+class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLineEditor) : ViewModel() {
     private val data = MutableStateFlow<JobMaterialsData?>(null)
     private val weekOffset = MutableStateFlow(0)
     private val dayIndex = MutableStateFlow<Int?>(null)
     private var selectedIndex: Int? = null
+
+    private val _controller = MutableStateFlow<MaterialLineEditorController?>(null)
+    /** Add material, Edit material and Delete, once the page is open. */
+    val controller: StateFlow<MaterialLineEditorController?> = _controller
 
     val ui: StateFlow<PageState<JobMaterialsUi>> = combine(data, weekOffset, dayIndex) { d, w, i -> Triple(d, w, i) }
         .flatMapLatest { (d, w, i) -> d?.state(w, i) ?: flowOf(ReadState.Loading) }
@@ -150,7 +163,33 @@ class JobMaterialsViewModel @Inject constructor() : ViewModel() {
 
     fun open(session: Session, shared: SessionDataViewModel, jobId: String) {
         if (data.value != null) return
-        data.value = JobMaterialsData(shared.engine, shared.organization(session), shared.listener, session, jobId, viewModelScope)
+        val lines = JobMaterialsData(shared.engine, shared.organization(session), shared.listener, session, jobId, viewModelScope)
+        data.value = lines
+        val suggestions = MaterialSuggestions(shared.engine)
+        val controller = MaterialLineEditorController(shared.engine, editing, suggestions, viewModelScope, session, jobId)
+        _controller.value = controller
+        // The predictions (iOS reads the catalogue and the job's lines when the sheet opens): read only while the sheet
+        // is open, then given to the sheet each time the catalogue or the lines change.
+        val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        viewModelScope.launch {
+            controller.editor.map { it != null }.distinctUntilChanged().flatMapLatest { open ->
+                if (!open) flowOf<Pair<MaterialSuggestionPool?, Boolean>>(null to false)
+                else combine(catalogue.state(""), lines.allLines) { c, l -> c to l }.mapLatest { (c, l) -> pool(shared, suggestions, c, l) to true }
+            }.collect { (pool, open) -> if (open) controller.setPool(pool) }
+        }
+    }
+
+    /** The predictions' pool; empty while either is still loading, null without a rulebook answer. */
+    private suspend fun pool(
+        shared: SessionDataViewModel,
+        suggestions: MaterialSuggestions,
+        catalogue: ReadState<MaterialCatalogue>,
+        lines: ReadState<List<MaterialLine>>,
+    ): MaterialSuggestionPool? {
+        if (catalogue is ReadState.RulesUnavailable || lines is ReadState.RulesUnavailable) return null
+        if (catalogue !is ReadState.Ready || lines !is ReadState.Ready) return MaterialSuggestionPool.Empty
+        val units = shared.engine.materialOrderUnitDetails() ?: return null
+        return suggestions.pool(catalogue.value.items, lines.value, units)
     }
 
     /** iOS `MaterialsWeekNavigation.applyWeekDelta`: the same weekday in the next or previous week. */
@@ -216,6 +255,7 @@ class JobMaterialsViewModel @Inject constructor() : ViewModel() {
             status = t("status"),
             who = t("editedBy").ifEmpty { t("addedBy") },
             sent = if (sentMs != null && sentDay != null && daysAgo != null) MaterialsFormat.sentAgo(sentMs, now, sentDay, daysAgo) else null,
+            opened = materialLineOpened(row),
         )
     }
 }

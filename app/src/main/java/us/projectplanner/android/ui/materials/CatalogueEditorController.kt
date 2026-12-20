@@ -25,6 +25,24 @@ import us.projectplanner.android.rulebook.text
 /** One order unit button: `MATERIAL_ORDER_UNITS` with its `MATERIAL_ORDER_UNIT_DETAILS` label, hint and measures. */
 data class UnitOption(val unit: String, val label: String, val hint: String?, val measures: List<String>)
 
+/**
+ * The order units in the rulebook's order (`MATERIAL_ORDER_UNITS`) with their `MATERIAL_ORDER_UNIT_DETAILS` label, hint
+ * and measures, for the catalogue editor and Add material. Null without an answer.
+ */
+internal suspend fun materialUnitOptions(engine: RulebookEngine): List<UnitOption>? {
+    val units = engine.materialOrderUnits() ?: return null
+    val details = engine.materialOrderUnitDetails() ?: return null
+    return units.map { unit ->
+        val detail = details[unit] as? JsonObject
+        UnitOption(
+            unit = unit,
+            label = detail?.text("label") ?: unit,
+            hint = detail?.text("hint"),
+            measures = (detail?.get("measures") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
+        )
+    }
+}
+
 /** The editor sheet (iOS `MaterialCatalogueEditorSheet`): New material, or Edit material for [editingId]. */
 data class CatalogueEditorUi(
     val editingId: String?,
@@ -255,19 +273,7 @@ class CatalogueEditorController(
         _alert.value = if (words != null) alert(words) else CatalogueAlert.RulesUnavailable(retry)
     }
 
-    private suspend fun units(): List<UnitOption>? {
-        val units = engine.materialOrderUnits() ?: return null
-        val details = engine.materialOrderUnitDetails() ?: return null
-        return units.map { unit ->
-            val detail = details[unit] as? JsonObject
-            UnitOption(
-                unit = unit,
-                label = detail?.text("label") ?: unit,
-                hint = detail?.text("hint"),
-                measures = (detail?.get("measures") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty(),
-            )
-        }
-    }
+    private suspend fun units(): List<UnitOption>? = materialUnitOptions(engine)
 
     companion object {
         /** The rulebook's words for a change refused because the person may no longer make it. */
