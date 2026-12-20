@@ -27,6 +27,11 @@ import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.CoverDraft
+import us.projectplanner.android.data.ExcludablePerson
+import us.projectplanner.android.data.WarningsDraft
+import us.projectplanner.android.data.WarningsPreview
+import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.write.ServerConfirmation
 
 /** The Organisation settings editors' screen state over a fake [OrgSettingsSaves] (the routing is tested in core/data). */
@@ -76,6 +81,20 @@ class OrgSettingsEditControllerTest {
             payRunsCall = Triple(draft, reminderChanged, payeChanged)
             return saved("payRuns")
         }
+
+        val previewAsked = mutableListOf<WarningsDraft>()
+        var warningsCall: WarningsDraft? = null
+        override suspend fun warningsPreview(draft: WarningsDraft, organization: JsonObject, policy: JsonObject, timeZone: String): WarningsPreview {
+            previewAsked += draft
+            // As `parseWeekendCoverage(null, includeWeekends)` and `resolveWeekendCoverageDay` answer with no saved hours.
+            val shown = draft.coverage ?: WeekendCoverDraft(CoverDraft(draft.includeWeekends), CoverDraft(draft.includeWeekends))
+            return WarningsPreview("2026-12-20", "2026-12-26", null, shown, CoverDraft(true, "07:30", "13:00"), CoverDraft(true, "07:30", "16:00"))
+        }
+        override suspend fun excludablePeople(users: List<JsonObject>) = listOf(ExcludablePerson("u2", "Bea", "bea@example.test", setOf("u2")))
+        override suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave {
+            warningsCall = draft
+            return saved("warnings")
+        }
     }
 
     private val session = Session("u1", null, "o1", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
@@ -90,6 +109,7 @@ class OrgSettingsEditControllerTest {
         cutOffClock = JsonObject(mapOf("materialCutOffHour" to JsonPrimitive(16))),
         cutOff = CutOffDraft(),
         payRuns = payRuns,
+        warnings = WarningsDraft(days = 7, fallback = "lookaheadDaysMissing"),
     )
 
     private fun TestScope.controller(saves: FakeSaves = FakeSaves(), edit: OrgSettingsEditBase = base()): Pair<OrgSettingsEditController, FakeSaves> {
@@ -267,5 +287,67 @@ class OrgSettingsEditControllerTest {
     @Test fun aNonAdminNeverGetsAnEditor() = scope {
         val (c, _) = controller(FakeSaves().apply { admin = false })
         assertEquals(false, c.state.value.mayEdit)
+    }
+
+    // MARK: Warnings (A74)
+
+    @Test fun aWarningsDraftAsksForItsScanWindowAndSaves() = scope {
+        val (c, saves) = controller()
+        assertEquals("2026-12-20", c.state.value.warningsPreview!!.firstDay)
+        c.warningsMode("endOfWorkingWeek")
+        assertEquals("a new mode clears the fallback (iOS)", WarningsDraft(mode = "endOfWorkingWeek", days = 7), c.state.value.warnings)
+        assertEquals("endOfWorkingWeek", saves.previewAsked.last().mode)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.Warnings, base()))
+        c.save(OrgSettingsSave.Warnings)
+        assertEquals("endOfWorkingWeek", saves.warningsCall!!.mode)
+        assertNull(c.state.value.warnings)
+        assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Warnings])
+    }
+
+    @Test fun theDaysStayBetweenOneAndThreeHundredSixtyFive() = scope {
+        val (c, _) = controller()
+        c.warningsDays(0)
+        assertEquals(1, c.state.value.warnings!!.days)
+        c.warningsDays(400)
+        assertEquals(365, c.state.value.warnings!!.days)
+        assertNull(c.state.value.warnings!!.fallback)
+    }
+
+    /** iOS: turning "Include weekends" on starts with both days on; until then no coverage map is in the draft. */
+    @Test fun includeWeekendsTurnsBothDaysOn() = scope {
+        val (c, _) = controller()
+        assertNull(c.state.value.warningsPreview!!.shown.saturday.start)
+        c.includeWeekends(true)
+        val d = c.state.value.warnings!!
+        assertTrue(d.includeWeekends)
+        assertEquals(WeekendCoverDraft(CoverDraft(true), CoverDraft(true)), d.coverage)
+        c.includeWeekends(false)
+        assertFalse(c.state.value.warnings!!.includeWeekends)
+    }
+
+    /** iOS `weekendCoverageRow`: a typed start keeps the window whole with the hours checked now as its end. */
+    @Test fun aTypedStartTakesTheCheckedEnd() = scope {
+        val (c, _) = controller()
+        c.includeWeekends(true)
+        c.coverTime("saturday", start = true, text = "08:00")
+        assertEquals(CoverDraft(true, "08:00", "13:00"), c.state.value.warnings!!.coverage!!.saturday)
+        c.coverDay("sunday", false)
+        assertEquals(CoverDraft(false), c.state.value.warnings!!.coverage!!.sunday)
+    }
+
+    @Test fun excludedIdsGoInTheDraft() = scope {
+        val (c, _) = controller()
+        c.excluded(listOf("u2"))
+        assertEquals(listOf("u2"), c.state.value.warnings!!.excluded)
+        c.discard()
+        assertNull(c.state.value.warnings)
+    }
+
+    @Test fun anOrganisationWithANestedMapHasNoWarningsDraft() = scope {
+        val (c, saves) = controller(edit = base().copy(warnings = null))
+        c.warningsMode("endOfWorkingWeek")
+        assertNull(c.state.value.warnings)
+        c.save(OrgSettingsSave.Warnings)
+        assertNull(saves.warningsCall)
     }
 }
