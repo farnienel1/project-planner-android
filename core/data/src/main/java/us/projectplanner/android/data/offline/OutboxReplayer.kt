@@ -127,6 +127,8 @@ class OutboxReplayer(
     private val bookings = BookingReplay(writer, engine, results, now, context)
     private val pass = Mutex()
     @Volatile private var again = false
+    /** Whether the pass [again] asks for counts its failures as tries (false only when every asker was the retry timer). */
+    @Volatile private var againCounts = false
     @Volatile private var latestUid = ""
     private val refusedState = MutableStateFlow<List<RefusedReplay>>(emptyList())
 
@@ -190,11 +192,16 @@ class OutboxReplayer(
      * One pass over the queue for [signedInUserId]. If a pass is already running, it runs once more when it ends, for
      * the newest account given (so a change queued meanwhile is not left waiting), and this call returns at once with
      * nothing done.
+     *
+     * @param countsAsAttempt false for a pass of the retry timer ([OutboxRetryTimer]; iOS `performSync(countsAsAttempt:
+     *   false)`): a change it fails to send is marked failed without using up one of its [MAX_ATTEMPTS] tries. A rerun
+     *   asked for by any other trigger meanwhile counts.
      */
-    suspend fun replay(signedInUserId: String?): ReplayReport {
+    suspend fun replay(signedInUserId: String?, countsAsAttempt: Boolean = true): ReplayReport {
         // The newest call's account is the one a rerun uses: a pass never sends for someone who has signed out.
         latestUid = signedInUserId?.trim().orEmpty()
         var total = ReplayReport(0, 0, 0)
+        if (countsAsAttempt) againCounts = true
         again = true
         var held = false
         try {
@@ -205,8 +212,10 @@ class OutboxReplayer(
                 runningState.value = true
                 try {
                     while (again) {
+                        val counts = againCounts
+                        againCounts = false
                         again = false
-                        val r = run(latestUid)
+                        val r = run(latestUid, counts)
                         total = ReplayReport(total.synced + r.synced, total.failed + r.failed, total.refused + r.refused, r.waiting)
                     }
                 } finally {
@@ -237,7 +246,7 @@ class OutboxReplayer(
         }
     }
 
-    private suspend fun run(uid: String): ReplayReport {
+    private suspend fun run(uid: String, countsAsAttempt: Boolean): ReplayReport {
         var synced = 0
         var failed = 0
         var refused = 0
@@ -280,7 +289,7 @@ class OutboxReplayer(
                     }
                     ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id); synced++ }
                     is ReplayOutcome.Retry -> {
-                        store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt)
+                        store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt && countsAsAttempt)
                         held += keys
                         failed++
                     }
