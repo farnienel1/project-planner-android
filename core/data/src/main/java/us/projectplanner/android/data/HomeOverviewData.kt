@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.homeHeaderDayLabel
+import us.projectplanner.android.rulebook.homeUpNextBookerName
 import us.projectplanner.android.rulebook.homeUpNextDayHeading
 import us.projectplanner.android.rulebook.homeUpNextLabourRowText
 import us.projectplanner.android.rulebook.homeUpNextManagerRowText
@@ -36,7 +37,6 @@ import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseWarningsSortDirection
 import us.projectplanner.android.rulebook.rosterPeople
-import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
 
 /** One Up next row as Home shows it (iOS `HomeUpNextRow`). */
@@ -111,8 +111,8 @@ class HomeOverviewInputs(
 
 /**
  * Builds Home's overview from plain inputs (RULEBOOK §21, §23). Every decision is the rulebook's; Kotlin only joins
- * each Up next row to its booking, job and booker and hands them to the rulebook for the words
- * (`homeUpNextLabourRowText`, `homeUpNextManagerRowText`, `homeUpNextDayHeading`; iOS `HomeUpNextSupport` in Swift).
+ * each Up next row to its booking and job and hands them to the rulebook for the words (`homeUpNextBookerName`,
+ * `homeUpNextLabourRowText`, `homeUpNextManagerRowText`, `homeUpNextDayHeading`; iOS `HomeUpNextSupport` in Swift).
  *
  * - "N active projects": `activeJobsCount` with the lists' visibility context (iOS `WorkAccess.homeActiveProjectCount`).
  * - Up next: `homeUpNextRows` (iOS `HomeUpNextSupport.upcomingDaySections`), first 2 days, 48 rows at most.
@@ -206,7 +206,8 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
                 } else {
                     val booking = labourById[row.id] ?: return@mapNotNull null
                     val job = jobFor(booking, "bookings", jobsById) ?: return null
-                    val booker = bookerName(booking.text("bookedBy"), inputs.users) ?: return null
+                    // P213: the stored name or email, or a users id's name with the email fallback (`homeUpNextBookerName`).
+                    val booker = engine.homeUpNextBookerName(booking.text("bookedBy"), inputs.users) ?: return null
                     val words = job.value?.let { found ->
                         JsonObject(mapOf("siteName" to (found["siteName"] ?: JsonNull), "jobNumber" to (found["jobNumber"] ?: JsonNull)))
                     }
@@ -251,16 +252,6 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
     }
 
     private class Found(val value: JsonObject?)
-
-    /**
-     * Who booked it (iOS `HomeUpNextSupport.displayName`: the `users` row with that id): `rosterPersonName`. Empty when
-     * nobody matches. iOS falls back to the email's first part in Swift; Android leaves the name out then.
-     */
-    private suspend fun bookerName(userId: String?, users: List<JsonObject>): String? {
-        if (userId.isNullOrBlank()) return ""
-        val user = users.firstOrNull { it.text("id") == userId } ?: return ""
-        return engine.rosterPersonName(user)
-    }
 
     private companion object {
         /** iOS `mergeRowLimit` and `minDistinctDays` (`HomeView.refreshHomeDerivedData`). */
