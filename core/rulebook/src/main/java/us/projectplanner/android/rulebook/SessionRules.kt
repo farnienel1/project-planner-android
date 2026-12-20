@@ -213,8 +213,8 @@ suspend fun RulebookEngine.isVerifiedPlatformOwner(email: String?, emailVerified
 
 /**
  * `appUpdateRequired({ platform: 'android', runningBuild }, config)` (§18). False without an answer: an unreadable
- * check never blocks (iOS `CanonicalBusinessEngine.appUpdateRequired`). Until web adds `minimumAndroidBuild` (P1)
- * the rulebook answers false for Android.
+ * check never blocks (iOS `CanonicalBusinessEngine.appUpdateRequired`). Since rulebook 1.129.0 (P1) it compares this
+ * build's versionCode with `platformConfig/app`'s `minimumAndroidBuild`.
  */
 suspend fun RulebookEngine.appUpdateRequired(runningBuild: Int, config: JsonObject?): Boolean {
     val running = JsonObject(mapOf("platform" to JsonPrimitive("android"), "runningBuild" to JsonPrimitive(runningBuild)))
