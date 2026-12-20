@@ -13,13 +13,13 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #288, #289, #295, #296.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #288, #289, #294, #295, #296.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
 When the chat paused, its auto-merge jobs stopped with it. Queue them again with `docs/coordinator/autoland.sh` (see `README.md`). "Fixed" means the coordinator pushed the review's fixes and the PR was queued again.
 
-**Before merging a PR marked "fixed" that does not also say "re-review passed",** run one independent re-review of only the commits after the first review (`git diff <reviewed commit> <head>`), as was done for #288. A fix pushed after review has had no second pair of eyes yet: #276, #279, #282, #294 and #297 (#297 also needs its first review of the Quote-only change). Test-only scroll or import fixes (#286, #292) and #298's rename (`PersonLeaveBookActions`) need only green CI.
+**Before merging a PR marked "fixed" that does not also say "re-review passed",** run one independent re-review of only the commits after the first review (`git diff <reviewed commit> <head>`), as was done for #288. A fix pushed after review has had no second pair of eyes yet: #276, #279, #282 and #297 (#297 also needs its first review of the Quote-only change). Test-only scroll or import fixes (#286, #292) and #298's rename (`PersonLeaveBookActions`) need only green CI.
 
 | PR | Branch | What | State |
 |---|---|---|---|
@@ -40,7 +40,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green; main merged in after #280 (3f413981), no same-name clash — merge when green |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed ; screen tests did not compile (missing `swipe` import), fixed at d6101211 — needs CI then merge |
 | #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (e244146c, after #271), all checks re-running — merge when green; main merged in after #280 (584a1ab8), no same-name clash — merge when green |
-| #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | fixed: a running send is never cancelled; main merged in (0b0bedb1, DataModule clash with #295 resolved by keeping both), checks re-running — merge when green |
+| #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | **merged** (20 Dec) after re-review PASS |
 | #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | **merged** 9c25c831 (20 Dec) |
 | #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | **merged** (20 Dec) |
 | #297 | materials-email-send | Quote emails (A49) | fixed: the send always finishes. **Owner 20 Dec: Quote only.** Order is hidden (`ORDER_EMAILS_SHOWN = false`) until web P400 / P401 ; screen tests did not compile (bad `assertDoesNotExist` import), fixed at 8c650904 — needs CI, review of the Quote-only change, then merge |
