@@ -121,4 +121,16 @@ class ComplianceAndJobViewContractTest {
         assertEquals(listOf(true), engine.jobVisibleToOperatives(obj("id" to "p1", "collection" to "projects"), listOf("u1")))
         assertFalse(engine.jobVisibleToOperatives(job, listOf("u2"))!!.single())
     }
+
+    /** A View page tick: every entry that hides the job from that operative goes, the others stay as stored. */
+    @Test fun aTickTakesOutEveryEntryThatHidesTheJobFromThatOperative() = runTest {
+        val job = obj("id" to "p1", "collection" to "projects", "hiddenOperativeUserIds" to listOf("U2", "user:u2", "u3", " Ollie "))
+        assertEquals(listOf("u3", "Ollie"), engine.hideListShowingJobTo(job, "u2"))
+        assertEquals(listOf("U2", "user:u2", "Ollie"), engine.hideListShowingJobTo(job, "u3"))
+        assertEquals(listOf("U2", "user:u2", "u3"), engine.hideListShowingJobTo(job, "ollie"))
+        assertEquals(emptyList<String>(), engine.hideListShowingJobTo(obj("id" to "p1", "collection" to "projects"), "u2"))
+        // What is saved leaves the job visible to them, by the same rule that hides it.
+        val saved = obj("id" to "p1", "collection" to "projects", "hiddenOperativeUserIds" to listOf("u3", "Ollie"))
+        assertEquals(listOf(true, false), engine.jobVisibleToOperatives(saved, listOf("u2", "u3")))
+    }
 }

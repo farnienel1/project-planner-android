@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- A job's View page (iOS ProjectVisibilitySettingsView), read only. -->
+    <!-- A job's View page (iOS ProjectVisibilitySettingsView). -->
     <string name="job_view_title">View</string>
     <string name="job_view_heading">Hide this job from these operatives</string>
     <string name="job_view_explanation">Untick an operative to hide this job from them, even when they are booked on it. Admins and managers always see every job.</string>
@@ -11,4 +11,6 @@
     <string name="job_view_not_found">This job couldn\'t be found. It may have been deleted, or you may no longer have access.</string>
     <string name="job_view_can_see">Can see this job</string>
     <string name="job_view_hidden">Hidden from this job</string>
+    <!-- A tick that could not be saved: Firestore's message. -->
+    <string name="job_view_save_failed">Couldn\'t save this change: %1$s. Please try again.</string>
 </resources>

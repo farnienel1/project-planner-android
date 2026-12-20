@@ -39,16 +39,18 @@ data class JobVisibilityPage(
     val allowed: Boolean,
     /** The organisation's operative-mode accounts, by name. */
     val people: List<VisibilityPerson>,
+    /** The job as `parseJobDocument` read it, for a tick's save ([JobEditor.setOperativeSees]); null when not found. */
+    val row: JsonObject? = null,
 )
 
 /**
- * A job's "View" page, read only (iOS `ProjectVisibilitySettingsView`): the organisation's operative-mode accounts
+ * A job's "View" page (iOS `ProjectVisibilitySettingsView`): the organisation's operative-mode accounts
  * (`parseUserDocument`'s `permissions.operativeMode`, as iOS `permissions.operativeMode`) that `listedRosterUsers`
  * lists, each with its `userRosterSegment` for the All / Active / Inactive / Pending filter and whether the job's
  * hide list leaves the job visible to them (`visibleJobs`, [jobVisibleToOperatives]).
  *
- * Left out: ticking or unticking (a write, `hiddenOperativeUserIds`), and the search field (iOS filters names in
- * Swift). `listedRosterUsers` gets no claimed emails (Android doesn't read `userEmails` yet; known issue #31).
+ * A tick is saved by [JobEditor.setOperativeSees]. Left out: the search field (iOS filters names in Swift).
+ * `listedRosterUsers` gets no claimed emails (Android doesn't read `userEmails` yet; known issue #31).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobVisibilityData(
@@ -109,6 +111,6 @@ class JobVisibilityData(
                 canSee = visible[i],
             )
         }.sortedBy { it.name } // Display order only, as iOS sorts by name.
-        return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people), offline)
+        return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people, row = job), offline)
     }
 }
