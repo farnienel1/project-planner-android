@@ -16,7 +16,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * My leave's own changes (web P57): no "Request cancellation" until P272 (iOS `HolidayRowView`), the slot
+ * My leave's own changes (web P57): "Request cancellation" where `ownLeaveRowAction` offers it (P272, iOS
+ * `HolidayRowView`), the slot
  * editor a half day opens (iOS `HalfDayHolidayBookingEditorSheet`), and their alert and toast.
  */
 @RunWith(AndroidJUnit4::class)
@@ -50,12 +51,20 @@ class OwnLeaveChangeContentTest {
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
 
-    /** Built but off until P272 (known issue #182): an approved record shows no "Request cancellation". */
-    @Test fun anApprovedRecordShowsNoCancellationButtonUntilTheRulebookSays() {
+    /** A row the rulebook does not offer it to shows no "Request cancellation". */
+    @Test fun aRowNotOfferedItShowsNoCancellationButton() {
         show(ready())
         scrollTo("leave.mine.h1")
         rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertDoesNotExist()
         rule.onNodeWithText("Request cancellation").assertDoesNotExist()
+    }
+
+    /** P272: `ownLeaveRowAction` answered `requestCancellation` ([LeaveRow.canRequestCancellation]): the button asks. */
+    @Test fun aRowOfferedItAsksToCancel() {
+        show(ready(listOf(approved.copy(canRequestCancellation = true))))
+        scrollTo("leave.mine.h1.requestCancellation")
+        rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertIsDisplayed().performClick()
+        assertEquals(listOf("cancel:h1"), asked)
     }
 
     @Test fun theSlotEditorShowsTheIPhonesWordsAndPicks() {

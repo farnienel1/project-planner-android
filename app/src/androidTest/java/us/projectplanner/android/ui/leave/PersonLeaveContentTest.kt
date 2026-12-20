@@ -315,7 +315,14 @@ class PersonLeaveContentTest {
 
     private fun withForm(form: AdjustFormUi) = PageState.Ready(person().value.copy(balance = BalanceUi.Shown(hero), adjust = form))
 
-    private val form = AdjustFormUi(personName = "Ollie Op", note = "Adds or takes off days for this leave year only.")
+    /** The rulebook's words (`ANNUAL_LEAVE_ADJUSTMENT_COPY`, `annualLeaveAdjustmentTitle`; P281), as the view model passes them. */
+    private val form = AdjustFormUi(
+        personName = "Ollie Op", note = "Adds or takes off days for this leave year only.", title = "Adjust Ollie Op's leave",
+        copy = us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy(
+            "Adjust leave for this year", "Add days", "Take off days", "Reason (required)", "Save adjustment", "Saving\u2026",
+            "That adjustment could not be saved.", "Success",
+        ),
+    )
 
     @Test fun theClosedFormOpensAndIsOffOffline() {
         val opened = mutableListOf<Unit>()
@@ -336,7 +343,7 @@ class PersonLeaveContentTest {
         val steps = mutableListOf<Int>()
         rule.setContent {
             PersonLeaveContent(
-                withForm(form.copy(open = true, label = "+1 day", remaining = "-0.5", belowZero = true, error = "Add a reason for this change.")),
+                withForm(form.copy(open = true, label = "+1 day", remaining = "Remaining becomes \u22120.5 days \u2014 below zero.", belowZero = true, error = "Add a reason for this change.")),
                 onBack = {}, onMonth = {}, onReport = {},
                 adjust = AdjustActions(onSave = { saved += Unit }, onStep = { steps += it }),
                 adjustReason = "Long service",
@@ -348,7 +355,7 @@ class PersonLeaveContentTest {
         // The rest of the form may sit below the fold on a small screen: scroll to Save first (review L8).
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
         rule.onNodeWithTag("personLeave.adjust.reason").assertTextContains("Long service")
-        rule.onNodeWithText("Remaining becomes -0.5 days — below zero.").assertIsDisplayed()
+        rule.onNodeWithText("Remaining becomes \u22120.5 days \u2014 below zero.").assertIsDisplayed()
         rule.onNodeWithText("Add a reason for this change.").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.adjust.plus").performClick()
         assertEquals(listOf(1), steps)
@@ -358,7 +365,7 @@ class PersonLeaveContentTest {
 
     @Test fun aSaveSaysSuccessAsIos() {
         rule.setContent {
-            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.Adjusted("Ollie Op"))
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.Adjusted("Success", "Annual leave adjusted for Ollie Op."))
         }
         rule.onNodeWithText("Success").assertIsDisplayed()
         rule.onNodeWithText("Annual leave adjusted for Ollie Op.").assertIsDisplayed()
@@ -383,5 +390,12 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
         rule.onNodeWithTag("personLeave.adjust.previewMissing").assertTextContains("Couldn't load the rules — try again")
         rule.onNodeWithTag("personLeave.adjust.label").assertTextEquals("")
+    }
+
+    /** P281: without the rulebook's words the form has no button, and says the rules could not be loaded. */
+    @Test fun withoutTheRulebooksWordsThereIsNoButton() {
+        rule.setContent { PersonLeaveContent(withForm(form.copy(copy = null, title = null, wordsMissing = true)), onBack = {}, onMonth = {}, onReport = {}) }
+        rule.onNodeWithTag("personLeave.adjust.open").assertDoesNotExist()
+        rule.onNodeWithTag("personLeave.adjust.rulesMissing").assertTextContains("Couldn't load the rules — try again")
     }
 }
