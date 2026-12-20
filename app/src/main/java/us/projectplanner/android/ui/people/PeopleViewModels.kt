@@ -154,6 +154,8 @@ sealed interface PersonUi {
         val pay: ProfilePay,
         val lineManager: String,
         val qualifications: List<QualificationUi>?,
+        /** The photo link (`safeExternalUrl`), null for the initials (iOS `ProfilePhotoAvatar`). */
+        val photoUrl: String? = null,
     ) : PersonUi
 }
 
@@ -372,6 +374,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
             pay = state.pay,
             lineManager = state.lineManager,
             qualifications = state.qualifications?.map(::qualificationUi)?.sortedBy { it.name.lowercase(Locale.UK) },
+            photoUrl = state.photoUrl,
         )
     }
 
