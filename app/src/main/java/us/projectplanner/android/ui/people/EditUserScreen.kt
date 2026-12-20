@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.profile.SensitiveEditor
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.settings.RemotePhoto
 
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
@@ -239,12 +240,15 @@ private fun HeaderCard(ui: EditUserUi, tag: String) {
     val person = loaded.summary.person
     Card {
         Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier.size(84.dp).alpha(if (loaded.active) 1f else 0.45f).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF7F77DD), Color(0xFF534AB7)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(initialsOf(person), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            // iOS `userInfoHeader`: `ProfilePhotoAvatar` when there is a photo, over the initials placeholder.
+            RemotePhoto(loaded.summary.photoUrl, 84.dp, Modifier.alpha(if (loaded.active) 1f else 0.45f).testTag("$tag.avatar")) {
+                Box(
+                    Modifier.size(84.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF7F77DD), Color(0xFF534AB7)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(initialsOf(person), fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                }
             }
             Text(nameOf(person), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.name"))
             val verified = person["passwordSet"]?.toString() == "true"

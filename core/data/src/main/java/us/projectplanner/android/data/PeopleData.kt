@@ -160,6 +160,11 @@ sealed interface PersonState {
         val failedSources: Int,
         /** A read failed, or the server did not answer within the wait and what shows is the phone's cache: the offline banner. */
         val offline: Boolean,
+        /**
+         * The profile photo's link as `safeExternalUrl(profilePhotoURL)` answers it (iOS `ProfilePhotoAvatar`); null for
+         * none, a link the rulebook refuses, or no answer: the initials show, as iOS before the photo loads.
+         */
+        val photoUrl: String? = null,
     ) : PersonState
 }
 
@@ -490,6 +495,7 @@ class PeopleData(
             offline = lists.any { (it as Live.Rows).failedSources > 0 } ||
                 (waited && lists.any { (it as Live.Rows).fromCache }) ||
                 (profileRead as? PayProfileRead.Read)?.offline == true,
+            photoUrl = engine.safeExternalUrl(person.text("profilePhotoURL"))?.value,
         )
     }
 
