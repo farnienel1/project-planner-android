@@ -1,0 +1,76 @@
+# Status when the 20 Dec chat paused (20 Dec 2026, evening)
+
+**Goal (owner, 20 Dec):**
+- Android fully usable at iPhone parity, built by **27 Dec**.
+- Launch on **1 Jan** on Google Play, the App Store and web.
+- No iOS or web code changes; gaps go to the rulebook as proposals.
+- Question everything built: no errors coded in.
+
+**Owner rules for this push:**
+- Merge every PR that is green and independently reviewed (memory note `feedback_merge_when_green.md`).
+- Work autonomously with few questions.
+- Send a push notification only for an owner action, a milestone or a date risk.
+
+## Merged on 20 Dec
+
+#248, #268, #269, #270, #272, #273, #277, #278, #289.
+
+## Open PRs: all reviewed, each waits on CI then merges
+
+When the chat paused, its auto-merge jobs stopped with it. Queue them again with `docs/coordinator/autoland.sh` (see `README.md`). "Fixed" means the coordinator pushed the review's fixes and the PR was queued again.
+
+| PR | Branch | What | State |
+|---|---|---|---|
+| #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | reviewed; main merged in; CI running |
+| #274 | master-prompt | Master prompt, plus this kit and status | reviewed; the kit and status (added later) need a quick docs review |
+| #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; main merged in |
+| #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix |
+| #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface |
+| #280 | people-profile-photo | Profile photo (A58) | reviewed |
+| #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in |
+| #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes. Low: name the Kotlin idKey logic in KI #210 |
+| #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
+| #284 | orgsettings-company-postcode | Office postcode (A71) | reviewed |
+| #285 | guard-string-apostrophes | CI guard for string resources | fixed after review; re-review passed |
+| #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed |
+| #287 | shell-booking-toast | Operative booking toast (A9) | reviewed |
+| #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | fixed: only tiles with no booking and no figures |
+| #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed |
+| #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed |
+| #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed |
+| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed |
+| #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | fixed: a running send is never cancelled |
+| #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | reviewed; merge before #296 |
+| #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | reviewed; stacked on #295 |
+| #297 | materials-email-send | Quote emails (A49) | fixed: the send always finishes. **Owner 20 Dec: Quote only.** Order is hidden (`ORDER_EMAILS_SHOWN = false`) until web P400 / P401 |
+| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed |
+
+As each PR merges, others may conflict, usually in docs rows only. `mergemain.sh` resolves those.
+
+## Next work, in order
+
+1. Merge the PRs above as they go green, and fix every failure at its root (never weaken a test).
+2. **Home builder (A11–A13)** once #271 is merged. P numbers: P420–P429; known issues #320–#329.
+3. **Schedule leftovers:** multi-day "Book yourself in" and calendar export (A27), after #286. P430–P439; known issues #330–#339.
+4. **Materials:** the delivery editor for Order emails (A49), branch `materials-email-delivery-editor`, after #297. Every export it needs exists. Then turn Order on when web P400 / P401 land.
+5. **Leave (A61, A62, A64):** what is left waits on web P20, P29, P300, P410 and P411.
+6. **Timesheets and pay (A65–A69, A35, A36):** blocked on web P232–P236.
+7. **Tidy PR:** `docs/coordinator/TIDY_FOLLOWUPS.md`.
+8. **Re-mark checklist rows honestly** against the iPhone. ✅ only when the whole screen matches. On main, 7 of 82 were ✅ before today's merges.
+
+## Owner decisions still open (none blocks the work)
+
+- **Retry timings:** #294 copies the iPhone's waits (1, 2, 5, then every 10 minutes) until web P150 adds them to the rulebook. The default is to keep them.
+- **Zero quantity:** a material quantity of 0 shows the rulebook's "above 0" message on Save, where the iPhone greys Save out. The default is to keep this.
+- **Warnings settings:** the page stays read only for organisations with the nested `settings.warningDetection` map.
+
+## Waiting on the owner
+
+- Paste the web prompts. Group 1 was due 22 Dec, and the new `docs/reports/WEB_PROMPT_P*.md` files come from these PRs.
+- Play Console tasks 2–10 by 23 Dec.
+- A real-phone check around 26 Dec.
+- The upload on 27 Dec. Releases and Play submissions only when the owner says so.
+
+## iOS rule mismatch to raise in an iOS session (do not change iOS here)
+
+- iOS lets anyone change a team member's approved leave slot. The rulebook (§9, `canBookLeaveFor`) limits that to people who may book leave for that person, and Android follows the rulebook (#298).

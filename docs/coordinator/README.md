@@ -1,0 +1,30 @@
+# Coordinator kit: how the 20 Dec launch push was run
+
+The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders out, has every PR reviewed independently, fixes what reviews and CI flag, and merges PRs once they are green and reviewed (owner, 20 Dec: "Merge everything that's ready and green"). This folder holds its tools, so a new chat can carry on where the last one stopped.
+
+| File | What it is |
+|---|---|
+| `BUILDER_BRIEF.md` | The brief every builder agent is given first (common rules, worktrees, guards, PR body, trailers). Add the builder's own area, numbers and branch prefix after it. |
+| `REVIEW_BRIEF.md` | The brief every independent reviewer is given (read only; High / Medium / Low; ✅ justified?). |
+| `TIDY_FOLLOWUPS.md` | Low findings from reviews, still to do in one docs / tidy PR. |
+| `autoland.sh N [extra checks]` | Waits until PR N's build-and-test, release-build and the extra checks pass on its head. If main has moved and a conflict appears, it runs `mergemain.sh` and waits again. Then it marks the PR ready and squash-merges it. It stops on any failed check. Run it only for a PR that has been reviewed. |
+| `mergemain.sh N` | Merges main into PR N's branch. It pushes only when the conflicts are docs rows, and it resolves duplicate rows with `dedup.py`. On a code conflict it stops and says so. |
+| `dedup.py` | Keeps one copy of each checklist or known-issue row after a merge. |
+
+## Setup in a new chat
+
+```bash
+export COORD_TMP=<your scratchpad folder>
+export COMMIT_TRAILERS="Co-Authored-By: ... (this chat's trailer lines)"
+cp docs/coordinator/*.sh docs/coordinator/dedup.py "$COORD_TMP"/
+```
+
+Then queue each reviewed PR with `nohup "$COORD_TMP"/autoland.sh N rulebook-parity app-ui-tests > "$COORD_TMP"/land-N.log 2>&1 &`. Docs-only PRs need no extra checks. Watch the logs with a Monitor that greps `merged|FAILED|timed out|needs a person|gave up|refused`.
+
+## Lessons from 20 Dec
+
+1. **A bare apostrophe** in `res/values` XML breaks the release build. `scripts/check-string-resources.sh` (PR #285) catches it.
+2. **Sheet content in tests** has no background of its own. Wrap it in `Surface(color = BottomSheetDefaults.ContainerColor)` for `assertStandsOutInDark` (PR #279).
+3. **Never cancel a send halfway.** A send or replay already under way runs in `withContext(NonCancellable)`, so a timer restart or leaving the page cannot send it twice or lose its records (PRs #294 and #297).
+4. **CI is the bottleneck.** Each PR's app-ui-tests take about 50 minutes, and every merge into main can put other PRs into conflict. Keep PRs small, and merge main in only when GitHub reports a conflict.
+5. **Builders sometimes ran `git checkout` in the main checkout** by mistake. Check `git status` there after a builder finishes.
