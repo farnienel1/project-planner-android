@@ -98,6 +98,12 @@ data class BookLabourPersonUi(
 /** One bookable job on the Projects / Small works list. */
 data class BookLabourJobUi(val id: String, val jobNumber: String, val siteName: String, val locality: String?)
 
+/**
+ * Book yourself in's "My projects and small works" row (iOS `ManagerSelfBookingLocationPickerSheet.BookingTarget`): the
+ * job's "C1 One" and its client's name, when it has one.
+ */
+data class BookYourselfJobUi(val id: String, val title: String, val client: String?, val smallWorks: Boolean)
+
 /** "Check these days" for the party's rows (the plan's words), while it is open. */
 data class BookLabourCheckUi(
     val rows: List<WizardConflictRow>,
@@ -176,6 +182,13 @@ sealed interface BookLabourUi {
         val weekendNotes: List<String>,
         val saving: Boolean,
         val offline: Boolean,
+        /** My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`), not Book labour. */
+        val selfBooking: Boolean = false,
+        /** Book yourself in: the bookable jobs the viewer manages, projects first (`isJobManager`). */
+        val managedJobs: List<BookYourselfJobUi> = emptyList(),
+        /** Book yourself in: how many projects and small works may be booked ("N active"). */
+        val projectsCount: Int = 0,
+        val smallWorksCount: Int = 0,
     ) : BookLabourUi
 }
 
@@ -194,6 +207,12 @@ class BookLabourModel(
     private val session: Session,
     private val online: StateFlow<Boolean>,
     private val scope: CoroutineScope,
+    /**
+     * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): the source lists only the viewer,
+     * who is the party from the start; the page opens on where to book (company locations, the viewer's own jobs, then
+     * every bookable project or small work), and Back there closes it.
+     */
+    private val selfBooking: Boolean = false,
     /** The screen closes ([booked]: a booking was saved). */
     private val onClose: (booked: Boolean) -> Unit = {},
 ) {
@@ -215,7 +234,7 @@ class BookLabourModel(
         val existing: List<BookingSaveExisting> = emptyList(),
     )
 
-    private val draft = MutableStateFlow(Draft())
+    private val draft = MutableStateFlow(Draft(step = if (selfBooking) BookLabourStep.Destination else BookLabourStep.People))
     private val pending = MutableStateFlow<Pending?>(null)
     private val _ui = MutableStateFlow<BookLabourUi>(BookLabourUi.Loading)
     private val _check = MutableStateFlow<BookLabourCheckUi?>(null)
@@ -298,6 +317,20 @@ class BookLabourModel(
                 )
             }
         }
+        var managedJobs = emptyList<BookYourselfJobUi>()
+        if (selfBooking && step == BookLabourStep.Destination) {
+            // iOS `managedTargets`: "C1 One" and the client's name as the job stores them.
+            managedJobs = listOf(false to snap.projects, true to snap.smallWorks).flatMap { (small, list) ->
+                list.filter { it.text("id") in snap.managedJobIds }.map { job ->
+                    BookYourselfJobUi(
+                        id = job.text("id") ?: return unavailable,
+                        title = jobTitle(job),
+                        client = ((job["client"] as? JsonObject)?.text("name"))?.ifBlank { null },
+                        smallWorks = small,
+                    )
+                }
+            }
+        }
         var slots = emptyList<WizardSlotUi>()
         var notes = emptyList<String>()
         if (step is BookLabourStep.Slot) {
@@ -331,6 +364,10 @@ class BookLabourModel(
             weekendNotes = notes,
             saving = d.saving,
             offline = snap.failedSources > 0,
+            selfBooking = selfBooking,
+            managedJobs = managedJobs,
+            projectsCount = snap.projects.size,
+            smallWorksCount = snap.smallWorks.size,
         )
     }
 
@@ -338,7 +375,8 @@ class BookLabourModel(
         blocks.map { WizardBlock(it.personKey, it.name, emptyList(), it.message) }
 
     private fun partyOf(snap: BookLabourSnapshot, d: Draft): List<BookLabourCandidate> =
-        d.party.mapNotNull { id -> snap.candidates.firstOrNull { it.userId == id } }
+        // Book yourself in: the source's one person (the viewer) is always the party.
+        if (selfBooking) snap.candidates.take(1) else d.party.mapNotNull { id -> snap.candidates.firstOrNull { it.userId == id } }
 
     // MARK: - Step 1
 
@@ -395,8 +433,29 @@ class BookLabourModel(
     fun pickLocation(id: String) {
         val snap = snapshot ?: return
         val location = snap.locations.firstOrNull { it.id == id } ?: return
-        toSlot(BookLabourPlace(location.locationType, location.title, customLocationName = location.customLocationName), BookLabourStep.Other)
+        // Book yourself in lists the places on its first page, so Back from the slot returns there.
+        val back = if (selfBooking) BookLabourStep.Destination else BookLabourStep.Other
+        toSlot(BookLabourPlace(location.locationType, location.title, customLocationName = location.customLocationName), back)
     }
+
+    /** Book yourself in: one of "My projects and small works" picked (iOS `managedTargets`' rows). */
+    fun pickManagedJob(id: String) {
+        val snap = snapshot ?: return
+        if (!selfBooking || draft.value.step != BookLabourStep.Destination || id !in snap.managedJobIds) return
+        val small = snap.smallWorks.any { it.text("id") == id }
+        val job = (if (small) snap.smallWorks else snap.projects).firstOrNull { it.text("id") == id } ?: return
+        toSlot(jobPlace(job, small), BookLabourStep.Destination)
+    }
+
+    private fun jobTitle(job: JsonObject): String =
+        listOf(job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
+
+    private fun jobPlace(job: JsonObject, smallWorks: Boolean) = BookLabourPlace(
+        locationType = if (smallWorks) SMALL_WORK_LOCATION else PROJECT_LOCATION,
+        title = jobTitle(job),
+        job = job,
+        jobCollection = if (smallWorks) SMALL_WORKS else PROJECTS,
+    )
 
     /**
      * A job picked: refused when someone booked onto jobs through `bookings` has no catalogue row to book under (iOS
@@ -408,14 +467,7 @@ class BookLabourModel(
         val job = (if (step.smallWorks) snap.smallWorks else snap.projects).firstOrNull { it.text("id") == id } ?: return
         val party = partyOf(snap, draft.value)
         if (party.any { it.labour && it.labourPersonId == null }) return post(BookLabourAlert.NoOperative(one = party.size == 1))
-        val title = listOf(job.text("jobNumber").orEmpty(), job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
-        val place = BookLabourPlace(
-            locationType = if (step.smallWorks) SMALL_WORK_LOCATION else PROJECT_LOCATION,
-            title = title,
-            job = job,
-            jobCollection = if (step.smallWorks) SMALL_WORKS else PROJECTS,
-        )
-        toSlot(place, step)
+        toSlot(jobPlace(job, step.smallWorks), step)
     }
 
     /**
@@ -437,7 +489,8 @@ class BookLabourModel(
         if (_sheet.value != null) return _sheet.value!!.cancel()
         when (val step = draft.value.step) {
             BookLabourStep.People -> onClose(booked)
-            BookLabourStep.Destination -> draft.update { it.copy(step = BookLabourStep.People, party = emptyList()) }
+            BookLabourStep.Destination ->
+                if (selfBooking) onClose(booked) else draft.update { it.copy(step = BookLabourStep.People, party = emptyList()) }
             BookLabourStep.Other, is BookLabourStep.Jobs -> draft.update { it.copy(step = BookLabourStep.Destination, search = "") }
             is BookLabourStep.Slot -> draft.update { it.copy(step = step.back) }
         }

@@ -97,14 +97,14 @@ class BookLabourDataTest {
         return Session("admin-uid", "bo@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
     }
 
-    private suspend fun ready(session: Session): Pair<BookLabourData, BookLabourSnapshot> {
+    private suspend fun ready(session: Session, selfBooking: Boolean = false): Pair<BookLabourData, BookLabourSnapshot> {
         val listener = Listener(stored)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
         val sources = ScheduleSources(engine, org, listener, session, scope, now)
         val overview = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(emptyList())), scope, nowMs = now)
-        val data = BookLabourData(engine, sources, overview, day)
+        val data = BookLabourData(engine, sources, overview, day, selfBooking = selfBooking)
         // Real time: the engine answers from another process.
         val state = withContext(Dispatchers.Default) { data.state().first { it != BookLabourState.Loading } }
         assertTrue("got $state", state is BookLabourState.Ready)
@@ -163,5 +163,34 @@ class BookLabourDataTest {
             assertEquals("projects", it.jobCollection)
         }
         assertTrue(input.requests.all { it.dayKey == day && it.timeSlot == "FULL DAY" })
+    }
+
+    /**
+     * My Schedule's "Book yourself in": the viewer alone, named by `schedulablePeople`, filed under their account as a
+     * manager schedule booking on any place; nobody else listed; `bookableJobs` for a manager site booking.
+     */
+    @Test fun bookYourselfListsTheViewerAloneAndBooksAManagerScheduleBooking() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val (data, snap) = ready(session, selfBooking = true)
+        val me = snap.candidates.single()
+        assertEquals("admin-uid", me.userId)
+        assertTrue(!me.labour)
+        assertNull(me.labourPersonId)
+        assertTrue("admin-uid" in me.personIds)
+        assertTrue(snap.unlisted.isEmpty())
+        // An admin may book themself onto every job; nobody manages job-1, so "My projects and small works" is empty.
+        assertEquals(listOf("job-1"), snap.projects.map { it.text("id") })
+        assertTrue(snap.managedJobIds.isEmpty())
+
+        val job = snap.projects.single()
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, listOf(me), BookLabourPlace("project", "C1 One", job, "projects"), ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)
+        }
+        val request = input!!.requests.single()
+        assertEquals(BookingCollection.MANAGER_SCHEDULE, request.collection)
+        assertEquals("admin-uid", request.personId)
+        assertEquals("project", request.locationType)
+        assertEquals("job-1", request.locationId)
+        assertEquals("admin-uid|$day", request.requestId)
     }
 }

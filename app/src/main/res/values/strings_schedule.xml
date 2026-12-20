@@ -126,4 +126,7 @@
     <string name="payrun_not_available">Not available</string>
     <string name="payrun_not_active">not active</string>
     <string name="payrun_pay_unavailable">Pay details could not be loaded, so the snapshot is not shown. Check your connection and try again.</string>
+    <!-- iOS MyScheduleView dashedAddBookingButton and the footnote under the day's sections -->
+    <string name="schedule_add_booking">+ Add booking</string>
+    <string name="schedule_add_booking_hint">Tap + Add booking to choose company locations, projects, or small works.</string>
 </resources>

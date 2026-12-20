@@ -577,6 +577,91 @@ class BookLabourModelTest {
         assertTrue(h.model.ready().step is BookLabourStep.Slot)
     }
 
+    // MARK: - Book yourself in (My Schedule; iOS `ManagerSelfBookingLocationPickerSheet`)
+
+    private val me = BookLabourCandidate("u1", "Sam Self", "Manager", null, labour = false, labourPersonId = null, personIds = listOf("u1", "M-1"))
+
+    private fun selfSnapshot(managed: Set<String> = setOf("job-1")) = snapshot(candidates = listOf(me)).copy(managedJobIds = managed)
+
+    private fun CoroutineScope.selfHarness(source: Source, saver: Saver): Harness {
+        val closed = mutableListOf<Boolean>()
+        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this, selfBooking = true) { closed += it }
+        model.start()
+        return Harness(model, closed)
+    }
+
+    @Test
+    fun bookYourselfOpensOnWhereWithTheViewerAsTheParty() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), noClash())
+        val ui = h.model.ready()
+        assertTrue(ui.selfBooking)
+        assertEquals(BookLabourStep.Destination, ui.step)
+        assertEquals(listOf("Sam Self"), ui.party.map { it.name })
+        assertEquals(listOf(office), ui.locations)
+        assertEquals(listOf(BookYourselfJobUi("job-1", "C1 One", null, smallWorks = false)), ui.managedJobs)
+        assertEquals(1, ui.projectsCount)
+        assertEquals(0, ui.smallWorksCount)
+        // Back on the first page closes it (nothing booked).
+        h.model.back()
+        assertEquals(listOf(false), h.closed)
+    }
+
+    @Test
+    fun bookYourselfHidesCompanyLocationsWhenTheRuleSaysNo() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(selfSnapshot(managed = emptySet()))
+        source.other = false
+        val ui = backgroundScope.selfHarness(source, noClash()).model.ready()
+        assertTrue(ui.locations.isEmpty())
+        assertTrue(ui.managedJobs.isEmpty())
+    }
+
+    @Test
+    fun bookYourselfOnOneOfMyJobsSavesAManagerScheduleBookingForTheViewer() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(selfSnapshot())
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(source, saver)
+        h.model.ready()
+        h.model.pickManagedJob("job-1")
+        advanceUntilIdle()
+        val step = h.model.ready().step as BookLabourStep.Slot
+        assertEquals("C1 One", step.place.title)
+        assertEquals("project", step.place.locationType)
+        assertEquals(BookLabourStep.Destination, step.back)
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        val request = saver.saved.single().requests.single()
+        assertEquals("managerSiteBookings", request.collection)
+        assertEquals("u1", request.personId)
+        assertEquals("job-1", request.locationId)
+        assertEquals("FULL DAY", request.timeSlot)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun bookYourselfAtAPlaceReturnsToTheFirstPageOnBack() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), noClash())
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        assertTrue(h.model.ready().step is BookLabourStep.Slot)
+        h.model.back()
+        advanceUntilIdle()
+        assertEquals(BookLabourStep.Destination, h.model.ready().step)
+        assertTrue(h.closed.isEmpty())
+    }
+
+    @Test
+    fun bookLabourIgnoresMyJobsAndKeepsItsOwnSteps() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness(Source(selfSnapshot()), noClash())
+        val ui = h.model.ready()
+        assertFalse(ui.selfBooking)
+        assertEquals(BookLabourStep.People, ui.step)
+        assertTrue(ui.managedJobs.isEmpty())
+        h.model.pickManagedJob("job-1")
+        advanceUntilIdle()
+        assertEquals(BookLabourStep.People, h.model.ready().step)
+    }
+
     private companion object {
         const val DAY = "2026-12-16"
 

@@ -48,8 +48,11 @@ class BookLabourViewModel @Inject constructor(
     val asking: StateFlow<Unit?> = days.askedWhileShown<Unit> { need }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Opens Book labour on [dayKey] (`YYYY-MM-DD`, the organisation's day) for the page visit [visit]. */
-    fun open(session: Session, shared: SessionDataViewModel, dayKey: String, visit: String) {
+    /**
+     * Opens Book labour on [dayKey] (`YYYY-MM-DD`, the organisation's day) for the page visit [visit]; [selfBooking]: My
+     * Schedule's "Book yourself in" (the viewer alone, as a manager schedule booking).
+     */
+    fun open(session: Session, shared: SessionDataViewModel, dayKey: String, visit: String, selfBooking: Boolean = false) {
         val started = visits.start(visit) {
             _model.value = null
             _closed.value = null
@@ -59,7 +62,7 @@ class BookLabourViewModel @Inject constructor(
         val org = shared.organization(session)
         val sources = ScheduleSources(engine, org, shared.listener, session, scope)
         val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope)
-        val data = BookLabourData(engine, sources, overview, dayKey)
+        val data = BookLabourData(engine, sources, overview, dayKey, selfBooking = selfBooking)
         need = { keys -> shared.need(NEED_OWNER, keys) }
         val model = BookLabourModel(
             engine = engine,
@@ -68,6 +71,7 @@ class BookLabourViewModel @Inject constructor(
             session = session,
             online = connectivity.isOnline,
             scope = scope,
+            selfBooking = selfBooking,
             onClose = { booked -> _closed.value = booked },
         )
         model.start()
