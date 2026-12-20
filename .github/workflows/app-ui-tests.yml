@@ -30,7 +30,7 @@ concurrency:
 jobs:
   app-ui-tests:
     runs-on: ubuntu-latest
-    # Passing runs took 44-55 minutes on 20 Dec 2026 and two runs of PR #276 were stopped at 60 with no test failing.
+    # Passing runs took 44-55 minutes on 20 Dec 2026 and two runs of PR #276 were stopped at 60 with no failure reported before the stop.
     # The suite grows with every screen, so the limit leaves room; a hung test still ends here.
     timeout-minutes: 90
     steps:
