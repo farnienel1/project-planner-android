@@ -37,7 +37,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
 | #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed ; screen tests did not compile (missing `swipe` import), fixed at d6101211 — needs CI then merge |
-| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed |
+| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (ba8dfd72), all checks re-running — merge when green |
 | #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | fixed: a running send is never cancelled |
 | #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | reviewed; merge before #296 |
 | #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | reviewed; stacked on #295 |
