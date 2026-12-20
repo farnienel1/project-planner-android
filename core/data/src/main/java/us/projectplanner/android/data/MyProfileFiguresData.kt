@@ -421,9 +421,12 @@ class MyProfileFiguresData(
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val builder = MyProfileFiguresBuilder(engine, session, nowMs)
 
-    /** The person's own `users/{uid}`, live (as `AccountData.storedUser`); the session's copy until it answers. */
+    /**
+     * The person's own `users/{uid}`, live (as `AccountData.storedUser`); the session's copy until it answers. In
+     * another company each snapshot is read as that company sees it ([sessionUserDocument], review M2).
+     */
     private val storedUser: Flow<JsonObject> = listener.listenDocument("users/${session.uid}")
-        .map { rows -> rows.documents.firstOrNull()?.data ?: session.userDocument }
+        .map { rows -> rows.documents.firstOrNull()?.data?.let { engine.sessionUserDocument(session, it) } ?: session.userDocument }
         .onStart { emit(session.userDocument) }
         .distinctUntilChanged()
 

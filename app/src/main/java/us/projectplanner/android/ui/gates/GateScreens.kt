@@ -81,12 +81,17 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
 }
 
 @Composable
-fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit) {
+fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null) {
     Centered {
-        Text(stringResource(R.string.account_unreadable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(message ?: stringResource(R.string.account_unreadable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
         Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
         Spacer(Modifier.height(12.dp))
+        onSwitch?.let {
+            TextButton(onClick = it, modifier = Modifier.testTag("accountUnreadable.switchOrganisation")) {
+                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+            }
+        }
         SignOutButton("accountUnreadable", onSignOut)
     }
 }
@@ -200,22 +205,6 @@ fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: ((
         body = stringResource(R.string.no_org_body),
         bodyTag = "noOrganisation.body",
         bottom = { GateAccountActions("noOrganisation", onSwitch = onSwitch, onSignOut = onSignOut, onDelete = onDelete) },
-    )
-}
-
-/**
- * Android only ([us.projectplanner.android.data.SessionGate.OrganizationNotOnAndroid]): a company that isn't the
- * person's home one can't be opened here yet. Switch organisation (back to their own) and Sign Out.
- */
-@Composable
-fun OrganizationNotOnAndroidGate(name: String, onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
-    GateLayout(
-        icon = Icons.Outlined.Business,
-        title = name,
-        titleTag = "organizationNotOnAndroid.title",
-        body = stringResource(R.string.switch_org_not_on_android_message),
-        bodyTag = "organizationNotOnAndroid.body",
-        bottom = { GateAccountActions("organizationNotOnAndroid", onSwitch = onSwitch, onSignOut = onSignOut, onDelete = onDelete) },
     )
 }
 

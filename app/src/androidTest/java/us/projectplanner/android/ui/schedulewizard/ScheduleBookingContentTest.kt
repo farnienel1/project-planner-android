@@ -153,7 +153,7 @@ class ScheduleBookingContentTest {
 
     private val annRow = WizardPersonUi("ann@x.test", "Ann Ay", "Operative", 2, "16", listOf(clashRow))
     private val maxRow = WizardPersonUi("max@x.test", "Max Mo", "Manager", 2, "16", emptyList())
-    private val annOwn = annRow.copy(hours = "18", rows = emptyList())
+    private val annOwn = annRow.copy(hours = "18", rows = emptyList(), hoursLine = "Varies by day · tap to edit")
 
     @Test fun anEmptyWizardAsksForDatesFirst() {
         val tapped = mutableListOf<String>()
@@ -198,6 +198,12 @@ class ScheduleBookingContentTest {
         assertEquals(listOf(WizardSlot.CUSTOM, "hours", "hours"), tapped)
     }
 
+    /** The green line carries the rulebook's "9h on site" (`bookingOnSiteHours`, P211) between the hours and the break. */
+    @Test fun theHoursLineShowsTheTimeOnSite() {
+        rule.setContent { ScheduleBookingContent(ready(days = listOf("2026-12-14")).copy(firstDayOnSite = "9h on site"), ScheduleBookingActions()) }
+        on("scheduleOperative.hoursLine").assertUsable().assertTextEquals("8 hours · 9h on site · 30m unpaid break")
+    }
+
     @Test fun customHoursShowTheirTimes() {
         rule.setContent {
             ScheduleBookingContent(
@@ -231,12 +237,12 @@ class ScheduleBookingContentTest {
                 ScheduleBookingActions(onPersonHours = { opened += it }),
             )
         }
+        // The role, then the rulebook's hours line (`bookingPersonHoursText`, P210; iOS `operativeHoursSubtitle`).
         on("scheduleOperative.row.ann@x.test").let { rule.onNodeWithTag("scheduleOperative.row.ann@x.test.line", useUnmergedTree = true) }
-            // The role only: iOS's hours line (`operativeHoursSubtitle`) waits on a rule (web P210).
-            .assertTextEquals("Operative")
+            .assertTextEquals("Operative · Varies by day · tap to edit")
+        // No line from the rulebook: the role alone.
         on("scheduleOperative.row.max@x.test").let { rule.onNodeWithTag("scheduleOperative.row.max@x.test.line", useUnmergedTree = true) }
             .assertTextEquals("Manager")
-        rule.onNodeWithText("Varies by day", substring = true).assertDoesNotExist()
         on("scheduleOperative.row.ann@x.test.hours").assertUsable().performClick()
         rule.onNodeWithTag("scheduleOperative.someCustom").assertUsable()
             .assertTextEquals("Some people have custom hours — tap a name above to review.")

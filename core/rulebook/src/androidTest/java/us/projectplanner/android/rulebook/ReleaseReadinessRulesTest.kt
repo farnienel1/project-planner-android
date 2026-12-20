@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -16,9 +17,9 @@ import org.junit.runner.RunWith
  * The rulebook half of iOS `ReleaseReadinessTests` (parity A82): the forced update (§18 `appUpdateRequired`,
  * `PLATFORM_CONFIG_APP_PATH`) and the lapsed subscription (§19 `subscriptionAccess`, `SUBSCRIPTION_LAPSED_MESSAGE`).
  *
- * Until web adds `minimumAndroidBuild` (P1) the rulebook answers false for every Android config, so only the
- * "never blocks" cases are here. The blocking cases (older blocked, equal and newer not, a string number) come with
- * the P1 sync, in a follow-up PR (docs/HANDOVER.md, wave 8 slice 2).
+ * Since rulebook 1.129.0 (web P1) `platformConfig/app` takes `minimumAndroidBuild` (an Android versionCode), compared
+ * exactly as iOS compares `minimumIosBuild`: an older build is blocked, an equal or newer one is not, and anything
+ * missing or unreadable never blocks. iOS `ReleaseReadinessTests.testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks`.
  */
 @RunWith(AndroidJUnit4::class)
 class ReleaseReadinessRulesTest {
@@ -46,8 +47,8 @@ class ReleaseReadinessRulesTest {
         "a bool Android minimum" to obj("minimumAndroidBuild" to true),
     )
 
-    /** iOS `testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks`, the cases that hold for Android today. */
-    @Test fun noConfigBlocksAndroidToday() = runTest {
+    /** iOS `testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks`: the configs that never block an Android build. */
+    @Test fun anUnknownOrOtherPlatformMinimumNeverBlocksAndroid() = runTest {
         for ((name, config) in configs) {
             for (build in listOf(1, 119, 120, 121, Int.MAX_VALUE)) {
                 assertFalse("$name, build $build", engine.appUpdateRequired(build, config))
@@ -75,6 +76,29 @@ class ReleaseReadinessRulesTest {
         assertEquals(
             RuleAnswer.Value(JsonPrimitive(true)),
             engine.call("appUpdateRequired", JsonArray(listOf(running("ios", 119), config))),
+        )
+    }
+
+    /**
+     * iOS `testAnOlderBuildIsBlockedAndAnythingUnknownNeverBlocks`, the blocking half (rulebook 1.129.0, P1): a build
+     * below `minimumAndroidBuild` is blocked, the same build or a newer one is not, a string number counts as the
+     * number, and the iOS minimum never blocks Android.
+     */
+    @Test fun anOlderAndroidBuildIsBlocked() = runTest {
+        for (minimum in listOf<Any>(120, "120")) {
+            val config = obj("minimumAndroidBuild" to minimum)
+            assertTrue("build 1, minimum $minimum", engine.appUpdateRequired(1, config))
+            assertTrue("build 119, minimum $minimum", engine.appUpdateRequired(119, config))
+            assertFalse("build 120, minimum $minimum", engine.appUpdateRequired(120, config))
+            assertFalse("build 121, minimum $minimum", engine.appUpdateRequired(121, config))
+        }
+        assertFalse(
+            "the iOS minimum is not Android's",
+            engine.appUpdateRequired(1, obj("minimumIosBuild" to 120, "minimumAndroidBuild" to 1)),
+        )
+        assertTrue(
+            "Android's minimum is read beside the iOS one",
+            engine.appUpdateRequired(119, obj("minimumIosBuild" to 1, "minimumAndroidBuild" to 120)),
         )
     }
 
