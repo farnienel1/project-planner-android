@@ -116,12 +116,12 @@ class JobVisibilityViewModel @Inject constructor(private val editor: JobEditor) 
         data.value = JobVisibilityData(shared.engine, shared.organization(session), jobId, kind, viewModelScope)
     }
 
-    /** A tap on [person]'s row: shows the job to them when it is hidden, else hides it (one save per row at a time). */
+    /** A tap on [person]'s row: shows the job to them when it is hidden, else hides it (one save at a time: each save starts from the loaded hide list, so a second tap waits for the first). */
     fun toggle(person: VisibilityPerson) {
         val who = session ?: return
         val collection = kind ?: return
         val row = (state.value as? SiteState.Ready)?.value?.row ?: return
-        if (person.id in _pending.value) return
+        if (_pending.value.isNotEmpty()) return
         _pending.update { it + person.id }
         _error.value = null
         viewModelScope.launch {
@@ -170,8 +170,8 @@ internal enum class VisibilityFilter(val segment: String?, val label: Int) {
 /**
  * iOS `ProjectVisibilitySettingsView` for one state (tests): the heading and explanation, the All / Active / Inactive /
  * Pending filter (default Active, as iOS) and each operative with a blue tick when the job is visible to them. Tapping
- * anywhere on a row ([onToggle]) hides or shows the job for them (iOS 1.39.0: the whole row toggles); a row being
- * saved ([pending]) and every row while offline ([offlineMessage], shown under the explanation) wait. The search
+ * anywhere on a row ([onToggle]) hides or shows the job for them (iOS 1.39.0: the whole row toggles); every row waits
+ * while a save is in flight ([pending]) and while offline ([offlineMessage], shown under the explanation) wait. The search
  * field is left out (Swift-only filter, known issue #31).
  */
 @Composable
@@ -231,7 +231,7 @@ internal fun JobVisibilityContent(
             if (shown.isNotEmpty()) item {
                 PPCard(tag = "projectVisibilitySettings.list") {
                     shown.forEachIndexed { index, person ->
-                        PersonRow(person, enabled = offlineMessage == null && person.id !in pending) { onToggle(person) }
+                        PersonRow(person, enabled = offlineMessage == null && pending.isEmpty()) { onToggle(person) }
                         if (index < shown.lastIndex) RowDivider(start = 16.dp)
                     }
                 }

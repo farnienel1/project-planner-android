@@ -45,8 +45,8 @@ class JobVisibilityContentTest {
         rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
         rule.onNodeWithText("Hide this job from these operatives").assertIsDisplayed()
         rule.onNodeWithText("P1 · High Street").assertIsDisplayed()
-        rule.onNodeWithTag("projectVisibilitySettings.hidden.ollie").assertIsDisplayed()
-        rule.onNodeWithTag("projectVisibilitySettings.visible.ann").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.hidden.ollie", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.visible.ann", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.row.olga").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.row.pip").assertDoesNotExist()
     }
@@ -90,11 +90,12 @@ class JobVisibilityContentTest {
         assertEquals(listOf("ann", "ollie"), tapped)
     }
 
-    @Test fun aRowBeingSavedWaits() {
+    /** Each save starts from the loaded hide list, so while one is in flight every row waits (no lost update). */
+    @Test fun everyRowWaitsWhileASaveIsInFlight() {
         val tapped = mutableListOf<String>()
         rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, pending = setOf("ann"), onToggle = { tapped += it.id }) }
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsNotEnabled()
-        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsEnabled()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsNotEnabled()
         assertEquals(emptyList<String>(), tapped)
     }
 
