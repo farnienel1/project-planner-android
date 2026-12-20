@@ -31,7 +31,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210 |
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
 | #284 | orgsettings-company-postcode | Office postcode (A71) | **merged** 71ec013d (20 Dec) |
-| #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed |
+| #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed; app-ui-tests failed (dark-mode check could not capture the day line after the test scrolled down); test now scrolls back first (913d3da0) — needs CI then merge |
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed |
 | #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | reviewed fix in; app-ui-tests failed on a small screen (tile below the fold), test now scrolls to it (f8fe4568) — needs CI then merge |
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
