@@ -24,7 +24,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | **merged** (20 Dec) |
 | #274 | master-prompt | Master prompt, plus this kit and status | reviewed; the kit and status (added later) need a quick docs review |
 | #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; main merged in |
-| #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix |
+| #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix ; main merged in after #271 (deafcd9c), all checks re-running (this also re-runs the cancelled app-ui-tests) — merge when green |
 | #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface |
 | #280 | people-profile-photo | Profile photo (A58) | reviewed |
 | #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in again (e17936fd), checks re-running — merge when green |
@@ -37,7 +37,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
 | #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed ; screen tests did not compile (missing `swipe` import), fixed at d6101211 — needs CI then merge |
-| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (1373bae4), all checks re-running — merge when green |
+| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (e244146c, after #271), all checks re-running — merge when green |
 | #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | fixed: a running send is never cancelled; main merged in (0b0bedb1, DataModule clash with #295 resolved by keeping both), checks re-running — merge when green |
 | #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | **merged** 9c25c831 (20 Dec) |
 | #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | reviewed; #295 merged, main merged in (562c94d7, one A79 row; kept #296 side of ProjectPlannerApp.kt — main = #295 there), checks re-running — merge when green |
