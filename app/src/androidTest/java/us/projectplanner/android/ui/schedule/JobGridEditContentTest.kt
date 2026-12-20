@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
@@ -97,6 +99,8 @@ class JobGridEditContentTest {
 
     @Test fun aLeaveDayUnderEachCondition() {
         rule.showUnderEachCondition(content = { JobSchedulingContent(withLeave(opens = true), onClose = {}, onShift = {}) }) { _ ->
+            // At the largest text on a small phone the person's row starts below the fold: scroll the page to it.
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.ollie.2026-12-11"))
             rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assertIsDisplayed().assert(hasClick)
         }
     }
