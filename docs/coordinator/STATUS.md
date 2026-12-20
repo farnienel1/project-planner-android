@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #272, #273, #277, #278, #289.
+#248, #268, #269, #270, #272, #273, #277, #278, #285, #289.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -31,7 +31,6 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes. Low: name the Kotlin idKey logic in KI #210 |
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
 | #284 | orgsettings-company-postcode | Office postcode (A71) | reviewed |
-| #285 | guard-string-apostrophes | CI guard for string resources | fixed after review; re-review passed |
 | #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed |
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed |
 | #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | fixed: only tiles with no booking and no figures |
