@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
+import us.projectplanner.android.ui.shell.BookingToastHost
 import us.projectplanner.android.ui.dates.LocalOrganizationCalendar
 import us.projectplanner.android.ui.dates.organizationCalendar
 import androidx.compose.runtime.getValue
@@ -380,6 +381,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                 NotificationPermissionPrompt()
                 // Once per person on this phone, after a password sign-in (iOS's sheet on `ContentView`, parity A6).
                 AppLockSignInOfferHost()
+                // An operative's green "booked" toast over every tab and page (iOS `ContentView`'s top overlay, parity A9).
+                BookingToastHost(session)
             }
         }
     }
