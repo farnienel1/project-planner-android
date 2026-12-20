@@ -1,6 +1,18 @@
 package us.projectplanner.android.ui.warnings
 
 import java.util.UUID
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.orgsettings.OrgSection
+import us.projectplanner.android.ui.theme.PPFont
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,7 +78,6 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.EmptyCard
-import us.projectplanner.android.ui.components.HeroTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -89,9 +100,16 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
     val ui = if (shown == visit) latest else WarningsUi.Loading
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
+    val nav = LocalNavigator.current
     WarningsContent(
         ui,
         onClose = onClose,
+        organisationName = session.organizationName,
+        // iOS `warningsNavBar`: the gear only for admin access (`userStore.hasAdminAccess()`, the session's
+        // `permissionLevelOf` "admin"), opening Organisation settings' Warnings page; Back returns here.
+        onSettings = if (session.permissionLevel == ADMIN_LEVEL) {
+            { nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to OrgSection.Warnings.id) }
+        } else null,
         onSort = viewModel::sort,
         actions = WarningsContentActions(
             onApprove = viewModel::approve,
@@ -116,6 +134,10 @@ internal fun WarningsContent(
     ui: WarningsUi,
     onClose: () -> Unit,
     onSort: (String) -> Unit,
+    /** iOS `organisationSubtitle`: the open company's name under the title. */
+    organisationName: String? = null,
+    /** The admin's gear (iOS `warnings.settings`); null hides it. */
+    onSettings: (() -> Unit)? = null,
     actions: WarningsContentActions = WarningsContentActions(),
     message: WarningsMessage? = null,
     onMessageShown: (Long) -> Unit = {},
@@ -132,28 +154,31 @@ internal fun WarningsContent(
             title = stringResource(R.string.warnings_title),
             tag = "warnings",
             onBack = onClose,
+            subtitle = organisationName?.takeIf { it.isNotBlank() },
+            actions = { if (onSettings != null) SettingsGear(onSettings) },
             // iOS `ppContentSheet()`: the page below the navy is a sheet with rounded top corners (owner ruling 16 Dec;
             // #215 owner question 2; PPHomeComponents.swift:78–92).
             contentSheet = true,
             header = {
-                if (ready != null) {
-                    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HeroTile(
-                            ready.active.size.toString(),
-                            stringResource(R.string.warnings_active_issues),
-                            if (ready.active.isEmpty()) PPInk.Green else PPInk.Red,
-                            Modifier.weight(1f), tag = "warnings.hero",
-                        )
-                    }
-                }
+                // iOS draws the hero only while there are active warnings (`warningsScroll`); `emptyState` has none.
+                if (ready != null && ready.active.isNotEmpty()) WarningsHero(ready.active.size)
             },
         ) {
             if (ui == WarningsUi.Loading) {
-                item {
-                    Text(stringResource(R.string.warnings_loading), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp).testTag("warnings.scanning"))
+                item { WarningsLoading() }
+            } else stateItems(state, "warnings") { r ->
+                if (r.active.isEmpty()) {
+                    // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
+                    // then the approved clashes. Android also keeps its note that it lists no unbooked or leave rows
+                    // yet, so the page never claims there are none (known issue #108).
+                    item { WarningsEmpty() }
+                    r.fallbackNotice?.let { text ->
+                        item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
+                    }
+                    item { EmptyCard(stringResource(R.string.warnings_filter_not_listed), "warnings.notListed") }
+                    approvedItems(r, actions)
+                    return@stateItems
                 }
-            }
-            stateItems(state, "warnings") { r ->
                 // iOS puts the filter chips, then the sort row, on the page (`WarningsFilterChipsRow` and
                 // `warningsSortControl` in the content sheet's `LazyVStack(spacing: 14)`, WarningsDetailView.swift:481–484),
                 // not on the navy header.
@@ -185,18 +210,108 @@ internal fun WarningsContent(
                         is NoticeRow -> item(key = "n-${row.key}") { NoticeRowView(row) }
                     }
                 }
-                if (r.approved.isNotEmpty() && (filter == FILTER_ALL || filter == FILTER_CLASHES)) {
-                    item { SectionTitle(stringResource(R.string.warnings_approved_section), rounded = false) }
-                    item {
-                        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
-                    }
-                    for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
-                }
+                if (filter == FILTER_ALL || filter == FILTER_CLASHES) approvedItems(r, actions)
             }
         }
         WarningsMessageHost(message, onMessageShown, Modifier.align(Alignment.BottomCenter))
     }
 }
+
+/** iOS `approvedClashesSection`: the title, its caption and one row per approved clash with Un-approve. */
+private fun LazyListScope.approvedItems(r: WarningsUi.Ready, actions: WarningsContentActions) {
+    if (r.approved.isEmpty()) return
+    item { SectionTitle(stringResource(R.string.warnings_approved_section), rounded = false) }
+    item {
+        Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
+    }
+    for (card in r.approved) item(key = "ok-${card.key}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.key) }) }
+}
+
+/**
+ * iOS `WarningsHeroCard` (WarningsRevampViews.swift:21–52) on the navy: "ACTIVE ISSUES" (`.caption2` semibold, upper
+ * case, tracking 1.1, `onNavySecondary`), the count (`.largeTitle` rounded bold, white, monospaced digits) and "need
+ * attention" (`.title3` rounded bold, white at 60 %), and the alert tile (44). iOS keeps the count line on one line
+ * and shrinks it to 70 %; here it wraps instead, so the largest text is never cut. The High / Medium / Low counts and
+ * their legend are not drawn: which warning is which priority is decided in Swift (P380, known issue #281).
+ */
+@Composable
+private fun WarningsHero(active: Int) {
+    Row(
+        Modifier.padding(top = 8.dp).fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("warnings.hero"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.warnings_active_issues).uppercase(),
+                fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp,
+                color = PPColor.OnNavySecondary, modifier = Modifier.testTag("warnings.hero.label"),
+            )
+            val count = active.toString()
+            val words = stringResource(R.string.warnings_need_attention)
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontSize = 34.sp, color = Color.White, fontFeatureSettings = "tnum")) { append(count) }
+                    append("\u00A0")
+                    withStyle(SpanStyle(fontSize = 20.sp, color = Color.White.copy(alpha = 0.6f))) { append(words) }
+                },
+                fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, lineHeight = 41.sp,
+                modifier = Modifier.testTag("warnings.hero.count"),
+            )
+        }
+        IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
+    }
+}
+
+/**
+ * iOS `emptyState` (WarningsDetailView.swift:409–464) once the scan has answered: the tick tile (`PPIconTile`
+ * checkmark, `.sites`, 64), "No active warnings" (`.title3` rounded bold) and the priorities line (`.subheadline`,
+ * muted), centred, 40 from the sheet's top.
+ */
+@Composable
+private fun WarningsEmpty() {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 32.dp).padding(horizontal = 24.dp).testTag("warnings.empty"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 64.dp)
+        Text(stringResource(R.string.warnings_empty), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.warnings_empty_detail), fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.detail"))
+    }
+}
+
+/**
+ * iOS `emptyState` while the scan has not answered: a large spinner, "Loading warnings…" (`.title3` rounded bold) and
+ * "Warnings appear once bookings, people, annual leave and settings have loaded." (`.subheadline`, muted), centred.
+ * iOS says "Scanning for warnings…" only during its manual refresh, which Android does not have (known issue #281).
+ */
+@Composable
+private fun WarningsLoading() {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 32.dp).padding(horizontal = 24.dp).testTag("warnings.scanning"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        CircularProgressIndicator(Modifier.padding(top = 32.dp).size(36.dp).testTag("warnings.loading"))
+        Text(stringResource(R.string.warnings_loading), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.warnings_loading_detail), fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+    }
+}
+
+/** iOS `warnings.settings`: the gear on the navy bar, "Warning settings" to TalkBack. */
+@Composable
+private fun SettingsGear(onClick: () -> Unit) {
+    val label = stringResource(R.string.warnings_settings)
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }.testTag("warnings.settings"),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+}
+
+/** `permissionLevelOf`'s answer for admin access (iOS `hasAdminAccess()`). */
+private const val ADMIN_LEVEL = "admin"
 
 /** An approve or un-approve message: a snackbar with iOS's words. */
 @Composable
