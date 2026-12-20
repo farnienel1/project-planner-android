@@ -57,7 +57,7 @@ class PersonLeaveBookContentTest {
     private fun show(ui: PageState<PersonLeavePage>, done: BookDone? = null) = rule.setContent {
         PersonLeaveContent(
             ui, onBack = {}, onMonth = {}, onReport = {},
-            book = BookActions(onBook = { d, s -> booked += "$d:$s" }, onChange = { r, s -> changed += "$r:$s" }),
+            book = PersonLeaveBookActions(onBook = { d, s -> booked += "$d:$s" }, onChange = { r, s -> changed += "$r:$s" }),
             bookDone = done, onBookDoneShown = { doneShown++ },
         )
     }
@@ -165,7 +165,7 @@ class PersonLeaveBookContentTest {
         rule.showUnderEachCondition(content = {
             PersonLeaveContent(
                 page(BookPanelUi("Ollie Op", mayBook = false)), onBack = {}, onMonth = {}, onReport = {},
-                book = BookActions(onBook = { d, s -> booked += "$d:$s" }, onChange = { r, s -> changed += "$r:$s" }),
+                book = PersonLeaveBookActions(onBook = { d, s -> booked += "$d:$s" }, onChange = { r, s -> changed += "$r:$s" }),
             )
         }) { _ ->
             tapDay("2026-12-22")

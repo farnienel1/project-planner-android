@@ -35,7 +35,7 @@ import us.projectplanner.android.ui.components.PPInk
 // `canBookLeaveFor` ([BookPanelUi.mayBook]), the save is [us.projectplanner.android.data.PersonLeaveBooker]'s.
 
 /** What the book and change panels call. */
-internal data class BookActions(
+internal data class PersonLeaveBookActions(
     /** "Book leave" on the confirm alert: the day and slot. */
     val onBook: (dayKey: String, slot: String) -> Unit = { _, _ -> },
     /** "Save change" on the confirm alert: the record and its new slot. */

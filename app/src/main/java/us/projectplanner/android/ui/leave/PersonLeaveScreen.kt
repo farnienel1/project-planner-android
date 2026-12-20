@@ -107,7 +107,7 @@ fun PersonLeaveScreen(
         adjustDone = adjustDone,
         onAdjustDoneShown = viewModel::doneShown,
         adjustReason = viewModel.reason,
-        book = BookActions(onBook = viewModel::book, onChange = viewModel::changeSlot),
+        book = PersonLeaveBookActions(onBook = viewModel::book, onChange = viewModel::changeSlot),
         bookDone = bookDone,
         onBookDoneShown = viewModel::bookDoneShown,
     )
@@ -146,7 +146,7 @@ internal fun PersonLeaveContent(
     onAdjustDoneShown: () -> Unit = {},
     /** The reason as typed (Compose state held by the view model, never a flow). */
     adjustReason: String = "",
-    book: BookActions = BookActions(),
+    book: PersonLeaveBookActions = PersonLeaveBookActions(),
     /** A book or change finished: iOS's "Success" or "Error" alert; a success closes the panel (iOS `selectedDay = nil`). */
     bookDone: BookDone? = null,
     onBookDoneShown: () -> Unit = {},
