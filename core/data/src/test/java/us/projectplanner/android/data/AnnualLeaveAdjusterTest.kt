@@ -54,7 +54,7 @@ class AnnualLeaveAdjusterTest {
             ))
         },
         "ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION" to { _ -> JsonPrimitive("annualLeaveAdjustments") },
-        // Not listed in OFFLINE_ACTIONS: online only, as the rulebook answers an unknown id.
+        // `annual_leave.adjust` is online only in OFFLINE_ACTIONS (1.131.0, P280).
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "PENDING_SYNC_MESSAGE" to { _ -> JsonPrimitive("Saved on this phone. Pending sync") },
@@ -65,6 +65,24 @@ class AnnualLeaveAdjusterTest {
             balanceAdjustments = adjustments
             JsonObject(mapOf("remaining" to JsonPrimitive(2.0 + adjustments.sumOf { it.jsonObject["days"]!!.jsonPrimitive.content.toDouble() })))
         },
+        // leaveDecisions.ts (1.131.0, P281) for the cases here.
+        "annualLeaveAdjustmentPreview" to { a ->
+            val i = a[0].jsonObject
+            val after = i["remaining"]!!.jsonPrimitive.content.toDouble() + i["days"]!!.jsonPrimitive.content.toDouble()
+            JsonObject(mapOf(
+                "after" to JsonPrimitive(after),
+                "belowZero" to JsonPrimitive(after < 0),
+                "text" to JsonPrimitive("Remaining becomes $after days."),
+            ))
+        },
+        "annualLeaveAdjustmentSuccessMessage" to { a -> JsonPrimitive("Annual leave adjusted for ${text(a[0])}.") },
+        "annualLeaveAdjustmentTitle" to { a -> JsonPrimitive("Adjust ${text(a[0])}'s leave") },
+        "ANNUAL_LEAVE_ADJUSTMENT_COPY" to { _ ->
+            JsonObject(listOf("heading", "addDays", "takeOffDays", "reasonLabel", "save", "saving", "failed", "successTitle").associateWith { JsonPrimitive("w-$it") })
+        },
+        "ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS" to { _ -> JsonPrimitive(0.5) },
+        "ANNUAL_LEAVE_ADJUSTMENT_MIN_DAYS" to { _ -> JsonPrimitive(0.5) },
+        "ANNUAL_LEAVE_ADJUSTMENT_MAX_DAYS" to { _ -> JsonPrimitive(365) },
     )
     private val engine = CannedEngine(rules)
     private val sink = FakeSink()
@@ -94,7 +112,10 @@ class AnnualLeaveAdjusterTest {
     )
 
     @Test fun aSaveWritesTheRulebooksFieldsAndTellsTheAdmins() = runTest {
-        assertEquals(LeaveAdjustResult.Saved(pendingSync = false), adjuster().save(basis, "Sam Lee", -1.0, " Sold back "))
+        assertEquals(
+            LeaveAdjustResult.Saved(pendingSync = false, successMessage = "Annual leave adjusted for Sam Lee."),
+            adjuster().save(basis, "Sam Lee", -1.0, " Sold back "),
+        )
         val (path, fields, merge) = sink.sets.single()
         assertEquals("organizations/o1/annualLeaveAdjustments/ADJ-1", path)
         assertEquals(false, merge)
@@ -172,10 +193,30 @@ class AnnualLeaveAdjusterTest {
         assertTrue(told.isEmpty())
     }
 
-    /** "Remaining becomes" is `annualLeaveBalance` with this adjustment added to the year's others. */
-    @Test fun thePreviewIsTheBalanceWithOneMoreAdjustment() = runTest {
-        assertEquals(LeaveAdjustPreview("\u22121 day", 2.0), adjuster().preview(basis, -1.0))
-        assertEquals(2, balanceAdjustments!!.size)
-        assertEquals("2026-01-01", text(balanceAdjustments!![1].jsonObject["yearKey"]))
+    /**
+     * "Remaining becomes" is `annualLeaveAdjustmentPreview` over the hero's own remaining (`annualLeaveBalance` of the
+     * hero's input, unchanged: 2 + the stored 1 = 3) and the new days (P281).
+     */
+    @Test fun thePreviewIsTheRulebooksLineOverTheHerosRemaining() = runTest {
+        assertEquals(LeaveAdjustPreview("\u22121 day", "Remaining becomes 2.0 days.", false), adjuster().preview(basis, -1.0))
+        assertEquals(1, balanceAdjustments!!.size)
+        assertEquals(LeaveAdjustPreview("\u22121 day", "Remaining becomes -1.0 days.", true), adjuster().preview(basis, -4.0))
+        val silent = AnnualLeaveAdjuster(
+            CannedEngine(rules - "annualLeaveAdjustmentPreview"), FirestoreWriter(engine, sink, PendingWrites()), online, notices, this,
+        )
+        assertEquals(null, silent.preview(basis, -1.0))
+    }
+
+    /** The form's words, title and steps are the rulebook's (P281); none without an answer. */
+    @Test fun theFormsWordsAreTheRulebooks() = runTest {
+        val words = adjuster().words("Sam Lee")!!
+        assertEquals("Adjust Sam Lee's leave", words.title)
+        assertEquals("w-takeOffDays", words.copy.takeOffDays)
+        assertEquals(0.5, words.steps.step, 0.0)
+        assertEquals(365.0, words.steps.max, 0.0)
+        val silent = AnnualLeaveAdjuster(
+            CannedEngine(rules - "ANNUAL_LEAVE_ADJUSTMENT_COPY"), FirestoreWriter(engine, sink, PendingWrites()), online, notices, this,
+        )
+        assertEquals(null, silent.words("Sam Lee"))
     }
 }

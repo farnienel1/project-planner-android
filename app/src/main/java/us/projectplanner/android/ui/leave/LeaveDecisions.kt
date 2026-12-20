@@ -36,8 +36,8 @@ data class LeaveDecisionsUi(
     val blocked: String? = null,
     val rulesUnavailable: Boolean = false,
     /**
-     * Which decisions each record offers this viewer ([LeaveDeciding.offers]: `leaveDecisionQueue` and the reader's
-     * status); a null value offers none. A record not answered yet is missing, and draws no buttons.
+     * Which decisions each record offers this viewer ([LeaveDeciding.offers]: `leaveDecisionActions`); a null value
+     * offers none. A record not answered yet is missing, and draws no buttons.
      */
     val offers: Map<String, LeaveDecisionKind?> = emptyMap(),
     /** Record ids the rulebook gave no answer for: "Couldn't load the rules — try again", asked again on Try again. */
@@ -72,13 +72,10 @@ sealed interface LeaveDecisionAlert {
 data class DeclineDraft(val id: String, val name: String, val dates: String, val reason: String = "")
 
 /**
- * Approve, Decline and Approve Cancellation on Annual leave → Team → "Waiting for you" (iOS `teamRequestCard`) and the
- * pending-day panel of a Team person's calendar (iOS `OperativeAnnualLeaveCalendarView.requestPanel`). It keeps what
- * was tapped and typed and passes it to [LeaveDeciding]; who may decide, what is written and online only are the
- * rulebook's, asked there.
- *
- * Not here (left off, as the rulebook has no export yet): Keep Booking (web proposal P275, known issue #185) and the
- * notices a decision sends (P274, known issue #184).
+ * Approve, Decline, Approve Cancellation and Keep Booking on Annual leave → Team → "Waiting for you" (iOS
+ * `teamRequestCard`) and the pending-day panel of a Team person's calendar (iOS
+ * `OperativeAnnualLeaveCalendarView.requestPanel`). It keeps what was tapped and typed and passes it to [LeaveDeciding];
+ * who may decide, what is written, the requester's notice and online only are the rulebook's, asked there.
  */
 class LeaveDecisionsController(
     private val deciding: LeaveDeciding,
@@ -151,6 +148,9 @@ class LeaveDecisionsController(
     /** "Approve Cancellation" (a request to cancel approved leave): the record is removed. */
     fun approveCancellation(id: String) = run(id, LeaveDecision.ApproveCancellation)
 
+    /** "Keep Booking" (refuse a request to cancel approved leave; iOS `refuseCancellation`): the leave stays approved. */
+    fun keepBooking(id: String) = run(id, LeaveDecision.KeepBooking)
+
     /** The pending-day panel's "Decline" (iOS `declinePending`: no reason asked). */
     fun declineNow(id: String) = run(id, LeaveDecision.Decline())
 
@@ -195,11 +195,14 @@ class LeaveDecisionsController(
     }
 
     companion object {
-        /** iOS `Feedback.play(result, success:)`: `.leaveApproved`, `.leaveDeclined`, `.leaveRemoved`; a refusal's sound otherwise. */
+        /**
+         * iOS `Feedback.play(result, success:)`: `.leaveApproved`, `.leaveDeclined` (also Keep Booking, iOS
+         * `refuseCancellation`), `.leaveRemoved`; a refusal's sound otherwise.
+         */
         internal fun feedback(result: LeaveDecisionResult, decision: LeaveDecision): FeedbackEvent? = when (result) {
             LeaveDecisionResult.Saved -> when (decision) {
                 LeaveDecision.Approve -> FeedbackEvent.LEAVE_APPROVED
-                is LeaveDecision.Decline -> FeedbackEvent.LEAVE_DECLINED
+                is LeaveDecision.Decline, LeaveDecision.KeepBooking -> FeedbackEvent.LEAVE_DECLINED
                 LeaveDecision.ApproveCancellation -> FeedbackEvent.LEAVE_REMOVED
             }
             else -> FeedbackEvent.ACTION_REFUSED
@@ -209,7 +212,7 @@ class LeaveDecisionsController(
             LeaveDecisionResult.Saved -> when (decision) {
                 LeaveDecision.ApproveCancellation -> LeaveDecisionAlert.Removed
                 LeaveDecision.Approve -> LeaveDecisionAlert.Done(approved = true)
-                is LeaveDecision.Decline -> LeaveDecisionAlert.Done(approved = false)
+                is LeaveDecision.Decline, LeaveDecision.KeepBooking -> LeaveDecisionAlert.Done(approved = false)
             }
             LeaveDecisionResult.NoLongerWaiting -> LeaveDecisionAlert.NoLongerWaiting
             LeaveDecisionResult.RulesUnavailable -> LeaveDecisionAlert.RulesUnavailable

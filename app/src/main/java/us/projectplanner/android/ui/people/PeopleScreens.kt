@@ -83,6 +83,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPSystem
@@ -341,6 +342,8 @@ fun ManageUsersScreen(
     onBack: () -> Unit,
     onPerson: (String) -> Unit,
     onAdd: (() -> Unit)? = null,
+    /** A notice's name opens Edit user for that person (iOS `directEditUser`). */
+    onEditPerson: (String) -> Unit = {},
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "manageUsers.refresh"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
@@ -353,7 +356,7 @@ fun ManageUsersScreen(
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
-        onAdd = onAdd?.takeIf { canAdd }, addEnabled = online,
+        onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson,
     )
 }
 
@@ -378,6 +381,8 @@ internal fun ManageUsersContent(
     /** iOS `ManageUsersView` "Add" (`canManageUsers`: the admin view here); disabled offline. */
     onAdd: (() -> Unit)? = null,
     addEnabled: Boolean = true,
+    /** iOS `directEditUser`: a name on an admin notice opens Edit user for that person. */
+    onEditPerson: (String) -> Unit = {},
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
@@ -414,13 +419,13 @@ internal fun ManageUsersContent(
                 ManageUsersUi.NoUsers -> item { RosterEmpty(stringResource(R.string.people_no_users_title), tag) }
                 is ManageUsersUi.Ready -> {
                     if (value.missingLineManager.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager")
+                        Notice(pluralStringResource(R.plurals.people_missing_line_manager, value.missingLineManager.size, value.missingLineManager.size), null, value.missingLineManager, "$tag.usersMissingLineManager", onOpen = onEditPerson)
                     }
                     // iOS order: line manager, pay rate, partly saved user type, no user level.
-                    payRateItem(value.payRate, tag)
-                    accountTypeSyncItem(value.accountTypeSync, tag)
+                    payRateItem(value.payRate, tag, onEditPerson)
+                    accountTypeSyncItem(value.accountTypeSync, tag, onEditPerson)
                     if (value.missingLevel.isNotEmpty()) item {
-                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel")
+                        Notice(pluralStringResource(R.plurals.people_missing_level, value.missingLevel.size, value.missingLevel.size), value.missingLevelMessage, value.missingLevel, "$tag.usersMissingLevel", onOpen = onEditPerson)
                     }
                     item {
                         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)) {
@@ -530,9 +535,9 @@ private fun AccessDenied(tag: String) {
  * names. Nothing while the `members` map loads or when nobody is out of sync (as iOS); "Couldn't load the rules — try
  * again" when the engine had no answer.
  */
-private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: String) {
+private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: String, onOpen: (String) -> Unit) {
     when (sync) {
-        is AccountTypeSyncUi.Shown -> item { Notice(sync.message, null, sync.names, "$tag.accountTypeOutOfSync", Icons.Rounded.Warning) }
+        is AccountTypeSyncUi.Shown -> item { Notice(sync.message, null, sync.people, "$tag.accountTypeOutOfSync", Icons.Rounded.Warning, onOpen) }
         AccountTypeSyncUi.RulesUnavailable -> item {
             Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.accountTypeOutOfSync.rulesUnavailable", Icons.Rounded.Warning)
         }
@@ -544,12 +549,12 @@ private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: Stri
  * iOS `usersMissingPayRateNotice`: "N self-employed people need a pay rate" with a banknote (`Payments`), the rulebook's
  * `PAY_RATE_REQUIRED_MESSAGE`, then the names. Nothing until the pay the people show is known (the private-pay
  * overlay read) or when nobody is missing a rate; "Couldn't load the rules — try again" when the engine had no answer.
- * iOS opens Edit user from a name; Edit user is not built here, so the names are text, as on the other notices.
+ * Each name opens Edit user, as iOS.
  */
-private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String) {
+private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String, onOpen: (String) -> Unit) {
     when (pay) {
         is PayRateUi.Shown -> item {
-            Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.names.size, pay.names.size), pay.message, pay.names, "$tag.usersMissingPayRate", Icons.Rounded.Payments)
+            Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.people.size, pay.people.size), pay.message, pay.people, "$tag.usersMissingPayRate", Icons.Rounded.Payments, onOpen)
         }
         PayRateUi.RulesUnavailable -> item {
             Notice(stringResource(R.string.engine_failed), null, emptyList(), "$tag.usersMissingPayRate.rulesUnavailable", Icons.Rounded.Payments)
@@ -558,9 +563,12 @@ private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String) {
     }
 }
 
-/** An admin notice (orange 0.12, radius 10). The names are listed; opening Edit user comes with the write slice. */
+/**
+ * An admin notice (orange 0.12, radius 10). Each name is a blue button that opens Edit user for that person (iOS
+ * `Button { directEditUser = person }`, footnote, full width); a person with no stored id is listed, not opened.
+ */
 @Composable
-private fun Notice(title: String, message: String?, names: List<String>, tag: String, icon: ImageVector? = null) {
+private fun Notice(title: String, message: String?, people: List<NoticePerson>, tag: String, icon: ImageVector? = null, onOpen: (String) -> Unit = {}) {
     Column(
         Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PeopleColors.NoticeTint).padding(12.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -575,7 +583,17 @@ private fun Notice(title: String, message: String?, names: List<String>, tag: St
             }
         }
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
-        names.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.BlueText) }
+        people.forEach { person ->
+            Text(
+                person.name,
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.BlueText,
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(enabled = person.id.isNotEmpty(), role = Role.Button) { onOpen(person.id) }
+                    .padding(vertical = 4.dp)
+                    .testTag("$tag.person.${person.id}"),
+            )
+        }
     }
 }
 
@@ -675,7 +693,8 @@ internal fun PersonContent(
 @Composable
 private fun ProfileHeader(p: PersonUi.Ready, tag: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        GradientAvatar(p.initials, PeopleColors.Plan, size = 64.dp)
+        // iOS `ProfilePhotoAvatar` over the initials (UserProfileSummaryView.swift header): the initials until it loads.
+        RemotePhoto(p.photoUrl, 64.dp, Modifier.testTag("$tag.avatar")) { GradientAvatar(p.initials, PeopleColors.Plan, size = 64.dp) }
         Spacer(Modifier.width(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(p.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink, maxLines = 2, modifier = Modifier.testTag("$tag.name"))

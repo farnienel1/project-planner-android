@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
@@ -16,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.booking.BookingEditRouting
@@ -73,6 +76,33 @@ class JobGridEditContentTest {
             .performClick()
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(!hasClick)
         assertEquals(listOf("ollie/2026-12-10"), taps)
+    }
+
+    /** A leave day with no booking (iOS `.annualLeave`) on Ollie's row, opening Schedule booking when [opens]. */
+    private fun withLeave(opens: Boolean) = grid().let { g ->
+        g.copy(people = g.people.map { row ->
+            row.copy(tiles = row.tiles.map { t -> if (t.dayKey == "2026-12-11") t.copy(leave = "AL", opens = opens) else t })
+        })
+    }
+
+    @Test fun aLeaveDayOpensScheduleBookingWhenBookingIsAllowed() {
+        val taps = mutableListOf<String>()
+        rule.setContent { JobSchedulingContent(withLeave(opens = true), onClose = {}, onShift = {}, onTile = { row, day -> taps += "$row/$day" }) }
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(hasClick).performClick()
+        assertEquals(listOf("ollie/2026-12-11"), taps)
+    }
+
+    @Test fun aLeaveDayIsNoButtonWhenBookingIsNotAllowed() {
+        rule.setContent { JobSchedulingContent(withLeave(opens = false), onClose = {}, onShift = {}) }
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(!hasClick)
+    }
+
+    @Test fun aLeaveDayUnderEachCondition() {
+        rule.showUnderEachCondition(content = { JobSchedulingContent(withLeave(opens = true), onClose = {}, onShift = {}) }) { _ ->
+            // At the largest text on a small phone the person's row starts below the fold: scroll the page to it.
+            rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.row.ollie.2026-12-11"))
+            rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assertIsDisplayed().assert(hasClick)
+        }
     }
 
     private val chooser = GridChooserUi(

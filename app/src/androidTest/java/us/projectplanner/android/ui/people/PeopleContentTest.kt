@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -73,7 +74,7 @@ class PeopleContentTest {
 
     private fun manage(admin: Boolean = true, rows: List<PersonRowUi> = listOf(gus, ollie)) = ManageUsersUi.Ready(
         admin = admin, tab = RoleTab.Operatives, segment = RosterSegment.Active, counts = counts, rows = rows,
-        missingLineManager = if (admin) listOf("Mia Manager") else emptyList(), missingLevel = emptyList(), missingLevelMessage = "Has no user level",
+        missingLineManager = if (admin) listOf(NoticePerson("mia", "Mia Manager")) else emptyList(), missingLevel = emptyList(), missingLevelMessage = "Has no user level",
     )
 
     @Test fun manageUsersShowsTabsCountsAndNotices() {
@@ -126,7 +127,7 @@ class PeopleContentTest {
     private val syncMessage = "This person's user type was only partly saved. Press Save to finish it on every record."
 
     @Test fun aPartlySavedUserTypeIsListed() {
-        val ui = manage().copy(accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf("Sam Stale", "una@example.test")))
+        val ui = manage().copy(accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf(NoticePerson("sam", "Sam Stale"), NoticePerson("una", "una@example.test"))))
         rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
         rule.onNodeWithTag("manageUsers.accountTypeOutOfSync").assertIsDisplayed()
         rule.onNodeWithText(syncMessage).assertIsDisplayed()
@@ -162,8 +163,8 @@ class PeopleContentTest {
 
     @Test fun selfEmployedPeopleWithNoRateAreListed() {
         val ui = manage().copy(
-            payRate = PayRateUi.Shown(payMessage, listOf("Sam Self", "una@example.test")),
-            accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf("Sam Stale")),
+            payRate = PayRateUi.Shown(payMessage, listOf(NoticePerson("sam", "Sam Self"), NoticePerson("una", "una@example.test"))),
+            accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf(NoticePerson("stale", "Sam Stale"))),
         )
         rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, {}) }
         rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertIsDisplayed()
@@ -179,7 +180,7 @@ class PeopleContentTest {
     }
 
     @Test fun onePersonWithNoRateIsSingular() {
-        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.Shown(payMessage, listOf("Sam Self")))), {}, {}, {}, {}) }
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.Shown(payMessage, listOf(NoticePerson("sam", "Sam Self"))))), {}, {}, {}, {}) }
         rule.onNodeWithText("1 self-employed person needs a pay rate").assertIsDisplayed()
     }
 
@@ -201,6 +202,30 @@ class PeopleContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("manageUsers.usersMissingPayRate").assertDoesNotExist()
         rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertDoesNotExist()
+    }
+
+    // Parity A55: each name on an admin notice opens Edit user for that person (iOS `directEditUser`).
+    @Test fun aNoticesNameOpensEditUser() {
+        val edited = mutableListOf<String>()
+        val ui = manage().copy(
+            missingLevel = listOf(NoticePerson("lev", "Lee Level")),
+            payRate = PayRateUi.Shown(payMessage, listOf(NoticePerson("sam", "Sam Self"))),
+            accountTypeSync = AccountTypeSyncUi.Shown(syncMessage, listOf(NoticePerson("stale", "Sam Stale"), NoticePerson("", "no-id@example.test"))),
+        )
+        rule.setContent { ManageUsersContent(PageState.Ready(ui), {}, {}, {}, { opened += it }, onEditPerson = { edited += it }) }
+        listOf(
+            "manageUsers.usersMissingLineManager.person.mia",
+            "manageUsers.usersMissingPayRate.person.sam",
+            "manageUsers.accountTypeOutOfSync.person.stale",
+            "manageUsers.usersMissingLevel.person.lev",
+        ).forEach { tag ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).assertHasClickAction().performClick()
+        }
+        assertEquals(listOf("mia", "sam", "stale", "lev"), edited)
+        // A person with no stored id is listed but not opened; the profile page is not opened from a notice.
+        rule.onNodeWithTag("manageUsers.accountTypeOutOfSync.person.").assertIsNotEnabled()
+        assertTrue(opened.isEmpty())
     }
 
     @Test fun anEmptySegmentSaysWhatIsMissing() {
@@ -239,6 +264,13 @@ class PeopleContentTest {
         rule.onNodeWithTag("userProfile.viewCertificate", useUnmergedTree = true).performClick()
         // The screen opens iOS's document viewer ("Certificate" / "certificate") with this link (parity A24).
         assertEquals(listOf("https://files.test/cscs.pdf"), opened)
+    }
+
+    @Test fun withNoPhotoTheAvatarShowsTheInitials() {
+        // iOS `ProfilePhotoAvatar`: the initials until a photo loads, and when there is none.
+        rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Hidden)), {}) }
+        rule.onNodeWithTag("userProfile.avatar").assertIsDisplayed()
+        rule.onNodeWithText("OO").assertIsDisplayed()
     }
 
     @Test fun hiddenPayIsNotShown() {
@@ -309,6 +341,7 @@ class PeopleContentTest {
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.usersMissingLineManager"))
             rule.onNodeWithTag("manageUsers.usersMissingLineManager").assertUsable()
             rule.assertTextsNotCut("manageUsers.usersMissingLineManager")
+            rule.onNodeWithTag("manageUsers.usersMissingLineManager.person.mia").assertUsable().assertHasClickAction()
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
             rule.onNodeWithTag("manageUsers.row.ollie").assertUsable().performClick()
             rule.assertTextsNotCut("manageUsers.row.ollie")

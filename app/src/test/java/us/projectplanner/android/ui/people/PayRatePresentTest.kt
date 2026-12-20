@@ -6,7 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.PayRateNotice
 
-/** The pay-rate notice keeps the data layer's state and names each person as iOS (name, else email). */
+/**
+ * The pay-rate notice keeps the data layer's state and names each person as iOS (name, else email), with the id Edit
+ * user opens (iOS `directEditUser`).
+ */
 class PayRatePresentTest {
     private fun person(id: String, name: String?, email: String) = JsonObject(buildMap {
         put("id", JsonPrimitive(id))
@@ -22,6 +25,11 @@ class PayRatePresentTest {
 
     @Test fun eachPersonIsNamedOrElseTheirEmail() {
         val notice = PayRateNotice.Shown(listOf(person("sam", "Sam Self", "sam@example.test"), person("una", " ", "una@example.test")), "Set a rate")
-        assertEquals(PayRateUi.Shown("Set a rate", listOf("Sam Self", "una@example.test")), payRateUi(notice))
+        assertEquals(PayRateUi.Shown("Set a rate", listOf(NoticePerson("sam", "Sam Self"), NoticePerson("una", "una@example.test"))), payRateUi(notice))
+    }
+
+    @Test fun aPersonWithNoIdIsListedWithAnEmptyId() {
+        val nameless = JsonObject(mapOf("email" to JsonPrimitive("x@example.test")))
+        assertEquals(NoticePerson("", "x@example.test"), noticePersonOf(nameless))
     }
 }

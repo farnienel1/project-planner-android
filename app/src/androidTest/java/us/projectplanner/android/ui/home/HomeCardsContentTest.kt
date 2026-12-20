@@ -55,7 +55,7 @@ class HomeCardsContentTest {
 
     private var retries = 0
 
-    private fun show(state: HomeCardsState) = rule.setContent { Column { HomeCardsContent(state, onRetry = { retries++ }) { opened += it } } }
+    private fun show(state: HomeCardsState) = rule.setContent { Column { HomeCardsContent(state, onRetry = { retries++ }, onOpen = { opened += it }) } }
 
     @Test fun gettingStartedShowsTheRulebooksWordsAndOpensEachScreen() {
         show(HomeCardsState.Ready(checklist, "Optional", null))

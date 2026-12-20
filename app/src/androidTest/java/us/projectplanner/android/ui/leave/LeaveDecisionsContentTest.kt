@@ -43,6 +43,7 @@ class LeaveDecisionsContentTest {
     private val actions = LeaveDecisionActions(
         onApprove = { calls += "approve $it" },
         onApproveCancellation = { calls += "approveCancellation $it" },
+        onKeepBooking = { calls += "keepBooking $it" },
         onDecline = { id, name, dates -> calls += "decline $id $name $dates" },
         onDeclineNow = { calls += "declineNow $it" },
         onRetry = { calls += "retry" },
@@ -59,16 +60,16 @@ class LeaveDecisionsContentTest {
         rule.onNodeWithTag("leave.waiting.h2.approve").performClick()
         rule.onNodeWithTag("leave.waiting.h2.decline").performClick()
         assertEquals(listOf("approve h2", "decline h2 Ollie Op 18 Dec 2026"), calls)
-        rule.onNodeWithTag("leave.waiting.h2.keepBookingMissing").assertDoesNotExist()
+        rule.onNodeWithTag("leave.waiting.h2.keepBooking").assertDoesNotExist()
     }
 
-    @Test fun aCancellationRequestHasApproveCancellationOnly() {
+    @Test fun aCancellationRequestHasKeepBookingAndApproveCancellation() {
         // The rulebook's answer draws the buttons, whatever the row's own status says.
         showTeam(waiting, LeaveDecisionsUi(offers = mapOf("h2" to LeaveDecisionKind.CANCELLATION)))
         rule.onNodeWithTag("leave.waiting.h2.approve").assertTextEquals("Approve Cancellation").performClick()
         rule.onNodeWithTag("leave.waiting.h2.decline").assertDoesNotExist()
-        rule.onNodeWithTag("leave.waiting.h2.keepBookingMissing").assertIsDisplayed()
-        assertEquals(listOf("approveCancellation h2"), calls)
+        rule.onNodeWithTag("leave.waiting.h2.keepBooking").assertTextEquals("Keep Booking").performClick()
+        assertEquals(listOf("approveCancellation h2", "keepBooking h2"), calls)
     }
 
     @Test fun offlineTheButtonsDoNothingAndSaySo() {
