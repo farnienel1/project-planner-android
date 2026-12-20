@@ -241,6 +241,22 @@ class PeopleDataTest {
         assertEquals(null, quals.first { it.id == "ipaf" }.expiryDayKey)
     }
 
+    @Test fun theProfilePhotoIsTheRulebooksSafeLink() = runTest(timeout = 120.seconds) {
+        assertEquals(null, (person("ada", "ollie") as PersonState.Ready).photoUrl)
+        val withPhoto = stored().let { base ->
+            base + ("users" to base.getValue("users").map {
+                if (it.id == "ollie") doc("ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "isActive" to true, "profilePhotoURL" to "https://example.test/ollie.jpg") else it
+            })
+        }
+        assertEquals("https://example.test/ollie.jpg", (person("ada", "ollie", withPhoto) as PersonState.Ready).photoUrl)
+        val unsafe = stored().let { base ->
+            base + ("users" to base.getValue("users").map {
+                if (it.id == "ollie") doc("ollie", "organizationId" to "orgA", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "isActive" to true, "profilePhotoURL" to "javascript:alert(1)") else it
+            })
+        }
+        assertEquals(null, (person("ada", "ollie", unsafe) as PersonState.Ready).photoUrl)
+    }
+
     @Test fun payIsHiddenWhereTheRulebookSaysSo() = runTest(timeout = 120.seconds) {
         // An operative never sees another person's pay; they see their own.
         assertEquals(ProfilePay.Hidden, (person("ollie", "mia") as PersonState.Ready).pay)
