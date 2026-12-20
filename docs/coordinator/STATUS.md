@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #281, #284, #285, #288, #289, #291, #294, #295, #296, #299, #293, #297, #282, #292, #279, #275, #286, #283, #298.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #281, #284, #285, #288, #289, #291, #294, #295, #296, #299, #293, #297, #282, #292, #279, #275, #286, #283, #298, #287, #276, #300.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -22,6 +22,8 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 **20 Dec, 18:35:** after #291 merged, main was merged into every open PR (heads: #275 a3ff7c39, #279 44350c2b, #281 050bd9ee, #282 e6589996, #283 634935a3, #286 f57bdc2d, #287 25f7e8eb, #292 55fc653b, #293 bf427935, #297 dc34da18, #298 76554228; #276 was not in conflict). `dupdecl.py` found no class declared twice in one package on any of them. All are re-running CI; the head ids in the rows below may be older than these.
 
 **20 Dec, 20:25 update:** #299 **merged** (23a7c4c9): screen tests now get 90 minutes. Main merged in again after it, each with `dupdecl.py` clean: #275 e1fadf98, #276 b129fcdf, #282 375bac7c, #283 4ff8f126, #287 68d2989e, #292 eec07c84, #297 261c6ca5, #298 4759ddb6 (#298's screen tests had been cut off at 60 min). Re-reviews done, all PASS: #276 (876a5356..73d76455), #282 (25084e71..9fc8b5f0), #297 (c3c26b9a, e0ca66f1, 8c650904, 15839a5e — includes the Quote-only change). Test-only fixes since: #292 da69d2cf (scroll to `healthSafety.toSign` / `mine.I1`), #297 15839a5e (plain-text note looked up in the unmerged tree; it sits in a toggleable row). Still to do: #279 re-review; #279 and #286 need main merged in once their current runs end. Every PR above: merge when green.
+
+**20 Dec, 23:06 update:** #287, #276 and #300 (Sync rulebook 1.132.0) **merged**; every PR from 20 Dec is in. `web-drift` on `main` is green again, so the owner stops getting a failure email after each merge. Open now: only #274 (this handover PR, needs its review). The first jobs for the new chat below still stand.
 
 **20 Dec, 22:00 — where things stand (read this first).** Merged this evening: #275, #279, #282, #283, #286, #288, #292, #293, #294, #296, #297, #298, #299 (and #280, #281, #284, #291, #295 earlier). **Still open:**
 - **#300 Sync rulebook 1.132.0** (web published 1.132.0 on 20 Dec, so `web-drift` failed on every push to `main` and emailed the owner after each merge). The mirror is clean (independent review). Two real-engine tests now expect 1.132.0's answers, both checked: `PeopleFormRulesTest` (an admin adding an operative now starts as its line manager, confirmed with node against the packed script) and `LeaveDecisionRulesTest` (known issue #203 fixed by web P299, a time-only cancellation now gets the decider's buttons). Merge when green; then `web-drift` on `main` goes green.
