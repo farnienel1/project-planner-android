@@ -188,3 +188,18 @@ suspend fun RulebookEngine.taskCopyGroup(group: String): Map<String, String>? {
     val texts = copy[group] as? JsonObject ?: return null
     return texts.mapNotNull { (k, v) -> v.twText()?.let { k to it } }.toMap()
 }
+
+/**
+ * `jobTaskLimitError(jobId, tasks)`: New task's refusal when the job already holds `JOB_TASK_LIMIT` (500) tasks,
+ * completed ones included ("Task limit reached. Please delete the first 50 completed tasks to clear some space."); the
+ * answer's value is null when the task may be added. [tasks] is every task of the organisation, never only the visible
+ * ones (RULEBOOK §34, P209). An edit is never refused. iOS: none yet (`ProjectTaskStore.addTask` counts in Swift).
+ */
+suspend fun RulebookEngine.jobTaskLimitError(jobId: String, tasks: List<JsonObject>): Maybe<String>? {
+    val answer = call("jobTaskLimitError", twArgs(JsonPrimitive(jobId), JsonArray(tasks))).valueOrNull() ?: return null
+    if (answer is JsonNull) return Maybe(null)
+    return Maybe(answer.twText() ?: return null)
+}
+
+/** `JOB_TASK_LIMIT`: how many tasks a project or small works may hold (500). */
+suspend fun RulebookEngine.jobTaskLimit(): Int? = constant("JOB_TASK_LIMIT").valueOrNull().twInt()

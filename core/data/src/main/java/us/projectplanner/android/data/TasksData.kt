@@ -178,6 +178,8 @@ sealed interface TaskBoardState {
         /** The `managers` and `operatives` rows as read: the New / Edit task assignee picker (`taskAssigneeCandidates`). */
         val managerRows: List<JsonObject> = emptyList(),
         val operativeRows: List<JsonObject> = emptyList(),
+        /** Every task of the organisation as the listener read it: New task's limit (`jobTaskLimitError`, P209). */
+        val allTasks: List<JsonObject> = emptyList(),
     ) : TaskBoardState
 }
 
@@ -332,6 +334,7 @@ class TasksData(
             roster = users.items,
             managerRows = managers.items,
             operativeRows = operatives.items,
+            allTasks = tasks.items,
         )
     }
 

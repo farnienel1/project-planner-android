@@ -18,7 +18,7 @@ import us.projectplanner.android.data.write.CannedEngine
 
 /**
  * Home's overview builder with a stand-in engine. The stand-ins answer like web `activeJobsCount`, `homeUpNextRows`,
- * `bookingJobId`, `rosterPersonName`, `homeUpNextDayHeading`, `homeUpNextLabourRowText`, `homeUpNextManagerRowText` and
+ * `bookingJobId`, `homeUpNextBookerName`, `homeUpNextDayHeading`, `homeUpNextLabourRowText`, `homeUpNextManagerRowText` and
  * `isAdminOutsideOperativeMode`; the test checks that Kotlin only passes inputs and joins each row to its booking, job
  * and booker, and that every word is the rulebook's.
  */
@@ -84,9 +84,11 @@ class HomeOverviewBuilderTest {
             }
         }
         put("normalizeDocumentId") { a -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase()) }
-        put("rosterPersonName") { a ->
-            val p = a[0].jsonObject
-            JsonPrimitive(listOfNotNull(p["firstName"]?.jsonPrimitive?.content, p["surname"]?.jsonPrimitive?.content).joinToString(" "))
+        // Web `homeUpNextBookerName`: the users row with that id, its names joined (the stand-in's), else as stored.
+        put("homeUpNextBookerName") { a ->
+            val stored = (a[0] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val p = a[1].jsonArray.map { it.jsonObject }.firstOrNull { it["id"]?.jsonPrimitive?.content == stored }
+            JsonPrimitive(p?.let { listOfNotNull(it["firstName"]?.jsonPrimitive?.content, it["surname"]?.jsonPrimitive?.content).joinToString(" ") } ?: stored)
         }
         put("homeUpNextDayHeading") { a -> JsonPrimitive(mapOf("2026-12-09" to "Wednesday 9th December", "2026-12-11" to "Friday 11th December")[a[0].jsonPrimitive.content].orEmpty()) }
         // Web `homeUpNextLabourRowText`: the site name ("Scheduled work" when blank, "Unknown job" when no job), then
@@ -217,7 +219,7 @@ class HomeOverviewBuilderTest {
     @Test fun noAnswerIsCouldntLoadTheRulesNeverAGuess() = runTest {
         val noUpNext = rules().toMutableMap().apply { remove("homeUpNextRows") }
         assertEquals(HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(noUpNext), session("admin")).build(inputs()))
-        for (rule in listOf("homeUpNextDayHeading", "homeUpNextLabourRowText", "homeUpNextManagerRowText")) {
+        for (rule in listOf("homeUpNextDayHeading", "homeUpNextLabourRowText", "homeUpNextManagerRowText", "homeUpNextBookerName")) {
             val without = rules().toMutableMap().apply { remove(rule) }
             assertEquals(rule, HomeOverviewState.RulesUnavailable, HomeOverviewBuilder(CannedEngine(without), session("admin")).build(inputs()))
         }

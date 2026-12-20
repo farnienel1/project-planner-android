@@ -211,19 +211,21 @@ internal fun PersonLeaveContent(
 }
 
 /**
- * iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK. A save held for sync shows the rulebook's
- * `PENDING_SYNC_MESSAGE` in place of "Success" (no answer: "Couldn't load the rules — try again").
+ * iOS `.alert("Success")` with "Annual leave adjusted for {name}." and OK, both the rulebook's
+ * (`ANNUAL_LEAVE_ADJUSTMENT_COPY.successTitle`, `annualLeaveAdjustmentSuccessMessage`). A save held for sync shows the
+ * rulebook's `PENDING_SYNC_MESSAGE` in place of "Success" (no answer: "Couldn't load the rules — try again").
  */
 @Composable
 private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
     val words = when (done) {
-        is AdjustDone.Adjusted -> stringResource(R.string.person_leave_adjust_success, done.personName)
+        is AdjustDone.Adjusted -> done.message ?: stringResource(R.string.engine_failed)
         is AdjustDone.PendingSync -> done.message ?: stringResource(R.string.engine_failed)
     }
+    val title = (done as? AdjustDone.Adjusted)?.title
     AlertDialog(
         onDismissRequest = onShown,
-        title = if (done is AdjustDone.Adjusted) {
-            { Text(stringResource(R.string.person_leave_adjust_success_title)) }
+        title = if (title != null) {
+            { Text(title) }
         } else {
             null
         },
@@ -242,17 +244,21 @@ private fun AdjustDoneAlert(done: AdjustDone, onShown: () -> Unit) {
 @Composable
 private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustActions) {
     val canSave = form.maySave == true
-    // No answer for whether it may be saved: the rules' failure, never a silent disabled button.
-    val availabilityProblem = if (form.availabilityMissing) stringResource(R.string.engine_failed) else null
-    if (!form.open) {
+    // No answer for whether it may be saved, or for the form's words: the rules' failure, never a silent disabled button.
+    val availabilityProblem = if (form.availabilityMissing || form.wordsMissing) stringResource(R.string.engine_failed) else null
+    // The rulebook's words (P281); while they are asked, nothing is drawn but the problem line.
+    val copy = form.copy
+    if (!form.open || copy == null) {
         Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(
-                onClick = actions.onOpen,
-                enabled = canSave,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.open"),
-            ) {
-                Text(stringResource(R.string.person_leave_adjust_open), fontWeight = FontWeight.SemiBold)
+            copy?.let {
+                OutlinedButton(
+                    onClick = actions.onOpen,
+                    enabled = canSave,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.open"),
+                ) {
+                    Text(it.heading, fontWeight = FontWeight.SemiBold)
+                }
             }
             form.onlineOnlyMessage?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("personLeave.adjust.offline"))
@@ -268,7 +274,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).padding(16.dp).testTag("personLeave.adjust.form"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.person_leave_adjust_title, form.personName), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
+        Text(form.title ?: copy.heading, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = LeavePalette.Ink)
         Text(form.note, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("personLeave.adjust.note"))
         PPSegmentedControl(
             segments = listOf(PPSegment("personLeave.adjust.add"), PPSegment("personLeave.adjust.takeOff")),
@@ -277,7 +283,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             modifier = Modifier.fillMaxWidth().testTag("personLeave.adjust.direction"),
         ) { index, selected ->
             Text(
-                stringResource(if (index == 0) R.string.person_leave_adjust_add else R.string.person_leave_adjust_take_off),
+                if (index == 0) copy.addDays else copy.takeOffDays,
                 style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = LeavePalette.Ink,
             )
         }
@@ -294,14 +300,14 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             ) { Text(stringResource(R.string.person_leave_adjust_minus)) }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(
-                onClick = { actions.onStep(1) }, enabled = !form.saving,
+                onClick = { actions.onStep(1) }, enabled = form.canStepUp && !form.saving,
                 modifier = Modifier.testTag("personLeave.adjust.plus"),
             ) { Text(stringResource(R.string.person_leave_adjust_plus)) }
         }
         OutlinedTextField(
             value = reason,
             onValueChange = actions.onReason,
-            placeholder = { Text(stringResource(R.string.person_leave_adjust_reason)) },
+            placeholder = { Text(copy.reasonLabel) },
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(12.dp),
@@ -310,9 +316,9 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
         if (form.previewMissing) {
             Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("personLeave.adjust.previewMissing"))
         }
-        form.remaining?.let { after ->
+        form.remaining?.let { line ->
             Text(
-                stringResource(if (form.belowZero) R.string.person_leave_adjust_remaining_below_zero else R.string.person_leave_adjust_remaining, after),
+                line,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = if (form.belowZero) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (form.belowZero) PPInk.RedText else LeavePalette.Ink2,
@@ -320,7 +326,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
             )
         }
         val error = when {
-            form.notSaved -> stringResource(R.string.person_leave_adjust_not_saved)
+            form.notSaved -> copy.failed
             form.rulesUnavailable -> stringResource(R.string.engine_failed)
             else -> form.error ?: availabilityProblem
         }
@@ -330,7 +336,7 @@ private fun AdjustForm(form: AdjustFormUi, reason: String, actions: AdjustAction
                 Text(stringResource(R.string.cancel))
             }
             Button(onClick = actions.onSave, enabled = canSave && !form.saving, modifier = Modifier.testTag("personLeave.adjust.save")) {
-                Text(stringResource(if (form.saving) R.string.person_leave_adjust_saving else R.string.person_leave_adjust_save))
+                Text(if (form.saving) copy.saving else copy.save)
             }
         }
     }
