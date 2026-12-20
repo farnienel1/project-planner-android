@@ -28,7 +28,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface |
 | #280 | people-profile-photo | Profile photo (A58) | reviewed |
 | #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in |
-| #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes. Low: name the Kotlin idKey logic in KI #210 |
+| #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210 |
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
 | #284 | orgsettings-company-postcode | Office postcode (A71) | reviewed |
 | #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed |
