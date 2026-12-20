@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #272, #273, #277, #278, #285, #289.
+#248, #268, #269, #270, #272, #273, #277, #278, #284, #285, #289.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -30,7 +30,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in |
 | #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210 |
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
-| #284 | orgsettings-company-postcode | Office postcode (A71) | reviewed |
+| #284 | orgsettings-company-postcode | Office postcode (A71) | **merged** 71ec013d (20 Dec) |
 | #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed |
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed |
 | #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | reviewed fix in; app-ui-tests failed on a small screen (tile below the fold), test now scrolls to it (f8fe4568) — needs CI then merge |
