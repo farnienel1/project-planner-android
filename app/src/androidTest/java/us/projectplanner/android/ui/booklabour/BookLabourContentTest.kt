@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -208,6 +210,49 @@ class BookLabourContentTest {
             on("bookLabourFlow.other").assertUsable()
             on("bookLabourFlow.small_works").assertUsable()
             rule.assertTextsNotCut("bookLabourFlow.bookTo")
+        }
+    }
+
+    // MARK: - Book yourself in (My Schedule; iOS `ManagerSelfBookingLocationPickerSheet`)
+
+    private fun selfReady(managed: List<BookYourselfJobUi> = listOf(BookYourselfJobUi("job-1", "C1 One Riverside Walk", "Acme Homes", smallWorks = false))) =
+        ready(step = BookLabourStep.Destination).copy(selfBooking = true, managedJobs = managed, projectsCount = 4, smallWorksCount = 2)
+
+    @Test fun bookYourselfListsPlacesMyJobsAndJobs() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            BookLabourContent(
+                selfReady(),
+                BookLabourActions(onLocation = { tapped += it }, onManagedJob = { tapped += it }, onJobs = { tapped += "jobs$it" }),
+                selfBooking = true,
+            )
+        }
+        rule.onAllNodesWithText("Book yourself in").onFirst().assertExists()
+        on("bookYourself.day").assertTextEquals("Wednesday 16 Dec")
+        on("bookLabourFlow.row.0.pickOtherLocation").assertUsable().performClick()
+        on("bookYourself.myJob.job-1").assertUsable().performClick()
+        on("bookYourself.projects").assertUsable().performClick()
+        on("bookYourself.smallWorks").assertUsable().performClick()
+        rule.onNodeWithText("4 active").assertExists()
+        rule.onNodeWithText("2 active").assertExists()
+        // No Book labour figures or Book to tiles.
+        rule.onNodeWithTag("bookLabourFlow.bookTo").assertDoesNotExist()
+        rule.onNodeWithTag("bookLabourFlow.stat.unbooked").assertDoesNotExist()
+        assertEquals(listOf("office", "job-1", "jobsfalse", "jobstrue"), tapped)
+    }
+
+    @Test fun bookYourselfWithNoJobsOfMyOwnSaysSo() {
+        rule.setContent { BookLabourContent(selfReady(managed = emptyList()), BookLabourActions(), selfBooking = true) }
+        on("bookYourself.noMyJobs").assertTextEquals("No projects or small works assigned to you.")
+    }
+
+    @Test fun bookYourselfUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookLabourContent(selfReady(), BookLabourActions(), selfBooking = true) }) { condition ->
+            on("bookYourself.myJob.job-1").assertUsable()
+            on("bookYourself.projects").assertUsable()
+            on("bookYourself.smallWorks").assertUsable()
+            rule.assertTextsNotCut("bookYourself.jobs")
+            if (condition.dark) rule.textOf("bookYourself.day").assertStandsOutInDark()
         }
     }
 }

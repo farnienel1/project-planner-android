@@ -15,7 +15,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * My Schedule's manager-view row actions (wave 3 slice 3 part C3; iOS `MyScheduleBookingStripeRow`): the title and
@@ -162,5 +165,40 @@ class MyScheduleEditContentTest {
         show(pending(operative = true))
         scrollTo("schedule.booking.b1")
         rule.onNodeWithTag("schedule.booking.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    // MARK: - "+ Add booking" (iOS `dashedAddBookingButton`, Book yourself in)
+
+    private val added = mutableListOf<String>()
+
+    private fun showAdding(ui: MyScheduleUi) = rule.setContent {
+        MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}, onAddBooking = { added += it })
+    }
+
+    @Test fun addBookingOpensBookYourselfOnTheDayShown() {
+        showAdding(ready(operative = false))
+        scrollTo("schedule.addBooking")
+        rule.onNodeWithTag("schedule.addBooking").assertUsable().performClick()
+        scrollTo("schedule.addBookingHint")
+        rule.onNodeWithText("Tap + Add booking to choose company locations, projects, or small works.").assertIsDisplayed()
+        assertEquals(listOf("2026-12-08"), added)
+    }
+
+    @Test fun theOperativeWeekHasNoAddBooking() {
+        showAdding(ready(operative = true))
+        rule.onNodeWithTag("schedule.addBooking").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.addBookingHint").assertDoesNotExist()
+    }
+
+    @Test fun addBookingUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(ready(operative = false), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {})
+        }) { _ ->
+            scrollTo("schedule.addBooking")
+            rule.onNodeWithTag("schedule.addBooking").assertUsable()
+            rule.assertTextsNotCut("schedule.addBooking")
+            scrollTo("schedule.addBookingHint")
+            rule.assertTextsNotCut("schedule.addBookingHint")
+        }
     }
 }

@@ -19,11 +19,13 @@ import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookableJobs
+import us.projectplanner.android.rulebook.bookingBookedByText
 import us.projectplanner.android.rulebook.canBookOtherLocationsFor
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.enabledScheduleLocations
 import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.isJobManager
 import us.projectplanner.android.rulebook.leaveCoverBookingWindow
 import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
@@ -112,6 +114,11 @@ data class BookLabourSnapshot(
     val downloadUnanswered: Boolean = false,
     val fromCache: Boolean = false,
     val failedSources: Int = 0,
+    /**
+     * Book yourself in only: the ids of the bookable jobs the viewer manages (`isJobManager(viewer, job, managers)`), for
+     * "My projects and small works" (iOS `myManagedProjects` / `myManagedSmallWorks`). Empty for Book labour.
+     */
+    val managedJobIds: Set<String> = emptySet(),
 )
 
 sealed interface BookLabourState {
@@ -197,6 +204,13 @@ class BookLabourData(
     private val dayKey: String,
     private val storedUsers: Flow<List<StoredDocument>> =
         sources.listener.listenUsers(sources.session.organizationId).map { it.documents }.distinctUntilChanged(),
+    /**
+     * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): the viewer is the only person, always
+     * booked as a manager schedule booking (`managerSiteBookings`, as iOS `runBookingFlow` writes for every place), the
+     * jobs are `bookableJobs` for a manager site booking (RULEBOOK §21: "a manager site booking for My Schedule"), and
+     * nobody else is listed. The same gate as Book labour (`canScheduleOperatives`, the manager view of My Schedule).
+     */
+    private val selfBooking: Boolean = false,
 ) : BookLabourSource {
     private val org = sources.org
     private val zone get() = sources.zone
@@ -232,14 +246,18 @@ class BookLabourData(
         val stored = values[4] as List<StoredDocument>
         val downloadUnanswered = values[5] as Boolean
         val now = values[7] as Long
-        if (bookLabourJobScoped(engine, read, day) ?: return unavailable) return BookLabourState.NotBuilt
+        // The job-scope gate is about listing other people's unbooked labour (P214); booking yourself lists nobody else.
+        if (!selfBooking && (bookLabourJobScoped(engine, read, day) ?: return unavailable)) return BookLabourState.NotBuilt
         val organization = day.organization ?: return BookLabourState.Loading
         val settings = sources.settings(organization, listOf(dayKey), now)?.get(dayKey) ?: return unavailable
         val dayLine = engine.englishDayKeyText(dayKey, DAY_LINE) ?: return unavailable
 
-        val candidates = candidates(day, settings, stored, operatives.stored) ?: return unavailable
-        val unlisted = (day.day["unbookedNames"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return unavailable }
+        val candidates = (if (selfBooking) self(read, stored, operatives.stored) else candidates(day, settings, stored, operatives.stored))
             ?: return unavailable
+        val unlisted = if (selfBooking) emptyList() else {
+            (day.day["unbookedNames"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return unavailable }
+                ?: return unavailable
+        }
 
         val options = (organization["settings"] as? JsonObject)?.get("myScheduleOptions") as? JsonObject
         val locations = engine.enabledScheduleLocations(options)?.map { row ->
@@ -258,11 +276,21 @@ class BookLabourData(
             "managerSiteBookings" to JsonArray(schedule.items),
             "tasks" to JsonArray(emptyList()),
             "deadlineJobIds" to JsonArray(emptyList()),
-            "bookingCollection" to JsonPrimitive(BookingCollection.LABOUR),
+            "bookingCollection" to JsonPrimitive(if (selfBooking) BookingCollection.MANAGER_SCHEDULE else BookingCollection.LABOUR),
         ))
         val viewer = read.viewer
         val projects = engine.bookableJobs(engine.worksListMembership(day.jobs, PROJECTS) ?: return unavailable, viewer, context) ?: return unavailable
         val smallWorks = engine.bookableJobs(engine.worksListMembership(day.jobs, SMALL_WORKS) ?: return unavailable, viewer, context) ?: return unavailable
+        val managedJobIds = if (!selfBooking) emptySet() else {
+            // `isJobManager` reads `managers` rows as `{ id, email }` (as the variation tracker passes them).
+            val catalogue = day.managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
+            val ids = LinkedHashSet<String>()
+            for (job in projects + smallWorks) {
+                val id = job.text("id") ?: continue
+                if (engine.isJobManager(viewer, job, catalogue) ?: return unavailable) ids += id
+            }
+            ids
+        }
         return BookLabourState.Ready(BookLabourSnapshot(
             dayKey = dayKey,
             dayLine = dayLine,
@@ -287,7 +315,36 @@ class BookLabourData(
             downloadUnanswered = downloadUnanswered,
             fromCache = day.fromCache || labour.fromCache || schedule.fromCache,
             failedSources = day.failedSources + labour.failedSources + schedule.failedSources,
+            managedJobIds = managedJobIds,
         ))
+    }
+
+    /**
+     * Book yourself in: the viewer as the one person (iOS `runBookingFlow`'s `uid`). They are filed under their account
+     * (`userId`) as a manager schedule booking, and their bookings are found under every id `bookingIdsForAccount` gives
+     * (RULEBOOK §10, [ReadViewer.ownBookingIds]). The name is their `schedulablePeople` row's, else
+     * `bookingBookedByText` (the name a booking stores for its booker). Null: no answer.
+     */
+    private suspend fun self(read: ReadViewer, storedUsers: List<StoredDocument>, storedOperatives: List<StoredDocument>): List<BookLabourCandidate>? {
+        val uid = sources.session.uid
+        fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val people = engine.schedulablePeople(withIds(storedOperatives), withIds(storedUsers), null, emptyList()) ?: return null
+        var person: SchedulablePersonRow? = null
+        for (candidate in people) {
+            if (sources.sameId(candidate.userId, uid) ?: return null) { person = candidate; break }
+        }
+        val name = person?.name ?: engine.bookingBookedByText(sources.session.user) ?: return null
+        return listOf(
+            BookLabourCandidate(
+                userId = uid,
+                name = name,
+                role = person?.badge.orEmpty(),
+                trade = null,
+                labour = false,
+                labourPersonId = null,
+                personIds = (read.ownBookingIds + uid).distinct(),
+            ),
+        )
     }
 
     /**
