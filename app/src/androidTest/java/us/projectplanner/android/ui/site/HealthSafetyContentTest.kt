@@ -126,7 +126,10 @@ class HealthSafetyContentTest {
         }) { _ ->
             rule.onNodeWithTag("healthSafety.tab.toolbox").assertUsable()
             rule.textOf("healthSafety.tab.toolbox").assertTextNotCut()
+            // The list only draws what is on screen: on the small, large-text phone these start below it.
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.toSign"))
             rule.onNodeWithTag("healthSafety.toSign").assertUsable()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.mine.I1"))
             rule.onNodeWithTag("healthSafety.mine.I1").assertUsable()
             rule.onNodeWithTag("healthSafety.mine.I1.openToSign", useUnmergedTree = true).assertUsable()
         }
