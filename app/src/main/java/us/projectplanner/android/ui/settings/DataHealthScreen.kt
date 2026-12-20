@@ -94,7 +94,8 @@ fun DataHealthScreen(session: Session, shared: SessionDataViewModel, viewModel: 
  */
 @Composable
 internal fun DataHealthContent(state: AccountLoad<DataHealth>, onBack: () -> Unit, onCheckNow: () -> Unit = {}) {
-    PPPage(title = stringResource(R.string.data_health_title), tag = "dataHealth", onBack = onBack) {
+    // iOS `DataHealthView` has only an inline `.navigationTitle` and no navy (`DataParityPanel.swift` :26–27): the system bar.
+    PPPage(systemBar = true, title = stringResource(R.string.data_health_title), tag = "dataHealth", onBack = onBack) {
         stateItems(state.asPageState(), "dataHealth") { health ->
             val summary = health.summary
             if (health.panelVisible && summary != null) {
