@@ -85,7 +85,7 @@ class MaterialsSendEmailContentTest {
         // The ticked contact and the filled-in one-off row (iOS counts it without Add).
         rule.onNodeWithTag("materialsSendList.counts").assertTextEquals("2 items · 2 recipients")
         rule.onNodeWithTag("materialsSendList.cutOff").assertTextEquals("Cut-off 16:00")
-        rule.onNodeWithTag("materialsSendList.plainTextNote").assertTextEquals("Email will use the styled HTML layout.")
+        rule.onNodeWithTag("materialsSendList.plainTextNote", useUnmergedTree = true).assertTextEquals("Email will use the styled HTML layout.")
         rule.onNodeWithTag("materialsSendList.sendMaterialListInPlainText").performClick()
         assertEquals(listOf(true), plain)
         rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsEnabled().performClick()
@@ -104,7 +104,7 @@ class MaterialsSendEmailContentTest {
 
     @Test fun plainTextSaysSo() {
         show(ready.copy(plainText = true))
-        rule.onNodeWithTag("materialsSendList.plainTextNote").assertTextEquals("Email will be plain text (no styled layout).")
+        rule.onNodeWithTag("materialsSendList.plainTextNote", useUnmergedTree = true).assertTextEquals("Email will be plain text (no styled layout).")
     }
 
     @Test fun quoteAndOrderAreOffOffline() {
