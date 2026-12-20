@@ -506,10 +506,15 @@ fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modi
     }
 }
 
-/** iOS inline navigation title on the navy bar: headline, white, one line. */
+/**
+ * iOS inline navigation title on the navy bar: headline, white, one line. UIKit's inline bar title is a fixed 17 pt that
+ * does not grow with Dynamic Type (iOS shows the large-content viewer instead), as [PPSystemBar]'s, so at the largest
+ * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
+ */
 @Composable
 private fun InlineTitle(title: String, tag: String) {
-    Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
+    val size = with(LocalDensity.current) { 17.dp.toSp() }
+    Text(title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.title"))
 }
 
 /**
