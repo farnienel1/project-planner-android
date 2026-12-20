@@ -40,6 +40,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Help
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Handyman
+import us.projectplanner.android.ui.jobedit.QuickCreateViewModel
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -562,8 +565,8 @@ private fun MoreSheet(
                     }
                 }
             }
-            // iOS `moreQuickCreateCard`: "Project" and "Small work" tiles when `canCreateJob` says so (A40). The iPhone's
-            // "User" and "Task" tiles are not built on Android yet (known issue #149).
+            // iOS `moreQuickCreateCard`: Project and Small work (`canCreateJob`, A40), User (`isAdminOutsideOperativeMode`,
+            // iOS `canAddUserQuick`) and Task (everyone), as [QuickCreateViewModel] lists them.
             if (menu is MenuState.Ready && quickCreate.isNotEmpty()) {
                 item { GroupTitle(stringResource(R.string.menu_quick_create)) }
                 item {
@@ -572,7 +575,13 @@ private fun MoreSheet(
                             quickCreate.forEach { kind ->
                                 QuickCreateTile(kind, Modifier.weight(1f)) {
                                     onDismiss()
-                                    nav.open(Routes.JOB_CREATE, "kind" to kind)
+                                    when (kind) {
+                                        // iOS `.openSurface(.addUser)`: the admin's Add user page.
+                                        QuickCreateViewModel.USER -> nav.open(Routes.ADD_USER)
+                                        // iOS `.openSurface(.tasksDetail)`: the Tasks page.
+                                        QuickCreateViewModel.TASK -> nav.open(Routes.TASKS)
+                                        else -> nav.open(Routes.JOB_CREATE, "kind" to kind)
+                                    }
                                 }
                             }
                         }
@@ -636,22 +645,38 @@ fun ComingLaterScreen(tab: MainTab) {
     }
 }
 
-/** iOS `PPQuickCreateTileLabel` (not on navy): the family tile with a "+" badge over the title, on the well colour. */
+/**
+ * iOS `PPQuickCreateTileLabel` (not on navy): the family tile with a "+" badge over the title, on the well colour. The
+ * glyph and family per tile are iOS `PPMidnightAppearance.quickCreateSymbol` / `quickCreateFamily`: Project
+ * `folder.fill.badge.plus` in `.sites`, Small work `hammer.fill` in `.trade`, User `person.fill.badge.plus` in
+ * `.people`, Task `checklist` in `.plan`.
+ */
 @Composable
 private fun QuickCreateTile(kind: String, modifier: Modifier, onClick: () -> Unit) {
-    val small = kind == "smallWorks"
-    val title = stringResource(if (small) R.string.menu_quick_small_work else R.string.menu_quick_project)
+    val (titleRes, icon, family) = when (kind) {
+        QuickCreateViewModel.SMALL_WORKS -> Triple(R.string.menu_quick_small_work, Icons.Rounded.Handyman, PPFamily.Trade)
+        QuickCreateViewModel.USER -> Triple(R.string.menu_quick_user, Icons.Rounded.PersonAdd, PPFamily.People)
+        QuickCreateViewModel.TASK -> Triple(R.string.menu_quick_task, Icons.Rounded.Checklist, PPFamily.Plan)
+        else -> Triple(R.string.menu_quick_project, Icons.Rounded.CreateNewFolder, PPFamily.Sites)
+    }
+    val tag = when (kind) {
+        QuickCreateViewModel.SMALL_WORKS -> "more.quick.smallWork"
+        QuickCreateViewModel.USER -> "more.quick.user"
+        QuickCreateViewModel.TASK -> "more.quick.task"
+        else -> "more.quick.project"
+    }
+    val title = stringResource(titleRes)
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(PPInk.SlateTint)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(top = 12.dp, bottom = 10.dp)
-            .testTag(if (small) "more.quick.smallWork" else "more.quick.project"),
+            .testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
-            IconTile(if (small) Icons.Rounded.Handyman else Icons.Rounded.CreateNewFolder, if (small) PPFamily.Trade else PPFamily.Sites, size = 36.dp)
+            IconTile(icon, family, size = 36.dp)
             Box(
                 Modifier.offset(x = 4.dp, y = 4.dp).size(15.dp).clip(CircleShape).background(PPInk.Card).padding(1.5.dp)
                     .clip(CircleShape).background(PPInk.BrandFill),
@@ -659,6 +684,7 @@ private fun QuickCreateTile(kind: String, modifier: Modifier, onClick: () -> Uni
             ) { Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp)) }
         }
         Spacer(Modifier.height(7.dp))
-        Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2)
+        // iOS `.lineLimit(2)` with its tail "…" (PPMenuComponents.swift:186–190).
+        Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
