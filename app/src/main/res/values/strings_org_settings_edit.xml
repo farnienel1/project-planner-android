@@ -82,7 +82,7 @@
     <string name="org_warn_set_up_runs">Set up payment runs</string>
     <string name="org_warn_refresh_note">Save updates the organisation setting. The Warnings list refreshes automatically when you leave settings; you can also tap Refresh anytime.</string>
     <string name="org_warn_excluded_title">Excluded users</string>
-    <string name="org_warn_excluded_subtitle">Some staff (e.g. PAYE employees) don't need to appear in unbooked labour warnings. Users added here are silently skipped. Pending users who have not finished sign-up are never unbooked-labour warnings.</string>
+    <string name="org_warn_excluded_subtitle">Some staff (e.g. PAYE employees) don\'t need to appear in unbooked labour warnings. Users added here are silently skipped. Pending users who have not finished sign-up are never unbooked-labour warnings.</string>
     <string name="org_warn_open_list">Open full exclusion list</string>
     <string name="org_warn_none_excluded">No users excluded — all operatives will appear in warnings.</string>
     <string name="org_warn_remove_person">Take %1$s off the list</string>
@@ -91,7 +91,7 @@
     <string name="org_warn_clashes_detail">Flags when a person is double-booked on the same date. Operative clashes are high; manager and admin overlaps are medium. Each can be approved for the weekly report.</string>
     <string name="org_warn_weekends_detail">When on, Saturday and Sunday are checked for unbooked labour inside the detection window (including Full week). Turn off to exclude weekends.</string>
     <string name="org_warn_weekends_footnote">Clash warnings still appear if someone has overlapping weekend bookings.</string>
-    <string name="org_warn_day_detail">Check %1$s for unbooked labour against the hours below. Time inside that day's lunch break never needs covering.</string>
+    <string name="org_warn_day_detail">Check %1$s for unbooked labour against the hours below. Time inside that day\'s lunch break never needs covering.</string>
     <string name="org_warn_cover_start">From</string>
     <string name="org_warn_cover_end">To</string>
     <string name="org_warn_severity">Warning severity guide</string>
