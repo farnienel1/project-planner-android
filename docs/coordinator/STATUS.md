@@ -27,7 +27,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix |
 | #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface |
 | #280 | people-profile-photo | Profile photo (A58) | reviewed |
-| #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in |
+| #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in again (e17936fd), checks re-running — merge when green |
 | #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210 |
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
 | #284 | orgsettings-company-postcode | Office postcode (A71) | **merged** 71ec013d (20 Dec) |
@@ -42,7 +42,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | reviewed; merge before #296 |
 | #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | reviewed; stacked on #295 |
 | #297 | materials-email-send | Quote emails (A49) | fixed: the send always finishes. **Owner 20 Dec: Quote only.** Order is hidden (`ORDER_EMAILS_SHOWN = false`) until web P400 / P401 ; screen tests did not compile (bad `assertDoesNotExist` import), fixed at 8c650904 — needs CI, review of the Quote-only change, then merge |
-| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed |
+| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed; main merged in (2670bcfc), checks re-running — merge when green |
 
 As each PR merges, others may conflict, usually in docs rows only. `mergemain.sh` resolves those.
 
