@@ -47,6 +47,8 @@ import us.projectplanner.android.ui.components.PPInk
 internal data class LeaveDecisionActions(
     val onApprove: (String) -> Unit = {},
     val onApproveCancellation: (String) -> Unit = {},
+    /** "Keep Booking": refuse a request to cancel approved leave. */
+    val onKeepBooking: (String) -> Unit = {},
     /** "Waiting for you" › Decline: the id, the requester's name and the dates, for the reason sheet. */
     val onDecline: (id: String, name: String, dates: String) -> Unit = { _, _, _ -> },
     /** The pending-day panel's Decline (no reason asked, as iOS). */
@@ -59,10 +61,9 @@ internal data class LeaveDecisionsBinding(val ui: LeaveDecisionsUi, val actions:
 
 /**
  * The buttons under a "Waiting for you" card (iOS `teamRequestCard`), as the rulebook offers them for the record
- * ([LeaveDecisionsUi.offers]: `leaveDecisionQueue` and the reader's status, never a Kotlin check of its fields): Decline
- * (soft) and Approve (green) for a request; Approve Cancellation for a cancellation request, with a line saying Keep
- * Booking is not on Android yet (P275). None until the rulebook has answered, or when it offers none; "Couldn't load
- * the rules — try again" when it gave no answer. Greyed out offline with the rulebook's words under them (iOS
+ * ([LeaveDecisionsUi.offers]: `leaveDecisionActions`, never a Kotlin check of its fields): Decline (soft) and Approve
+ * (green) for a request; Keep Booking (soft) and Approve Cancellation (green) for a cancellation request. None until the
+ * rulebook has answered, or when it offers none; "Couldn't load the rules — try again" when it gave no answer. Greyed out offline with the rulebook's words under them (iOS
  * `.onlineOnly`), or while a decision is on its way.
  */
 @Composable
@@ -77,7 +78,13 @@ internal fun WaitingDecisionButtons(row: LeaveRow, tag: String, binding: LeaveDe
     val cancellation = kind == LeaveDecisionKind.CANCELLATION
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!cancellation) {
+            if (cancellation) {
+                // iOS "Keep Booking": the cancellation is refused and the leave stays booked (no reason asked).
+                DecisionButton(
+                    stringResource(R.string.leave_decision_keep_booking), LeavePalette.Soft, LeavePalette.Ink2, ui.enabled, "$tag.keepBooking",
+                    Modifier.weight(1f),
+                ) { actions.onKeepBooking(row.id) }
+            } else {
                 DecisionButton(
                     stringResource(R.string.leave_decision_decline), LeavePalette.Soft, LeavePalette.Ink2, ui.enabled, "$tag.decline",
                     Modifier.weight(1f),
@@ -88,9 +95,6 @@ internal fun WaitingDecisionButtons(row: LeaveRow, tag: String, binding: LeaveDe
                 // White words on green: [LeavePalette.ApprovedFill] (4.6:1); iOS's `AnnualLeavePalette.approved` is 3.0:1 (#23).
                 LeavePalette.ApprovedFill, Color.White, ui.enabled, "$tag.approve", Modifier.weight(1f),
             ) { if (cancellation) actions.onApproveCancellation(row.id) else actions.onApprove(row.id) }
-        }
-        if (cancellation) {
-            Text(stringResource(R.string.leave_decision_keep_booking_missing), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.keepBookingMissing"))
         }
         DecisionState(ui, tag, actions.onRetry)
     }
@@ -230,7 +234,7 @@ data class PendingDayUi(val dayKey: String, val recordId: String, val text: Stri
 /**
  * iOS `requestPanel(for:)` under a Team person's calendar when a pending day is tapped: "Pending request", the day and
  * slot, then Approve (green) and Decline (red) when the rulebook offers this viewer a request decision on the record
- * ([LeaveDecisionsUi.offers]: `leaveDecisionQueue`, which asks `canDecideLeave`), else "This request goes to the people
+ * ([LeaveDecisionsUi.offers]: `leaveDecisionActions`, which asks `canDecideLeave`), else "This request goes to the people
  * who approve this person's leave."; with no answer, "Couldn't load the rules — try again".
  */
 @Composable
@@ -274,6 +278,7 @@ internal fun leaveDecisionsBinding(controller: LeaveDecisionsController): LeaveD
         LeaveDecisionActions(
             onApprove = controller::approve,
             onApproveCancellation = controller::approveCancellation,
+            onKeepBooking = controller::keepBooking,
             onDecline = controller::openDecline,
             onDeclineNow = controller::declineNow,
             onRetry = controller::retry,

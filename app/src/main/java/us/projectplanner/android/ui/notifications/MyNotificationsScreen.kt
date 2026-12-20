@@ -316,7 +316,8 @@ internal fun MyNotificationsContent(
                 }
             },
         ) {
-            PPPage(plainBar = true, title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back) {
+            // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.
+            PPPage(plainBar = true, title = stringResource(R.string.account_my_notifications), tag = "settingsNotificationsHub", onBack = back, inlineTitle = true) {
                 stateItems(toggles.asPageState(), "settingsNotificationsHub") { list ->
                     item { GroupTitle(stringResource(R.string.my_notifications_section)) }
                     if (list.isEmpty()) {
