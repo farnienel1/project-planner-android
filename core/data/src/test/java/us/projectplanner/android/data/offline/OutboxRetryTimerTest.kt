@@ -1,5 +1,6 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -158,6 +159,31 @@ class OutboxRetryTimerTest {
         testScheduler.advanceTimeBy(minute)
         testScheduler.runCurrent()
         assertTrue(rig.sink.written.size > afterQueue)
+    }
+
+    /** A send under way finishes even when a newly queued change restarts the timer (no half-sent change). */
+    @Test fun aSendUnderWayFinishesWhenTheTimerRestarts() = runTest(UnconfinedTestDispatcher()) {
+        val retryable = MutableStateFlow(1)
+        val release = CompletableDeferred<Unit>()
+        var started = 0
+        var finished = 0
+        OutboxRetryTimer(retryable, MutableStateFlow(true)) {
+            started++
+            release.await()
+            finished++
+        }.start(backgroundScope)
+        testScheduler.advanceTimeBy(minute)
+        testScheduler.runCurrent()
+        assertEquals(1, started)
+        retryable.value = 2 // a new change: the timer restarts while the first send is still running
+        testScheduler.runCurrent()
+        release.complete(Unit)
+        testScheduler.runCurrent()
+        assertEquals(1, finished)
+        // The restarted timer sends again one minute later.
+        testScheduler.advanceTimeBy(minute)
+        testScheduler.runCurrent()
+        assertEquals(2, started)
     }
 
     @Test fun replayWithoutCountingLeavesTheTryCount() = runTest {

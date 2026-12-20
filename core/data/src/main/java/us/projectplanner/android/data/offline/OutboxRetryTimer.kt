@@ -3,12 +3,14 @@ package us.projectplanner.android.data.offline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Sends the queue again on a backing-off timer while changes the signed-in account queued are still waiting to be
@@ -56,7 +58,10 @@ class OutboxRetryTimer(
                         if (waiting.value <= 0) return@launch
                         if (!onlineNow.value) continue
                         try {
-                            pass()
+                            // A send already under way always finishes, even when a new change or an empty queue
+                            // restarts or stops the timer ([OutboxSync]: a pass is never cancelled half way; iOS runs
+                            // `performSync` in its own task). Stopping it half way could send a change twice.
+                            withContext(NonCancellable) { pass() }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
