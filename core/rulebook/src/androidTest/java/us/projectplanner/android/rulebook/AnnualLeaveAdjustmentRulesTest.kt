@@ -85,7 +85,61 @@ class AnnualLeaveAdjustmentRulesTest {
         )
         assertEquals("annual_leave_adjusted", engine.annualLeaveAdjustedNoticeType())
         assertEquals("annualLeaveAdjustments", engine.annualLeaveAdjustmentsCollection())
-        // Not listed in OFFLINE_ACTIONS: the rulebook answers online only (web proposal P280 asks to name it).
+        // Listed in OFFLINE_ACTIONS since 1.131.0 (web P280): online only.
         assertEquals(OfflineAvailability.ONLINE_ONLY, engine.offlineAvailability("annual_leave.adjust"))
+    }
+
+    /** 1.131.0 (P281): the form's words, title, success message and steps are the rulebook's. */
+    @Test fun theFormsWordsAndStepsAreTheRulebooks() = runTest {
+        assertEquals(
+            AnnualLeaveAdjustmentCopy(
+                heading = "Adjust leave for this year",
+                addDays = "Add days",
+                takeOffDays = "Take off days",
+                reasonLabel = "Reason (required)",
+                save = "Save adjustment",
+                saving = "Saving\u2026",
+                failed = "That adjustment could not be saved.",
+                successTitle = "Success",
+            ),
+            engine.annualLeaveAdjustmentCopy(),
+        )
+        assertEquals("Adjust Sam Lee's leave", engine.annualLeaveAdjustmentTitle(" Sam Lee "))
+        assertEquals("Adjust leave for this year", engine.annualLeaveAdjustmentTitle(null))
+        assertEquals("Annual leave adjusted for Sam Lee.", engine.annualLeaveAdjustmentSuccessMessage("Sam Lee"))
+        assertEquals("Annual leave adjusted for this person.", engine.annualLeaveAdjustmentSuccessMessage(""))
+        assertEquals(AnnualLeaveAdjustmentSteps(step = 0.5, min = 0.5, max = 365.0), engine.annualLeaveAdjustmentSteps())
+    }
+
+    /** 1.131.0 (P281): "Remaining becomes …" with the below-zero flag. */
+    @Test fun thePreviewLineIsTheRulebooks() = runTest {
+        assertEquals(
+            Answered(AnnualLeaveAdjustmentPreview(23.5, false, "Remaining becomes 23.5 days.")),
+            engine.annualLeaveAdjustmentPreview(22.0, 1.5),
+        )
+        assertEquals(
+            Answered(AnnualLeaveAdjustmentPreview(-1.0, true, "Remaining becomes \u22121 day \u2014 below zero.")),
+            engine.annualLeaveAdjustmentPreview(0.5, -1.5),
+        )
+    }
+
+    /** 1.131.0 (P281): every admin's row whole, its id fixed by the adjustment, the reason only as `detail`. */
+    @Test fun theAdminsRowsAreTheRulebooks() = runTest {
+        val rows = engine.annualLeaveAdjustedNotices(
+            adjustmentId = "A1", personId = "op1", days = 2.0, reason = "Long service", personName = "Sam Lee",
+            actorName = "Lee Manager", organizationId = "o1", actorUserId = "lm1", actorEmail = "l@x.test", roster = roster,
+        )!!
+        val row = rows.single()
+        assertEquals("admin1", row.text("userId"))
+        assertEquals(engine.notificationDocumentId("annualLeaveAdjusted|A1|admin1"), row.text("id"))
+        assertEquals("annual_leave_adjusted", row.text("type"))
+        assertEquals("Annual leave adjusted", row.text("title"))
+        assertEquals("Lee Manager adjusted Sam Lee's annual leave by +2 days this leave year.", row.text("message"))
+        assertEquals("op1", row.text("relatedId"))
+        assertEquals("Reason: Long service", row.text("detail"))
+        assertEquals("o1", row.text("organizationId"))
+        // The actor is an admin: nobody else to tell. Not a real amount: no rows.
+        assertEquals(emptyList<Any>(), engine.annualLeaveAdjustedNotices("A1", "op1", 2.0, "x", "Sam Lee", "Ann Admin", "o1", "admin1", "a@x.test", roster))
+        assertEquals(emptyList<Any>(), engine.annualLeaveAdjustedNotices("A1", "op1", 0.0, "x", "Sam Lee", "Lee Manager", "o1", "lm1", "l@x.test", roster))
     }
 }
