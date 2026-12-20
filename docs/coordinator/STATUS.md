@@ -32,17 +32,17 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
 | #284 | orgsettings-company-postcode | Office postcode (A71) | **merged** 71ec013d (20 Dec) |
 | #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed; app-ui-tests failed (dark-mode check could not capture the day line after the test scrolled down); test now scrolls back first (913d3da0) — needs CI then merge |
-| #287 | shell-booking-toast | Operative booking toast (A9) | reviewed |
+| #287 | shell-booking-toast | Operative booking toast (A9) | reviewed; main merged in after #280 (f55c96f3), no same-name clash — merge when green |
 | #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | reviewed fix in; app-ui-tests failed on a small screen (tile below the fold), test now scrolls to it (f8fe4568) — needs CI then merge |
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
-| #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green |
+| #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green; main merged in after #280 (3f413981), no same-name clash — merge when green |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed ; screen tests did not compile (missing `swipe` import), fixed at d6101211 — needs CI then merge |
-| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (e244146c, after #271), all checks re-running — merge when green |
+| #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (e244146c, after #271), all checks re-running — merge when green; main merged in after #280 (584a1ab8), no same-name clash — merge when green |
 | #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | fixed: a running send is never cancelled; main merged in (0b0bedb1, DataModule clash with #295 resolved by keeping both), checks re-running — merge when green |
 | #295 | data-last-seen-heartbeat | Last active heartbeat (A79, P390) | **merged** 9c25c831 (20 Dec) |
 | #296 | data-foreground-listener-reattach | Re-attach failed listeners on return (A79) | reviewed; #295 merged, main merged in (562c94d7, one A79 row; kept #296 side of ProjectPlannerApp.kt — main = #295 there), checks re-running — merge when green |
 | #297 | materials-email-send | Quote emails (A49) | fixed: the send always finishes. **Owner 20 Dec: Quote only.** Order is hidden (`ORDER_EMAILS_SHOWN = false`) until web P400 / P401 ; screen tests did not compile (bad `assertDoesNotExist` import), fixed at 8c650904 — needs CI, review of the Quote-only change, then merge |
-| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed; after the main merge its `BookActions` clashed with Book time off's, renamed to `PersonLeaveBookActions` — checks re-running, merge when green |
+| #298 | leave-book-for-person | Book or change a Team person's leave (A63, P410–P411) | reviewed; after the main merge its `BookActions` clashed with Book time off's, renamed to `PersonLeaveBookActions` — checks re-running, merge when green; main merged in after #280 (1129ed26), no same-name clash — merge when green |
 
 As each PR merges, others may conflict, usually in docs rows only. `mergemain.sh` resolves those.
 
