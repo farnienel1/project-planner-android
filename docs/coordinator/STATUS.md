@@ -23,7 +23,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 |---|---|---|---|
 | #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | **merged** (20 Dec) |
 | #274 | master-prompt | Master prompt, plus this kit and status | reviewed; the kit and status (added later) need a quick docs review |
-| #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; main merged in |
+| #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; green at bfecc910; main merged in again after #271 (dfb74c01), checks re-running — merge when green |
 | #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix ; main merged in after #271 (deafcd9c), all checks re-running (this also re-runs the cancelled app-ui-tests) — merge when green |
 | #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface |
 | #280 | people-profile-photo | Profile photo (A58) | reviewed |
