@@ -9,7 +9,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 
 // Home's navy header and light sheet, read only (RULEBOOK §6 `homeHeaderDayLabel`, §21 `activeJobsCount`, §23
-// `homeUpNextRows`, §11 `isAdminOutsideOperativeMode`, `rosterPersonName`). Web `lib/canonical/englishText.ts`,
+// `homeUpNextRows`, `homeUpNextBookerName`, `homePendingTasks`, §34 `homeTaskLimitBanner`, §11
+// `isAdminOutsideOperativeMode`, `rosterPersonName`). Web `lib/canonical/englishText.ts`,
 // `worksLists.ts`, `homeUpNext.ts`, `roles.ts`, `roster.ts`. Kotlin only passes inputs and returns answers. A null
 // return means the engine had no answer: the screen says "Couldn't load the rules — try again".
 
@@ -102,8 +103,8 @@ suspend fun RulebookEngine.isAdminOutsideOperativeMode(user: JsonObject): Boolea
     call("isAdminOutsideOperativeMode", args(user)).valueOrNull().bool()
 
 /**
- * `rosterPersonName(profile)`: "First Surname", else the stored name or display name (empty when none). Home's Up next
- * booker. iOS: none (`HomeUpNextSupport.displayName` joins the names in Swift and falls back to the email's first part).
+ * `rosterPersonName(profile)`: "First Surname", else the stored name or display name (empty when none). Who wrote a
+ * task (`TaskEditor`). Home's Up next booker is `homeUpNextBookerName` since 1.127.0 (P213).
  */
 suspend fun RulebookEngine.rosterPersonName(profile: JsonObject): String? =
     call("rosterPersonName", args(profile)).valueOrNull().str()
@@ -145,8 +146,8 @@ private fun Int?.orJsonNull(): JsonElement = this?.let(::JsonPrimitive) ?: JsonN
 /**
  * `homeOverviewPills({ operative, admin, chosen, figures, warningsCount, assignedTasksCount })`: the three figures an
  * operative, an admin (their chosen metrics, `homeOverviewChosenMetrics`) or anyone else sees, with their titles.
- * [figures] is `homeOverviewMetrics`' answer; [warningsCount] null while the scan runs; [assignedTasksCount] null when
- * there is no count (its rule is proposal P208). iOS: none yet (`HomeView.overviewMetricPillsRow` picks in Swift; iOS is
+ * [figures] is `homeOverviewMetrics`' answer; [warningsCount] null while the scan runs; [assignedTasksCount] is
+ * `homePendingTasks`' count (P208), null while it has none. iOS: none yet (`HomeView.overviewMetricPillsRow` picks in Swift; iOS is
  * on 1.122.3).
  */
 suspend fun RulebookEngine.homeOverviewPills(
@@ -292,3 +293,56 @@ suspend fun RulebookEngine.homeUpNextLabourRowText(job: JsonObject?, startText: 
         "startText" to JsonPrimitive(startText),
         "bookedByName" to JsonPrimitive(bookedByName),
     )))).valueOrNull().rowText()
+
+// MARK: - Up next booker, Tasks count and task limit (RULEBOOK 1.126.0–1.127.0 §23, §34; P208, P209, P213)
+
+/**
+ * `homeUpNextBookerName(bookedBy, users)`: who booked an Up next row: the stored name or email as stored; for an older
+ * booking that stores a users id, that person's name (`rosterPersonName`), else the part of their email before "@";
+ * empty for an id nobody has. [users] are the users rows as read (their ids and `formerUserIds`). iOS: none yet
+ * (`HomeUpNextSupport.displayName` in Swift).
+ */
+suspend fun RulebookEngine.homeUpNextBookerName(bookedBy: String?, users: List<JsonObject>): String? =
+    call("homeUpNextBookerName", args(bookedBy?.let(::JsonPrimitive) ?: JsonNull, JsonArray(users))).valueOrNull().str()
+
+/** `homePendingTasks`' answer: the Tasks chip's words ("5 pending") and the count behind them. */
+data class HomePendingTasks(val count: Int, val label: String)
+
+/**
+ * `homePendingTasks({ user, viewer, roster, operatives, managers, tasks, leave, qualifications })`: the person's own
+ * open tasks, plus an operative's qualifications expired or expiring within a month, or everyone else's leave requests
+ * they may decide. iOS: none yet (`HomeView.assignedTasksCount` adds the same three in Swift).
+ */
+suspend fun RulebookEngine.homePendingTasks(input: JsonObject): HomePendingTasks? {
+    val answer = call("homePendingTasks", args(input)).valueOrNull() as? JsonObject ?: return null
+    return HomePendingTasks(answer["count"].int() ?: return null, answer["label"].str() ?: return null)
+}
+
+/** One full job on the task-limit banner: its id and the rulebook's line ("C123: Delete first 50 completed tasks…"). */
+data class HomeTaskLimitRow(val jobId: String, val text: String)
+
+/** `homeTaskLimitBanner`'s banner: its title, at most three rows, and "And 2 more projects..." when there are more. */
+data class HomeTaskLimitBanner(val title: String, val rows: List<HomeTaskLimitRow>, val moreText: String?)
+
+/**
+ * `homeTaskLimitBanner({ user, jobs, tasks })`: Home's banner for admins and super admins when a project or small works
+ * holds `JOB_TASK_LIMIT` tasks. [tasks] is every task of the organisation (the session's tasks listener), never only the
+ * visible ones. The answer's value is null when there is no banner; the whole answer is null when the engine had none.
+ * iOS: none yet (`HomeView.taskLimitWarningBanner` counts projects only, in Swift).
+ */
+suspend fun RulebookEngine.homeTaskLimitBanner(user: JsonObject, jobs: List<JsonObject>, tasks: List<JsonObject>): Maybe<HomeTaskLimitBanner>? {
+    val input = JsonObject(mapOf("user" to user, "jobs" to JsonArray(jobs), "tasks" to JsonArray(tasks)))
+    val answer = call("homeTaskLimitBanner", args(input)).valueOrNull() ?: return null
+    if (answer is JsonNull) return Maybe(null)
+    val banner = answer as? JsonObject ?: return null
+    val rows = banner["rows"] as? JsonArray ?: return null
+    val more = banner["moreText"]
+    return Maybe(HomeTaskLimitBanner(
+        title = banner["title"].str() ?: return null,
+        rows = rows.map { raw ->
+            val row = raw as? JsonObject ?: return null
+            HomeTaskLimitRow(row["jobId"].str() ?: return null, row["text"].str() ?: return null)
+        },
+        moreText = if (more == null || more is JsonNull) null else more.str() ?: return null,
+    ))
+}
