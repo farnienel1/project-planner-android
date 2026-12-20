@@ -31,8 +31,8 @@ class OwnLeaveChangesPresentTest {
         assertNull(AnnualLeaveViewModel.editsTheSlot(cell("approvedHalf", bankHoliday = "Boxing Day")))
     }
 
-    /** Until P272 no row offers "Request cancellation": Kotlin never decides who may ask (known issue #182). */
-    @Test fun noRowOffersCancellationUntilTheRulebookSays() {
+    /** A row offers "Request cancellation" only when `ownLeaveRowAction` says so (P272): Kotlin never decides who may ask. */
+    @Test fun noRowOffersCancellationUnlessTheRulebookSays() {
         assertFalse(LeaveRow("H1", null, "21 Dec 2026", "AM", "approved", 0.5).canRequestCancellation)
     }
 

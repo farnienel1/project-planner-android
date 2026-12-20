@@ -87,8 +87,8 @@ sealed interface AccountTypeSyncUi {
 
     data object Hidden : AccountTypeSyncUi
 
-    /** [message] the rulebook's words; [names] each person's name, or email when they have none (iOS). */
-    data class Shown(val message: String, val names: List<String>) : AccountTypeSyncUi
+    /** [message] the rulebook's words; [people] each person, named or else by email (iOS). */
+    data class Shown(val message: String, val people: List<NoticePerson>) : AccountTypeSyncUi
 }
 
 /**
@@ -104,9 +104,15 @@ sealed interface PayRateUi {
 
     data object Hidden : PayRateUi
 
-    /** [message] `PAY_RATE_REQUIRED_MESSAGE`; [names] each person's name, or email when they have none (iOS). */
-    data class Shown(val message: String, val names: List<String>) : PayRateUi
+    /** [message] `PAY_RATE_REQUIRED_MESSAGE`; [people] each person, named or else by email (iOS). */
+    data class Shown(val message: String, val people: List<NoticePerson>) : PayRateUi
 }
+
+/**
+ * One person listed on a Manage Users notice: their users document [id] (Edit user opens it, iOS `directEditUser`) and
+ * [name], their name or else their email (iOS `fullName.isEmpty ? email : fullName`).
+ */
+data class NoticePerson(val id: String, val name: String)
 
 /** Manage Users (iOS `ManageUsersView`), read only. */
 sealed interface ManageUsersUi {
@@ -120,8 +126,8 @@ sealed interface ManageUsersUi {
         val segment: RosterSegment,
         val counts: Map<RosterSegment, Int>,
         val rows: List<PersonRowUi>,
-        val missingLineManager: List<String>,
-        val missingLevel: List<String>,
+        val missingLineManager: List<NoticePerson>,
+        val missingLevel: List<NoticePerson>,
         val missingLevelMessage: String,
         val accountTypeSync: AccountTypeSyncUi = AccountTypeSyncUi.Hidden,
         val payRate: PayRateUi = PayRateUi.Hidden,
@@ -148,6 +154,8 @@ sealed interface PersonUi {
         val pay: ProfilePay,
         val lineManager: String,
         val qualifications: List<QualificationUi>?,
+        /** The photo link (`safeExternalUrl`), null for the initials (iOS `ProfilePhotoAvatar`). */
+        val photoUrl: String? = null,
     ) : PersonUi
 }
 
@@ -288,8 +296,8 @@ class ManageUsersViewModel @Inject constructor(
             segment = seg,
             counts = RosterSegment.entries.associateWith { s -> all.count { it.segment == s.key } },
             rows = all.filter { it.segment == seg.key }.map(::rowUi),
-            missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::nameOf) else emptyList(),
-            missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::nameOf) else emptyList(),
+            missingLineManager = if (ready.viewerIsAdmin) ready.missingLineManager.map(::noticePersonOf) else emptyList(),
+            missingLevel = if (ready.viewerIsAdmin) ready.missingLevel.map(::noticePersonOf) else emptyList(),
             missingLevelMessage = ready.missingLevelMessage,
             accountTypeSync = if (ready.viewerIsAdmin) accountTypeSyncUi(ready.accountTypeSync) else AccountTypeSyncUi.Hidden,
             payRate = if (ready.viewerIsAdmin) payRateUi(ready.payRate) else PayRateUi.Hidden,
@@ -302,7 +310,7 @@ internal fun accountTypeSyncUi(notice: AccountTypeSyncNotice): AccountTypeSyncUi
     AccountTypeSyncNotice.Loading -> AccountTypeSyncUi.Loading
     AccountTypeSyncNotice.RulesUnavailable -> AccountTypeSyncUi.RulesUnavailable
     AccountTypeSyncNotice.Hidden -> AccountTypeSyncUi.Hidden
-    is AccountTypeSyncNotice.Shown -> AccountTypeSyncUi.Shown(notice.message, notice.people.map(::nameOf))
+    is AccountTypeSyncNotice.Shown -> AccountTypeSyncUi.Shown(notice.message, notice.people.map(::noticePersonOf))
 }
 
 /** Display only: the data layer's [PayRateNotice] with each person's name. */
@@ -310,7 +318,7 @@ internal fun payRateUi(notice: PayRateNotice): PayRateUi = when (notice) {
     PayRateNotice.Loading -> PayRateUi.Loading
     PayRateNotice.RulesUnavailable -> PayRateUi.RulesUnavailable
     PayRateNotice.Hidden -> PayRateUi.Hidden
-    is PayRateNotice.Shown -> PayRateUi.Shown(notice.message, notice.people.map(::nameOf))
+    is PayRateNotice.Shown -> PayRateUi.Shown(notice.message, notice.people.map(::noticePersonOf))
 }
 
 /** One person's profile summary, read only. */
@@ -366,6 +374,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
             pay = state.pay,
             lineManager = state.lineManager,
             qualifications = state.qualifications?.map(::qualificationUi)?.sortedBy { it.name.lowercase(Locale.UK) },
+            photoUrl = state.photoUrl,
         )
     }
 
@@ -407,6 +416,9 @@ internal fun rowUi(row: RosterRow): PersonRowUi {
 }
 
 /** The reader's display name, else the email (iOS `fullName` / email fallback). Display only. */
+/** A notice's person: the parsed row's `id` and [nameOf]. */
+internal fun noticePersonOf(p: JsonObject): NoticePerson = NoticePerson(p.text("id")?.trim().orEmpty(), nameOf(p))
+
 internal fun nameOf(p: JsonObject): String =
     p.text("displayName")?.trim()?.ifEmpty { null } ?: p.text("email")?.trim()?.ifEmpty { null } ?: "—"
 

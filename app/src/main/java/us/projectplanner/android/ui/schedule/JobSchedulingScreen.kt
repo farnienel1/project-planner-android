@@ -109,6 +109,15 @@ fun JobSchedulingScreen(
             onBookSub()
         }
     }
+    // A person's leave day asked for Schedule booking (each new count opens it once).
+    val bookPeople by viewModel.bookPeople.collectAsStateWithLifecycle()
+    var bookPeopleSeen by rememberSaveable { mutableStateOf(bookPeople) }
+    LaunchedEffect(bookPeople) {
+        if (bookPeople != bookPeopleSeen) {
+            bookPeopleSeen = bookPeople
+            onBookPeople()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the grid underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {

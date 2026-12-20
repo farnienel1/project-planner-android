@@ -909,11 +909,11 @@ class FirestoreWriter(
         /**
          * The fields [deviceOwnedTransaction] and [deviceOwnedArrayRemove] may write on `users/{uid}`: this device's push
          * token list and its time (RULEBOOK §1's "this device's push token", §13 "Push tokens (P41)": "Written with
-         * `pushTokenUpdatedAt` only when the list changes"). §1's other device-owned field, `lastSeenAt`, is not written
-         * by Android yet, so it is not listed. Not a business rule of Android's own: a copy of §1's exception list until
-         * the rulebook exports it (web proposal P257).
+         * `pushTokenUpdatedAt` only when the list changes"), and §1's other device-owned field, the signed-in user's
+         * `lastSeenAt` ([us.projectplanner.android.data.LastSeenHeartbeat]). Not a business rule of Android's own: a copy
+         * of §1's exception list until the rulebook exports it (web proposal P257).
          */
-        val DEVICE_OWNED_FIELDS: Set<String> = setOf("pushTokens", "pushTokenUpdatedAt")
+        val DEVICE_OWNED_FIELDS: Set<String> = setOf("pushTokens", "pushTokenUpdatedAt", "lastSeenAt")
     }
 }
 
