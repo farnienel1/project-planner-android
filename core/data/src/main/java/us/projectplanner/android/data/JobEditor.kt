@@ -26,6 +26,7 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.JobFormProgress
 import us.projectplanner.android.rulebook.JobManagerCandidate
+import us.projectplanner.android.rulebook.JobSaveWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canChangeJobManagers
@@ -33,6 +34,7 @@ import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
+import us.projectplanner.android.rulebook.hideListShowingJobTo
 import us.projectplanner.android.rulebook.jobCreateDocument
 import us.projectplanner.android.rulebook.jobFormRequiredProgress
 import us.projectplanner.android.rulebook.jobManagerAssignmentsOnRoster
@@ -375,9 +377,55 @@ class JobEditor(
         ))
         val write = engine.jobSaveFields(storedAsOpened(opened), formInput(context, input, id), saveContext)
             ?: return JobSaveOutcome.RulesUnavailable
+        return writeEdit(session, context.collection, id, write)
+    }
+
+    /**
+     * A tick on a job's View page (iOS `ProjectVisibilitySettingsView.toggleVisibility` through
+     * `ProjectStore.updateProject`): [sees] true shows [job] again to the operative [userId], false hides it from them.
+     * [job] is the `parseJobDocument` row as the page shows it now (iOS diffs the project it holds when tapped).
+     *
+     * - Hiding adds [userId] to the stored hide list, as iOS inserts `user.id`.
+     * - Showing takes out every stored entry that hides the job from them ([hideListShowingJobTo], the rule
+     *   `visibleJobs` applies), so the tick the page then reads from `visibleJobs` is what was asked. iOS removes
+     *   `user.id` exactly, which leaves an entry stored in another case or with `user:` (known issue #31, P31).
+     * - The partial update is `jobSaveFields` with only `hiddenOperativeUserIds` given and `mayChangeManagers` false,
+     *   so nothing else on the job is written, with `writeMetadataFields(uid, 'android')` and the server `updatedAt`.
+     *
+     * Online only, as an edit of the job ([JOB_EDIT_ACTION], `OFFLINE_ACTIONS` `works.edit`, P225).
+     */
+    suspend fun setOperativeSees(session: Session, job: JsonObject, collection: String, userId: String, sees: Boolean): JobSaveOutcome {
+        when (val g = gate(creating = false)) {
+            ActionGate.Enabled -> Unit
+            is ActionGate.Disabled -> return JobSaveOutcome.Offline(g.message)
+            ActionGate.RulesUnavailable -> return JobSaveOutcome.RulesUnavailable
+        }
+        val id = job.text("id") ?: return JobSaveOutcome.RulesUnavailable
+        val list = if (sees) {
+            engine.hideListShowingJobTo(job, userId) ?: return JobSaveOutcome.RulesUnavailable
+        } else {
+            val stored = (job["hiddenOperativeUserIds"] as? JsonArray).orEmpty().map {
+                (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return JobSaveOutcome.RulesUnavailable
+            }
+            stored + userId
+        }
+        val saveContext = JsonObject(mapOf(
+            "collection" to JsonPrimitive(collection),
+            "timeZone" to JsonPrimitive(session.timeZone),
+            "mayChangeManagers" to JsonPrimitive(false),
+            "managers" to JsonArray(emptyList()),
+            "accounts" to JsonArray(emptyList()),
+        ))
+        val input = JsonObject(mapOf("hiddenOperativeUserIds" to JsonArray(list.map(::JsonPrimitive))))
+        val write = engine.jobSaveFields(storedAsOpened(job), input, saveContext) ?: return JobSaveOutcome.RulesUnavailable
+        return writeEdit(session, collection, id, write)
+    }
+
+    /** An edit's partial update ([JobSaveWrite]) to `{collection}/{id}`, with the write metadata and its Timestamps. */
+    private suspend fun writeEdit(session: Session, collection: String, id: String, write: JobSaveWrite): JobSaveOutcome {
         if (!write.changed) return JobSaveOutcome.NothingChanged
         val (set, tokens) = withTimestamps(write.set, write.timestampFields) ?: return JobSaveOutcome.RulesUnavailable
-        val path = "organizations/${session.organizationId}/${context.collection}/$id"
+        val path = "organizations/${session.organizationId}/$collection/$id"
         val result = writer.update(
             path, RulebookWrite(set, write.remove), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true,
             tokens = tokens, serverTimeFields = write.serverTimeFields,

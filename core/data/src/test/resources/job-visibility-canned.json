@@ -1,0 +1,268 @@
+{
+ "rulebook": "1.131.0",
+ "note": "JobVisibilityToggleTest's calls. The offline, write and metadata answers are copied from job-editor-canned.json (recorded with node from the packed canonical-business.js). The visibleJobs and jobSaveFields answers were worked out by hand from the packed 1.131.0 source (visibleJobs: an operative-mode viewer sees a job of theirs unless an id in hiddenOperativeUserIds matches theirs ignoring case and a user: prefix; jobSaveFields: with only hiddenOperativeUserIds given and it differing from the stored list, jobWriteFields sets that one field, serverTimeFields [updatedAt]); ComplianceAndJobViewContractTest checks the same cases against the real engine on the emulator.",
+ "calls": [
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "works.create"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "works.edit"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "visibleJobs",
+   "args": [
+    [
+     {
+      "id": "job1",
+      "hiddenOperativeUserIds": [
+       "OLLIE"
+      ]
+     }
+    ],
+    {
+     "role": {
+      "isOperativeMode": true
+     },
+     "ids": [
+      "ollie"
+     ]
+    },
+    {
+     "deadlineJobIds": [
+      "job1"
+     ]
+    }
+   ],
+   "answer": []
+  },
+  {
+   "function": "visibleJobs",
+   "args": [
+    [
+     {
+      "id": "job1",
+      "hiddenOperativeUserIds": [
+       "u9"
+      ]
+     }
+    ],
+    {
+     "role": {
+      "isOperativeMode": true
+     },
+     "ids": [
+      "ollie"
+     ]
+    },
+    {
+     "deadlineJobIds": [
+      "job1"
+     ]
+    }
+   ],
+   "answer": [
+    {
+     "id": "job1",
+     "hiddenOperativeUserIds": [
+      "u9"
+     ]
+    }
+   ]
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [
+      "OLLIE",
+      "u9"
+     ],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "hiddenOperativeUserIds": [
+      "u9"
+     ]
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": false,
+     "managers": [],
+     "accounts": []
+    }
+   ],
+   "answer": {
+    "set": {
+     "hiddenOperativeUserIds": [
+      "u9"
+     ]
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  },
+  {
+   "function": "jobSaveFields",
+   "args": [
+    {
+     "id": "job1",
+     "kind": "project",
+     "collection": "projects",
+     "jobNumber": "C646",
+     "siteName": "Lancelot Place",
+     "addressLine1": "1 Lancelot Place",
+     "addressLine2": null,
+     "townCity": "London",
+     "postcode": "SW7 1DR",
+     "siteAddress": "1 Lancelot Place, London, SW7 1DR",
+     "client": {
+      "id": "c1",
+      "idStored": true,
+      "name": "Acme",
+      "email": "a@acme.test",
+      "phone": null
+     },
+     "startMs": 1796083200000,
+     "startDayKey": "2026-12-01",
+     "endMs": 1798675200000,
+     "endDayKey": "2026-12-31",
+     "jobType": "CAT A",
+     "customJobType": null,
+     "managerName": null,
+     "managerId": "u1",
+     "managerIds": [
+      "u1"
+     ],
+     "managerUserIds": [
+      "u1"
+     ],
+     "isLive": true,
+     "description": "Notes",
+     "notes": null,
+     "latitude": null,
+     "longitude": null,
+     "usesMapPinForLocation": false,
+     "hiddenOperativeUserIds": [
+      "OLLIE",
+      "u9"
+     ],
+     "status": null,
+     "organizationId": "org1",
+     "createdAtMs": null,
+     "updatedAtMs": null,
+     "startDate": 1796083200000,
+     "endDate": 1798675200000,
+     "manager": null
+    },
+    {
+     "hiddenOperativeUserIds": [
+      "OLLIE",
+      "u9",
+      "u1"
+     ]
+    },
+    {
+     "collection": "projects",
+     "timeZone": "Europe/London",
+     "mayChangeManagers": false,
+     "managers": [],
+     "accounts": []
+    }
+   ],
+   "answer": {
+    "set": {
+     "hiddenOperativeUserIds": [
+      "OLLIE",
+      "u9",
+      "u1"
+     ]
+    },
+    "remove": [],
+    "timestampFields": [],
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "changed": true
+   }
+  }
+ ]
+}

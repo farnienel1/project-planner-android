@@ -2,18 +2,30 @@ package us.projectplanner.android.ui.jobview
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.JobVisibilityPage
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.VisibilityPerson
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
 class JobVisibilityContentTest {
@@ -35,8 +47,8 @@ class JobVisibilityContentTest {
         rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
         rule.onNodeWithText("Hide this job from these operatives").assertIsDisplayed()
         rule.onNodeWithText("P1 · High Street").assertIsDisplayed()
-        rule.onNodeWithTag("projectVisibilitySettings.hidden.ollie").assertIsDisplayed()
-        rule.onNodeWithTag("projectVisibilitySettings.visible.ann").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.hidden.ollie", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.visible.ann", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.row.olga").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.row.pip").assertDoesNotExist()
     }
@@ -69,5 +81,58 @@ class JobVisibilityContentTest {
     @Test fun loadingIsNeverEmpty() {
         rule.setContent { JobVisibilityContent(PageState.Loading, onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.loading").assertIsDisplayed()
+    }
+
+    /** iOS 1.39.0: a tap anywhere on the row toggles; the page hands the person to the save. */
+    @Test fun tappingARowAsksToToggleThatOperative() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, onToggle = { tapped += it.id }) }
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsOn().performClick()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsOff().performClick()
+        assertEquals(listOf("ann", "ollie"), tapped)
+    }
+
+    /** Each save starts from the loaded hide list, so while one is in flight every row waits (no lost update). */
+    @Test fun everyRowWaitsWhileASaveIsInFlight() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, pending = setOf("ann"), onToggle = { tapped += it.id }) }
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsNotEnabled()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsNotEnabled()
+        assertEquals(emptyList<String>(), tapped)
+    }
+
+    /** `works.edit` is online only (`OFFLINE_ACTIONS`, P225): offline the rulebook's words show and no row toggles. */
+    @Test fun offlineSaysSoAndNoRowToggles() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, offlineMessage = "Connect to the internet to change this") }
+        rule.onNodeWithTag("projectVisibilitySettings.offline").assertIsDisplayed()
+        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+        rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsNotEnabled()
+    }
+
+    @Test fun aSaveWithoutRulesSaysCouldntLoadTheRules() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, error = VisibilityError.RulesUnavailable) }
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    @Test fun aFailedSaveShowsFirestoresMessage() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, error = VisibilityError.Failed("permission-denied")) }
+        rule.onNodeWithText("Couldn't save this change: permission-denied. Please try again.").assertIsDisplayed()
+    }
+
+    /** Launch checklist 6.7: the largest text, dark mode and a small phone. */
+    @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var taps = 0
+        rule.showUnderEachCondition(content = {
+            JobVisibilityContent(PageState.Ready(page), onBack = {}, error = VisibilityError.RulesUnavailable, onToggle = { taps++ })
+        }) { condition ->
+            rule.onNodeWithTag("projectVisibilitySettings.filter.active").assertUsable()
+            rule.onNodeWithText("Hide this job from these operatives").assertUsable()
+            rule.onNodeWithTag("projectVisibilitySettings.error").assertUsable().assertTextNotCut()
+            // On the small, large-text phone the row starts below the fold, so the list has not drawn it yet.
+            rule.onNodeWithTag("projectVisibilitySettings.page").performScrollToNode(hasTestTag("projectVisibilitySettings.row.ann"))
+            rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertUsable().performClick()
+            if (condition.dark) rule.onNodeWithText("Ann Active", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(PhoneCondition.entries.size, taps)
     }
 }
