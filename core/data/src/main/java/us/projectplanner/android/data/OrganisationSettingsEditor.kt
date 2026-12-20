@@ -74,6 +74,7 @@ enum class OrgSettingsSave(val actionId: String) {
     Schedule("settings.schedule_options"),
     CutOff("settings.material_order_cut_off"),
     PayRuns("settings.payment_runs"),
+    Warnings("settings.warnings"),
 }
 
 /** What one Organisation settings save came to. The page words each one; none of them is a guess. */
