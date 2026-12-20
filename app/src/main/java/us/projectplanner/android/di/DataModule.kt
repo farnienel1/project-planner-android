@@ -29,6 +29,8 @@ import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.LastSeenHeartbeat
+import us.projectplanner.android.data.recordLastSeen
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
@@ -629,6 +631,14 @@ object DataModule {
     @Provides @Singleton
     fun providePushTapResolver(engine: RulebookEngine, memberships: OrganizationMemberships): PushTapResolver =
         PushTapResolver(engine, memberships)
+
+    /**
+     * Records the signed-in person's `lastSeenAt` while the app is open (parity A79; started by `ProjectPlannerApp`): a
+     * device-owned write (RULEBOOK §1) through [FirestoreWriter.deviceOwnedTransaction].
+     */
+    @Provides @Singleton
+    fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
+        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
 
     /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
     @Provides @Singleton
