@@ -350,4 +350,68 @@ class WarningsContentTest {
             rule.assertBeside(hasText("Alexandra Montgomery-Smith", substring = true), "warnings.approved.b9|b10.unapprove")
         }
     }
+
+    /** iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line, then approved. */
+    @Test fun nothingActiveShowsTheIphoneEmptyState() {
+        show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, false))
+        rule.onNodeWithTag("warnings.empty").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.empty.detail").assertTextEquals(
+            "High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.",
+        )
+        rule.onNodeWithTag("warnings.hero").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.filters").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.sort").assertDoesNotExist()
+        // Android lists no unbooked or leave rows yet (known issue #108): the note stays, so "none" is never claimed.
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notListed"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4"))
+    }
+
+    /** iOS `emptyState` before the scan answers: the spinner, "Loading warnings…" and what it waits for. */
+    @Test fun loadingShowsTheIphoneWords() {
+        show(WarningsUi.Loading)
+        rule.onNodeWithTag("warnings.loading").assertIsDisplayed()
+        rule.onNodeWithText("Loading warnings…").assertIsDisplayed()
+        rule.onNodeWithText("Warnings appear once bookings, people, annual leave and settings have loaded.").assertIsDisplayed()
+    }
+
+    /** iOS `WarningsHeroCard`: "ACTIVE ISSUES", the count and "need attention". */
+    @Test fun theHeroSaysHowManyNeedAttention() {
+        show(WarningsUi.Ready(listOf(clash, qualification), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.hero.label", useUnmergedTree = true).assertTextEquals("ACTIVE ISSUES")
+        rule.onNodeWithTag("warnings.hero.count", useUnmergedTree = true).assertTextEquals("2\u00A0need attention")
+    }
+
+    /** iOS `warningsNavBar`: the company's name under the title, and the gear only when the page is given one (admins). */
+    @Test fun theBarShowsTheCompanyAndTheAdminsGear() {
+        var opened = 0
+        rule.setContent {
+            WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), onClose = {}, onSort = {}, organisationName = "Acme Builds", onSettings = { opened++ })
+        }
+        rule.onNodeWithText("Acme Builds").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.settings").assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun noGearWithoutAdminAccess() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.settings").assertDoesNotExist()
+    }
+
+    /** The empty state, the company line and the gear at the largest text, in dark mode and on a small phone. */
+    @Test fun theEmptyStateAndBarStayUsableUnderEachCondition() {
+        var opened = 0
+        rule.showUnderEachCondition(content = {
+            WarningsContent(
+                WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, false), onClose = {}, onSort = {}, actions = actions,
+                organisationName = "Acme Builds and Civil Engineering Limited", onSettings = { opened++ },
+            )
+        }) {
+            rule.onNodeWithTag("warnings.settings").assertUsable().performClick()
+            rule.onNodeWithTag("warnings.empty").assertUsable()
+            rule.assertTextsNotCut("warnings.empty")
+            scrollTo("warnings.notListed")
+            rule.onNodeWithTag("warnings.notListed").assertUsable().assertTextNotCut()
+        }
+        assertEquals(PhoneCondition.entries.size, opened)
+    }
 }
