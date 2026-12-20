@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #272, #273, #277, #278, #284, #285, #289, #295.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #284, #285, #289, #295.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -21,7 +21,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 
 | PR | Branch | What | State |
 |---|---|---|---|
-| #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | reviewed; main merged in; CI running |
+| #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | **merged** (20 Dec) |
 | #274 | master-prompt | Master prompt, plus this kit and status | reviewed; the kit and status (added later) need a quick docs review |
 | #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; main merged in |
 | #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix |
