@@ -252,7 +252,11 @@ class BookLabourContentTest {
             on("bookYourself.projects").assertUsable()
             on("bookYourself.smallWorks").assertUsable()
             rule.assertTextsNotCut("bookYourself.jobs")
-            if (condition.dark) rule.textOf("bookYourself.day").assertStandsOutInDark()
+            if (condition.dark) {
+                // The checks above scroll down to Small works, which takes the day line at the top off screen: scroll back to it.
+                rule.onNodeWithTag("bookLabourFlow.page").performScrollToNode(hasTestTag("bookYourself.day"))
+                rule.textOf("bookYourself.day").assertStandsOutInDark()
+            }
         }
     }
 }
