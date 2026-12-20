@@ -51,7 +51,8 @@ data class PlannedRows(
  * - A failed query source counts as answered (from cache, no rows) and is attached again after 2, 4, 8 … 60 seconds.
  *   A single job document that fails is not listed and not retried (an operative may not read it), as on iOS.
  * - With no source at all, one empty server answer.
- * - Each time [reattachNow] emits (the ID token was refreshed with new claims, [AuthClaimsRefreshes]), every source
+ * - Each time [reattachNow] emits (the ID token was refreshed with new claims, [AuthClaimsRefreshes], or the app came
+ *   back to the foreground, [AppForegrounds]; [listenerReattachTriggers]), every source
  *   waiting to be attached again is attached at once, its wait starting again from 2 seconds: iOS
  *   `reloadOpenOrganizationData(claimsRefreshed: true)` → `PlannerStoreWiring.startOrgLiveListeners`
  *   (`ProjectPlannerRootView.swift` :90–112: a listener already attached is kept, one that failed is attached again,

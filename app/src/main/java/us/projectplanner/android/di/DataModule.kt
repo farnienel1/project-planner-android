@@ -20,6 +20,8 @@ import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
+import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.listenerReattachTriggers
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
@@ -648,7 +650,10 @@ object DataModule {
     fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
         LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
 
-    /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
+    /**
+     * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the
+     * retry timer while changes wait ([us.projectplanner.android.data.offline.OutboxRetryTimer]).
+     */
     @Provides @Singleton
     fun provideOutboxSync(
         connectivity: Connectivity,
@@ -662,6 +667,7 @@ object DataModule {
         engine.state.map { it is EngineState.Ready },
         store.changes,
         replayer,
+        entries = store.entries,
     )
 
     /**
@@ -691,10 +697,17 @@ object DataModule {
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
 
-    /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
+    /**
+     * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
+     * Failed sources are attached again at once on new claims and on each return to the app (parity A79).
+     */
     @Provides @Singleton
-    fun providePlannedListener(claims: AuthClaimsRefreshes): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = claims.refreshes)
+    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds))
+
+    /** Said each time the app comes back to the foreground (iOS `willEnterForegroundNotification`). */
+    @Provides @Singleton
+    fun provideAppForegrounds(): AppForegrounds = AppForegrounds()
 
     /** Said each time the ID token was refreshed for newer claims (iOS `.authClaimsDidRefresh`, RULEBOOK §16). */
     @Provides @Singleton

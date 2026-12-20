@@ -39,6 +39,13 @@ object GridEditRouting {
     fun mayBookPeople(answer: Boolean?): Boolean = answer == true
 
     /**
+     * A person's tile opens Schedule booking when it holds no booking and no figures but a leave mark (`jobScheduleLeaveMarks`) and
+     * [mayBookPeople] is on (iOS `openSchedulingBooking`: a `.annualLeave` tile → `ScheduleGridTapGate.scheduleDay`). An
+     * empty tile without leave is Quick Add's; a tile with a booking opens its editor.
+     */
+    fun opensScheduleBooking(noBooking: Boolean, onLeave: Boolean, mayBookPeople: Boolean): Boolean = noBooking && onLeave && mayBookPeople
+
+    /**
      * [bookings] are the tile's booking keys in order; [editable] the keys `canWriteBooking` allows (iOS
      * `ScheduleGridTapGate`: `.edit` or `.none`). Several bookings always open the chooser, as iOS, and each pick is gated
      * again.
