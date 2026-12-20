@@ -53,6 +53,17 @@ class NotificationsInboxContentTest {
         assertEquals(listOf("n1"), opened)
     }
 
+    /**
+     * iOS `NotificationsView`: the inline "Notifications" title over the navy band, the light sheet over it, and each
+     * row's time as `.abbreviated` / `.shortened` in British English, in the organisation's zone.
+     */
+    @Test fun theInboxLooksLikeTheIPhone() {
+        rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("notifications.title").assertTextEquals("Notifications")
+        rule.onNodeWithTag("notifications.contentSheet").assertExists()
+        rule.onNodeWithTag("notifications.row.n1.date", useUnmergedTree = true).assertTextEquals("8 Dec 2026 at 09:00")
+    }
+
     @Test fun anEmptyInboxSaysSo() {
         rule.setContent { NotificationsInboxContent(AccountLoad.Ready(emptyList()), "Europe/London", onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("notifications.empty").assertIsDisplayed()
