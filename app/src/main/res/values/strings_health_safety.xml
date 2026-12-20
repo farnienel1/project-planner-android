@@ -61,4 +61,7 @@
     <string name="hs_signature_image">Your signature</string>
     <string name="hs_sign_failed">Your signature was not saved. %1$s Try again.</string>
     <string name="hs_sign_not_saved">Your signature was not saved. Try again.</string>
+    <!-- iOS ProjectHealthSafetyViewModel.queueOfflineSignature, when the server refuses a signature made offline. -->
+    <string name="hs_sign_offline_failed">Your signature made offline was not saved. %1$s Please sign again.</string>
+    <string name="hs_sign_offline_failed_plain">Your signature made offline was not saved. Please sign again.</string>
 </resources>

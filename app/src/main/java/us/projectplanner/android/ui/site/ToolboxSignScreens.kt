@@ -526,6 +526,8 @@ internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) 
         is ToolboxSignOutcome.Failed -> stringResource(R.string.hs_sign_failed, outcome.message)
         ToolboxSignOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
         ToolboxSignOutcome.Invalid -> stringResource(R.string.hs_sign_not_saved)
+        is ToolboxSignOutcome.LateFailed -> outcome.message?.let { stringResource(R.string.hs_sign_offline_failed, it) }
+            ?: stringResource(R.string.hs_sign_offline_failed_plain)
         ToolboxSignOutcome.Saved, is ToolboxSignOutcome.PendingSync -> return
     }
     AlertDialog(

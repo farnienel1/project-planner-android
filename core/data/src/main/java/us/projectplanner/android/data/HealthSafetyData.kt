@@ -65,7 +65,8 @@ data class HsIssueView(
  * The signed-in person's signature row on an issue (`parseHealthSafetyDocument`'s folded `signatures`, matched to the
  * person's ids from `personIdSet` through `normalizeDocumentId`, as iOS `myIdKeys`). [signed] is the reader's `signed`
  * status. [signedText] is `variationDateText(signedAtMs)` in the organisation zone. [pendingSync]: signed, and the
- * health & safety document still holds this phone's unconfirmed write (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`).
+ * health & safety document still holds this phone's unconfirmed write; the page keeps it only for the signatures
+ * `ToolboxSigner.unconfirmed` holds (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`).
  */
 data class HsSignatureView(
     val id: String,

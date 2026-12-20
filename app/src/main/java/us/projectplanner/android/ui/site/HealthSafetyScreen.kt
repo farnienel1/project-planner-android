@@ -51,6 +51,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HealthSafetyData
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.PendingSignature
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.ToolboxSignOutcome
@@ -112,6 +113,14 @@ class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigne
         }
     }
 
+    /** The signatures this phone has sent and the server has not confirmed ([ToolboxSigner.unconfirmed]). */
+    val unconfirmed = signer.unconfirmed
+
+    init {
+        // iOS `queueOfflineSignature`: a signature kept to sync that the server refused later is told on the page.
+        viewModelScope.launch { signer.lateFailures.collect { _signOutcome.value = it } }
+    }
+
     fun dismissSignOutcome() {
         _signOutcome.value = null
     }
@@ -163,7 +172,8 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     var signingId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingSignedId by rememberSaveable { mutableStateOf<String?>(null) }
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
-    val page = (state as? SiteState.Ready)?.value
+    val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
+    val page = (state as? SiteState.Ready)?.value?.let { ready -> withUnconfirmed(ready, unconfirmed) }
     CompositionLocalProvider(LocalFileReports provides reports) {
         HealthSafetyContent(
             state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it },
@@ -192,6 +202,18 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
 }
+
+/**
+ * [page] with "will sync" kept only on the signatures this phone sent and the server has not confirmed (iOS
+ * `pendingSyncSignatureKeys`): the document's unconfirmed write alone would mark every signed talk on it.
+ */
+internal fun withUnconfirmed(page: HealthSafetyPage, unconfirmed: Set<PendingSignature>): HealthSafetyPage = page.copy(
+    issues = page.issues.map { issue ->
+        val mine = issue.mine ?: return@map issue
+        val waiting = mine.pendingSync && PendingSignature(issue.id, mine.id) in unconfirmed
+        if (waiting == mine.pendingSync) issue else issue.copy(mine = mine.copy(pendingSync = waiting))
+    },
+)
 
 /**
  * The page for one state (tests drive this). Managers get Tracking / RAMS / Other (the iPhone's Hub and Library are not

@@ -104,7 +104,8 @@ object FeedbackOutcomes {
     fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback = when (result) {
         ToolboxSignOutcome.Saved -> saved
         is ToolboxSignOutcome.PendingSync -> offline
-        is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed -> refused
+        is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
+        is ToolboxSignOutcome.LateFailed -> refused
     }
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */

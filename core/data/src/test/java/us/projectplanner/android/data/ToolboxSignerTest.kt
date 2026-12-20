@@ -1,6 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -155,5 +159,42 @@ class ToolboxSignerTest {
         val signer = ToolboxSigner(canned, FirestoreWriter(canned, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope)
         assertEquals(false, signer.saveIssueStatuses(session, path, "p1"))
         assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun aSignatureHeldOfflineThatTheServerRefusesLaterIsTold() = runTest {
+        sink.answerAtOnce = null
+        val signer = signer()
+        val told = mutableListOf<ToolboxSignOutcome.LateFailed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures.collect { told += it } }
+        val save = async { signer.sign(session, request) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(ToolboxSignOutcome.PendingSync("Signed — will sync when online"), save.await())
+        assertEquals(setOf(PendingSignature("I1", "S1")), signer.unconfirmed.value)
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals(listOf(ToolboxSignOutcome.LateFailed("refused: permission-denied")), told)
+        assertTrue(signer.unconfirmed.value.isEmpty())
+    }
+
+    @Test fun aLateConfirmationClearsTheMarkAndTellsNothing() = runTest {
+        sink.answerAtOnce = null
+        val signer = signer()
+        val told = mutableListOf<ToolboxSignOutcome.LateFailed>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures.collect { told += it } }
+        val save = async { signer.sign(session, request) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(ToolboxSignOutcome.PendingSync("Signed — will sync when online"), save.await())
+        sink.finish!!(null)
+        testScheduler.runCurrent()
+        assertTrue(told.isEmpty())
+        assertTrue(signer.unconfirmed.value.isEmpty())
+    }
+
+    @Test fun aSavedSignatureLeavesNoMark() = runTest {
+        val signer = signer()
+        assertEquals(ToolboxSignOutcome.Saved, signer.sign(session, request))
+        assertTrue(signer.unconfirmed.value.isEmpty())
     }
 }

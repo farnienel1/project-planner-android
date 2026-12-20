@@ -2,7 +2,13 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -41,6 +47,9 @@ data class ToolboxSignRequest(
     val signatureImageBase64: String,
 )
 
+/** A signature sent from this phone: the issue and the signed row's id ([ToolboxSignRequest.signatureId]). */
+data class PendingSignature(val issueId: String, val signatureId: String)
+
 /** What one signature came to. The screen words each one; none of them is a guess. */
 sealed interface ToolboxSignOutcome {
     /** The server confirmed it. */
@@ -58,11 +67,17 @@ sealed interface ToolboxSignOutcome {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : ToolboxSignOutcome
 
-    /** Nothing to sign with (no drawing, no row): nothing written. */
+    /** Nothing to sign with (no drawing, no row), or the rulebook's `syncWriteAllowed` refused the write: nothing written. */
     data object Invalid : ToolboxSignOutcome
 
     /** The server refused it, or it could not be sent; [message] is the reason. */
     data class Failed(val message: String) : ToolboxSignOutcome
+
+    /**
+     * A signature kept to sync ([PendingSync]) that the server refused later (iOS `queueOfflineSignature`'s "Your
+     * signature made offline was not saved. … Please sign again."); [message] is Firestore's, null when it gave none.
+     */
+    data class LateFailed(val message: String?) : ToolboxSignOutcome
 }
 
 /**
@@ -94,6 +109,20 @@ class ToolboxSigner(
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val gate = OfflineGate(engine)
+
+    private val _lateFailures = MutableSharedFlow<ToolboxSignOutcome.LateFailed>(extraBufferCapacity = 8)
+
+    /** Signatures kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), for the open page. */
+    val lateFailures: SharedFlow<ToolboxSignOutcome.LateFailed> = _lateFailures.asSharedFlow()
+
+    private val _unconfirmed = MutableStateFlow<Set<PendingSignature>>(emptySet())
+
+    /**
+     * The signatures this phone has sent and the server has not confirmed yet (iOS `pendingSyncSignatureKeys`), by
+     * issue id and the signed row's id, so only those show `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`. Kept while the app
+     * runs, as iOS's set; Firestore keeps the write itself.
+     */
+    val unconfirmed: StateFlow<Set<PendingSignature>> = _unconfirmed.asStateFlow()
 
     suspend fun sign(session: Session, request: ToolboxSignRequest): ToolboxSignOutcome {
         when (val answer = gate.gate(SIGN_ACTION, online.value)) {
@@ -130,12 +159,22 @@ class ToolboxSigner(
         val union = writer.arrayUnion(listOf(FirestoreValues.convert(row, tokens)))
         tokens[ARRAY_UNION_TOKEN] = union
 
+        val sent = PendingSignature(request.issueId, request.signatureId)
         val afterConfirmed: (Throwable?) -> Unit = { error ->
+            _unconfirmed.update { it - sent }
             if (error == null) scope.launch { saveIssueStatuses(session, path, request.jobId) }
+            else scope.launch {
+                // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
+                // worded by the rulebook; otherwise Firestore's own words (iOS `error.localizedDescription`).
+                val words = (writer.outcomeOf(error) as? WriteResult.Refused)?.message ?: error.localizedMessage
+                _lateFailures.emit(ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null }))
+            }
         }
         val update = RulebookWrite(
             JsonObject(mapOf(write.fieldPath.joinToString(".") to value, SIGNATURES_FIELD to JsonPrimitive(ARRAY_UNION_TOKEN))),
         )
+        // Marked before the write is handed over, so a late answer that comes at once still clears it.
+        _unconfirmed.update { it + sent }
         val result = writer.update(
             path = path,
             write = update,
@@ -145,13 +184,16 @@ class ToolboxSigner(
             tokens = tokens,
             onSettledAfterTimeout = afterConfirmed,
         )
+        if (result != WriteResult.PendingSync) _unconfirmed.update { it - sent }
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite -> {
                 scope.launch { saveIssueStatuses(session, path, request.jobId) }
                 ToolboxSignOutcome.Saved
             }
             WriteResult.PendingSync -> ToolboxSignOutcome.PendingSync(label)
-            WriteResult.RulesUnavailable, WriteResult.NotAllowed -> ToolboxSignOutcome.RulesUnavailable
+            WriteResult.RulesUnavailable -> ToolboxSignOutcome.RulesUnavailable
+            // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
+            WriteResult.NotAllowed -> ToolboxSignOutcome.Invalid
             is WriteResult.Refused -> ToolboxSignOutcome.Failed(result.message)
             is WriteResult.Failed -> ToolboxSignOutcome.Failed(result.message)
         }
