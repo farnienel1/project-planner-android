@@ -1,0 +1,76 @@
+package us.projectplanner.android.ui.orgsettings
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.CompanyDetailsView
+import us.projectplanner.android.data.CompanyDraft
+import us.projectplanner.android.data.CurrencyView
+import us.projectplanner.android.data.CutOffDraft
+import us.projectplanner.android.data.CutOffView
+import us.projectplanner.android.data.LeaveDefaultsView
+import us.projectplanner.android.data.OrgSettingsEditBase
+import us.projectplanner.android.data.OrganisationSettings
+import us.projectplanner.android.data.PayRunsView
+import us.projectplanner.android.data.ScheduleOptionsDraft
+import us.projectplanner.android.data.WarningsView
+import us.projectplanner.android.data.WeekendCoverView
+import us.projectplanner.android.data.WorkingHoursView
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/** Company details' office postcode: typed through `postcodeInputValue` (iOS `UKPostcodeText.inputValue`). */
+@RunWith(AndroidJUnit4::class)
+class OrgSettingsCompanyPostcodeTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val base = OrgSettingsEditBase(
+        organization = JsonObject(emptyMap()), companyDetails = JsonObject(emptyMap()),
+        company = CompanyDraft(name = "Acme", hasOfficeAddress = true, line1 = "1 High St", city = "Leeds", postcode = "LS1 1AA", countryCode = "GB"),
+        currencyCode = "GBP", policy = JsonObject(emptyMap()), scheduleOptions = ScheduleOptionsDraft(),
+        cutOffClock = JsonObject(emptyMap()), cutOff = CutOffDraft(), payRuns = null,
+    )
+
+    private val settings = OrganisationSettings(
+        name = "Acme Build", countryTitle = "United Kingdom", logoUrl = null,
+        company = CompanyDetailsView("Acme Build", "ACM", "United Kingdom", null, listOf("1 High Street", "London")),
+        currency = CurrencyView("GBP", "British pound", "£", "£1,250.00"),
+        hours = WorkingHoursView("08:00", "17:00", 8.0, "8 paid hours", "Day rate covers 8 hours", 60, false, 1.0, "Saturday: not a working day", "Sunday: not a working day", null),
+        leave = LeaveDefaultsView(28.0, 1, 12, false, null, null),
+        scheduleLocations = listOf("Office"),
+        warnings = WarningsView("numberOfDays", 7, true, false, WeekendCoverView(false, null, null), WeekendCoverView(false, null, null), 0, null),
+        cutOff = CutOffView(true, "14:00", false, false),
+        payRuns = PayRunsView(null, "date_ranges", listOf("1st – 15th"), listOf(1 to 15), "Monday", "Sunday", "specific_dates", listOf("20th"), "Friday", "Off", "", null, "PAYE help"),
+    ).copy(edit = base)
+
+    @Test fun typingThePostcodeGoesThroughTheRulebook() {
+        val typed = mutableListOf<String>()
+        val drafts = mutableListOf<CompanyDraft>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Company, settings, OrgEditState(mayEdit = true),
+                OrgEditActions(company = { drafts += it }, companyPostcode = { typed += it }), onBack = {},
+            )
+        }
+        rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasTestTag("orgSettings.company.postcode"))
+        rule.onNodeWithTag("orgSettings.company.postcode").performTextInput("x")
+        assertEquals(1, typed.size)
+        assertEquals(emptyList<CompanyDraft>(), drafts)
+    }
+
+    @Test fun thePostcodeFieldFitsEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.Company, settings, OrgEditState(mayEdit = true), OrgEditActions(), onBack = {})
+    }) { _ ->
+        rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasTestTag("orgSettings.company.postcode"))
+        rule.onNodeWithTag("orgSettings.company.postcode").assertUsable()
+    }
+}

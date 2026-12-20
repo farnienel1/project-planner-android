@@ -13,9 +13,15 @@ import android.os.Bundle
  * iOS: `UIApplication.willEnterForegroundNotification`, which `SmartCacheService` answers with `refreshConnectionAndSync`
  * (the offline replay, parity A81).
  *
+ * [onBackground] is told when the last activity stops for good (not for a rotation): the app has left the screen.
+ *
  * @param startedInForeground false when the process was started in the background.
  */
-class AppForegroundTracker(startedInForeground: Boolean = true, private val onForeground: () -> Unit) {
+class AppForegroundTracker(
+    startedInForeground: Boolean = true,
+    private val onBackground: () -> Unit = {},
+    private val onForeground: () -> Unit,
+) {
     private var started = 0
     private var launched = !startedInForeground
     private var rotating = false
@@ -30,8 +36,10 @@ class AppForegroundTracker(startedInForeground: Boolean = true, private val onFo
     }
 
     fun activityStopped(changingConfigurations: Boolean) {
+        val wasStarted = started > 0
         if (started > 0) started--
         if (started == 0) rotating = changingConfigurations
+        if (wasStarted && started == 0 && !changingConfigurations) onBackground()
     }
 }
 
