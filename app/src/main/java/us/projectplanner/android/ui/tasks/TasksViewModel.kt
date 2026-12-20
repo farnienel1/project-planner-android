@@ -239,7 +239,10 @@ class JobTasksViewModel @Inject constructor(
         if (source.value != null) return
         source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to jobId
         filtering.value = TaskListFilters(shared.engine, session.timeZone)
-        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session)
+        _controller.value = TaskEditController(
+            shared.engine, editing, viewModelScope, session,
+            latestTasks = { (board.value as? TaskBoardState.Ready)?.allTasks },
+        )
         viewModelScope.launch { choices.load(TaskFilterPreference(shared.engine, filterStore), session.organizationId) }
     }
 

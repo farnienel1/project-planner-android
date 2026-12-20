@@ -74,26 +74,34 @@ internal fun onboardingTarget(destination: String, insuranceTitle: String): Home
 /**
  * Home's admin cards for one state (tests drive it directly). Loading and "nothing to show" draw nothing, as iOS; no
  * rulebook answer says "Couldn't load the rules — try again". The Getting started card sits at the top of the light sheet
- * and the insurance reminder below it (iOS puts Quick actions between them; they are not built on Android yet).
+ * and the insurance reminder below it, with [between] (Home's Quick actions, as iOS) drawn between them in every state.
  */
 @Composable
-internal fun HomeCardsContent(state: HomeCardsState, onRetry: () -> Unit, onOpen: (HomeCardTarget) -> Unit) {
+internal fun HomeCardsContent(
+    state: HomeCardsState,
+    onRetry: () -> Unit,
+    onOpen: (HomeCardTarget) -> Unit,
+    between: @Composable () -> Unit = {},
+) {
     when (state) {
-        HomeCardsState.Loading -> Unit
-        HomeCardsState.RulesUnavailable -> Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("home.cards.rulesUnavailable"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.engine_failed),
-                style = MaterialTheme.typography.bodyMedium,
-                color = PPInk.Ink2,
-                modifier = Modifier.weight(1f),
-            )
-            // Asks the rulebook again (the answer may have failed once, for example at the organisation's midnight).
-            TextButton(onClick = onRetry, modifier = Modifier.testTag("home.cards.retry")) {
-                Text(stringResource(R.string.try_again))
+        HomeCardsState.Loading -> between()
+        HomeCardsState.RulesUnavailable -> {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("home.cards.rulesUnavailable"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.engine_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PPInk.Ink2,
+                    modifier = Modifier.weight(1f),
+                )
+                // Asks the rulebook again (the answer may have failed once, for example at the organisation's midnight).
+                TextButton(onClick = onRetry, modifier = Modifier.testTag("home.cards.retry")) {
+                    Text(stringResource(R.string.try_again))
+                }
             }
+            between()
         }
         is HomeCardsState.Ready -> {
             val insuranceTitle = stringResource(R.string.home_insurance_title)
@@ -102,6 +110,7 @@ internal fun HomeCardsContent(state: HomeCardsState, onRetry: () -> Unit, onOpen
                     onboardingTarget(destination, insuranceTitle)?.let(onOpen)
                 }
             }
+            between()
             state.insuranceReminder?.let { reminder ->
                 InsuranceReminderCard(reminder) {
                     onOpen(HomeCardTarget.Open(Routes.INSURANCE_ACCREDITATIONS, mapOf("title" to insuranceTitle)))

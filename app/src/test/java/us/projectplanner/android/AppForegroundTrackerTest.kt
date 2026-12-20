@@ -50,4 +50,24 @@ class AppForegroundTrackerTest {
         background.activityStarted()
         assertEquals(1, count)
     }
+
+    /** The last activity stopping for good is the app leaving the screen; a rotation or moving between activities is not. */
+    @Test fun leavingTheAppIsToldButNotARotationOrAMoveBetweenActivities() {
+        var left = 0
+        val t = AppForegroundTracker(onBackground = { left++ }) { count++ }
+        t.activityStarted()
+        t.activityStopped(changingConfigurations = true)
+        assertEquals(0, left)
+        t.activityStarted()
+        t.activityStarted()
+        t.activityStopped(changingConfigurations = false)
+        assertEquals(0, left)
+        t.activityStopped(changingConfigurations = false)
+        assertEquals(1, left)
+        // A stray stop with nothing started tells nothing.
+        t.activityStopped(changingConfigurations = false)
+        assertEquals(1, left)
+        t.activityStarted()
+        assertEquals(1, count)
+    }
 }
