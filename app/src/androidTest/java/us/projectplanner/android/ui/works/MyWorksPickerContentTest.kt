@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -83,14 +86,18 @@ class MyWorksPickerContentTest {
     }
 
     /** Launch checklist 6.7: the largest text, dark mode and a small phone; the rows scroll with the explanation. */
+    @OptIn(ExperimentalMaterial3Api::class)
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val toggles = mutableListOf<Pair<String, Boolean>>()
         var saves = 0
         rule.showUnderEachCondition(content = {
-            MyWorksPickerContent(
-                WorksKind.Projects, ready.copy(startsFromPrefill = true), "My Projects",
-                PickerActions(onToggle = { id, on -> toggles += id to on }, onSave = { saves++ }),
-            )
+            // The app shows this content inside a ModalBottomSheet, whose surface is the backdrop (dark in dark mode).
+            Surface(color = BottomSheetDefaults.ContainerColor) {
+                MyWorksPickerContent(
+                    WorksKind.Projects, ready.copy(startsFromPrefill = true), "My Projects",
+                    PickerActions(onToggle = { id, on -> toggles += id to on }, onSave = { saves++ }),
+                )
+            }
         }) { condition ->
             rule.onNodeWithTag("myWorksPicker.cancel").assertUsable()
             rule.onNodeWithTag("myWorksPicker.save").assertUsable().performClick()
