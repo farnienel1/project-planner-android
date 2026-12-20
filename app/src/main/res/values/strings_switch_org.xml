@@ -15,9 +15,6 @@
     <!-- iOS OrganizationSwitchError -->
     <string name="switch_org_not_found">That organisation could not be found.</string>
     <string name="switch_org_not_a_member">You are not a member of that organisation.</string>
-    <!-- Android-only: another company's rights need a rulebook function first (parity A8, web proposal). -->
-    <string name="switch_org_not_on_android">Not available on Android yet</string>
-    <string name="switch_org_not_on_android_message">This organisation can\'t be opened on Android yet. Use your own organisation here, or the iPhone app or the website for this one.</string>
     <!-- iOS AppLaunchSplashView -->
     <string name="switch_org_loading_jobs">Loading your jobs</string>
     <!-- Gate account actions (iOS GateAccountActions) -->

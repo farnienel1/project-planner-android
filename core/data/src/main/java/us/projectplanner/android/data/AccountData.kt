@@ -178,10 +178,13 @@ class AccountData(
 
     /**
      * The person's own `users/{uid}` document, live (known issue #22: My Profile and My notifications used to read it
-     * once per session). The session's copy until the listener answers, and when it lists none.
+     * once per session). The session's copy until the listener answers, and when it lists none. In a company that is
+     * not the person's home one each snapshot is read as that company sees it ([sessionUserDocument], the rulebook's
+     * `organizationSessionUser`; review M2), never the home company's document as stored; with no rulebook answer the
+     * session's copy stays.
      */
     val storedUser: Flow<JsonObject> = listener.listenDocument("users/${session.uid}")
-        .map { rows -> rows.documents.firstOrNull()?.data ?: session.userDocument }
+        .map { rows -> rows.documents.firstOrNull()?.data?.let { engine.sessionUserDocument(session, it) } ?: session.userDocument }
         .onStart { emit(session.userDocument) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)

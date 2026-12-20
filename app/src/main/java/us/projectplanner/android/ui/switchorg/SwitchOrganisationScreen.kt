@@ -196,9 +196,6 @@ private fun MembershipRowView(row: MembershipRow, text: OrganizationSwitcherText
             if (note != null) {
                 Spacer(Modifier.size(3.dp))
                 Text(note, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.lapsed"))
-            } else if (row.canEnter && row.opensOnAndroid == false && !row.isOpen) {
-                Spacer(Modifier.size(3.dp))
-                Text(stringResource(R.string.switch_org_not_on_android), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.testTag("switchOrganisation.row.${row.id}.notOnAndroid"))
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -213,8 +210,8 @@ private fun MembershipRowView(row: MembershipRow, text: OrganizationSwitcherText
                     .testTag("switchOrganisation.row.${row.id}.active"),
             )
             !row.subscriptionHasAccess -> Unit
-            // iOS: the lock for a blocked trial (`!isActive`); Android also for a company it can't open yet.
-            row.trialAccessBlocked || row.opensOnAndroid == false -> Icon(
+            // iOS: the lock for a blocked trial (`!isActive`).
+            row.trialAccessBlocked -> Icon(
                 Icons.Rounded.Lock,
                 contentDescription = null,
                 tint = PPColor.Danger.copy(alpha = 0.8f),
