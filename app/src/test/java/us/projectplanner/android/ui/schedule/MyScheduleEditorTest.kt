@@ -92,6 +92,10 @@ class MyScheduleEditorTest {
                 "payrollBreakOnDay" -> byKey("dayBreak", day(args, 1))
                 "weekendBookingNotes" -> byKey("notes", day(args, 1))
                 "customHoursPrefillForDays" -> byKey("prefill", day(args, 1))
+                // `bookingWheelTimes` / `bookingOnSiteHours` (1.127.0, P212 / P211), per times asked (the canned `wheel` /
+                // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
+                "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
+                "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
                 "halfDayWindows" -> section("windows")
                 "formatClockMinutes" -> byKey("clock", text(args[0])!!)
                 "payrollHoursResult" -> section("result")
@@ -260,15 +264,16 @@ class MyScheduleEditorTest {
         assertEquals(RateOption(null, "1.5", "1.25", "1.88"), sheet.organization)
         assertEquals(RateOption(3.0, "3", "1.25", "1.88"), sheet.custom.last())
         assertEquals("1.25", sheet.overtimeClockHours)
-        assertEquals("8.5", c.ui.value.glance?.onSiteHours)
+        // `bookingOnSiteHours` (1.127.0, P211) for the wheels' 09:15–17:15 (stored 09:10–17:20, `bookingWheelTimes`).
+        assertEquals("8h on site", c.ui.value.glance?.onSiteHours)
         assertEquals(1, trips.count { "formatOverviewHours" in it })
         assertEquals(1, trips.count { "payrollHoursResult" in it })
         assertEquals(1, trips.count { "payrollMultipliedHours" in it })
         // The booking itself, then the organisation rate (no override) and each of the nine steps.
         assertEquals(11, trips.single { "payrollHoursResult" in it }.size)
-        // overtimeRateControl, the two figure trips, the hour texts, count, tiles, save label, break caption,
-        // the sheet's total and the breakdown.
-        assertEquals(10, trips.size)
+        // overtimeRateControl, the two figure trips, the hour texts, count, tiles, the on-site line, save label, break
+        // caption, the sheet's total and the breakdown.
+        assertEquals(11, trips.size)
     }
 
     @Test fun onlyTheBreakIsSentWhenOnlyTheBreakMoved() = runTest {

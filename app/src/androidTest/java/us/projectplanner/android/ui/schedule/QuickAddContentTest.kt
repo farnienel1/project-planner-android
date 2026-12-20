@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -112,8 +115,16 @@ class QuickAddContentTest {
         val notes = mutableListOf<String>()
         var saved = 0
         var cancelled = 0
-        val actions = QuickAddActions(onSelect = { picks += it }, onNotes = { notes += it }, onSave = { saved++ }, onCancel = { cancelled++ })
-        rule.setContent { QuickAddContent(weekday, actions) }
+        // The Notes field is controlled, as in the app: what is typed goes back into the state the sheet draws. Without
+        // that the field still holds "" after typing, and Compose may report that "" again (a flaky extra entry).
+        var ui by mutableStateOf(weekday)
+        val actions = QuickAddActions(
+            onSelect = { picks += it },
+            onNotes = { notes += it; ui = ui.copy(notes = it) },
+            onSave = { saved++ },
+            onCancel = { cancelled++ },
+        )
+        rule.setContent { QuickAddContent(ui, actions) }
         rule.onNodeWithText("Quick Add").assertIsDisplayed()
         rule.onNodeWithText("Wednesday 16 Dec").assertIsDisplayed()
         rule.onNodeWithText("SLOT").assertIsDisplayed()
