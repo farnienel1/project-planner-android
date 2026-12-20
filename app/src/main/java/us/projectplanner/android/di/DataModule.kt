@@ -650,7 +650,10 @@ object DataModule {
     fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
         LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
 
-    /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
+    /**
+     * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the
+     * retry timer while changes wait ([us.projectplanner.android.data.offline.OutboxRetryTimer]).
+     */
     @Provides @Singleton
     fun provideOutboxSync(
         connectivity: Connectivity,
@@ -664,6 +667,7 @@ object DataModule {
         engine.state.map { it is EngineState.Ready },
         store.changes,
         replayer,
+        entries = store.entries,
     )
 
     /**
