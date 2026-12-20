@@ -6,6 +6,7 @@ import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,6 +35,15 @@ import us.projectplanner.android.data.WeekendCoverView
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.rulebook.PayrollPolicyHistoryRow
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.data.CoverDraft
+import us.projectplanner.android.data.ExcludablePerson
+import us.projectplanner.android.data.WarningsDraft
+import us.projectplanner.android.data.WarningsPreview
+import us.projectplanner.android.data.WeekendCoverDraft
+import us.projectplanner.android.ui.assertIsNamedRadioButton
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
 class OrgSettingsContentTest {
@@ -189,5 +199,100 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Office", useUnmergedTree = true).performClick()
         assertEquals(listOf(false), picked.map { it.showOffice })
         rule.assertNoUnnamedToggles()
+    }
+
+    // MARK: Warnings editor (A74)
+
+    private val warningsBase = OrgSettingsEditBase(
+        organization = JsonObject(emptyMap()), companyDetails = JsonObject(emptyMap()), company = CompanyDraft(), currencyCode = "GBP",
+        policy = JsonObject(emptyMap()), scheduleOptions = ScheduleOptionsDraft(), cutOffClock = JsonObject(emptyMap()), cutOff = CutOffDraft(), payRuns = null,
+        warnings = WarningsDraft(mode = "numberOfDays", days = 7, detectClashes = true, includeWeekends = true, excluded = listOf("u2", "gone")),
+    )
+
+    /** As the rulebook answers for the draft (`clashScanDays`, `parseWeekendCoverage`, `resolveWeekendCoverageDay`). */
+    private val warningsPreview = WarningsPreview(
+        firstDay = "2026-12-20", lastDay = "2026-12-26", fallbackNotice = null,
+        shown = WeekendCoverDraft(CoverDraft(true), CoverDraft(true)),
+        saturday = CoverDraft(true, "07:30", "13:00"), sunday = CoverDraft(true, "07:30", "16:00"),
+    )
+    private val warningsPeople = AccountLoad.Ready(listOf(
+        ExcludablePerson("u2", "Bea Smith", "bea@example.test", setOf("u2", "inv-bea")),
+        ExcludablePerson("u3", "Cal Jones", "cal@example.test", setOf("u3")),
+    ))
+    private val warningsState = OrgEditState(mayEdit = true, warningsPreview = warningsPreview)
+
+    @Test fun anAdminEditsTheWarningsAsIos() {
+        val admin = settings.copy(edit = warningsBase)
+        assertEquals(true, editable(OrgSection.Warnings, admin, warningsState))
+        val modes = mutableListOf<String>()
+        val days = mutableListOf<Int>()
+        val weekends = mutableListOf<Boolean>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Warnings, admin, warningsState,
+                OrgEditActions(warningsMode = { modes += it }, warningsDays = { days += it }, includeWeekends = { weekends += it }),
+                onBack = {}, people = warningsPeople,
+            )
+        }
+        rule.onNodeWithTag("orgSettings.warnings.mode.week").assertIsNamedRadioButton("Full week").performClick()
+        assertEquals(listOf("endOfWorkingWeek"), modes)
+        rule.onNodeWithTag("orgSettings.warnings.days").assertTextEquals("7")
+        rule.onNodeWithTag("orgSettings.warnings.days.plus").performClick()
+        assertEquals(listOf(8), days)
+        rule.onNodeWithText("Scans 20 Dec 2026 through 26 Dec 2026, today included. Includes clashes, unbooked labour, and materials cut-off in that window.").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.weekends"))
+        rule.onNodeWithTag("orgSettings.warnings.weekends").assertIsNamedSwitch("Include weekends in unbooked labour").performClick()
+        assertEquals(listOf(false), weekends)
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.saturday.coverEnd"))
+        rule.onNodeWithTag("orgSettings.warnings.saturday.coverEnd").assertTextContains("13:00")
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.low"))
+        rule.onNodeWithText("Materials not ordered by the 14:00 cut-off, qualification expiry (including already expired), and unverified accounts.", substring = true).assertExists()
+        rule.assertNoUnnamedToggles()
+    }
+
+    @Test fun noPaymentRunsOffersToSetThemUp() {
+        val invoicing = settings.copy(edit = warningsBase.copy(warnings = warningsBase.warnings!!.copy(mode = "endOfInvoicingPeriod")))
+        val opened = mutableListOf<OrgSection>()
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, invoicing, warningsState, OrgEditActions(), onBack = {}, people = warningsPeople, onOpenSection = { opened += it })
+        }
+        rule.onNodeWithTag("orgSettings.warnings.noRuns").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.warnings.setUpPaymentRuns").performClick()
+        assertEquals(listOf(OrgSection.PayRuns), opened)
+    }
+
+    @Test fun theExclusionListTicksPeopleAndShowsRemovedOnes() {
+        val admin = settings.copy(edit = warningsBase)
+        val changes = mutableListOf<List<String>>()
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, admin, warningsState, OrgEditActions(excluded = { changes += it }), onBack = {}, people = warningsPeople)
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.excludedCount", useUnmergedTree = true).assertTextEquals("2")
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").assertIsDisplayed()
+        rule.onNodeWithTag("warningExcludedUsersPicker.row.u2").performClick()
+        rule.onNodeWithTag("warningExcludedUsersPicker.row.u3").performClick()
+        assertEquals(listOf(listOf("gone"), listOf("u2", "gone", "u3")), changes)
+        rule.assertNoUnnamedToggles()
+    }
+
+    @Test fun aNestedWarningSettingsMapKeepsThePageReadOnly() {
+        val nested = settings.copy(edit = warningsBase.copy(warnings = null))
+        assertEquals(false, editable(OrgSection.Warnings, nested, warningsState))
+        assertEquals(false, editable(OrgSection.Warnings, settings.copy(edit = warningsBase), OrgEditState(mayEdit = false)))
+    }
+
+    @Test fun theWarningsEditorFitsEveryPhone() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+    }) { _ ->
+        rule.onNodeWithTag("orgSettings.warnings.mode.days").assertUsable()
+        rule.assertTextsNotCut("orgSettings.warnings.mode.days")
+        rule.onNodeWithTag("orgSettings.warnings.days.plus").assertUsable()
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.saturday.coverStart"))
+        rule.onNodeWithTag("orgSettings.warnings.saturday.coverStart").assertUsable()
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.high"))
+        rule.onNodeWithTag("orgSettings.warnings.high").assertUsable()
+        rule.assertTextsNotCut("orgSettings.warnings.high")
     }
 }

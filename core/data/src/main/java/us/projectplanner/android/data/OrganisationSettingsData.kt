@@ -160,6 +160,13 @@ data class OrgSettingsEditBase(
     val cutOff: CutOffDraft,
     /** The payment runs draft, or null when the server has no `invoicing` map (P111 (d)) or a starting value had no rulebook answer: the page stays read only. */
     val payRuns: PayRunsDraft?,
+    /**
+     * The warning settings draft (`parseWarningDetection` of the top-level `warningDetection`), or null when the
+     * organisation also stores a nested `settings.warningDetection` map: web and iOS merge the two with
+     * `resolveWarningDetectionRaw`, which the rulebook does not export (P26 item 38, known issue #20), so Android cannot
+     * read such an organisation as they do and the page stays read only rather than save over the nested values.
+     */
+    val warnings: WarningsDraft? = null,
 )
 
 /** The organisation settings hub and its read-only pages (iOS `OrganisationSettingsHubView` and the pages it opens). */
@@ -195,7 +202,8 @@ data class OrganisationSettings(
  * `excludedUserIdsFromUnbookedWarnings` from the nested map when the top level has none, and uses the nested map when
  * there is no top-level one). That function is not exported in `canonical-manifest.json`, so Android cannot call it,
  * and copying it into Kotlin would be a second rule: an organisation that stores its warning settings only under
- * `settings.warningDetection` shows the rulebook's defaults here until web exports it (proposal for the owner).
+ * `settings.warningDetection` shows the rulebook's defaults here until web exports it (proposal for the owner), and
+ * its Warnings page does not save ([OrgSettingsEditBase.warnings] is null).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OrganisationSettingsData(
@@ -377,6 +385,8 @@ class OrganisationSettingsData(
                     cutOffClock = clock,
                     cutOff = CutOffDraft(on = cutOff.on, saturday = cutOff.saturday, sunday = cutOff.sunday),
                     payRuns = invoicingRaw?.let { payRunsDraft(it) },
+                    warnings = if (settings?.obj("warningDetection") != null) null
+                    else WarningsDraft.of(detection, coverageSaved = org.obj("warningDetection")?.containsKey("weekendCoverage") == true),
                 )
             }
 

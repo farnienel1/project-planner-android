@@ -58,6 +58,14 @@ import us.projectplanner.android.rulebook.postcodeInputValue
 import us.projectplanner.android.rulebook.validateInvoicingSettings
 import us.projectplanner.android.rulebook.validatePayrollTimePolicy
 import us.projectplanner.android.rulebook.withDerivedWeekdayPaidHours
+import us.projectplanner.android.rulebook.clashScanDays
+import us.projectplanner.android.rulebook.listedCurrentLabourPeople
+import us.projectplanner.android.rulebook.parseWeekendCoverage
+import us.projectplanner.android.rulebook.personIdSets
+import us.projectplanner.android.rulebook.resolveWeekendCoverageDay
+import us.projectplanner.android.rulebook.rosterSegments
+import us.projectplanner.android.rulebook.warningDetectionToFirestore
+import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
 
 /** One Organisation settings page that saves (the rulebook's `OFFLINE_ACTIONS` id for each, all online only). */
 enum class OrgSettingsSave(val actionId: String) {
@@ -67,6 +75,7 @@ enum class OrgSettingsSave(val actionId: String) {
     Schedule("settings.schedule_options"),
     CutOff("settings.material_order_cut_off"),
     PayRuns("settings.payment_runs"),
+    Warnings("settings.warnings"),
 }
 
 /** What one Organisation settings save came to. The page words each one; none of them is a guess. */
@@ -185,6 +194,117 @@ data class PayRunsDraft(
     val timesheetSubmission: JsonArray = JsonArray(emptyList()),
 )
 
+/** One weekend day's "Hours to cover" as edited (a day of `parseWeekendCoverage`). Times as typed (`HH:MM`). */
+data class CoverDraft(val enabled: Boolean, val start: String? = null, val end: String? = null) {
+    /** iOS `OrgWeekendCoverageDay.asFirestoreDictionary`: no time is a null, never a missing key. */
+    fun json(): JsonObject = JsonObject(mapOf(
+        "enabled" to JsonPrimitive(enabled),
+        "start" to (start?.let(::JsonPrimitive) ?: JsonNull),
+        "end" to (end?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+
+    companion object {
+        /** A day of `parseWeekendCoverage`'s answer. Null when it is not that shape. */
+        fun of(day: JsonObject?): CoverDraft? {
+            day ?: return null
+            val enabled = (day["enabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull() ?: return null
+            fun time(key: String) = (day[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            return CoverDraft(enabled, time("start"), time("end"))
+        }
+    }
+}
+
+/** `warningDetection.weekendCoverage` as edited (iOS `OrgWeekendCoverage`). */
+data class WeekendCoverDraft(val saturday: CoverDraft, val sunday: CoverDraft) {
+    fun day(weekday: String): CoverDraft = if (weekday == SUNDAY) sunday else saturday
+
+    fun with(weekday: String, day: CoverDraft): WeekendCoverDraft = if (weekday == SUNDAY) copy(sunday = day) else copy(saturday = day)
+
+    fun json(): JsonObject = JsonObject(mapOf(SATURDAY to saturday.json(), SUNDAY to sunday.json()))
+
+    companion object {
+        const val SATURDAY = "saturday"
+        const val SUNDAY = "sunday"
+
+        /** `parseWeekendCoverage`'s answer read back. Null when it is not that shape. */
+        fun of(coverage: JsonObject?): WeekendCoverDraft? {
+            coverage ?: return null
+            return WeekendCoverDraft(CoverDraft.of(coverage[SATURDAY] as? JsonObject) ?: return null, CoverDraft.of(coverage[SUNDAY] as? JsonObject) ?: return null)
+        }
+    }
+}
+
+/**
+ * The company warning settings as edited (iOS `OrgWarningDetectionSettings` on `OrganisationWarningsSettingsView`),
+ * from `parseWarningDetection`. [coverage] is null until the organisation saved a `weekendCoverage` map or the page
+ * changed one (iOS `draft.weekendCoverage` is nil until `setCoverage`), so a save of another setting never writes one.
+ */
+data class WarningsDraft(
+    /** `numberOfDays`, `endOfInvoicingPeriod` or `endOfWorkingWeek`. */
+    val mode: String = "numberOfDays",
+    val days: Int = 7,
+    val detectClashes: Boolean = true,
+    val includeWeekends: Boolean = false,
+    /** `excludedUserIdsFromUnbookedWarnings`, in their stored order. */
+    val excluded: List<String> = emptyList(),
+    val coverage: WeekendCoverDraft? = null,
+    /** `clashLookaheadDaysFallback` as parsed; a change of mode or days clears it (iOS). */
+    val fallback: String? = null,
+) {
+    /** The `CanonicalWarningDetection` iOS hands `warningDetectionToFirestore`; [coverage] is what goes in as `weekendCoverage`. */
+    fun json(coverage: JsonObject?): JsonObject = JsonObject(buildMap {
+        put("detectClashes", JsonPrimitive(detectClashes))
+        put("clashLookaheadMode", JsonPrimitive(mode))
+        put("clashLookaheadDays", JsonPrimitive(days))
+        put("includeWeekendsForUnbookedLabour", JsonPrimitive(includeWeekends))
+        put("excludedUserIdsFromUnbookedWarnings", JsonArray(excluded.map(::JsonPrimitive)))
+        if (coverage != null) put("weekendCoverage", coverage)
+    })
+
+    companion object {
+        /**
+         * `parseWarningDetection`'s answer read back. [coverageSaved] is whether the stored map has a `weekendCoverage`
+         * (the parser always answers one). Null when the answer is not that shape.
+         */
+        fun of(parsed: JsonObject, coverageSaved: Boolean): WarningsDraft? {
+            fun flag(key: String) = (parsed[key] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+            fun text(key: String) = (parsed[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val excluded = (parsed["excludedUserIdsFromUnbookedWarnings"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null } ?: return null
+            return WarningsDraft(
+                mode = text("clashLookaheadMode") ?: return null,
+                days = (parsed["clashLookaheadDays"] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: return null,
+                detectClashes = flag("detectClashes") ?: return null,
+                includeWeekends = flag("includeWeekendsForUnbookedLabour") ?: return null,
+                excluded = excluded,
+                coverage = if (coverageSaved) WeekendCoverDraft.of(parsed["weekendCoverage"] as? JsonObject) ?: return null else null,
+                fallback = text("clashLookaheadDaysFallback"),
+            )
+        }
+    }
+}
+
+/** What the Warnings page shows beside its draft, all rulebook answers. */
+data class WarningsPreview(
+    /** The draft's scan window (`clashScanDays`): its first and last day keys, null when the rulebook gave none. */
+    val firstDay: String?,
+    val lastDay: String?,
+    /** `warningLookaheadFallbackNotice` for the window's fallback reason, else the parsed one; null when none. */
+    val fallbackNotice: String?,
+    /** `parseWeekendCoverage(draft coverage, includeWeekends)`: each day's switch and stored hours as shown. */
+    val shown: WeekendCoverDraft,
+    /** `resolveWeekendCoverageDay` per day: the hours that day is checked against. */
+    val saturday: CoverDraft,
+    val sunday: CoverDraft,
+) {
+    fun resolved(weekday: String): CoverDraft = if (weekday == WeekendCoverDraft.SUNDAY) sunday else saturday
+}
+
+/**
+ * One person the warnings may skip (iOS `WarningExcludedUsersPickerView`): the current people of the organisation
+ * (`listedCurrentLabourPeople`, `rosterSegment` "active"), with every id they go by (`personIdSet`, trimmed, lower case).
+ */
+data class ExcludablePerson(val id: String, val name: String, val email: String, val ids: Set<String>)
+
 /** One choice of a picker: its stored id and the rulebook's words for it. */
 data class OrgChoice(val id: String, val title: String)
 
@@ -264,6 +384,14 @@ interface OrgSettingsSaves {
     suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave
 
     suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave
+
+    /** The Warnings page's answers for [draft]: the scan window, the fallback notice and the weekend hours. */
+    suspend fun warningsPreview(draft: WarningsDraft, organization: JsonObject, policy: JsonObject, timeZone: String): WarningsPreview?
+
+    /** The people the warnings may skip, from the organisation's users (parsed rows). Null without an answer. */
+    suspend fun excludablePeople(users: List<JsonObject>): List<ExcludablePerson>?
+
+    suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave
 }
 
 /**
@@ -283,7 +411,7 @@ interface OrgSettingsSaves {
  * Online only: each page's `OFFLINE_ACTIONS` id ([OrgSettingsSave]) answers `onlineOnly`. Each save waits for the server,
  * as iOS awaits `updateData` / `runTransaction`, so a refusal is never shown as saved.
  *
- * Not here: Warnings (read only until P26 item 38, known issue #20), annual leave defaults (P111 (a), P113), the logo
+ * `updateOrganizationWarningDetectionSettings` (:5455). Not here: annual leave defaults (P111 (a), P113), the logo
  * (P111 (b)), the map centre (P111 (e)) and the cut-off time (P23 item 27). Known issue #73 lists every difference.
  */
 class OrganisationSettingsEditor(
@@ -677,8 +805,80 @@ class OrganisationSettingsEditor(
         return result.outcome()
     }
 
+    // MARK: Warnings
+
+    /**
+     * The draft's scan window as iOS `warningScanWindow` works it out for the page (`clashScanDays` over the draft's mode
+     * and days and the organisation's payment runs), its fallback notice, and each weekend day as shown and as checked.
+     */
+    override suspend fun warningsPreview(draft: WarningsDraft, organization: JsonObject, policy: JsonObject, timeZone: String): WarningsPreview? {
+        val invoicing = engine.parseInvoicing(organization[INVOICING] as? JsonObject) ?: return null
+        val window = engine.clashScanDays(JsonObject(mapOf(
+            "referenceIso" to JsonPrimitive(DailyOverviewInput.iso(nowMs())),
+            "timeZone" to JsonPrimitive(timeZone),
+            "clashLookaheadMode" to JsonPrimitive(draft.mode),
+            "clashLookaheadDays" to JsonPrimitive(draft.days),
+            "paymentRunMode" to (invoicing["paymentRunMode"] ?: JsonNull),
+            "ranges" to (invoicing["paymentRunDateRanges"] ?: JsonArray(emptyList())),
+            "recurringRunStartDay" to (invoicing["recurringRunStartDay"] ?: JsonNull),
+            "recurringRunEndDay" to (invoicing["recurringRunEndDay"] ?: JsonNull),
+        )))
+        // iOS `warningScanWindow.fallbackReason`: the window's own reason, else the parsed one (`clashLookaheadDaysFallback`).
+        val reason = window?.text("fallbackReason") ?: draft.fallback
+        val notice = reason?.let { (engine.warningLookaheadFallbackNotice(it) ?: return null).value }
+        val parsed = engine.parseWeekendCoverage(draft.coverage?.json(), draft.includeWeekends) ?: return null
+        val shown = WeekendCoverDraft.of(parsed) ?: return null
+        suspend fun resolved(day: String): CoverDraft? =
+            CoverDraft.of(engine.resolveWeekendCoverageDay(parsed, draft.includeWeekends, policy, day))
+        return WarningsPreview(
+            firstDay = window?.text("startDayKey"),
+            lastDay = window?.text("endDayKey"),
+            fallbackNotice = notice,
+            shown = shown,
+            saturday = resolved(WeekendCoverDraft.SATURDAY) ?: return null,
+            sunday = resolved(WeekendCoverDraft.SUNDAY) ?: return null,
+        )
+    }
+
+    /**
+     * iOS `WarningExcludedUsersPickerView.currentPeople`: `listedCurrentLabourPeople` (never an anonymised deleted
+     * profile), then only `rosterSegment` "active" (never a pending invite or an inactive person), sorted by name; each
+     * with `personIdSet` over the whole roster. Unlike iOS, no answer is no list (iOS falls back to the active accounts).
+     */
+    override suspend fun excludablePeople(users: List<JsonObject>): List<ExcludablePerson>? {
+        val listed = engine.listedCurrentLabourPeople(users) ?: return null
+        val segments = engine.rosterSegments(listed) ?: return null
+        val current = listed.filterIndexed { i, _ -> segments[i] == ACTIVE }
+        val ids = engine.personIdSets(current, users) ?: return null
+        return current.mapIndexed { i, person ->
+            val id = person.text("id").orEmpty()
+            val email = person.text("email").orEmpty()
+            ExcludablePerson(
+                id = id,
+                name = person.text("displayName")?.trim()?.ifEmpty { null } ?: email,
+                email = email,
+                ids = (ids[i] + id).map { it.trim().lowercase() }.toSet(),
+            )
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Saves the warning settings, as iOS `updateOrganizationWarningDetectionSettings`: `warningDetectionToFirestore` of
+     * the draft, written as `warningDetection.{key}` paths (never the nested `settings.warningDetection`). A changed or
+     * saved `weekendCoverage` goes in through `parseWeekendCoverage` first, so a typed time that is not one is never
+     * stored (iOS's time field puts the last value back instead).
+     */
+    override suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave {
+        refusal(session, OrgSettingsSave.Warnings)?.let { return it }
+        val coverage = draft.coverage?.let { engine.parseWeekendCoverage(it.json(), draft.includeWeekends) ?: return SettingsSave.RulesUnavailable }
+        val written = engine.warningDetectionToFirestore(draft.json(coverage)) ?: return SettingsSave.RulesUnavailable
+        return write(session, RulebookWrite(JsonObject(written.mapKeys { (key, _) -> "$WARNING_DETECTION.$key" })))
+    }
+
     companion object {
         const val ADMIN = "admin"
+        const val ACTIVE = "active"
+        const val WARNING_DETECTION = "warningDetection"
         const val INVOICING = "invoicing"
         const val SCHEDULE_OPTIONS = "settings.myScheduleOptions"
         const val MATERIAL_CUT_OFF = "settings.materialCutOff"

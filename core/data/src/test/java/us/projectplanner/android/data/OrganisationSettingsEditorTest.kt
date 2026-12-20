@@ -102,6 +102,26 @@ class OrganisationSettingsEditorTest {
         },
         "payePayday" to { _ -> JsonNull },
         "timesheetSubmissionAfterPaymentDayChange" to { a -> JsonObject(mapOf("timesheetDeadlineDay" to JsonPrimitive((a[1] as JsonPrimitive).content.toInt() - 1))) },
+        // As the packed rulebook's `warningDetectionToFirestore` (1.128.0): the five keys, the days clamped, the coverage when given.
+        "warningDetectionToFirestore" to { a ->
+            val o = a[0].jsonObject
+            val days = (o["clashLookaheadDays"] as JsonPrimitive).content.toInt().coerceIn(1, 365)
+            JsonObject(buildMap {
+                put("detectClashes", o["detectClashes"]!!)
+                put("clashLookaheadMode", o["clashLookaheadMode"]!!)
+                put("clashLookaheadDays", JsonPrimitive(days))
+                put("includeWeekendsForUnbookedLabour", o["includeWeekendsForUnbookedLabour"]!!)
+                put("excludedUserIdsFromUnbookedWarnings", o["excludedUserIdsFromUnbookedWarnings"]!!)
+                o["weekendCoverage"]?.let { put("weekendCoverage", it) }
+            })
+        },
+        // As `parseWeekendCoverage` answers a typed "8:00" (padded) and a time that is not one (left out with its pair).
+        "parseWeekendCoverage" to { _ ->
+            json("""{"saturday":{"enabled":true,"start":"08:00","end":"13:00"},"sunday":{"enabled":false,"start":null,"end":null}}""")
+        },
+        "listedCurrentLabourPeople" to { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["deleted"] != JsonPrimitive(true) }) },
+        "rosterSegment" to { a -> JsonPrimitive(if (a[0].jsonObject["pending"] == JsonPrimitive(true)) "pending" else "active") },
+        "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject["id"]!!, JsonPrimitive("INV-" + a[0].jsonObject["id"]!!.jsonPrimitive.content))) },
     )
 
     private fun engine(silent: Set<String> = emptySet()): CannedEngine {
@@ -144,7 +164,7 @@ class OrganisationSettingsEditorTest {
         }
         assertEquals(SettingsSave.Offline("Connect to the internet to change this"), e.saveCurrency(session(), "EUR"))
         assertTrue(sink.written.isEmpty())
-        assertEquals(listOf("settings.company_details", "settings.currency", "settings.working_hours_overtime", "settings.schedule_options", "settings.material_order_cut_off", "settings.payment_runs"), OrgSettingsSave.entries.map { it.actionId })
+        assertEquals(listOf("settings.company_details", "settings.currency", "settings.working_hours_overtime", "settings.schedule_options", "settings.material_order_cut_off", "settings.payment_runs", "settings.warnings"), OrgSettingsSave.entries.map { it.actionId })
     }
 
     @Test fun noPermissionAnswerOrOfflineAnswerWritesNothing() = runTest {
@@ -402,5 +422,55 @@ class OrganisationSettingsEditorTest {
         // Not a whole number: only the text changes; Save is refused by the rulebook.
         val typed = editor().withPaymentDate(payRuns.copy(timesheetSubmission = rows), 1, "x")
         assertEquals(rows, typed.timesheetSubmission)
+    }
+
+    // MARK: warnings (A74)
+
+    private val warnings = WarningsDraft(mode = "endOfWorkingWeek", days = 400, detectClashes = false, includeWeekends = true, excluded = listOf("u2"))
+
+    @Test fun warningsAreTheBuildersKeysAsWarningDetectionPaths() = runTest {
+        assertEquals(SettingsSave.Saved, editor().saveWarnings(session(), warnings))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1", path)
+        assertEquals("endOfWorkingWeek", fields["warningDetection.clashLookaheadMode"])
+        assertEquals(365L, (fields["warningDetection.clashLookaheadDays"] as Number).toLong())
+        assertEquals(false, fields["warningDetection.detectClashes"])
+        assertEquals(listOf("u2"), fields["warningDetection.excludedUserIdsFromUnbookedWarnings"])
+        assertFalse("no coverage map is written when none is saved or changed (iOS)", "warningDetection.weekendCoverage" in fields)
+        assertFalse("never the nested map", fields.keys.any { it.startsWith("settings.") })
+        assertEquals("android", fields["updatedFrom"])
+        assertTrue("never a merge", sink.sets.isEmpty())
+    }
+
+    @Test fun aChangedCoverageGoesInThroughTheRulebooksReader() = runTest {
+        val typed = warnings.copy(coverage = WeekendCoverDraft(CoverDraft(true, "8:00", "13:00"), CoverDraft(false, "nine", "17:00")))
+        editor().saveWarnings(session(), typed)
+        val input = asked.getValue("parseWeekendCoverage").single()
+        assertEquals(typed.coverage!!.json(), input[0])
+        val fields = sink.written.single().second
+        @Suppress("UNCHECKED_CAST")
+        val coverage = fields["warningDetection.weekendCoverage"] as Map<String, Map<String, Any?>>
+        assertEquals("08:00", coverage.getValue("saturday")["start"])
+        assertNull(coverage.getValue("sunday")["start"])
+    }
+
+    @Test fun aManagerOrNoAnswerSavesNoWarnings() = runTest {
+        assertEquals(SettingsSave.NotAllowed, editor().saveWarnings(session(admin = false), warnings))
+        assertEquals(SettingsSave.RulesUnavailable, editor(engine(silent = setOf("warningDetectionToFirestore"))).saveWarnings(session(), warnings))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun theExclusionListIsTheCurrentActivePeopleWithEveryIdTheyGoBy() = runTest {
+        val users = listOf(
+            json("""{"id":"u3","displayName":"Cal","email":"cal@example.test"}"""),
+            json("""{"id":"u2","displayName":"","email":"bea@example.test"}"""),
+            json("""{"id":"u4","displayName":"Gone","deleted":true}"""),
+            json("""{"id":"u5","displayName":"Pending","pending":true}"""),
+        )
+        val people = editor().excludablePeople(users)!!
+        assertEquals(listOf("u2", "u3"), people.map { it.id })
+        assertEquals("bea@example.test", people[0].name)
+        assertEquals(setOf("u2", "inv-u2"), people[0].ids)
+        assertNull(editor(engine(silent = setOf("rosterSegment"))).excludablePeople(users))
     }
 }

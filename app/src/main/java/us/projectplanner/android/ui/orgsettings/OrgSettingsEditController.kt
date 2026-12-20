@@ -24,6 +24,10 @@ import us.projectplanner.android.data.PayRunsDraft
 import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.CoverDraft
+import us.projectplanner.android.data.WarningsDraft
+import us.projectplanner.android.data.WarningsPreview
+import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.followServerAnswer
 
@@ -63,6 +67,9 @@ data class OrgEditState(
     val payRuns: PayRunsDraft? = null,
     val payChoices: PayRunChoices? = null,
     val reminderSummary: String? = null,
+    val warnings: WarningsDraft? = null,
+    /** The Warnings page's answers for the draft (or the server's value while it is clean); null until they come. */
+    val warningsPreview: WarningsPreview? = null,
     val saving: OrgSettingsSave? = null,
     val notes: Map<OrgSettingsSave, OrgNote> = emptyMap(),
 ) {
@@ -76,6 +83,7 @@ data class OrgEditState(
             OrgSettingsSave.Schedule -> schedule != null && schedule != base.scheduleOptions
             OrgSettingsSave.CutOff -> cutOff != null && cutOff != base.cutOff
             OrgSettingsSave.PayRuns -> payRuns != null && base.payRuns != null && payRuns != base.payRuns
+            OrgSettingsSave.Warnings -> warnings != null && base.warnings != null && warnings != base.warnings
         }
     }
 }
@@ -127,6 +135,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         refreshCompanyChoices()
         refreshHoursPreview()
         refreshReminder()
+        refreshWarningsPreview()
     }
 
     /**
@@ -146,6 +155,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         refreshCompanyChoices()
         refreshHoursPreview()
         refreshReminder()
+        refreshWarningsPreview()
     }
 
     private fun clearNote(page: OrgSettingsSave) = mutable.update { it.copy(notes = it.notes - page) }
@@ -299,6 +309,76 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         }
     }
 
+    // MARK: Warnings
+
+    fun currentWarnings(): WarningsDraft? = mutable.value.warnings ?: base?.warnings
+
+    /** The warnings draft changed; the scan window and weekend hours are asked again. */
+    fun warnings(draft: WarningsDraft) {
+        base?.warnings ?: return
+        mutable.update { it.copy(warnings = draft, notes = it.notes - OrgSettingsSave.Warnings) }
+        refreshWarningsPreview()
+    }
+
+    /** iOS `modeOption`: a new detection period clears the saved number of days' fallback. */
+    fun warningsMode(mode: String) {
+        val now = currentWarnings() ?: return
+        warnings(now.copy(mode = mode, fallback = null))
+    }
+
+    /** iOS `daysStepperBox`'s − and + (1 to 365 days; the rulebook's builder clamps the same on Save). */
+    fun warningsDays(days: Int) {
+        val now = currentWarnings() ?: return
+        warnings(now.copy(days = days.coerceIn(MIN_DAYS, MAX_DAYS), fallback = null))
+    }
+
+    /** iOS: turning "Include weekends" on starts with both days on (RULEBOOK 1.19.0 §4.6). */
+    fun includeWeekends(on: Boolean) {
+        val now = currentWarnings() ?: return
+        if (!on) return warnings(now.copy(includeWeekends = false))
+        val shown = shownCoverage(now) ?: return
+        warnings(now.copy(includeWeekends = true, coverage = WeekendCoverDraft(shown.saturday.copy(enabled = true), shown.sunday.copy(enabled = true))))
+    }
+
+    /** A weekend day's switch (iOS `setCoverage(day) { $0.enabled = value }`). */
+    fun coverDay(weekday: String, enabled: Boolean) = setCoverage(weekday) { it.copy(enabled = enabled) }
+
+    /**
+     * A weekend day's "Hours to cover" start or end, as typed. As iOS, the other end is filled with the hours the day is
+     * checked against now when it has none, so the window is saved whole.
+     */
+    fun coverTime(weekday: String, start: Boolean, text: String) {
+        val resolved = mutable.value.warningsPreview?.resolved(weekday) ?: return
+        setCoverage(weekday) { row ->
+            if (start) row.copy(start = text, end = row.end ?: resolved.end) else row.copy(end = text, start = row.start ?: resolved.start)
+        }
+    }
+
+    /** Ticks or unticks [ids] (a person's every id when unticking, as iOS `togglePerson`; the own id when ticking). */
+    fun excluded(ids: List<String>) {
+        val now = currentWarnings() ?: return
+        warnings(now.copy(excluded = ids))
+    }
+
+    /** The coverage as shown: the draft's, else `parseWeekendCoverage`'s defaults for the draft (iOS `coverageDay`). */
+    private fun shownCoverage(draft: WarningsDraft): WeekendCoverDraft? = draft.coverage ?: mutable.value.warningsPreview?.shown
+
+    private fun setCoverage(weekday: String, change: (CoverDraft) -> CoverDraft) {
+        val now = currentWarnings() ?: return
+        val shown = shownCoverage(now) ?: return
+        warnings(now.copy(coverage = shown.with(weekday, change(shown.day(weekday)))))
+    }
+
+    private fun refreshWarningsPreview() {
+        val s = session ?: return
+        val b = base ?: return
+        val draft = currentWarnings() ?: return
+        scope.launch {
+            val preview = saves.warningsPreview(draft, b.organization, b.policy, s.timeZone)
+            if (currentWarnings() == draft) mutable.update { it.copy(warningsPreview = preview) }
+        }
+    }
+
     // MARK: Saving
 
     /** Save on [page] (for Working hours: apply from today). */
@@ -323,6 +403,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
                     saves.savePayRuns(s, draft, reminderChanged = draft.reminderDays != stored.reminderDays, payeChanged = draft.payePayday != stored.payePayday)
                 }
             }
+            OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
         }
     }
 
@@ -392,6 +473,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             refreshCompanyChoices()
             refreshHoursPreview()
             refreshReminder()
+            refreshWarningsPreview()
         }
     }
 
@@ -402,6 +484,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         OrgSettingsSave.Schedule -> copy(schedule = null, newItem = "")
         OrgSettingsSave.CutOff -> copy(cutOff = null)
         OrgSettingsSave.PayRuns -> copy(payRuns = null)
+        OrgSettingsSave.Warnings -> copy(warnings = null)
     }
 
     private fun note(result: SettingsSave): OrgNote = when (result) {
@@ -415,6 +498,10 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         is SettingsSave.WaitingForServer -> OrgNote.WaitingForServer(red = false)
     }
 }
+
+/** iOS `daysStepperBox`: "Minimum 1 day · Maximum 365 days". */
+internal const val MIN_DAYS = 1
+internal const val MAX_DAYS = 365
 
 /** [this] with the value at [path] replaced (a nested map is copied, never merged with another). */
 internal fun JsonObject.with(path: List<String>, value: JsonElement): JsonObject {

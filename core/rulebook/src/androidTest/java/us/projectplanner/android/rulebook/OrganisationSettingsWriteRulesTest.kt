@@ -118,4 +118,27 @@ class OrganisationSettingsWriteRulesTest {
         assertNotNull(moved["invoicing.payePaydayHistory"])
         assertEquals("Choose a PAYE payday between the 1st and the 31st.", engine.payePaydayValidationError(JsonPrimitive(32))!!.value)
     }
+
+    /** A74: iOS `FirebaseBackend.warningDetectionFirestoreMap` and `OrgWarningDetectionSettings.resolvedWeekendCoverage`. */
+    @Test fun warningsAreTheBuildersKeysWithTheDaysClampedAndTheCoverageWhole() = runTest {
+        val settings = json(
+            """{"detectClashes":false,"clashLookaheadMode":"numberOfDays","clashLookaheadDays":400,"includeWeekendsForUnbookedLabour":true,
+            "excludedUserIdsFromUnbookedWarnings":["u2"]}""",
+        )
+        assertEquals(
+            json("""{"detectClashes":false,"clashLookaheadMode":"numberOfDays","clashLookaheadDays":365,"includeWeekendsForUnbookedLabour":true,"excludedUserIdsFromUnbookedWarnings":["u2"]}"""),
+            engine.warningDetectionToFirestore(settings),
+        )
+        val typed = json("""{"saturday":{"enabled":true,"start":"8:00","end":"13:00"},"sunday":{"enabled":true,"start":"17:00","end":"09:00"}}""")
+        val coverage = engine.parseWeekendCoverage(typed, includeWeekends = true)!!
+        assertEquals(json("""{"saturday":{"enabled":true,"start":"08:00","end":"13:00"},"sunday":{"enabled":true,"start":null,"end":null}}"""), coverage)
+        val withCoverage = engine.warningDetectionToFirestore(JsonObject(settings + ("weekendCoverage" to coverage)))!!
+        assertEquals(coverage, withCoverage["weekendCoverage"])
+        // Nothing saved: each day follows include-weekends.
+        assertEquals(json("""{"saturday":{"enabled":false,"start":null,"end":null},"sunday":{"enabled":false,"start":null,"end":null}}"""), engine.parseWeekendCoverage(null, includeWeekends = false))
+        val policy = json("""{"standardDayStart":"07:30","standardDayEnd":"16:00"}""")
+        assertEquals(json("""{"enabled":true,"start":"08:00","end":"13:00"}"""), engine.resolveWeekendCoverageDay(coverage, true, policy, "saturday"))
+        assertEquals(json("""{"enabled":true,"start":"07:30","end":"16:00"}"""), engine.resolveWeekendCoverageDay(coverage, true, policy, "sunday"))
+        assertEquals(json("""{"enabled":false,"start":"07:30","end":"16:00"}"""), engine.resolveWeekendCoverageDay(coverage, false, policy, "sunday"))
+    }
 }

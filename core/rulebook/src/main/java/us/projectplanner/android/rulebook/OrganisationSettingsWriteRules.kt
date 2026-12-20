@@ -252,3 +252,29 @@ suspend fun RulebookEngine.timesheetSubmissionAfterPaymentDayChange(row: JsonObj
 /** `timesheetSubmissionAfterPaymentWeekdayChange(row, weekday)`. iOS: same name. */
 suspend fun RulebookEngine.timesheetSubmissionAfterPaymentWeekdayChange(row: JsonObject, paymentWeekday: String): JsonObject? =
     answer("timesheetSubmissionAfterPaymentWeekdayChange", row, JsonPrimitive(paymentWeekday)) as? JsonObject
+
+// MARK: - Warnings (iOS OrganisationWarningsSettingsView, FirebaseBackend.updateOrganizationWarningDetectionSettings)
+
+/**
+ * `warningDetectionToFirestore(settings)`: the `warningDetection` keys to write (the days clamped to 1–365; the whole
+ * `weekendCoverage` map when [settings] has one). Written as `warningDetection.{key}` paths. iOS:
+ * `CanonicalBusinessEngine.warningDetectionToFirestore` (`FirebaseBackend.warningDetectionFirestoreMap`).
+ */
+suspend fun RulebookEngine.warningDetectionToFirestore(settings: JsonObject): JsonObject? =
+    answer("warningDetectionToFirestore", settings) as? JsonObject
+
+/**
+ * `parseWeekendCoverage(value, includeWeekends)`: `{ saturday, sunday }`, each `{ enabled, start, end }` with the times
+ * as `HH:MM` (a window whose end is not after its start, or a time that is not one, is left out). iOS:
+ * `CanonicalBusinessEngine.parseWeekendCoverage(_:includeWeekends:)` (`Rulebook+PayrollPolicyState.swift`).
+ */
+suspend fun RulebookEngine.parseWeekendCoverage(value: JsonObject?, includeWeekends: Boolean): JsonObject? =
+    answer("parseWeekendCoverage", value ?: JsonNull, JsonPrimitive(includeWeekends)) as? JsonObject
+
+/**
+ * `resolveWeekendCoverageDay(coverage, includeWeekends, policy, weekday)`: `{ enabled, start, end }`, the hours a weekend
+ * day is checked against (the saved "Hours to cover", else that day's working-hours window, else the standard day).
+ * iOS: `CanonicalBusinessEngine.resolveWeekendCoverageDay` (`Rulebook+PayrollPolicyState.swift`).
+ */
+suspend fun RulebookEngine.resolveWeekendCoverageDay(coverage: JsonObject?, includeWeekends: Boolean, policy: JsonObject?, weekday: String): JsonObject? =
+    answer("resolveWeekendCoverageDay", coverage ?: JsonNull, JsonPrimitive(includeWeekends), policy ?: JsonNull, JsonPrimitive(weekday)) as? JsonObject

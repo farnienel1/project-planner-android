@@ -64,4 +64,49 @@
     </plurals>
     <string name="org_edit_paye_short_month">In shorter months the payday is the last day of the month.</string>
     <string name="org_edit_paye_next">Press Save to apply it from the next PAYE payrun.</string>
+    <!-- Warnings (A74), iOS OrganisationWarningsSettingsView.swift -->
+    <string name="org_warn_saved">Settings saved. Warnings have been updated.</string>
+    <string name="org_warn_detection_subtitle">How far ahead Project Planner scans for clashes, unbooked labour, and material cut-off dates. Warnings refresh automatically each day.</string>
+    <string name="org_warn_mode_days_detail">Scan today through the next N calendar days (inclusive). Example: 7 days = today + the next 6 days.</string>
+    <string name="org_warn_mode_invoicing_detail">Scan the active payment run from Organisation Hub — every past, present, and future day inside it.</string>
+    <string name="org_warn_mode_week_detail">Monday–Friday of this week, including days already past. Saturday and Sunday are added for unbooked labour when Include weekends is on.</string>
+    <string name="org_warn_days_limits">Minimum 1 day · Maximum 365 days</string>
+    <string name="org_warn_fewer_days">One day fewer</string>
+    <string name="org_warn_more_days">One day more</string>
+    <string name="org_warn_scan_unknown">The scan window could not be worked out right now. Save still updates the setting.</string>
+    <string name="org_warn_scan_days">Scans %1$s through %2$s, today included. Includes clashes, unbooked labour, and materials cut-off in that window.</string>
+    <string name="org_warn_scan_invoicing">Scans the active payment run: %1$s through %2$s. Every past, present, and future day in it is included.</string>
+    <string name="org_warn_scan_week">Monday–Friday of this week, including days already past (%1$s through %2$s). Saturday and Sunday are added for unbooked labour when Include weekends is on.</string>
+    <string name="org_warn_schedule_heading">YOUR INVOICING SCHEDULE</string>
+    <string name="org_warn_no_runs">No payment runs are set up for this company, so there is no invoicing period to scan.</string>
+    <string name="org_warn_set_up_runs">Set up payment runs</string>
+    <string name="org_warn_refresh_note">Save updates the organisation setting. The Warnings list refreshes automatically when you leave settings; you can also tap Refresh anytime.</string>
+    <string name="org_warn_excluded_title">Excluded users</string>
+    <string name="org_warn_excluded_subtitle">Some staff (e.g. PAYE employees) don\'t need to appear in unbooked labour warnings. Users added here are silently skipped. Pending users who have not finished sign-up are never unbooked-labour warnings.</string>
+    <string name="org_warn_open_list">Open full exclusion list</string>
+    <string name="org_warn_none_excluded">No users excluded — all operatives will appear in warnings.</string>
+    <string name="org_warn_remove_person">Take %1$s off the list</string>
+    <string name="org_warn_excluded_footnote">Only exclude users who are permanently not bookable (e.g. office-based PAYE staff). For operatives working elsewhere temporarily, use the inactive flag in Manage Users instead.</string>
+    <string name="org_warn_types_subtitle">Choose which categories of issue Project Planner actively monitors and flags.</string>
+    <string name="org_warn_clashes_detail">Flags when a person is double-booked on the same date. Operative clashes are high; manager and admin overlaps are medium. Each can be approved for the weekly report.</string>
+    <string name="org_warn_weekends_detail">When on, Saturday and Sunday are checked for unbooked labour inside the detection window (including Full week). Turn off to exclude weekends.</string>
+    <string name="org_warn_weekends_footnote">Clash warnings still appear if someone has overlapping weekend bookings.</string>
+    <string name="org_warn_day_detail">Check %1$s for unbooked labour against the hours below. Time inside that day\'s lunch break never needs covering.</string>
+    <string name="org_warn_cover_start">From</string>
+    <string name="org_warn_cover_end">To</string>
+    <string name="org_warn_severity">Warning severity guide</string>
+    <string name="org_warn_severity_subtitle">For reference — severity levels are assigned automatically based on warning type.</string>
+    <string name="org_warn_high">High</string>
+    <string name="org_warn_high_detail">Operative booking clashes and unbooked labour. Approve a clash to note it on the weekly report.</string>
+    <string name="org_warn_medium">Medium</string>
+    <string name="org_warn_medium_detail">Manager and admin booking overlaps. Approve if intentional so they appear on the weekly report.</string>
+    <string name="org_warn_low">Low</string>
+    <string name="org_warn_low_detail_time">Materials not ordered by the %1$s cut-off, qualification expiry (including already expired), and unverified accounts.</string>
+    <string name="org_warn_low_detail">Materials not ordered by the daily cut-off, qualification expiry (including already expired), and unverified accounts.</string>
+    <string name="org_warn_picker_search">Search users</string>
+    <string name="org_warn_picker_removed">Removed user</string>
+    <string name="org_warn_picker_removed_footer">No longer a current user of this organisation. Untick to take them off the list.</string>
+    <string name="org_warn_picker_empty">No active manager or admin users to exclude.</string>
+    <string name="org_warn_excluded_state">Excluded</string>
+    <string name="org_warn_included_state">Not excluded</string>
 </resources>
