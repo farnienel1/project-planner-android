@@ -119,13 +119,20 @@ class HomeFiguresContentTest {
         rule.onNodeWithTag("home.warnings.unit", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun theTasksChipOpensTasksAndShowsNoCountWithoutARule() {
+    @Test fun theTasksChipOpensTasksAndShowsNoCountWithoutAnAnswer() {
         show(adminFigures)
         rule.onNodeWithTag("home.tasks.title", useUnmergedTree = true).assertTextEquals("Tasks")
-        // iOS's "N pending" has no rule yet (P208): no number is made up here.
+        // No `homePendingTasks` words: no number is made up here.
         rule.onNodeWithTag("home.tasks.value", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("home.tasks").performClick()
         assertEquals(1, tasks)
+    }
+
+    @Test fun theTasksChipShowsTheRulebooksPendingWordsAsNumberAndUnit() {
+        // P208: `homePendingTasks`' label, drawn as iOS draws "\(assignedTasksCount) pending".
+        show(adminFigures.copy(tasksChip = "5 pending"))
+        rule.onNodeWithTag("home.tasks.value", useUnmergedTree = true).assertTextEquals("5")
+        rule.onNodeWithTag("home.tasks.unit", useUnmergedTree = true).assertTextEquals("pending")
     }
 
     @Test fun anOperativeSeesTheirFiguresOnTrackAndNoGearOrWarningsChip() {
@@ -138,7 +145,7 @@ class HomeFiguresContentTest {
     }
 
     @Test fun aManagersOpenTasksFigureIsShownWithADashUntilTheRulebookCountsIt() {
-        // `homeOverviewPills` gives every row; "Open Tasks (My Tasks)" has no count yet (P208), so its value is "–".
+        // `homeOverviewPills` gives every row; a row with no count is drawn "–", never a made-up number.
         show(operativeFigures.copy(figures = listOf(
             HomeOverviewPill("tasksDueToday", "Tasks Due Today", 1),
             HomeOverviewPill("tasksDueThisWeek", "Tasks Due This Week", 2),
