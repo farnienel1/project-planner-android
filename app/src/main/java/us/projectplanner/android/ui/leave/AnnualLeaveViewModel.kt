@@ -37,6 +37,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.rulebook.OwnLeaveRowAction
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.rulebook.text
@@ -137,9 +138,9 @@ data class LeaveRow(
     val status: String,
     val days: Double?,
     /**
-     * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action). Always false until the rulebook
-     * says which row offers it (web proposal P272 `ownLeaveRowAction`; iOS decides it in Swift, `leaveRowAction(for:)`),
-     * so Kotlin never decides who may ask to cancel (known issue #182). The button and [OwnLeaveChanger] are built.
+     * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action): the rulebook's
+     * `ownLeaveRowAction` answered `requestCancellation` (1.131.0, P272; [us.projectplanner.android.data.LeaveRecordRow.action]).
+     * Kotlin never decides who may ask to cancel. A self-booker's `remove` shows nothing yet (known issue #203).
      */
     val canRequestCancellation: Boolean = false,
     /**
@@ -411,8 +412,13 @@ class AnnualLeaveViewModel @Inject constructor(
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
                 ui.copy(
-                    // `canRequestCancellation` stays false until P272 (known issue #182).
-                    mine = ui.mine.zip(ready.mine) { row, record -> row.copy(pendingSync = marks.labelFor(row.id, queued = record.pendingSync)) },
+                    // "Request cancellation" only where `ownLeaveRowAction` offers it (P272).
+                    mine = ui.mine.zip(ready.mine) { row, record ->
+                        row.copy(
+                            pendingSync = marks.labelFor(row.id, queued = record.pendingSync),
+                            canRequestCancellation = record.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
+                        )
+                    },
                     days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },
                     book = request?.let { basis ->
                         BookTimeOffUi(
