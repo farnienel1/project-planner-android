@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #288, #289, #294, #295, #296.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #288, #289, #291, #294, #295, #296.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -37,7 +37,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed; main merged in after #280 (f55c96f3), no same-name clash — merge when green |
 | #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | **merged** (20 Dec) after re-review PASS. Lows for the tidy PR: `JobSchedulingViewModel.kt:726` KDoc should say "and no figures"; no test for `tapTile` on a leave tile with figures |
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
-| #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green; main merged in after #280 (3f413981), no same-name clash — merge when green |
+| #291 | shell-warnings-page | Warnings page look (A34, P380) | **merged** (20 Dec) |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed ; screen tests did not compile (missing `swipe` import), fixed at d6101211 — needs CI then merge |
 | #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed; screen tests were cancelled; main merged in (e244146c, after #271), all checks re-running — merge when green; main merged in after #280 (584a1ab8), no same-name clash — merge when green |
 | #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | **merged** (20 Dec) after re-review PASS |
