@@ -241,6 +241,13 @@ class PeopleContentTest {
         assertEquals(listOf("https://files.test/cscs.pdf"), opened)
     }
 
+    @Test fun withNoPhotoTheAvatarShowsTheInitials() {
+        // iOS `ProfilePhotoAvatar`: the initials until a photo loads, and when there is none.
+        rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Hidden)), {}) }
+        rule.onNodeWithTag("userProfile.avatar").assertIsDisplayed()
+        rule.onNodeWithText("OO").assertIsDisplayed()
+    }
+
     @Test fun hiddenPayIsNotShown() {
         rule.setContent { PersonContent(PageState.Ready(profile(ProfilePay.Hidden)), {}) }
         rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
