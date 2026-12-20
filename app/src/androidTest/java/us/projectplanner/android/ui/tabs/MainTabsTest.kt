@@ -65,6 +65,7 @@ class MainTabsTest {
         start: MainTab = MainTab.Home,
         initialOrder: List<String> = emptyList(),
         resetOutcome: ResetPasswordOutcome? = null,
+        quickCreate: List<String> = emptyList(),
     ) {
         var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(start) }
         var order by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(initialOrder) }
@@ -86,6 +87,7 @@ class MainTabsTest {
                     onResetPassword = { resets++ },
                     onDismissReset = { outcome = null },
                     onSignOut = { signOuts++ },
+                    quickCreate = quickCreate,
                 ) { shown -> Text("showing ${shown.name}") }
             },
             page = { page -> Text("page ${page.route}") },
@@ -481,5 +483,54 @@ class MainTabsTest {
             }
         }
         assertTrue("${failures.size} bar checks broke:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** An admin's four tiles, in iOS `moreQuickCreateCard`'s order. */
+    private val everyTile = listOf("projects", "smallWorks", "user", "task")
+
+    /**
+     * iOS `moreQuickCreateCard`: Project, Small work, User and Task, each in its `PPMidnightAppearance.quickCreateFamily`
+     * (PPMidnightAppearance.swift:114–122). User opens Add user (`.addUser`), Task the Tasks page (`.tasksDetail`).
+     */
+    @Test fun quickCreateHasTheIphonesFourTiles() {
+        rule.setContent { Shell(quickCreate = everyTile) }
+        openMoreAndScrollTo("more.quick.task")
+        mapOf(
+            "more.quick.project" to PPFamily.Sites,
+            "more.quick.smallWork" to PPFamily.Trade,
+            "more.quick.user" to PPFamily.People,
+            "more.quick.task" to PPFamily.Plan,
+        ).forEach { (tag, family) -> rule.assertFamilyTile(tag, family) }
+        val lefts = listOf("project", "smallWork", "user", "task").map { rule.onNodeWithTag("more.quick.$it").fetchSemanticsNode().boundsInRoot.left }
+        assertEquals(lefts.sorted(), lefts)
+        rule.onNodeWithText("User").assertIsDisplayed()
+        rule.onNodeWithText("Task").assertIsDisplayed()
+    }
+
+    @Test fun theUserTileOpensAddUser() {
+        rule.setContent { Shell(quickCreate = everyTile) }
+        openMoreAndScrollTo("more.quick.user")
+        rule.onNodeWithTag("more.quick.user").performClick()
+        rule.onNodeWithText("page addUser").assertIsDisplayed()
+    }
+
+    @Test fun theTaskTileOpensTasks() {
+        rule.setContent { Shell(quickCreate = listOf("task")) }
+        openMoreAndScrollTo("more.quick.task")
+        rule.onNodeWithTag("more.quick.project").assertDoesNotExist()
+        rule.onNodeWithTag("more.quick.user").assertDoesNotExist()
+        rule.onNodeWithTag("more.quick.task").performClick()
+        rule.onNodeWithText("page tasks").assertIsDisplayed()
+    }
+
+    /** The four tiles at the largest text, in dark mode and on a small phone: each usable, its word as iOS cuts it. */
+    @Test fun quickCreateStaysUsableUnderEachCondition() = rule.showUnderEachCondition(content = { Shell(quickCreate = everyTile) }) {
+        openMoreAndScrollTo("more.quick.task")
+        listOf("project", "smallWork", "user", "task").forEach { tile ->
+            rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("more.quick.$tile"))
+            rule.onNodeWithTag("more.quick.$tile").assertUsable()
+            // iOS `.lineLimit(2)` (PPMenuComponents.swift:190).
+            rule.assertTextsMatchIosLimit("more.quick.$tile", lines = 2, ellipsis = true, iosBreaksLongWords = true)
+        }
     }
 }
