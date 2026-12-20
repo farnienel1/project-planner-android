@@ -65,9 +65,13 @@
 
     <!-- Warnings (iOS WarningsDetailView) -->
     <string name="warnings_title">Warnings</string>
-    <string name="warnings_loading">Scanning for warnings…</string>
+    <string name="warnings_loading">Loading warnings…</string>
+    <string name="warnings_loading_detail">Warnings appear once bookings, people, annual leave and settings have loaded.</string>
     <string name="warnings_active_issues">Active issues</string>
+    <string name="warnings_need_attention">need attention</string>
     <string name="warnings_empty">No active warnings</string>
+    <string name="warnings_empty_detail">High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.</string>
+    <string name="warnings_settings">Warning settings</string>
     <string name="warnings_filter_all">All · %1$d</string>
     <string name="warnings_filter_clashes">Clashes · %1$d</string>
     <string name="warnings_sort_oldest">Oldest</string>
