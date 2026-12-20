@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,7 +75,8 @@ class MaterialsWhatsAppContentTest {
         rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.contact.c2"))
         rule.onNodeWithTag("materialsSendList.contact.c2").performClick()
         assertEquals(listOf("c2"), toggledContacts)
-        rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.whatsApp"))
+        // In the bar under the list (iOS `footerBar`), which scrolls inside itself.
+        rule.onNodeWithTag("materialsSendList.whatsAppNote").performScrollTo()
         rule.onNodeWithTag("materialsSendList.whatsAppNote")
             .assertTextEquals("Opens WhatsApp with the message prepared. You press Send there — this does not mark the list as sent.")
         rule.onNodeWithTag("materialsSendList.whatsApp").assertIsEnabled().performClick()
@@ -83,8 +85,7 @@ class MaterialsWhatsAppContentTest {
 
     @Test fun noLineTickedGreysWhatsAppOut() {
         showList(SendListSelection(lineIds = emptySet()))
-        rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.whatsApp"))
-        rule.onNodeWithTag("materialsSendList.whatsApp").assertIsNotEnabled()
+        rule.onNodeWithTag("materialsSendList.whatsApp").performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun noContactShowsTheAlert() {

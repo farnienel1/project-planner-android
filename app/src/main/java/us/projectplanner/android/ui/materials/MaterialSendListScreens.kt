@@ -10,23 +10,35 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
@@ -38,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,15 +66,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,12 +100,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
+import us.projectplanner.android.data.MaterialEmailSending
 import us.projectplanner.android.data.MaterialSendList
 import us.projectplanner.android.data.MaterialSendListData
+import us.projectplanner.android.data.MaterialSendResult
 import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegment
@@ -96,6 +119,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.ui.theme.PPFont
 import javax.inject.Inject
 
 // MARK: - Send list (WhatsApp part)
@@ -110,6 +134,8 @@ data class SendListUi(
     val siteAddress: String,
     val lines: List<SendListLineUi>,
     val wholesalers: List<WholesalerUi>,
+    /** The rulebook's cut-off time ("16:00") for "Cut-off 16:00"; null shows no label (iOS `cutOffLabel`). */
+    val cutOff: String? = null,
 )
 
 internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = SendListUi(
@@ -126,15 +152,23 @@ internal fun sendListUi(list: MaterialSendList, timeZone: String): SendListUi = 
         )
     },
     wholesalers = list.wholesalers.map(::wholesaler),
+    cutOff = list.cutOff,
 )
 
 /**
- * The Send list opened from a job's Materials day (iOS `AdminManagerMaterialsView` paper plane), read only: the day's
- * lines and the wholesaler contacts to tick, and "Send via WhatsApp". Quote and Order (emails) are slice 7b.
+ * The Send list opened from a job's Materials day (iOS `AdminManagerMaterialsView` paper plane): the day's lines and the
+ * wholesaler contacts to tick, one-off email rows, Quote and Order (the `sendEmail` function's `material_request`,
+ * through [MaterialEmailSending]) and "Send via WhatsApp".
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MaterialSendListViewModel @Inject constructor() : ViewModel() {
+class MaterialSendListViewModel @Inject constructor(private val emailSending: MaterialEmailSending) : ViewModel() {
+    /** The phone's connection: Quote and Order are online only. */
+    val online: StateFlow<Boolean> = emailSending.connection
+
+    /** The job and Materials day the page was opened on (the send record's job and day). */
+    private var target: Pair<String, String>? = null
+
     private val data = MutableStateFlow<Pair<MaterialSendListData, String>?>(null)
     private val _controller = MutableStateFlow<MaterialSendListController?>(null)
     val controller: StateFlow<MaterialSendListController?> = _controller
@@ -157,13 +191,23 @@ class MaterialSendListViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, dayKey: String) {
         if (data.value != null) return
         val name = session.user.text("displayName")?.trim().orEmpty()
-        _controller.value = MaterialSendListController(shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone))
+        target = jobId to dayKey
+        _controller.value = MaterialSendListController(
+            shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone), emailSending, session,
+        )
         data.value = MaterialSendListData(shared.engine, shared.organization(session), shared.listener, session, jobId, dayKey, viewModelScope) to session.timeZone
     }
 
     /** "Try again" on "Couldn't load the rules — try again". */
     fun retry() {
         data.value?.first?.retry()
+    }
+
+    /** Quote or Order (iOS `beginSend`). */
+    fun beginSend(type: MaterialRequestType) {
+        val ready = list.value as? ReadState.Ready ?: return
+        val (jobId, dayKey) = target ?: return
+        _controller.value?.beginSend(type, ready.value, jobId, dayKey)
     }
 
     fun beginWhatsApp() {
@@ -182,6 +226,8 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     LaunchedEffect(c) { viewModel.list.collect { state -> (state as? ReadState.Ready)?.let { c.listReady(it.value) } } }
     val selection by c.selection.collectAsState()
     val needsRecipient by c.needsRecipient.collectAsState()
+    val email by c.email.collectAsState()
+    val online by viewModel.online.collectAsStateWithLifecycle()
     val whatsApp by c.whatsApp.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -213,6 +259,20 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
         onToggleContact = c::toggleContact,
         onWhatsApp = viewModel::beginWhatsApp,
         onDismissNeedsRecipient = c::dismissNeedsRecipient,
+        email = email,
+        actions = SendEmailActions(
+            onName = c::setOneOffName,
+            onEmail = c::setOneOffEmail,
+            onAdd = c::addOneOff,
+            onRemove = c::removeOneOff,
+            onPlainText = c::setPlainText,
+            onQuote = { viewModel.beginSend(MaterialRequestType.Quote) },
+            onOrder = { viewModel.beginSend(MaterialRequestType.Order) },
+            onDismissError = c::dismissSendError,
+            onDone = onBack,
+            onRetryRules = c::loadEmailRules,
+        ),
+        online = online,
     )
 }
 
@@ -238,6 +298,20 @@ internal fun openWhatsAppLink(context: Context, link: String): Boolean {
     return false
 }
 
+/** The Send list's email callbacks (tests pass the ones they press). */
+internal data class SendEmailActions(
+    val onName: (String) -> Unit = {},
+    val onEmail: (String) -> Unit = {},
+    val onAdd: () -> Unit = {},
+    val onRemove: (String) -> Unit = {},
+    val onPlainText: (Boolean) -> Unit = {},
+    val onQuote: () -> Unit = {},
+    val onOrder: () -> Unit = {},
+    val onDismissError: () -> Unit = {},
+    val onDone: () -> Unit = {},
+    val onRetryRules: () -> Unit = {},
+)
+
 /** The Send list for one state, with no live data (tests). */
 @Composable
 internal fun MaterialSendListContent(
@@ -250,55 +324,59 @@ internal fun MaterialSendListContent(
     onToggleContact: (String) -> Unit,
     onWhatsApp: () -> Unit,
     onDismissNeedsRecipient: () -> Unit,
+    email: SendEmailUi = SendEmailUi(),
+    actions: SendEmailActions = SendEmailActions(),
+    online: Boolean = true,
 ) {
+    val sent = email.sent
+    if (sent != null) {
+        // iOS: the success state fills the sheet in place of the form, so it cannot be sent twice.
+        BackHandler(onBack = actions.onDone)
+        MaterialsSendConfirmationContent(sent, actions.onDone)
+        return
+    }
     var linesOpen by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
-    PPPage(plainBar = true, title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
-        if (ui is PageState.RulesUnavailable) item {
-            // As `stateItems`, with Try again: a missing answer (the default delivery) is asked again.
-            Column(Modifier.padding(24.dp)) {
-                Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("materialsSendList.rulesUnavailable"))
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onRetry, modifier = Modifier.testTag("materialsSendList.retry")) { Text(stringResource(R.string.try_again)) }
-            }
-        } else stateItems(ui, "materialsSendList") { list ->
-            item { Spacer(Modifier.height(12.dp)) }
-            item { ProjectCard(list, selection, linesOpen, onToggleOpen = { linesOpen = !linesOpen }, onToggleLine = onToggleLine) }
-            item {
-                Text(
-                    stringResource(R.string.materials_send_wholesalers, selection.contactIds.size),
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
-                    modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("materialsSendList.wholesalersTitle"),
-                )
-            }
-            if (list.wholesalers.isNotEmpty()) item {
-                PPCard(tag = "materialsSendList.wholesalers") {
-                    list.wholesalers.forEachIndexed { index, w ->
-                        val open = w.id in expanded
-                        WholesalerGroup(w, open, selection.contactIds, onToggle = { expanded = if (open) expanded - w.id else expanded + w.id }, onToggleContact = onToggleContact)
-                        if (index < list.wholesalers.lastIndex) RowDivider(0.dp)
+    var typing by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(PPInk.Page)) {
+        val footerMax = maxHeight * 0.55f
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                PPPage(plainBar = true, title = stringResource(R.string.materials_send_list), tag = "materialsSendList", onBack = onBack, inlineTitle = true) {
+                    if (ui is PageState.RulesUnavailable) item {
+                        // As `stateItems`, with Try again: a missing answer (the default delivery) is asked again.
+                        Column(Modifier.padding(24.dp)) {
+                            Text(stringResource(R.string.engine_failed), modifier = Modifier.testTag("materialsSendList.rulesUnavailable"))
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = onRetry, modifier = Modifier.testTag("materialsSendList.retry")) { Text(stringResource(R.string.try_again)) }
+                        }
+                    } else stateItems(ui, "materialsSendList") { list ->
+                        item { Spacer(Modifier.height(12.dp)) }
+                        item { ProjectCard(list, selection, linesOpen, onToggleOpen = { linesOpen = !linesOpen }, onToggleLine = onToggleLine) }
+                        item {
+                            Text(
+                                stringResource(R.string.materials_send_wholesalers, selection.contactIds.size),
+                                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+                                modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("materialsSendList.wholesalersTitle"),
+                            )
+                        }
+                        if (list.wholesalers.isNotEmpty()) item {
+                            PPCard(tag = "materialsSendList.wholesalers") {
+                                list.wholesalers.forEachIndexed { index, w ->
+                                    val open = w.id in expanded
+                                    WholesalerGroup(w, open, selection.contactIds, onToggle = { expanded = if (open) expanded - w.id else expanded + w.id }, onToggleContact = onToggleContact)
+                                    if (index < list.wholesalers.lastIndex) RowDivider(0.dp)
+                                }
+                            }
+                        }
+                        item { OneOffSection(email, actions, onTyping = { typing = it }) }
                     }
                 }
             }
-            item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    OutlinedButton(
-                        onClick = onWhatsApp,
-                        enabled = selection.lineIds.any { id -> list.lines.any { it.id == id } },
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth().testTag("materialsSendList.whatsApp"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = MaterialsTheme.Success, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.materials_send_whatsapp), color = MaterialsTheme.Success, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        stringResource(R.string.materials_send_whatsapp_note),
-                        fontSize = 11.sp, color = PPInk.Ink2, textAlign = TextAlign.Center,
-                        modifier = Modifier.testTag("materialsSendList.whatsAppNote"),
-                    )
-                }
+            val list = (ui as? PageState.Ready)?.value
+            // iOS: the bar steps aside while a one-off field is being typed in, so the keyboard and the field share the screen.
+            if (list != null && !typing) {
+                SendFooter(list, selection, email, actions, online, onWhatsApp, Modifier.heightIn(max = footerMax))
             }
         }
     }
@@ -313,6 +391,238 @@ internal fun MaterialSendListContent(
                 }
             },
         )
+    }
+    email.error?.let { error ->
+        AlertDialog(
+            onDismissRequest = actions.onDismissError,
+            title = { Text(stringResource(R.string.materials_send_could_not_send)) },
+            text = { Text(sendErrorText(error), modifier = Modifier.testTag("materialsSendList.sendError")) },
+            confirmButton = {
+                TextButton(onClick = actions.onDismissError, modifier = Modifier.testTag("materialsSendList.sendErrorOk")) {
+                    Text(stringResource(R.string.materials_send_ok))
+                }
+            },
+        )
+    }
+}
+
+/** Why a press did not send, in iOS's words (`MaterialRequestEmailError`, `MaterialSendUnconfirmedError`) or the rulebook's. */
+@Composable
+internal fun sendErrorText(error: MaterialSendResult): String = when (error) {
+    is MaterialSendResult.Refused -> error.message
+    is MaterialSendResult.OnlineOnly -> error.message
+    is MaterialSendResult.EmailRefused -> stringResource(R.string.materials_email_not_sent, error.reason)
+    MaterialSendResult.Unconfirmed -> stringResource(R.string.materials_email_unconfirmed)
+    MaterialSendResult.StillSending -> stringResource(R.string.materials_email_still_sending)
+    MaterialSendResult.NotSignedIn -> stringResource(R.string.materials_email_not_signed_in)
+    MaterialSendResult.NotConfigured -> stringResource(R.string.materials_email_not_configured)
+    MaterialSendResult.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is MaterialSendResult.Sent -> ""
+}
+
+/** iOS `oneOffSection`: "ONE-OFF EMAIL · not saved to wholesalers", the added rows, the name and email fields, Add. */
+@Composable
+private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTyping: (Boolean) -> Unit) {
+    val focus = LocalFocusManager.current
+    var nameFocused by remember { mutableStateOf(false) }
+    var emailFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(nameFocused, emailFocused) { onTyping(nameFocused || emailFocused) }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Text(
+            stringResource(R.string.materials_email_one_off_title),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
+            modifier = Modifier.padding(start = 20.dp, end = 16.dp, bottom = 4.dp).testTag("materialsSendList.oneOffTitle"),
+        )
+        email.added.forEach { row ->
+            PPCard(tag = "materialsSendList.oneOff.${row.id}", radius = 14.dp) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(row.name.ifEmpty { stringResource(R.string.materials_email_no_name) }, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                        Text(row.email, fontSize = 11.sp, color = PPInk.Ink2)
+                    }
+                    val remove = stringResource(R.string.materials_email_remove, row.email)
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { actions.onRemove(row.id) }
+                            .semantics { contentDescription = remove }.testTag("materialsSendList.oneOff.${row.id}.remove"),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.Close, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp)) }
+                }
+            }
+        }
+        PPCard(tag = "materialsSendList.oneOffForm", radius = 14.dp) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = email.name,
+                    onValueChange = actions.onName,
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.isFocused }.testTag("materialsSendList.nameForEmailGreeting"),
+                )
+                OutlinedTextField(
+                    value = email.email,
+                    onValueChange = actions.onEmail,
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.materials_email_email_hint)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.None),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { emailFocused = it.isFocused }.testTag("materialsSendList.email"),
+                )
+                if (email.needsName) {
+                    // Web parity: an email without a name is not sent until it has one.
+                    Text(
+                        stringResource(R.string.materials_email_needs_name), fontSize = 11.sp, color = PPInk.AmberText,
+                        modifier = Modifier.fillMaxWidth().testTag("materialsSendList.oneOffNeedsName"),
+                    )
+                }
+                val max = email.typedMax
+                if (max != null && email.added.size >= max) {
+                    Text(
+                        email.typedMessage.orEmpty(), fontSize = 11.sp, color = PPInk.Ink2,
+                        modifier = Modifier.fillMaxWidth().testTag("materialsSendList.oneOffMax"),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = actions.onAdd, enabled = email.pending != null, modifier = Modifier.testTag("materialsSendList.add")) {
+                        Text(stringResource(R.string.materials_email_add))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * iOS `footerBar`: "Send Material List in Plain Text", "N items · N recipients" with the cut-off, Quote and Order (online
+ * only, for people `canSendMaterialOrders` allows), and "Send via WhatsApp" with its note. Scrolls inside itself when the
+ * phone's text is large, so the list above keeps room.
+ */
+@Composable
+private fun SendFooter(
+    list: SendListUi,
+    selection: SendListSelection,
+    email: SendEmailUi,
+    actions: SendEmailActions,
+    online: Boolean,
+    onWhatsApp: () -> Unit,
+    modifier: Modifier,
+) {
+    val items = list.lines.count { it.id in selection.lineIds }
+    val recipients = selection.contactIds.size + email.oneOffs.size
+    val mayPress = items > 0 && recipients > 0 && !email.sending && email.maySend == true && (email.offlineAllowed == true || online)
+    Column(
+        modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp).testTag("materialsSendList.footer"),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = email.plainText, role = Role.Switch, onValueChange = actions.onPlainText)
+                .testTag("materialsSendList.sendMaterialListInPlainText"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.materials_email_plain_text), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                Text(
+                    stringResource(if (email.plainText) R.string.materials_email_plain_on else R.string.materials_email_plain_off),
+                    fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.testTag("materialsSendList.plainTextNote"),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Switch(checked = email.plainText, onCheckedChange = null)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.materials_email_counts, items, recipients), fontSize = 11.sp, color = PPInk.Ink2,
+                modifier = Modifier.weight(1f).testTag("materialsSendList.counts"),
+            )
+            list.cutOff?.let {
+                Text(
+                    stringResource(R.string.materials_email_cut_off, it), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary,
+                    modifier = Modifier.testTag("materialsSendList.cutOff"),
+                )
+            }
+        }
+        if (email.rulesUnavailable) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.engine_failed), fontSize = 12.sp, color = PPInk.Ink, modifier = Modifier.weight(1f).testTag("materialsSendList.emailRulesUnavailable"))
+                TextButton(onClick = actions.onRetryRules, modifier = Modifier.testTag("materialsSendList.emailRetry")) { Text(stringResource(R.string.try_again)) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = actions.onQuote,
+                enabled = mayPress,
+                shape = CircleShape,
+                modifier = Modifier.weight(1f).testTag("materialsSendList.quote"),
+            ) {
+                Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.materials_email_quote), fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = actions.onOrder,
+                enabled = mayPress,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
+                modifier = Modifier.weight(1f).testTag("materialsSendList.order"),
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.materials_email_order), fontWeight = FontWeight.SemiBold)
+            }
+        }
+        OutlinedButton(
+            onClick = onWhatsApp,
+            enabled = items > 0 && !email.sending,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().testTag("materialsSendList.whatsApp"),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = MaterialsTheme.Success, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.materials_send_whatsapp), color = MaterialsTheme.Success, fontWeight = FontWeight.SemiBold)
+        }
+        Text(
+            stringResource(R.string.materials_send_whatsapp_note),
+            fontSize = 11.sp, color = PPInk.Ink2, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().testTag("materialsSendList.whatsAppNote"),
+        )
+    }
+}
+
+/** iOS `MaterialsSendConfirmationView` for a send that went ("Quote sent" / "Order placed", "Sent to … · …", Done). */
+@Composable
+internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: () -> Unit) {
+    val recipients = if (sent.recipientCount == 1) stringResource(R.string.materials_email_recipients_one)
+    else stringResource(R.string.materials_email_recipients_many, sent.recipientCount)
+    val items = if (sent.itemCount == 1) stringResource(R.string.materials_email_items_one)
+    else stringResource(R.string.materials_email_items_many, sent.itemCount)
+    Column(
+        Modifier.fillMaxSize().background(PPInk.Page).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(24.dp).testTag("materialsSendConfirmation.page"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Spacer(Modifier.height(48.dp))
+        IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 56.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            stringResource(if (sent.type == MaterialRequestType.Quote) R.string.materials_email_quote_sent else R.string.materials_email_order_placed),
+            style = MaterialTheme.typography.headlineSmall, fontFamily = PPFont.Rounded, fontWeight = FontWeight.Bold, color = PPInk.Ink,
+            textAlign = TextAlign.Center, modifier = Modifier.testTag("materialsSendConfirmation.headline"),
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            stringResource(R.string.materials_email_sent_detail, recipients, items),
+            style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("materialsSendConfirmation.detail"),
+        )
+        Spacer(Modifier.height(28.dp))
+        Button(
+            onClick = onDone,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
+            modifier = Modifier.testTag("materialsSendConfirmation.done"),
+        ) { Text(stringResource(R.string.materials_email_done)) }
     }
 }
 

@@ -1,0 +1,262 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import java.time.Instant
+
+/**
+ * The materials quote and order emails (parity A49) against canned rulebook answers. `material-request-canned.json`
+ * was produced by running the packed `canonical-business.js` 1.128.0 with node: the two lines are the line reader's own
+ * rows (`parseMaterialLineDocument`), and each entry of `calls` is a function, the exact arguments Android must pass and
+ * the rulebook's answer. The fake engine answers only a call whose arguments match exactly, so these tests also prove
+ * the input Android builds: the role to `canSendMaterialOrders`, the addresses to `materialOrderRecipientCheck`, the
+ * status and type to `materialSendStatusWriteFields` and the record to `materialSendRecordCreateFields` (iOS
+ * `MaterialsSendListSheet.proceedSend`, `FirebaseBackend.materialSendRecordPayload`). The real engine is tested on the
+ * emulator (`MaterialRequestRulesTest`).
+ */
+class MaterialRequestSenderTest {
+    private val canned: JsonObject =
+        Json.parseToJsonElement(javaClass.getResource("/material-request-canned.json")!!.readText()).jsonObject
+    private val refs = canned["refs"]!!.jsonObject
+    private val now: Long = refs["now"]!!.jsonPrimitive.longOrNull!!
+    private val lines = refs["lines"]!!.jsonArray.map { it.jsonObject }
+    private val saved = refs["saved"]!!.jsonArray.map { it.jsonPrimitive.content }
+    private val delivery = refs["delivery"]!!.jsonPrimitive.content
+
+    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String> = emptySet()) : RulebookEngine {
+        val missed = mutableListOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
+            if (hit == null) {
+                missed += "$function $args"
+                return RuleAnswer.NoAnswer("not canned: $function $args")
+            }
+            return RuleAnswer.Value(hit["answer"]!!)
+        }
+    }
+
+    /** Answers each send with the next of [answers] (the last one again when they run out). */
+    private class FakeTransport(vararg answers: MaterialEmailAnswer) : MaterialEmailTransport {
+        private val queue = answers.toMutableList()
+        val sent = mutableListOf<MaterialEmailRequest>()
+        override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+            sent += request
+            return if (queue.size > 1) queue.removeAt(0) else queue.first()
+        }
+    }
+
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+
+    private val sentAnswer = MaterialEmailAnswer.Sent(sentCount = 2, failed = emptyList(), deduped = false)
+
+    /** A manager (`taskViewerRole` of an empty user document): `canSendMaterialOrders` allows. */
+    private val session = Session(
+        uid = "u1", email = "ada@org.test", organizationId = "org1", organizationName = "TEST Electrical",
+        timeZone = "Europe/London", permissionLevel = "manager",
+        user = JsonObject(mapOf("displayName" to JsonPrimitive("Ada Admin"), "mobileNumber" to JsonPrimitive("07700 900999"))),
+        userDocument = JsonObject(emptyMap()),
+    )
+
+    /** An operative: `canSendMaterialOrders` says no. */
+    private val operative = session.copy(permissionLevel = "operative", userDocument = JsonObject(mapOf("role" to JsonPrimitive("operative"))))
+
+    private var ids = 0
+
+    private fun sender(engine: Canned, sink: FakeSink, transport: MaterialEmailTransport, online: Boolean = true) = MaterialRequestSender(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(online),
+        newId = { if (ids++ == 0) "r1" else "r$ids" }, nowMs = { now },
+    )
+
+    private fun input(type: String = "order", typed: List<String> = listOf("One@Other.test")) = MaterialSendInput(
+        requestType = type, jobId = "j1", jobNumber = "P-104", siteName = "Acme House", siteAddress = "1 High Street, Leeds",
+        dayKey = "2026-12-10", lines = lines,
+        recipients = listOf(MaterialSendRecipient("Sam", "sam@supplies.test", "TEST-Supplies")) +
+            typed.map { MaterialSendRecipient(if (it == "One@Other.test") "One Off" else it, it, null) },
+        savedContactEmails = saved, sendAsPlainText = false, deliveryAt = delivery,
+    )
+
+    @Test fun anOrderIsOneMaterialRequestCallToTheRulebooksAddresses() = runTest {
+        val engine = engine()
+        val transport = FakeTransport(sentAnswer)
+        val result = sender(engine, FakeSink(), transport).send(session, input())
+        assertEquals(engine.missed.toString(), MaterialSendResult.Sent(recipientCount = 2, itemCount = 2), result)
+        val request = transport.sent.single()
+        // `materialOrderRecipientCheck`'s saved then typed addresses, lower case; the sender is copied by `ccCaller`.
+        assertEquals(listOf("sam@supplies.test", "one@other.test"), request.to)
+        assertEquals("r1", request.requestId)
+        val body = MaterialRequestEmailPayload.body(request)
+        assertEquals("org1", body["orgId"]!!.jsonPrimitive.content)
+        assertEquals("material_request", body["template"]!!.jsonPrimitive.content)
+        assertEquals("r1", body["requestId"]!!.jsonPrimitive.content)
+        val data = body["data"]!!.jsonObject
+        assertEquals(
+            setOf(
+                "requestType", "jobId", "jobNumber", "siteName", "siteAddress", "materials", "sendAsPlainText", "fromCaller", "ccCaller",
+                "deliveryRequiredAt", "senderPhone",
+            ),
+            data.keys,
+        )
+        assertEquals("order", data["requestType"]!!.jsonPrimitive.content)
+        assertEquals("j1", data["jobId"]!!.jsonPrimitive.content)
+        assertEquals(delivery, data["deliveryRequiredAt"]!!.jsonPrimitive.content)
+        assertEquals("07700 900999", data["senderPhone"]!!.jsonPrimitive.content)
+        val (pipe, box) = data["materials"]!!.jsonArray.map { it.jsonObject }
+        // The reader's own fields, as iOS `materialLines` sends them; no key for a missing brand, code or notes.
+        assertEquals(setOf("material", "quantity", "unit", "brand", "productCode", "orderUnit"), pipe.keys)
+        assertEquals("N/A", pipe["brand"]!!.jsonPrimitive.content)
+        assertEquals(setOf("material", "quantity", "unit", "notes", "orderUnit"), box.keys)
+        assertEquals("Grey", box["notes"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aQuoteLeavesTheDeliveryOutAsTheRulebookSays() = runTest {
+        val engine = engine()
+        val transport = FakeTransport(sentAnswer)
+        sender(engine, FakeSink(), transport).send(session, input(type = "quote"))
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        assertNull(transport.sent.single().deliveryRequiredAt)
+        assertFalse(MaterialRequestEmailPayload.data(transport.sent.single()).containsKey("deliveryRequiredAt"))
+    }
+
+    @Test fun afterASendEachLineGetsTheRulebooksStatusAndTheRecordIsWritten() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        sender(engine, sink, FakeTransport(sentAnswer)).send(session, input())
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        val updates = sink.written.filter { (path, _) -> path.contains("/materials/") }
+        assertEquals(listOf("organizations/org1/materials/m1", "organizations/org1/materials/m2"), updates.map { it.first })
+        val stamped = mapOf("lastSentAt" to "TIMESTAMP($now)", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME")
+        assertEquals(mapOf("status" to "ordered", "lastSentRequestType" to "Order") + stamped, updates[0].second)
+        assertEquals(mapOf("status" to "ordered", "lastSentRequestType" to "Order") + stamped, updates[1].second)
+
+        val (path, record, merge) = sink.sets.single()
+        assertEquals("organizations/org1/materialSendRecords/r1", path)
+        assertFalse("a new record is written whole", merge)
+        assertEquals("Order", record["requestType"])
+        assertEquals("j1", record["projectId"])
+        assertEquals("Ada Admin", record["sentBy"])
+        assertEquals("TIMESTAMP($now)", record["sentAt"])
+        assertEquals("TIMESTAMP(1796860800000)", record["materialsDate"])
+        assertEquals("TIMESTAMP(${Instant.parse(delivery).toEpochMilli()})", record["deliveryRequiredAt"])
+        assertEquals(
+            listOf(
+                mapOf("name" to "Sam", "email" to "sam@supplies.test", "wholesalerName" to "TEST-Supplies"),
+                mapOf("name" to "One Off", "email" to "One@Other.test"),
+            ),
+            record["recipients"],
+        )
+        @Suppress("UNCHECKED_CAST")
+        val recordLines = record["lines"] as List<Map<String, Any?>>
+        assertEquals(listOf("2no lengths", "10no"), recordLines.map { it["quantityText"] })
+        assertEquals("u1", record["updatedBy"])
+        assertEquals("android", record["updatedFrom"])
+    }
+
+    @Test fun aQuoteOfAnOrderedLineKeepsItOrdered() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        sender(engine, sink, FakeTransport(sentAnswer)).send(session, input(type = "quote"))
+        val updates = sink.written.filter { (path, _) -> path.contains("/materials/") }.map { it.second["status"] to it.second["lastSentRequestType"] }
+        assertEquals(listOf("sentForQuote" to "Quote", "ordered" to "Quote"), updates)
+        assertFalse("a quote record has no delivery", sink.sets.single().second.containsKey("deliveryRequiredAt"))
+    }
+
+    @Test fun someoneTheRulebookRefusesSendsNothing() = runTest {
+        val sink = FakeSink()
+        val transport = FakeTransport(sentAnswer)
+        val result = sender(engine(), sink, transport).send(operative, input())
+        assertEquals(MaterialSendResult.Refused("Only admins and managers can send quotes and orders."), result)
+        assertTrue(transport.sent.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun offlineNothingIsSentOrQueued() = runTest {
+        val sink = FakeSink()
+        val transport = FakeTransport(sentAnswer)
+        val result = sender(engine(), sink, transport, online = false).send(session, input())
+        assertEquals(MaterialSendResult.OnlineOnly("Connect to the internet to change this"), result)
+        assertTrue(transport.sent.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun tooManyTypedAddressesIsTheRulebooksRefusal() = runTest {
+        val transport = FakeTransport(sentAnswer)
+        val result = sender(engine(), FakeSink(), transport).send(session, input(typed = listOf("a@x.test", "b@x.test", "c@x.test", "d@x.test")))
+        assertEquals(
+            MaterialSendResult.Refused("Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."),
+            result,
+        )
+        assertTrue(transport.sent.isEmpty())
+    }
+
+    @Test fun noRulebookAnswerSendsNothing() = runTest {
+        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired")) {
+            val transport = FakeTransport(sentAnswer)
+            val sink = FakeSink()
+            assertEquals(fn, MaterialSendResult.RulesUnavailable, sender(engine(setOf(fn)), sink, transport).send(session, input()))
+            assertTrue(fn, transport.sent.isEmpty())
+            assertTrue(fn, sink.written.isEmpty())
+        }
+    }
+
+    @Test fun anUnconfirmedEmailKeepsItsRequestIdForSendAgain() = runTest {
+        val sink = FakeSink()
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, sentAnswer, sentAnswer)
+        val s = sender(engine(), sink, transport)
+        assertEquals(MaterialSendResult.Unconfirmed, s.send(session, input()))
+        assertTrue("nothing is recorded until it is confirmed", sink.written.isEmpty())
+        assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        // The same email again: the first press's id, so the function answers from that send (iOS `MaterialRequestRetryIds`).
+        assertEquals(transport.sent[0].requestId, transport.sent[1].requestId)
+        // Confirmed: the next press is a new email with a new id.
+        s.send(session, input())
+        assertNotEquals(transport.sent[1].requestId, transport.sent[2].requestId)
+    }
+
+    @Test fun theFunctionsAnswersReadAsIOSReadsThem() {
+        assertEquals(MaterialEmailAnswer.Sent(2, listOf("x@y.test"), false),
+            MaterialRequestEmailPayload.answer(200, """{"sentCount":2,"results":[{"id":"a"},{"id":"b"}],"failed":["x@y.test"]}"""))
+        assertEquals(MaterialEmailAnswer.Sent(1, emptyList(), true), MaterialRequestEmailPayload.answer(200, """{"results":[{"id":"a"}],"deduped":true}"""))
+        assertEquals(MaterialEmailAnswer.StillSending, MaterialRequestEmailPayload.answer(409, """{"inProgress":true}"""))
+        assertEquals(MaterialEmailAnswer.Unconfirmed, MaterialRequestEmailPayload.answer(502, """{"unconfirmed":true}"""))
+        assertEquals(
+            MaterialEmailAnswer.Refused(409, "The job number does not match this job. Reopen the job and send again."),
+            MaterialRequestEmailPayload.answer(409, """{"error":"The job number does not match this job. Reopen the job and send again."}"""),
+        )
+        assertEquals(MaterialEmailAnswer.Refused(500, "the email service answered 500"), MaterialRequestEmailPayload.answer(500, "oops"))
+        assertEquals(MaterialEmailAnswer.Refused(200, "the email service did not confirm delivery"), MaterialRequestEmailPayload.answer(200, """{"sentCount":0}"""))
+    }
+
+    @Test fun theFunctionsRefusalIsShownAndNothingIsRecorded() = runTest {
+        val sink = FakeSink()
+        val result = sender(engine(), sink, FakeTransport(MaterialEmailAnswer.Refused(403, "You cannot send materials for this job."))).send(session, input())
+        assertEquals(MaterialSendResult.EmailRefused("You cannot send materials for this job."), result)
+        assertTrue(sink.written.isEmpty())
+    }
+}

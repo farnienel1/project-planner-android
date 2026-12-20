@@ -8,7 +8,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.MaterialEmailSending
+import us.projectplanner.android.data.MaterialSendInput
 import us.projectplanner.android.data.MaterialSendList
+import us.projectplanner.android.data.MaterialSendRecipient
+import us.projectplanner.android.data.MaterialSendResult
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.MaterialWhatsAppInput
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.MaterialWhatsAppRow
@@ -58,16 +63,171 @@ data class SendListSelection(val lineIds: Set<String> = emptySet(), val contactI
 /** Who sends: the organisation's name, the person's name (`displayName` as `parseUserDocument` reads it) and the zone. */
 data class WhatsAppSender(val organisationName: String, val userName: String, val timeZone: String)
 
+/** One "ONE-OFF EMAIL · not saved to wholesalers" row (iOS `MaterialsSendListSheet.OneOffRecipient`). */
+data class OneOffRecipient(val id: String, val name: String, val email: String)
+
+/** The Quote / Order buttons' request type; [script] is the rulebook's and the function's `requestType`. */
+enum class MaterialRequestType(val script: String) { Quote("quote"), Order("order") }
+
+/** iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only). */
+data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int)
+
+/**
+ * The Send list's email part (iOS `MaterialsSendListSheet`'s one-off rows, plain-text switch, Quote and Order).
+ * [typedMax] / [typedMessage]: `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX` and its message, null until (or without) an answer;
+ * [maySend]: `canSendMaterialOrders`, null until (or without) an answer; [offlineAllowed]: `offlineAvailability`.
+ */
+data class SendEmailUi(
+    val added: List<OneOffRecipient> = emptyList(),
+    val name: String = "",
+    val email: String = "",
+    val plainText: Boolean = false,
+    val typedMax: Int? = null,
+    val typedMessage: String? = null,
+    val maySend: Boolean? = null,
+    val offlineAllowed: Boolean? = null,
+    /** The rulebook did not answer one of the above: "Couldn't load the rules — try again" (Try again asks again). */
+    val rulesUnavailable: Boolean = false,
+    val sending: Boolean = false,
+    /** Why the last press did not send (iOS "Could not send" alert); the screen words it. */
+    val error: MaterialSendResult? = null,
+    val sent: SendConfirmation? = null,
+) {
+    /**
+     * A filled-in row (name and email) counts without pressing Add while there is room under the rulebook's maximum
+     * (iOS `pendingOneOff`, web parity). Whether the address is valid, and dropping an address given twice, is the
+     * rulebook's `materialOrderRecipientCheck` at Send. iOS also hides a row whose address is already added; no export
+     * compares emails for the screen yet, so that is left off (known issue #300, P403).
+     */
+    val pending: OneOffRecipient?
+        get() {
+            val n = name.trim()
+            val e = email.trim()
+            val max = typedMax ?: return null
+            if (n.isEmpty() || e.isEmpty() || added.size >= max) return null
+            return OneOffRecipient(PENDING_ID, n, e)
+        }
+
+    /** The one-off rows the send uses: the added rows plus a filled-in row not yet added (iOS `effectiveOneOffRecipients`). */
+    val oneOffs: List<OneOffRecipient> get() = pending?.let { added + it } ?: added
+
+    /** An email typed without a name: a hint, not sent (iOS `oneOffNeedsName`). */
+    val needsName: Boolean get() = email.isNotBlank() && name.isBlank()
+
+    companion object {
+        const val PENDING_ID = "pending"
+    }
+}
+
 /**
  * The Send list's WhatsApp part (iOS `MaterialsSendListSheet.beginWhatsApp` / `whatsAppRecipients` and
  * `MaterialsWhatsAppSheet`), read only: which lines and contacts are ticked, and the message for the chosen contact. The
  * message, number, link and refusal reason are the rulebook's (`materialWhatsAppRows`, whether a delivery goes in is
- * `materialOrderIncludesDeliveryRequired`); this class only keeps the choices and asks again when one changes. It writes
- * nothing: no send record, no status, no contact (iOS "Save mobile to this contact" is not built, known issue #65).
+ * `materialOrderIncludesDeliveryRequired`); this class only keeps the choices and asks again when one changes. The
+ * WhatsApp part writes nothing (iOS "Save mobile to this contact" is not built, known issue #65).
+ *
+ * The email part (iOS one-off rows, "Send Material List in Plain Text", Quote and Order) keeps the typed rows and the
+ * switch and hands a press to [MaterialEmailSending], which asks the rulebook and sends ([beginSend]).
  */
-class MaterialSendListController(private val engine: RulebookEngine, private val scope: CoroutineScope, private val sender: WhatsAppSender) {
+class MaterialSendListController(
+    private val engine: RulebookEngine,
+    private val scope: CoroutineScope,
+    private val sender: WhatsAppSender,
+    /** The email part (Quote / Order); null leaves it off (tests of the WhatsApp part). */
+    private val emailSending: MaterialEmailSending? = null,
+    private val session: Session? = null,
+    private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
+) {
     private val _selection = MutableStateFlow(SendListSelection())
     val selection: StateFlow<SendListSelection> = _selection
+
+    private val _email = MutableStateFlow(SendEmailUi())
+    /** The email part's state (iOS one-off rows, plain text, Quote / Order, "Could not send", the sent page). */
+    val email: StateFlow<SendEmailUi> = _email
+
+    init {
+        loadEmailRules()
+    }
+
+    /** Asks the rulebook who may send, the one-off maximum and whether it works offline (again after Try again). */
+    fun loadEmailRules() {
+        val sending = emailSending ?: return
+        val s = session ?: return
+        scope.launch {
+            val typed = sending.typedRecipients()
+            val may = sending.maySend(s)
+            val offline = sending.offlineAllowed()
+            _email.update {
+                it.copy(
+                    typedMax = typed?.first, typedMessage = typed?.second, maySend = may, offlineAllowed = offline,
+                    rulesUnavailable = typed == null || may == null || offline == null,
+                )
+            }
+        }
+    }
+
+    fun setOneOffName(value: String) = _email.update { it.copy(name = value) }
+
+    fun setOneOffEmail(value: String) = _email.update { it.copy(email = value) }
+
+    /** "Add": the filled-in row joins the list and the fields clear (iOS). */
+    fun addOneOff() = _email.update { ui ->
+        val row = ui.pending ?: return@update ui
+        ui.copy(added = ui.added + row.copy(id = newId()), name = "", email = "")
+    }
+
+    fun removeOneOff(id: String) = _email.update { ui -> ui.copy(added = ui.added.filterNot { it.id == id }) }
+
+    fun setPlainText(on: Boolean) = _email.update { it.copy(plainText = on) }
+
+    fun dismissSendError() = _email.update { it.copy(error = null) }
+
+    /** iOS `recipientCount`: the ticked contacts and the one-off rows. */
+    fun recipientCount(): Int = _selection.value.contactIds.size + _email.value.oneOffs.size
+
+    /**
+     * Quote or Order (iOS `beginSend` → `proceedSend`): the ticked lines to the ticked contacts and one-off rows. Who may
+     * send, online only, the recipient check, the delivery, the email and the writes are [MaterialEmailSending]'s (the
+     * rulebook's). Not here, as no rulebook export decides them yet (known issue #300): the one-wholesaler rule for orders
+     * and the review of lines already quoted or ordered.
+     */
+    fun beginSend(type: MaterialRequestType, list: MaterialSendList, jobId: String, dayKey: String) {
+        val sending = emailSending ?: return
+        val s = session ?: return
+        val ui = _email.value
+        val lines = selectedLines(list)
+        if (lines.isEmpty() || recipientCount() == 0 || ui.sending) return
+        val ticked = _selection.value.contactIds
+        val contacts = list.wholesalers.flatMap { wholesaler ->
+            (wholesaler["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { it.text("id") in ticked }
+                .map { c -> MaterialSendRecipient(c.text("name").orEmpty(), c.text("email").orEmpty(), wholesaler.text("name")) }
+        }
+        val saved = list.wholesalers.flatMap { wholesaler ->
+            (wholesaler["contacts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.text("email") }
+        }
+        val input = MaterialSendInput(
+            requestType = type.script,
+            jobId = jobId,
+            jobNumber = list.jobNumber,
+            siteName = list.siteName,
+            siteAddress = list.siteAddress,
+            dayKey = dayKey,
+            lines = lines,
+            recipients = contacts + ui.oneOffs.map { MaterialSendRecipient(it.name, it.email, null) },
+            savedContactEmails = saved,
+            sendAsPlainText = ui.plainText,
+            deliveryAt = list.deliveryAt,
+        )
+        _email.update { it.copy(sending = true, error = null) }
+        scope.launch {
+            val result = sending.send(s, input)
+            _email.update {
+                if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount))
+                else it.copy(sending = false, error = result)
+            }
+        }
+    }
 
     private val _whatsApp = MutableStateFlow<WhatsAppUi?>(null)
     /** Non-null while the WhatsApp message page is open. */
@@ -97,16 +257,17 @@ class MaterialSendListController(private val engine: RulebookEngine, private val
     fun selectedLines(list: MaterialSendList): List<JsonObject> = list.lines.filter { it.text("id") in _selection.value.lineIds }
 
     /**
-     * The ticked wholesaler contacts, wholesaler by wholesaler in the list's order (iOS `whatsAppRecipients`, web
-     * `buildRecipientSnapshots`). One-off recipients are not on Android yet (known issue #65).
+     * The ticked wholesaler contacts, wholesaler by wholesaler in the list's order, then the one-off rows with no mobile
+     * (iOS `whatsAppRecipients`, web `buildRecipientSnapshots`).
      */
     fun recipients(list: MaterialSendList): List<MaterialWhatsAppRecipient> {
         val ticked = _selection.value.contactIds
-        return list.wholesalers.flatMap { wholesaler ->
+        val contacts = list.wholesalers.flatMap { wholesaler ->
             (wholesaler["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
                 .filter { it.text("id") in ticked }
                 .map { c -> MaterialWhatsAppRecipient(c.text("id").orEmpty(), c.text("name").orEmpty(), wholesaler.text("name"), c.text("phone").orEmpty()) }
         }
+        return contacts + _email.value.oneOffs.map { MaterialWhatsAppRecipient(it.id, it.name, null, "") }
     }
 
     /** iOS `beginWhatsApp`: nothing with no line ticked; the alert with no contact; otherwise the page for the first contact. */

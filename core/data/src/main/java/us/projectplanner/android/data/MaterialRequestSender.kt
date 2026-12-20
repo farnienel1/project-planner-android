@@ -1,0 +1,291 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.OfflineAvailability
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.canSendMaterialOrders
+import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
+import us.projectplanner.android.rulebook.materialOrderRecipientCheck
+import us.projectplanner.android.rulebook.materialOrderSendRefusedMessage
+import us.projectplanner.android.rulebook.materialOrderTypedRecipientsMax
+import us.projectplanner.android.rulebook.materialOrderTypedRecipientsMessage
+import us.projectplanner.android.rulebook.materialSendRecordCreateFields
+import us.projectplanner.android.rulebook.materialSendStatusWriteFields
+import us.projectplanner.android.rulebook.offlineAvailability
+import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import java.util.UUID
+
+/** One person a quote or order goes to (iOS `WholesalerContact` / `MaterialSendRecipientSnapshot`); a one-off has no [wholesalerName]. */
+data class MaterialSendRecipient(val name: String, val email: String, val wholesalerName: String?)
+
+/**
+ * One Quote / Order press (iOS `MaterialsSendListSheet.proceedSend`): [requestType] `quote` / `order`; [lines] the
+ * ticked rows of the line reader (`parseMaterialLineDocument`); [recipients] the ticked wholesaler contacts then the
+ * one-off addresses; [savedContactEmails] every saved wholesaler contact's email (for `materialOrderRecipientCheck`);
+ * [dayKey] the Materials day the list was opened on; [deliveryAt] the required delivery (ISO-8601 UTC).
+ */
+data class MaterialSendInput(
+    val requestType: String,
+    val jobId: String,
+    val jobNumber: String,
+    val siteName: String,
+    val siteAddress: String,
+    val dayKey: String,
+    val lines: List<JsonObject>,
+    val recipients: List<MaterialSendRecipient>,
+    val savedContactEmails: List<String>,
+    val sendAsPlainText: Boolean,
+    val deliveryAt: String?,
+)
+
+/** What a Quote / Order press came to. The screen words each one as iOS does. */
+sealed interface MaterialSendResult {
+    /** Sent (iOS "Quote sent" / "Order placed", "Sent to N recipients · M items"). */
+    data class Sent(val recipientCount: Int, val itemCount: Int) : MaterialSendResult
+
+    /** Not sent: the rulebook's own sentence (who may send, the recipient check). */
+    data class Refused(val message: String) : MaterialSendResult
+
+    /** Offline: `OFFLINE_ONLINE_ONLY_MESSAGE` (quote and order emails are online only, RULEBOOK §2). */
+    data class OnlineOnly(val message: String) : MaterialSendResult
+
+    /** The function refused it; [reason] is its text (iOS "Email not sent: …"). */
+    data class EmailRefused(val reason: String) : MaterialSendResult
+
+    /** No answer in time, or not confirmed: it may have gone; Send again is safe (iOS `MaterialSendUnconfirmedError`). */
+    data object Unconfirmed : MaterialSendResult
+
+    /** An earlier press of this email is still sending (iOS `.stillSending`). */
+    data object StillSending : MaterialSendResult
+
+    /** No signed-in user or token (iOS `.notSignedIn`). */
+    data object NotSignedIn : MaterialSendResult
+
+    /** No Firebase project (iOS `.notConfigured`). */
+    data object NotConfigured : MaterialSendResult
+
+    /** The rulebook did not answer: "Couldn't load the rules — try again". Nothing was sent. */
+    data object RulesUnavailable : MaterialSendResult
+}
+
+/** The Send list's email part, as the screen sees it (a fake in screen tests). */
+interface MaterialEmailSending {
+    /** The phone's connection: Quote and Order are online only. */
+    val connection: StateFlow<Boolean>
+
+    /** `canSendMaterialOrders(taskViewerRole(users/{uid}))`; null without an answer. */
+    suspend fun maySend(session: Session): Boolean?
+
+    /** Whether the email may be sent offline (`offlineAvailability`: online only today); null without an answer. */
+    suspend fun offlineAllowed(): Boolean?
+
+    /** `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX` and `MATERIAL_ORDER_TYPED_RECIPIENTS_MESSAGE`; null without an answer. */
+    suspend fun typedRecipients(): Pair<Int, String>?
+
+    suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult
+}
+
+/**
+ * Sends a materials quote or order email and records it (parity A49), as iOS `MaterialsSendListSheet.beginSend` /
+ * `proceedSend` → `MaterialOfflineService.sendMaterialRequest` → `FirebaseBackend.sendMaterialRequest` /
+ * `saveMaterialSendRecord`:
+ *
+ * - **Who**: `canSendMaterialOrders(taskViewerRole(users/{uid}))`; refused with `MATERIAL_ORDER_SEND_REFUSED_MESSAGE`.
+ * - **Online only**: `offlineAvailability('materials.send_request')` (iOS `UnlistedOfflineAction.sendMaterialRequest`):
+ *   offline nothing is sent or queued, `OFFLINE_ONLINE_ONLY_MESSAGE`.
+ * - **To whom**: `materialOrderRecipientCheck({ recipients, savedContactEmails, senderEmail })`: its words when
+ *   refused; its `saved` then `typed` addresses are the call's `to` (each once, lower case, never the sender, who is
+ *   copied by `ccCaller`).
+ * - **Delivery**: sent only when `materialOrderIncludesDeliveryRequired(requestType)`.
+ * - **The email**: one `sendEmail` call, template `material_request` ([MaterialEmailTransport]); the function renders it.
+ *   The request id is the send record's id, unless an earlier press of the same email was not confirmed: then that
+ *   press's id, so the function never emails it twice (iOS `MaterialRequestRetryIds`).
+ * - **After a send**: each line's `materialSendStatusWriteFields(status, requestType)` plus `lastSentAt` (this phone's
+ *   time, as iOS) as a partial update with `writeMetadataFields(uid, 'android')`, then the send record from
+ *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
+ *   record write does not undo or hide the send (it is logged).
+ *
+ * Not decided here (left off, as the rulebook has no export; known issue #300): the one-wholesaler rule for orders and
+ * the review of lines already quoted or ordered (iOS `beginSend`, web `lib/materials/sendListLogic.ts`).
+ */
+class MaterialRequestSender(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val transport: MaterialEmailTransport,
+    private val online: StateFlow<Boolean>,
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val log: (String) -> Unit = {},
+) : MaterialEmailSending {
+    override val connection: StateFlow<Boolean> get() = online
+
+    /** Request ids of emails not confirmed sent yet, by content signature (iOS `MaterialRequestRetryIds`). */
+    private val retryIds = HashMap<String, String>()
+
+    override suspend fun maySend(session: Session): Boolean? {
+        val role = engine.taskViewerRole(session.userDocument) ?: return null
+        return engine.canSendMaterialOrders(role)
+    }
+
+    override suspend fun offlineAllowed(): Boolean? =
+        engine.offlineAvailability(ACTION)?.let { it == OfflineAvailability.ALLOWED_OFFLINE }
+
+    override suspend fun typedRecipients(): Pair<Int, String>? {
+        val max = engine.materialOrderTypedRecipientsMax() ?: return null
+        val message = engine.materialOrderTypedRecipientsMessage() ?: return null
+        return max to message
+    }
+
+    override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult {
+        val unavailable = MaterialSendResult.RulesUnavailable
+        when (maySend(session)) {
+            null -> return unavailable
+            false -> return MaterialSendResult.Refused(engine.materialOrderSendRefusedMessage() ?: return unavailable)
+            true -> Unit
+        }
+        when (offlineAllowed()) {
+            null -> return unavailable
+            false -> if (!online.value) return MaterialSendResult.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return unavailable)
+            true -> Unit
+        }
+        val check = engine.materialOrderRecipientCheck(input.recipients.map { it.email }, input.savedContactEmails, session.email)
+            ?: return unavailable
+        if (!check.ok) return MaterialSendResult.Refused(check.message ?: return unavailable)
+        val withDelivery = engine.materialOrderIncludesDeliveryRequired(input.requestType) ?: return unavailable
+        val delivery = if (withDelivery) input.deliveryAt else null
+
+        val recordId = newId()
+        val draft = MaterialEmailRequest(
+            organizationId = session.organizationId,
+            requestType = input.requestType,
+            jobId = input.jobId,
+            jobNumber = input.jobNumber,
+            siteName = input.siteName,
+            siteAddress = input.siteAddress,
+            lines = input.lines,
+            to = check.to,
+            sendAsPlainText = input.sendAsPlainText,
+            deliveryRequiredAt = delivery,
+            senderPhone = session.user.text("mobileNumber"),
+            requestId = recordId,
+        )
+        val signature = MaterialRequestEmailPayload.contentSignature(draft)
+        val request = draft.copy(requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { recordId } })
+
+        return when (val answer = transport.send(request)) {
+            is MaterialEmailAnswer.Sent -> {
+                synchronized(retryIds) { retryIds.remove(signature) }
+                if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
+                if (answer.failed.isNotEmpty()) log("materials/send: not sent to ${answer.failed}")
+                recordStatuses(session, input)
+                recordSend(session, input, recordId, delivery)
+                MaterialSendResult.Sent(recipientCount = input.recipients.size, itemCount = input.lines.size)
+            }
+            MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
+            MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed
+            MaterialEmailAnswer.NoConnection -> MaterialSendResult.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return unavailable)
+            MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
+            MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
+            is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
+        }
+    }
+
+    /**
+     * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields, `lastSentAt` as a
+     * Timestamp of this phone's time and the write metadata. The current status is the line reader's (iOS reads the
+     * server copy first; the list is a live listener).
+     */
+    private suspend fun recordStatuses(session: Session, input: MaterialSendInput) {
+        val sentAt = writer.timestamp(nowMs())
+        for (line in input.lines) {
+            val id = line.text("id") ?: continue
+            val fields = engine.materialSendStatusWriteFields(line.text("status"), input.requestType)
+            if (fields == null) {
+                log("materials/send: email sent; no rulebook answer for the status of $id")
+                continue
+            }
+            val write = RulebookWrite(JsonObject(fields + (LAST_SENT_AT to JsonPrimitive(LAST_SENT_AT_TOKEN))))
+            val result = writer.update(
+                path = "organizations/${session.organizationId}/materials/$id", write = write, uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = mapOf(LAST_SENT_AT_TOKEN to sentAt),
+            )
+            if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; status write of $id: $result")
+        }
+    }
+
+    /** The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateFields`. */
+    private suspend fun recordSend(session: Session, input: MaterialSendInput, recordId: String, delivery: String?) {
+        val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone)
+        val deliveryMs = delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        val record = linkedMapOf<String, JsonElement>(
+            "id" to JsonPrimitive(recordId),
+            "projectId" to JsonPrimitive(input.jobId),
+            "requestType" to JsonPrimitive(input.requestType),
+            "sentAt" to JsonPrimitive(nowMs()),
+            "sentBy" to JsonPrimitive(session.user.text("displayName").orEmpty()),
+            "recipients" to JsonArray(input.recipients.map { r ->
+                JsonObject(mapOf("name" to JsonPrimitive(r.name), "email" to JsonPrimitive(r.email), "wholesalerName" to (r.wholesalerName?.let(::JsonPrimitive) ?: JsonNull)))
+            }),
+            "lines" to JsonArray(input.lines.map(::recordLine)),
+        )
+        materialsDate?.let { record["materialsDate"] = JsonPrimitive(it) }
+        deliveryMs?.let { record["deliveryRequiredAt"] = JsonPrimitive(it) }
+        val fields = engine.materialSendRecordCreateFields(JsonObject(record))
+        if (fields == null) {
+            log("materials/send: email sent; no rulebook answer for the send record")
+            return
+        }
+        // The builder hands instants back as epoch milliseconds; they are stored as Timestamps (iOS
+        // `ScriptFirestoreValue.timestamp`), through the writer's tokens.
+        val tokens = LinkedHashMap<String, Any?>()
+        val stored = JsonObject(fields.mapValues { (key, value) ->
+            val ms = (value as? JsonPrimitive)?.takeIf { key in INSTANT_FIELDS && !it.isString }?.content?.toDoubleOrNull()?.toLong()
+                ?: return@mapValues value
+            val token = "__material_send_record_${key}__"
+            tokens[token] = writer.timestamp(ms)
+            JsonPrimitive(token)
+        }.filterValues { it !is JsonNull })
+        val result = writer.create(
+            path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = stored, uid = session.uid,
+            trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
+        )
+        if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; send record write: $result")
+    }
+
+    /** One line of the record as iOS `sendLineSnapshot` gives it, from the line reader's row. */
+    private fun recordLine(row: JsonObject): JsonObject = JsonObject(mapOf(
+        "materialId" to (row["id"] ?: JsonNull),
+        "name" to (row["material"] ?: JsonNull),
+        "quantity" to (row["quantity"] ?: JsonNull),
+        "unit" to (row["unit"] ?: JsonNull),
+        "brand" to (row["brand"] ?: JsonNull),
+        "productCode" to (row["productCode"] ?: JsonNull),
+        "lengthDisplay" to JsonNull,
+        "orderUnit" to (row["orderUnit"] ?: JsonNull),
+        "contentAmount" to (row["contentAmount"] ?: JsonNull),
+        "contentMeasure" to (row["contentMeasure"] ?: JsonNull),
+        "quantityText" to (row["quantityText"] ?: JsonNull),
+    ))
+
+    companion object {
+        /** RULEBOOK §2 action id (iOS `UnlistedOfflineAction.sendMaterialRequest`): not in `OFFLINE_ACTIONS`, so online only. */
+        const val ACTION = "materials.send_request"
+        private const val LAST_SENT_AT = "lastSentAt"
+        private const val LAST_SENT_AT_TOKEN = "__material_last_sent_at__"
+        /** The record's instants (iOS `materialSendRecordPayload` turns the same three into Timestamps). */
+        private val INSTANT_FIELDS = setOf("sentAt", "materialsDate", "deliveryRequiredAt")
+    }
+}
