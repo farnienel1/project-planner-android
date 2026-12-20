@@ -304,7 +304,7 @@ class JobSchedulingViewModel @Inject constructor(
             // `canWriteBooking` allows it on this job; no answer, or Quick Add's data still loading: none.
             val mayWrite = QuickAddTiles.COLLECTIONS.associateWith { if (it == BookingCollection.LABOUR) mayBookLabour else mayBook(state, it) }
             val quickAddPeople = quick?.let { QuickAddTiles.people(data.value?.quick ?: return@let null, it, state.people, mayWrite) }.orEmpty()
-            shown = Shown(state, editable, quickAddPeople, mayBookSub, quick)
+            shown = Shown(state, editable, quickAddPeople, mayBookSub, quick, mayBookPeople = mayBookLabour)
             val labels = QuickAddTiles.labels(engine, state.people, quickAddPeople)
             JobSchedulingUi.Ready(
                 jobNumber = state.job.text("jobNumber").orEmpty(),
@@ -313,7 +313,9 @@ class JobSchedulingViewModel @Inject constructor(
                 todayKey = state.todayKey,
                 weekStartKey = state.weekStartKey,
                 dayKeys = state.dayKeys,
-                people = state.people.map { row(it, editable, state.weekendDayKeys, quickAdd = it.key in quickAddPeople, emptyLabels = labels[it.key]) },
+                people = state.people.map {
+                    row(it, editable, state.weekendDayKeys, quickAdd = it.key in quickAddPeople, emptyLabels = labels[it.key], bookLeave = mayBookLabour)
+                },
                 subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys, bookEmpty = mayBookSub) },
                 legend = state.legend,
                 offline = state.failedSources > 0,
@@ -357,6 +359,8 @@ class JobSchedulingViewModel @Inject constructor(
         val mayBookSub: Boolean = false,
         /** Quick Add's snapshot the tiles were worked out on (null while it loads). */
         val quick: ScheduleBookingSnapshot? = null,
+        /** `canWriteBooking` for a new labour booking on this job ("Book people"; a leave day's tile opens Schedule booking). */
+        val mayBookPeople: Boolean = false,
     )
 
     private val _bookSub = MutableStateFlow(0L)
@@ -366,6 +370,14 @@ class JobSchedulingViewModel @Inject constructor(
      * `scheduleDay(subcontractor: true)` → `showingScheduleSubcontractor`); the screen opens it once per new value.
      */
     val bookSub: StateFlow<Long> = _bookSub
+
+    private val _bookPeople = MutableStateFlow(0L)
+
+    /**
+     * Counts each time a person's leave day with no booking asks for Schedule booking (iOS `openSchedulingBooking`:
+     * `scheduleDay(subcontractor: false)` → `showingScheduleOperative`); the screen opens it once per new value.
+     */
+    val bookPeople: StateFlow<Long> = _bookPeople
 
     @Volatile private var shown: Shown? = null
 
@@ -448,6 +460,13 @@ class JobSchedulingViewModel @Inject constructor(
         // booking on this job (iOS `openSchedulingBooking`, `ProjectDetailView.swift:1690–1698`).
         if (cell.bookings.isEmpty() && s.mayBookSub && s.state.subcontractors.any { it.key == row.key }) {
             _bookSub.update { it + 1 }
+            return
+        }
+        // A person's leave day with no booking opens Schedule booking when `canWriteBooking` allows a new labour booking
+        // on this job (iOS `openSchedulingBooking`, `ProjectDetailView.swift:1692–1696`: the tile is `.annualLeave`, not
+        // `.empty`, so it skips Quick Add and asks `scheduleDay(subcontractor: false)`).
+        if (GridEditRouting.opensScheduleBooking(cell.bookings.isEmpty(), cell.leave != null, s.mayBookPeople) && s.state.people.any { it.key == row.key }) {
+            _bookPeople.update { it + 1 }
             return
         }
         when (val tap = GridEditRouting.tap(cell.bookings.map(::keyOf), s.editable)) {
@@ -704,6 +723,8 @@ class JobSchedulingViewModel @Inject constructor(
             bookEmpty: Boolean = false,
             quickAdd: Boolean = false,
             emptyLabels: Map<String, String>? = null,
+            /** A person's row: a leave day with no booking opens Schedule booking ([GridEditRouting.opensScheduleBooking]). */
+            bookLeave: Boolean = false,
         ) = GridRowUi(
             key = row.key,
             name = row.name,
@@ -719,7 +740,8 @@ class JobSchedulingViewModel @Inject constructor(
                     leave = c.leave?.text("label"),
                     leavePending = (c.leave?.get("pending") as? JsonPrimitive)?.content == "true",
                     bookings = c.bookings.map(::keyOf),
-                    opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable) || (bookEmpty && c.bookings.isEmpty()),
+                    opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable) || (bookEmpty && c.bookings.isEmpty()) ||
+                        GridEditRouting.opensScheduleBooking(c.bookings.isEmpty(), c.leave != null, bookLeave),
                     weekend = c.dayKey in weekend,
                     quickAdd = quickAdd && !row.unresolved && QuickAddTiles.emptyTile(c),
                     emptyLabel = emptyLabels?.get(c.dayKey),
