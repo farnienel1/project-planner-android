@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #289, #295.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #284, #285, #288, #289, #295.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -33,7 +33,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #284 | orgsettings-company-postcode | Office postcode (A71) | **merged** 71ec013d (20 Dec) |
 | #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed; app-ui-tests failed (dark-mode check could not capture the day line after the test scrolled down); test now scrolls back first (913d3da0) — needs CI then merge |
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed; main merged in after #280 (f55c96f3), no same-name clash — merge when green |
-| #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | reviewed fix in; app-ui-tests failed on a small screen (tile below the fold), test now scrolls to it (f8fe4568) — needs CI then merge |
+| #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | **merged** (20 Dec) after re-review PASS. Lows for the tidy PR: `JobSchedulingViewModel.kt:726` KDoc should say "and no figures"; no test for `tapTile` on a leave tile with figures |
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
 | #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green; main merged in after #280 (3f413981), no same-name clash — merge when green |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed ; screen tests did not compile (missing `swipe` import), fixed at d6101211 — needs CI then merge |
