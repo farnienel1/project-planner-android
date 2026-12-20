@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -126,6 +128,8 @@ class JobVisibilityContentTest {
             rule.onNodeWithTag("projectVisibilitySettings.filter.active").assertUsable()
             rule.onNodeWithText("Hide this job from these operatives").assertUsable()
             rule.onNodeWithTag("projectVisibilitySettings.error").assertUsable().assertTextNotCut()
+            // On the small, large-text phone the row starts below the fold, so the list has not drawn it yet.
+            rule.onNodeWithTag("projectVisibilitySettings.page").performScrollToNode(hasTestTag("projectVisibilitySettings.row.ann"))
             rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertUsable().performClick()
             if (condition.dark) rule.onNodeWithText("Ann Active", useUnmergedTree = true).assertStandsOutInDark()
         }
