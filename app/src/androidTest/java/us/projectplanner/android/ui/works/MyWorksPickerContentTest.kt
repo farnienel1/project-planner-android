@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.works
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -105,6 +107,8 @@ class MyWorksPickerContentTest {
             rule.onNodeWithTag("myWorksPicker.intro").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("myWorksPicker.prefillNote").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("myWorksPicker.filter.all").assertUsable()
+            // At the largest text on a small phone the row starts below the fold, so the list has not drawn it yet.
+            rule.onNodeWithTag("myWorksPicker.list").performScrollToNode(hasTestTag("myWorksPicker.row.j2"))
             rule.onNodeWithTag("myWorksPicker.row.j2").assertUsable().performClick()
             if (condition.dark) rule.onNodeWithText("Baker Road", useUnmergedTree = true).assertStandsOutInDark()
         }
