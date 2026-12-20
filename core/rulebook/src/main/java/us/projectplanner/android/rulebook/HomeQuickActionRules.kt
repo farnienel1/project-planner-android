@@ -1,0 +1,90 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+// Home quick actions (RULEBOOK 1.126.0 §38, P207; web `lib/canonical/homeQuickActions.ts`). Which tiles a person may
+// have, the default order, what Customise offers and what a saved layout shows are the rulebook's. `homeQuickActionEligible`
+// already asks the page rule (§35) and the gates `canOpenSiteAudit`, `canOpenQualificationsHub`, `canAddWork`,
+// `canOpenTimesheets`, `canAddPeople` and `operativesManagerWritesAccepted` itself, so Android asks the tile functions
+// only. Icons, colours and where a tile opens stay in each app (§38). iOS twins: none yet (iOS 9ca3b11 predates 1.126.0:
+// `HomeQuickActionRegistry.isEligible`, `defaultOrderedIds`, `allEligibleIds` and `HomeView.displayedQuickActionIds`
+// decide in Swift). Kotlin only passes inputs and returns answers; null means the engine had no answer.
+
+private fun qaArgs(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun JsonElement?.qaText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.qaTexts(): List<String>? = (this as? JsonArray)?.map { it.qaText() ?: return null }
+
+private fun JsonElement?.qaBool(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+/**
+ * The options every tile function takes: `{ profileLoading, organizationId }`. [organizationId] is the organisation open
+ * now (`operativesManagerWritesAccepted`: an Operatives manager adds people only in their home organisation).
+ * `hasMyTimesheets` is not passed: `canOpenTimesheets` then reads the stored employment type, as the rulebook says for
+ * a person with no level.
+ */
+fun homeQuickActionOptions(profileLoading: Boolean, organizationId: String?): JsonObject = JsonObject(buildMap {
+    put("profileLoading", JsonPrimitive(profileLoading))
+    if (!organizationId.isNullOrBlank()) put("organizationId", JsonPrimitive(organizationId))
+})
+
+/** One `HOME_QUICK_ACTION_TILES` row: the stored id, its words ("\n" breaks the line) and the key that renames it. */
+data class HomeQuickActionTile(val id: String, val title: String, val labelKey: String?)
+
+/**
+ * `HOME_QUICK_ACTION_TILES`, in order. Null when the constant is missing or a row cannot be read. iOS: none yet
+ * (`HomeQuickActionRegistry.meta(for:)` holds the words in Swift).
+ */
+suspend fun RulebookEngine.homeQuickActionTiles(): List<HomeQuickActionTile>? {
+    val rows = constant("HOME_QUICK_ACTION_TILES").valueOrNull() as? JsonArray ?: return null
+    return rows.map { raw ->
+        val row = raw as? JsonObject ?: return null
+        val key = row["labelKey"]
+        HomeQuickActionTile(
+            id = row["id"].qaText() ?: return null,
+            title = row["title"].qaText() ?: return null,
+            labelKey = if (key == null || key is JsonNull) null else key.qaText() ?: return null,
+        )
+    }
+}
+
+/** `HOME_QUICK_ACTIONS_BARRED`: ids that are never a tile. iOS: `HomeQuickActionID.barredFromHome` (Swift). */
+suspend fun RulebookEngine.homeQuickActionsBarred(): List<String>? = constant("HOME_QUICK_ACTIONS_BARRED").valueOrNull().qaTexts()
+
+/**
+ * `homeQuickActionEligible(id, user, options)`: may this person have (and open) this tile. [user] is the users document
+ * with `organizationSuperAdmin`, as `navigationPages` takes it. iOS: none yet (`HomeQuickActionRegistry.isEligible`).
+ */
+suspend fun RulebookEngine.homeQuickActionEligible(id: String, user: JsonObject?, options: JsonObject): Boolean? =
+    call("homeQuickActionEligible", qaArgs(JsonPrimitive(id), user ?: JsonNull, options)).valueOrNull().qaBool()
+
+/** `homeQuickActionDefaults(user, options)`: the standard tiles in order. iOS: none yet (`defaultOrderedIds`). */
+suspend fun RulebookEngine.homeQuickActionDefaults(user: JsonObject?, options: JsonObject): List<String>? =
+    call("homeQuickActionDefaults", qaArgs(user ?: JsonNull, options)).valueOrNull().qaTexts()
+
+/** `homeQuickActionChoices(user, options)`: every tile the person may have, sorted. iOS: none yet (`allEligibleIds`). */
+suspend fun RulebookEngine.homeQuickActionChoices(user: JsonObject?, options: JsonObject): List<String>? =
+    call("homeQuickActionChoices", qaArgs(user ?: JsonNull, options)).valueOrNull().qaTexts()
+
+/**
+ * `homeQuickActionLayout(saved, user, options)`: the tiles shown, from what this phone saved ([saved] null: nothing
+ * saved): each saved id once while the person may have it, nothing left gives the defaults, and an operative's standard
+ * tiles always show. iOS: none yet (`HomeView.displayedQuickActionIds` with `mergeOperativeHomeDefaultsIfNeeded`).
+ */
+suspend fun RulebookEngine.homeQuickActionLayout(saved: List<String>?, user: JsonObject?, options: JsonObject): List<String>? {
+    val stored = saved?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) } ?: JsonNull
+    return call("homeQuickActionLayout", qaArgs(stored, user ?: JsonNull, options)).valueOrNull().qaTexts()
+}
+
+/**
+ * `homeQuickActionRemovable(id, user, options)`: does Customise offer a remove for this tile (never for an operative's
+ * standard tiles). iOS: none (iOS offers remove on every tile and puts an operative's back afterwards).
+ */
+suspend fun RulebookEngine.homeQuickActionRemovable(id: String, user: JsonObject?, options: JsonObject): Boolean? =
+    call("homeQuickActionRemovable", qaArgs(JsonPrimitive(id), user ?: JsonNull, options)).valueOrNull().qaBool()

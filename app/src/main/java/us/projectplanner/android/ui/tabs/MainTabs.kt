@@ -60,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -166,6 +167,12 @@ enum class MainTab(
  * the tabs under More show in two rows above the bar with "Drag icons to reorder" and Done, and dragging one tab onto
  * another swaps them ([onSwap], saved at once). Taps on movable tabs and on More do nothing then; Home still opens.
  */
+/**
+ * Opens the Main Menu (the More sheet) from a tab's own content: Home's "Main Menu" link above Quick actions (iOS
+ * `HomeView.quickActionsHeaderRow`, `home.mainMenu`). Null outside [MainTabs].
+ */
+val LocalOpenMainMenu = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainTabs(
@@ -218,7 +225,13 @@ fun MainTabs(
                 .consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
         ) {
             // Each tab keeps its scroll and saved state while another tab is shown.
-            stateHolder.SaveableStateProvider(shown.name) { content(shown) }
+            // Home's "Main Menu" link opens the same More sheet (iOS `home.mainMenu` → `showingQuickMenu`).
+            // Remembered: a static local re-composes every reader when its value changes. `editing` and `moreOpen` are
+            // state, so the one lambda reads them live.
+            val openMenu: () -> Unit = remember { { if (!editing) moreOpen = true } }
+            CompositionLocalProvider(LocalOpenMainMenu provides openMenu) {
+                stateHolder.SaveableStateProvider(shown.name) { content(shown) }
+            }
         }
     }
 

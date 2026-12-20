@@ -1,0 +1,138 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Home's 1.126.0–1.127.0 wrappers answer from the real packed rulebook: Quick actions (HomeQuickActionRules.kt, §38,
+ * P207), the Tasks count (`homePendingTasks`, §23, P208), the task limit (`homeTaskLimitBanner`, `jobTaskLimitError`,
+ * `JOB_TASK_LIMIT`, §34, P209) and the Up next booker (`homeUpNextBookerName`, §23, P213).
+ */
+@RunWith(AndroidJUnit4::class)
+class HomeQuickActionRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
+
+    private fun json(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is JsonElement -> v
+        is String -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Boolean -> JsonPrimitive(v)
+        is List<*> -> JsonArray(v.map { json(it) })
+        else -> error("unsupported $v")
+    }
+
+    private val admin = obj("id" to "a1", "role" to "admin")
+    private val operative = obj("id" to "o1", "role" to "operative")
+    private val manager = obj("id" to "m1", "role" to "manager")
+    private val options = homeQuickActionOptions(profileLoading = false, organizationId = "org1")
+
+    @Test fun theTilesAndTheBarredIdsAreTheRulebooks() = runTest {
+        val tiles = engine.homeQuickActionTiles()!!
+        assertEquals("op-projects", tiles.first().id)
+        assertEquals(HomeQuickActionTile("op-small", "Small\nworks", "dashboard_small_works"), tiles.single { it.id == "op-small" })
+        assertNull(tiles.single { it.id == "staff-weekly" }.labelKey)
+        assertTrue(engine.homeQuickActionsBarred()!!.contains("staff-general-app"))
+        assertTrue(tiles.none { it.id == "staff-general-app" })
+    }
+
+    @Test fun anAdminStartsWithTheStaffTilesAndMayHaveEveryStaffTile() = runTest {
+        val defaults = engine.homeQuickActionDefaults(admin, options)!!
+        assertEquals("staff-weekly", defaults.first())
+        assertTrue(defaults.contains("staff-map"))
+        assertTrue(defaults.size <= 14)
+        assertTrue(defaults.none { it.startsWith("op-") })
+        // Nothing saved gives the defaults.
+        assertEquals(defaults, engine.homeQuickActionLayout(null, admin, options))
+        val choices = engine.homeQuickActionChoices(admin, options)!!
+        assertEquals(choices.sorted(), choices)
+        assertTrue(choices.contains("staff-manage-users"))
+        assertEquals(true, engine.homeQuickActionEligible("staff-manage-users", admin, options))
+        assertEquals(true, engine.homeQuickActionRemovable("staff-weekly", admin, options))
+    }
+
+    @Test fun aSavedLayoutShowsEachTileOnceWhileThePersonMayHaveIt() = runTest {
+        val saved = listOf("staff-map", "staff-weekly", "staff-map", "nope", "staff-general-app", "op-projects")
+        assertEquals(listOf("staff-map", "staff-weekly"), engine.homeQuickActionLayout(saved, admin, options))
+        // Nothing left: the defaults.
+        assertEquals(engine.homeQuickActionDefaults(admin, options), engine.homeQuickActionLayout(listOf("nope"), admin, options))
+    }
+
+    @Test fun manageUsersIsAdminsOnly() = runTest {
+        assertEquals(false, engine.homeQuickActionEligible("staff-manage-users", manager, options))
+        assertEquals(false, engine.homeQuickActionEligible("staff-manage-users", operative, options))
+        assertFalse(engine.homeQuickActionChoices(operative, options)!!.contains("staff-manage-users"))
+    }
+
+    @Test fun anOperativesStandardTilesAlwaysShowAndCannotBeRemoved() = runTest {
+        val defaults = engine.homeQuickActionDefaults(operative, options)!!
+        assertTrue(defaults.contains("op-projects"))
+        assertTrue(defaults.contains("op-settings"))
+        assertTrue(defaults.none { it == "staff-weekly" })
+        val layout = engine.homeQuickActionLayout(listOf("op-settings"), operative, options)!!
+        assertEquals("op-settings", layout.first())
+        assertTrue(layout.containsAll(defaults))
+        assertEquals(false, engine.homeQuickActionRemovable("op-settings", operative, options))
+        assertEquals(true, engine.homeQuickActionRemovable("staff-my-qualifications", operative, options))
+    }
+
+    @Test fun theTasksChipCountsOpenOwnTasks() = runTest {
+        val pending = engine.homePendingTasks(obj(
+            "user" to manager,
+            "viewer" to obj("id" to "m1", "email" to null),
+            "roster" to listOf(obj("id" to "m1")),
+            "operatives" to emptyList<Any>(),
+            "managers" to emptyList<Any>(),
+            "tasks" to listOf(
+                obj("id" to "t1", "assignedManagerIds" to listOf("m1"), "status" to "To Do"),
+                obj("id" to "t2", "assignedManagerIds" to listOf("m1"), "status" to "Completed"),
+                obj("id" to "t3", "assignedManagerIds" to listOf("someone"), "status" to "To Do"),
+            ),
+            "leave" to obj("viewer" to obj("id" to "m1", "role" to obj("isAdmin" to false)), "requests" to emptyList<Any>(), "roster" to emptyList<Any>()),
+            "qualifications" to null,
+        ))
+        assertEquals(HomePendingTasks(1, "1 pending"), pending)
+    }
+
+    private fun tasksOn(job: String, count: Int) = (1..count).map { obj("id" to "$job-$it", "projectId" to job) }
+
+    @Test fun aJobAtTheLimitRefusesANewTaskAndShowsOnTheAdminsBanner() = runTest {
+        assertEquals(500, engine.jobTaskLimit())
+        assertEquals(Maybe<String>(null), engine.jobTaskLimitError("J1", tasksOn("J1", 499)))
+        assertEquals(
+            "Task limit reached. Please delete the first 50 completed tasks to clear some space.",
+            engine.jobTaskLimitError("J1", tasksOn("J1", 500))!!.value,
+        )
+        val jobs = listOf(obj("id" to "J1", "jobNumber" to "C123"), obj("id" to "J2", "jobNumber" to "C124"))
+        val banner = engine.homeTaskLimitBanner(admin, jobs, tasksOn("J1", 500) + tasksOn("J2", 3))!!.value
+        assertNotNull(banner)
+        assertEquals("Task limit reached", banner!!.title)
+        assertEquals(listOf(HomeTaskLimitRow("J1", "C123: Delete first 50 completed tasks to clear some space")), banner.rows)
+        assertNull(banner.moreText)
+        // Only admins see it.
+        assertEquals(Maybe<HomeTaskLimitBanner>(null), engine.homeTaskLimitBanner(manager, jobs, tasksOn("J1", 500)))
+    }
+
+    @Test fun theUpNextBookerIsTheStoredNameOrTheUsersNameOrTheirEmail() = runTest {
+        val users = listOf(obj("id" to "u3", "email" to "bob.smith@example.test"))
+        assertEquals("bob.smith", engine.homeUpNextBookerName("u3", users))
+        assertEquals("Site Office", engine.homeUpNextBookerName("Site Office", users))
+        assertEquals("ana@example.test", engine.homeUpNextBookerName("ana@example.test", users))
+        assertEquals("", engine.homeUpNextBookerName("ghost", users))
+        assertEquals("", engine.homeUpNextBookerName(null, users))
+    }
+}

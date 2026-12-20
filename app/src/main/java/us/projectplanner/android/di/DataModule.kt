@@ -36,6 +36,8 @@ import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.home.HomeMetricsStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
+import us.projectplanner.android.ui.home.HomeQuickActionStore
+import us.projectplanner.android.ui.home.SharedPreferencesHomeQuickActionStore
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -590,6 +592,10 @@ object DataModule {
     /** An admin's chosen Home figures on this phone (iOS `UserDefaults` `homeOverviewMetrics.v1.{uid}`; never Firestore). */
     @Provides @Singleton
     fun provideHomeMetricsStore(@ApplicationContext context: Context): HomeMetricsStore = SharedPreferencesHomeMetricsStore(context)
+
+    /** A person's Home quick-action order on this phone (iOS `UserDefaults` `homeQuickActionOrder.{uid}`; never Firestore). */
+    @Provides @Singleton
+    fun provideHomeQuickActionStore(@ApplicationContext context: Context): HomeQuickActionStore = SharedPreferencesHomeQuickActionStore(context)
 
     /** Light / Dark / System on this phone (iOS `UserDefaults` `appAppearanceMode`; RULEBOOK §15, device only). */
     @Provides @Singleton

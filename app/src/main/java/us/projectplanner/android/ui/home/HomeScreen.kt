@@ -62,6 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
 import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.tabs.LocalOpenMainMenu
 
 /**
  * Home (iOS `HomeView`), read only. The navy header: the date line (`homeHeaderDayLabel`), the greeting, the bell and
@@ -71,8 +72,9 @@ import us.projectplanner.android.ui.components.ppNavyHeader
  * Getting started and insurance reminder cards ([HomeCardsContent]), Up next (`homeUpNextRows`), the Site map card and
  * the Maintenance teaser ([HomeSheetSections]). The ↻ button and pull to refresh ([ConnectionRefreshViewModel]) run iOS
  * `refreshHomeConnection`. The figures, Heads up / On track, the Warnings and Tasks chips and the admin's ⚙ sheet come
- * from the rulebook (1.124.0 §23, [HomeOverviewTitle], [HomeStatusChips], [HomeMetricsSheetHost]). Not built (no rule
- * yet, parity checklist A11): the Tasks chip's "N pending" (P208), Quick actions (P207) and the task-limit banner (P209).
+ * from the rulebook (1.124.0 §23, [HomeOverviewTitle], [HomeStatusChips], [HomeMetricsSheetHost]); the Tasks chip's
+ * "N pending" is `homePendingTasks` (P208), the admins' banner `homeTaskLimitBanner` (P209), and Quick actions with
+ * "Main Menu" and Customise are §38 (P207, [HomeQuickActionsGrid], [HomeQuickActionsViewModel]).
  */
 @Composable
 fun HomeScreen(
@@ -82,6 +84,7 @@ fun HomeScreen(
     bell: NotificationsInboxViewModel = hiltViewModel(key = "home.bell"),
     home: HomeOverviewViewModel = hiltViewModel(),
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "home.refresh"),
+    quick: HomeQuickActionsViewModel = hiltViewModel(key = "home.quickActions"),
 ) {
     // Sign-in chord (iOS `SignInWelcome.sessionReady()` on `plannerHomeDidDraw`): only when a sign-in made just now reaches
     // a usable Home; never when the app reopens an existing session.
@@ -97,7 +100,21 @@ fun HomeScreen(
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
     val figures by home.figures.collectAsStateWithLifecycle()
     val draft by home.draft.collectAsStateWithLifecycle()
+    LaunchedEffect(session) { quick.open(session) }
+    val quickState by quick.state.collectAsStateWithLifecycle()
+    val customising by quick.customising.collectAsStateWithLifecycle()
+    val quickHint by quick.hint.collectAsStateWithLifecycle()
+    val adding by quick.adding.collectAsStateWithLifecycle()
+    val openMainMenu = LocalOpenMainMenu.current
     val nav = LocalNavigator.current
+    val openTarget: (HomeCardTarget) -> Unit = { target ->
+        when (target) {
+            is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
+            is HomeCardTarget.Tab -> nav.showTab(target.name)
+        }
+    }
+    // P209: the admins' task-limit banner, above the navy header as iOS draws it (`taskLimitWarningBanner`).
+    val taskLimit = (figures as? HomeFiguresState.Ready)?.taskLimit
     // iOS `refreshHomeConnection`: the ↻ button and pull to refresh send what is waiting (online only), then Home's
     // figures are asked again from the lists the listeners hold (`refreshHomeDerivedData`). The asks reuse the attached
     // listeners: a repeated answer is dropped before it reaches a listener's switch (`HomeCardsData`'s compliance).
@@ -116,12 +133,14 @@ fun HomeScreen(
                 .background(PPInk.Page)
                 .verticalScroll(rememberScrollState()),
         ) {
+            taskLimit?.let { banner -> HomeTaskLimitBannerView(banner, Modifier.statusBarsPadding()) }
             Column(
                 Modifier
                     .fillMaxWidth()
                     // iOS `ppNavyHeader()` (HomeView): the navy backdrop with its blueprint grid.
                     .ppNavyHeader()
-                    .statusBarsPadding()
+                    // Under the banner the header no longer meets the status bar (iOS `measuresStatusBarOverlap`).
+                    .then(if (taskLimit == null) Modifier.statusBarsPadding() else Modifier)
                     .padding(horizontal = 16.dp)
                     .padding(top = 8.dp, bottom = 44.dp),
             ) {
@@ -169,10 +188,24 @@ fun HomeScreen(
                     .testTag("home.sheet"),
             ) {
                 // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
-                HomeCardsContent(cards, onRetry = extras::retry) { target ->
-                    when (target) {
-                        is HomeCardTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
-                        is HomeCardTarget.Tab -> nav.showTab(target.name)
+                // iOS order: Getting started, then Quick actions (RULEBOOK §38, P207), then the insurance reminder.
+                HomeCardsContent(cards, onRetry = extras::retry, onOpen = openTarget) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        HomeQuickActionsHeader(
+                            customising = customising,
+                            canAdd = (quickState as? HomeQuickActionsState.Ready)?.addable?.isNotEmpty() == true,
+                            onAdd = quick::openAdd,
+                            onMainMenu = openMainMenu,
+                            onCustomise = quick::toggleCustomise,
+                        )
+                        HomeQuickActionsGrid(
+                            quickState,
+                            customising = customising,
+                            onOpen = { id -> quickActionTarget(id)?.let(openTarget) },
+                            onRemove = quick::remove,
+                            onMove = quick::move,
+                            onRetry = quick::retry,
+                        )
                     }
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -186,6 +219,12 @@ fun HomeScreen(
             }
         }
     }
+    // iOS `HomeQuickActionAddSheet` and the first Customise's "Quick actions" hint.
+    val quickReady = quickState as? HomeQuickActionsState.Ready
+    if (adding && quickReady != null) {
+        HomeQuickActionAddSheetHost(quickReady.addable, onPick = quick::add, onCancel = quick::closeAdd)
+    }
+    if (quickHint) HomeQuickActionHint(onDismiss = quick::dismissHint)
     // iOS `AdminHomeOverviewCustomizeSheet`: the ⚙ sheet while a draft is open (admins only).
     val customise = (figures as? HomeFiguresState.Ready)?.customise
     val open = draft
