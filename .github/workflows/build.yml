@@ -34,6 +34,10 @@ jobs:
         run: |
           bash scripts/check-write-path.sh --self-test
           bash scripts/check-write-path.sh
+      - name: String resources the Android build can read
+        # An apostrophe outside quotes or a bad \u escape in res/values fails aapt2 late in the build (PR #282). This finds it
+        # in seconds, and builders without the Android SDK run it before pushing.
+        run: bash scripts/check-string-resources.sh --self-test && bash scripts/check-string-resources.sh
       - name: No business rules written outside the rulebook
         # Raw engine calls, hours/pay sums, day counting, weekday and clock-hour rules, zone literals, role toggles and
         # email matching outside core/rulebook. The self-test first proves each check still fires on a bad sample and
