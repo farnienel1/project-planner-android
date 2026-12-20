@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -83,6 +85,7 @@ fun PersonLeaveScreen(
     LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val adjustDone by viewModel.done.collectAsStateWithLifecycle()
+    val bookDone by viewModel.bookDone.collectAsStateWithLifecycle()
     val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val pendingRecords = ((ui as? PageState.Ready)?.value as? PersonLeavePage.Shown)?.pendingRecords
     // Which decisions the month's pending requests offer (`leaveDecisionQueue`; iOS `canDecide(booking)` on the panel).
@@ -104,6 +107,9 @@ fun PersonLeaveScreen(
         adjustDone = adjustDone,
         onAdjustDoneShown = viewModel::doneShown,
         adjustReason = viewModel.reason,
+        book = PersonLeaveBookActions(onBook = viewModel::book, onChange = viewModel::changeSlot),
+        bookDone = bookDone,
+        onBookDoneShown = viewModel::bookDoneShown,
     )
     decisions?.let { LeaveDecisionDialogs(it, toast = true) }
 }
@@ -119,9 +125,10 @@ internal data class AdjustActions(
 )
 
 /**
- * The page for one state, with no live data (tests). A pending day opens the pending-day panel (Approve / Decline,
- * [decisions]); the adjustment form (iOS `AnnualLeaveAdjustmentForm`, shown when the rulebook lets the viewer adjust)
- * sits under the hero; no booking or changing.
+ * The page for one state, with no live data (tests). A tapped day opens its panel, as iOS `dayActionPanel`: a pending day
+ * the pending-day panel (Approve / Decline, [decisions]), an approved day the change panel, any other working day the
+ * book panel ([PersonLeavePage.Shown.bookPanel]); a weekend or bank holiday says why it cannot be booked. The
+ * adjustment form (iOS `AnnualLeaveAdjustmentForm`, shown when the rulebook lets the viewer adjust) sits under the hero.
  */
 @Composable
 internal fun PersonLeaveContent(
@@ -139,10 +146,19 @@ internal fun PersonLeaveContent(
     onAdjustDoneShown: () -> Unit = {},
     /** The reason as typed (Compose state held by the view model, never a flow). */
     adjustReason: String = "",
+    book: PersonLeaveBookActions = PersonLeaveBookActions(),
+    /** A book or change finished: iOS's "Success" or "Error" alert; a success closes the panel (iOS `selectedDay = nil`). */
+    bookDone: BookDone? = null,
+    onBookDoneShown: () -> Unit = {},
 ) {
     val shown = (ui as? PageState.Ready)?.value as? PersonLeavePage.Shown
     var selectedDay by rememberSaveable { mutableStateOf<String?>(null) }
+    // The slot picked in the book or change panel (iOS `bookSlot` / `changeSlot`), set when a day is opened.
+    var slot by rememberSaveable { mutableStateOf(HolidayTimeSlot.FULL_DAY) }
+    var confirm by remember { mutableStateOf<BookConfirm?>(null) }
+    var blocked by remember { mutableStateOf<PersonDayBlocked?>(null) }
     LaunchedEffect(done) { if (done != null) selectedDay = null }
+    LaunchedEffect(bookDone) { if (bookDone is BookDone.Saved) selectedDay = null }
     Box(Modifier.fillMaxSize()) {
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
@@ -163,19 +179,54 @@ internal fun PersonLeaveContent(
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
                     item {
-                        // A pending day is a button that opens its panel (iOS `dayActionPanel`); the other panels (book,
-                        // change, remove) are not on Android yet.
-                        val onDay: ((LeaveDayCell) -> Unit)? = decisions?.let {
-                            { cell: LeaveDayCell -> selectedDay = if (cell.dayKey in page.pendingDays && selectedDay != cell.dayKey) cell.dayKey else null }
+                        // A day is a button that opens its panel (iOS `dayCell` → `dayActionPanel`): a weekend or bank
+                        // holiday first says why it cannot be booked; tapping the open day again closes it.
+                        val onDay: ((LeaveDayCell) -> Unit)? = if (decisions != null || page.bookPanel != null) {
+                            { cell: LeaveDayCell ->
+                                val why = PersonDayBlocked.of(cell)
+                                when {
+                                    why != null -> blocked = why
+                                    selectedDay == cell.dayKey -> selectedDay = null
+                                    cell.dayKey in page.pendingDays -> selectedDay = if (decisions != null) cell.dayKey else null
+                                    cell.dayKey in page.approvedDays -> {
+                                        selectedDay = if (page.bookPanel != null) cell.dayKey else null
+                                        slot = page.approvedDays[cell.dayKey]?.slot ?: HolidayTimeSlot.FULL_DAY
+                                    }
+                                    cell.kind == "none" -> {
+                                        selectedDay = if (page.bookPanel != null) cell.dayKey else null
+                                        slot = HolidayTimeSlot.FULL_DAY
+                                    }
+                                    else -> selectedDay = null
+                                }
+                            }
+                        } else {
+                            null
                         }
                         LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave", onDay = onDay)
                     }
-                    val panel = selectedDay?.let { page.pendingDays[it] }
-                    if (panel != null && decisions != null) item { PendingDayPanel(panel, decisions) }
+                    val day = selectedDay
+                    val pendingPanel = day?.let { page.pendingDays[it] }
+                    val approvedPanel = day?.let { page.approvedDays[it] }
+                    val bookPanel = page.bookPanel
+                    if (day != null) when {
+                        pendingPanel != null -> if (decisions != null) item { PendingDayPanel(pendingPanel, decisions) }
+                        bookPanel == null -> Unit
+                        approvedPanel != null -> item {
+                            ChangeDayPanel(approvedPanel, bookPanel, slot, onSlot = { slot = it }) {
+                                confirm = BookConfirm.Change(approvedPanel.recordId, approvedPanel.dayText, slot)
+                            }
+                        }
+                        page.days.any { it.dayKey == day && it.kind == "none" } -> item {
+                            val dayText = AnnualLeaveViewModel.day(day)
+                            BookDayPanel(dayText, bookPanel, slot, onSlot = { slot = it }) {
+                                confirm = BookConfirm.Book(day, dayText, slot)
+                            }
+                        }
+                    }
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
                     item {
                         Text(
-                            stringResource(R.string.person_leave_read_only_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
+                            stringResource(R.string.person_leave_remove_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("personLeave.readOnly"),
                         )
                     }
@@ -208,6 +259,17 @@ internal fun PersonLeaveContent(
     done?.let { DecisionToast(it, onDoneShown, Modifier.align(Alignment.BottomCenter)) }
     }
     adjustDone?.let { AdjustDoneAlert(it, onAdjustDoneShown) }
+    confirm?.let { asked ->
+        BookConfirmDialog(asked, shown?.name.orEmpty(), onCancel = { confirm = null }) {
+            confirm = null
+            when (asked) {
+                is BookConfirm.Book -> book.onBook(asked.dayKey, asked.slot)
+                is BookConfirm.Change -> book.onChange(asked.recordId, asked.slot)
+            }
+        }
+    }
+    bookDone?.let { BookDoneAlert(it, onBookDoneShown) }
+    blocked?.let { why -> DayBlockedAlert(why) { blocked = null } }
 }
 
 /**

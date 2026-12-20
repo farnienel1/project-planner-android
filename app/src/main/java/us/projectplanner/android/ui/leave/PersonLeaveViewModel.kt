@@ -31,6 +31,8 @@ import us.projectplanner.android.data.LeaveAdjustBasis
 import us.projectplanner.android.data.LeaveAdjustPreview
 import us.projectplanner.android.data.LeaveAdjustResult
 import us.projectplanner.android.data.LeaveAdjustWords
+import us.projectplanner.android.data.PersonLeaveBookResult
+import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
@@ -74,6 +76,13 @@ sealed interface PersonLeavePage {
         val pendingDays: Map<String, PendingDayUi> = emptyMap(),
         /** The pending days' records (id → the reader's record), for the decisions they offer ([LeaveDecisionsController.check]). */
         val pendingRecords: Map<String, JsonObject> = emptyMap(),
+        /**
+         * The month's approved days (`leaveDayKind` `approvedFull` / `approvedHalf`) with their record's id and slot, for
+         * the change panel (iOS `changePanel`). Display only: which record a day belongs to is the rulebook's.
+         */
+        val approvedDays: Map<String, ApprovedDayUi> = emptyMap(),
+        /** Booking and changing from the day panel (iOS `bookPanel`, `changePanel`); null: no panel offered. */
+        val bookPanel: BookPanelUi? = null,
     ) : PersonLeavePage
 }
 
@@ -120,6 +129,44 @@ data class AdjustFormUi(
     val rulesUnavailable: Boolean = false,
     val notSaved: Boolean = false,
 )
+
+/** One approved day of a Team person's calendar (iOS `approvedBooking(on:)`): "21 Dec 2026", its record and slot. */
+data class ApprovedDayUi(val dayKey: String, val recordId: String, val dayText: String, val slot: String)
+
+/**
+ * The book and change panels (iOS `bookPanel` / `changePanel`): [personName] for "Book annual leave for {name}",
+ * [mayBook] `canBookLeaveFor` (false: iOS's "Only this person's line manager or an admin can book their annual leave."
+ * and the button off), [saving] while a save runs, [onlineOnlyMessage] the rulebook's words offline
+ * (`offlineAvailability('annual_leave.book_for_other')`, iOS `.onlineOnly`), [rulesUnavailable] no answer for it.
+ */
+data class BookPanelUi(
+    val personName: String,
+    val mayBook: Boolean,
+    val saving: Boolean = false,
+    val onlineOnlyMessage: String? = null,
+    val rulesUnavailable: Boolean = false,
+) {
+    /** The confirm buttons may be pressed. */
+    val enabled: Boolean get() = mayBook && !saving && onlineOnlyMessage == null && !rulesUnavailable
+}
+
+/** `offlineAvailability` for booking for someone else: [loaded] once asked; [message] the online-only words offline. */
+internal data class BookAvailability(val loaded: Boolean = false, val message: String? = null, val rulesUnavailable: Boolean = false)
+
+/** The alert after a book or change (iOS `.alert("Success")` / `.alert("Error")`). */
+sealed interface BookDone {
+    /** "Success": "Annual leave booked." ([changed] false) or "Annual leave booking updated." ([changed] true). */
+    data class Saved(val changed: Boolean) : BookDone
+
+    /** "Error" with [message] (the rulebook's or the server's words), or the app's fallback when null. */
+    data class Error(val message: String?) : BookDone
+
+    /** "Error": "Only this person's line manager or an admin can book their annual leave." */
+    data object NotAllowed : BookDone
+
+    /** "Error": "Couldn't load the rules — try again". */
+    data object RulesUnavailable : BookDone
+}
 
 /** The form's live line as asked of the rulebook: still asking, its answer, or no answer. */
 internal sealed interface AdjustPreview {
@@ -182,6 +229,7 @@ sealed interface AdjustDone {
 @HiltViewModel
 class PersonLeaveViewModel @Inject constructor(
     private val adjuster: AnnualLeaveAdjuster,
+    private val booker: PersonLeaveBooker,
 ) : ViewModel() {
     private val source = MutableStateFlow<Pair<PersonLeaveData, String>?>(null)
     private val monthOffset = MutableStateFlow(0)
@@ -225,8 +273,29 @@ class PersonLeaveViewModel @Inject constructor(
         .map { may -> AdjustAvailability(loaded = true, maySave = may, onlineOnlyMessage = if (may == false) adjuster.onlineOnlyMessage() else null) }
         .onStart { emit(AdjustAvailability()) }
 
-    val ui: StateFlow<PageState<PersonLeavePage>> = combine(state, draft, preview, availability, words) { s, d, p, a, w ->
+    private val bookSaving = MutableStateFlow(false)
+    private val bookDoneState = MutableStateFlow<BookDone?>(null)
+
+    /** The alert after booking or changing the person's leave, until [bookDoneShown]. */
+    val bookDone: StateFlow<BookDone?> = bookDoneState.asStateFlow()
+
+    /** Asked again as the connection changes (iOS `.onlineOnly(isOnline:)`). */
+    private val bookAvailability: Flow<BookAvailability> = booker.connection
+        .map {
+            when (val blocked = booker.blocked()) {
+                null -> BookAvailability(loaded = true)
+                is PersonLeaveBookResult.OnlineOnly -> BookAvailability(loaded = true, message = blocked.message)
+                else -> BookAvailability(loaded = true, rulesUnavailable = true)
+            }
+        }
+        .onStart { emit(BookAvailability()) }
+
+    private val formPage: Flow<PageState<PersonLeavePage>> = combine(state, draft, preview, availability, words) { s, d, p, a, w ->
         withForm(present(s), s, d, p, a, w)
+    }
+
+    val ui: StateFlow<PageState<PersonLeavePage>> = combine(formPage, state, bookSaving, bookAvailability) { page, s, saving, a ->
+        withBook(page, s, saving, a)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, personId: String) {
@@ -266,6 +335,44 @@ class PersonLeaveViewModel @Inject constructor(
         doneState.value = null
     }
 
+    fun bookDoneShown() {
+        bookDoneState.value = null
+    }
+
+    /**
+     * "Book leave" on the confirm alert (iOS `bookSelectedDay`): [slot] (`FULL DAY`, `AM`, `PM`) on [dayKey], approved,
+     * by [PersonLeaveBooker]. Runs to its end even if the page closes.
+     */
+    fun book(dayKey: String, slot: String) {
+        val basis = (state.value as? PersonLeaveState.Ready)?.book ?: return
+        save(changed = false) { booker.book(basis, dayKey, slot) }
+    }
+
+    /** "Save change" on the confirm alert (iOS `saveBookingChange`): [recordId]'s slot becomes [slot]. */
+    fun changeSlot(recordId: String, slot: String) {
+        val ready = state.value as? PersonLeaveState.Ready ?: return
+        val basis = ready.book ?: return
+        val record = ready.records.firstOrNull { it.record.text("id") == recordId }?.record ?: return
+        save(changed = true) { booker.changeSlot(basis, record, slot) }
+    }
+
+    private fun save(changed: Boolean, write: suspend () -> PersonLeaveBookResult) {
+        if (bookSaving.value) return
+        bookSaving.value = true
+        viewModelScope.launch {
+            val result = try {
+                withContext(NonCancellable) { write() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                PersonLeaveBookResult.Failed(e.message)
+            }
+            Feedback.saved(bookFeedbackFor(result))
+            bookSaving.value = false
+            bookDoneOf(result, changed)?.let { bookDoneState.value = it }
+        }
+    }
+
     /**
      * Save adjustment (iOS `AnnualLeaveAdjustmentForm.save` → `saveAdjustment`): checked and written by
      * [AnnualLeaveAdjuster]; on success the form closes and resets and the "Success" alert says "Annual leave adjusted
@@ -297,6 +404,61 @@ class PersonLeaveViewModel @Inject constructor(
     }
 
     companion object {
+        /** The feedback for a book or change (iOS: success, saved offline, or refused); nothing when nothing changed. */
+        internal fun bookFeedbackFor(result: PersonLeaveBookResult): SaveFeedback? = when (result) {
+            is PersonLeaveBookResult.Saved -> FeedbackDecision.save(succeeded = true, pendingSync = result.pendingSync)
+            PersonLeaveBookResult.NothingToChange -> null
+            else -> FeedbackDecision.save(succeeded = false)
+        }
+
+        /** The alert for a book or change ([BookDone]); null when nothing changed (iOS disables Save then). */
+        internal fun bookDoneOf(result: PersonLeaveBookResult, changed: Boolean): BookDone? = when (result) {
+            is PersonLeaveBookResult.Saved -> BookDone.Saved(changed)
+            PersonLeaveBookResult.NothingToChange -> null
+            PersonLeaveBookResult.NotAllowed -> BookDone.NotAllowed
+            is PersonLeaveBookResult.Refused -> BookDone.Error(result.message)
+            is PersonLeaveBookResult.OnlineOnly -> BookDone.Error(result.message)
+            is PersonLeaveBookResult.Failed -> BookDone.Error(result.message)
+            PersonLeaveBookResult.RulesUnavailable -> BookDone.RulesUnavailable
+        }
+
+        /**
+         * [page] with the book / change panels' state when [state] has a person to book for
+         * ([PersonLeaveState.Ready.book]). Display only: whether the viewer may book is the rulebook's.
+         */
+        internal fun withBook(
+            page: PageState<PersonLeavePage>,
+            state: PersonLeaveState,
+            saving: Boolean,
+            availability: BookAvailability,
+        ): PageState<PersonLeavePage> {
+            val ready = page as? PageState.Ready ?: return page
+            val shown = ready.value as? PersonLeavePage.Shown ?: return page
+            val basis = (state as? PersonLeaveState.Ready)?.book ?: return page
+            // Until the offline answer is in, the buttons wait (never pressed on a guess).
+            val panel = BookPanelUi(
+                personName = shown.name,
+                mayBook = basis.mayBook,
+                saving = saving || !availability.loaded,
+                onlineOnlyMessage = availability.message,
+                rulesUnavailable = availability.rulesUnavailable,
+            )
+            return ready.copy(value = shown.copy(bookPanel = panel))
+        }
+
+        /**
+         * Each approved day of the month (`leaveDayKind`'s `approvedFull` / `approvedHalf`, the deciding record its
+         * `recordId`) with that record's slot (iOS `changePanel`: "21 Dec 2026 · currently AM").
+         */
+        internal fun approvedDays(state: PersonLeaveState.Ready): Map<String, ApprovedDayUi> =
+            state.dayKinds.mapNotNull { (dayKey, answer) ->
+                if (answer.text("kind")?.startsWith("approved") != true) return@mapNotNull null
+                val recordId = answer.text("recordId") ?: return@mapNotNull null
+                val record = state.records.firstOrNull { it.record.text("id") == recordId }?.record ?: return@mapNotNull null
+                val slot = record.text("timeSlot")?.ifBlank { null } ?: return@mapNotNull null
+                dayKey to ApprovedDayUi(dayKey, recordId, AnnualLeaveViewModel.day(dayKey), slot)
+            }.toMap()
+
         /**
          * The feedback for a save's result (iOS `saveAdjustment`): saved → success; held for sync → saved offline; a
          * validation refusal → nothing (iOS returns before any feedback, review L5); anything else → refused.
@@ -411,6 +573,7 @@ class PersonLeaveViewModel @Inject constructor(
                         balance = AnnualLeaveViewModel.balance(state.balance),
                         pendingDays = pending.mapValues { it.value.first },
                         pendingRecords = pending.values.associate { (day, record) -> day.recordId to record },
+                        approvedDays = approvedDays(state),
                     ),
                     offline = state.failedSources > 0,
                 )
