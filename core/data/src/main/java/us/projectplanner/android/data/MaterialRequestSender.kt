@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -185,7 +187,9 @@ class MaterialRequestSender(
         val signature = MaterialRequestEmailPayload.contentSignature(draft)
         val request = draft.copy(requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { recordId } })
 
-        return when (val answer = transport.send(request)) {
+        // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
+        // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message.
+        return withContext(NonCancellable) { when (val answer = transport.send(request)) {
             is MaterialEmailAnswer.Sent -> {
                 synchronized(retryIds) { retryIds.remove(signature) }
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
@@ -196,11 +200,11 @@ class MaterialRequestSender(
             }
             MaterialEmailAnswer.StillSending -> MaterialSendResult.StillSending
             MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed
-            MaterialEmailAnswer.NoConnection -> MaterialSendResult.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return unavailable)
+            MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
             MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
             MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
             is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
-        }
+        } }
     }
 
     /**
