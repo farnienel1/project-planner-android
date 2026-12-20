@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The materials Send list's email part (parity A49): iOS MaterialsSendListSheet and MaterialRequestEmailClient words. -->
+<resources>
+    <string name="materials_email_one_off_title">ONE-OFF EMAIL · not saved to wholesalers</string>
+    <string name="materials_email_no_name">No name</string>
+    <string name="materials_email_name_hint">Name (for email greeting)</string>
+    <string name="materials_email_email_hint">Email</string>
+    <string name="materials_email_needs_name">Add a name to include this email.</string>
+    <string name="materials_email_add">Add</string>
+    <string name="materials_email_remove">Remove %1$s</string>
+    <string name="materials_email_plain_text">Send Material List in Plain Text</string>
+    <string name="materials_email_plain_on">Email will be plain text (no styled layout).</string>
+    <string name="materials_email_plain_off">Email will use the styled HTML layout.</string>
+    <string name="materials_email_counts">%1$d items · %2$d recipients</string>
+    <string name="materials_email_cut_off">Cut-off %1$s</string>
+    <string name="materials_email_quote">Quote</string>
+    <string name="materials_email_order">Order</string>
+    <string name="materials_email_quote_sent">Quote sent</string>
+    <string name="materials_email_order_placed">Order placed</string>
+    <string name="materials_email_sent_detail">Sent to %1$s · %2$s</string>
+    <string name="materials_email_recipients_one">1 recipient</string>
+    <string name="materials_email_recipients_many">%1$d recipients</string>
+    <string name="materials_email_items_one">1 item</string>
+    <string name="materials_email_items_many">%1$d items</string>
+    <string name="materials_email_done">Done</string>
+    <string name="materials_email_not_sent">Email not sent: %1$s</string>
+    <string name="materials_email_not_signed_in">Email not sent: sign in again and retry.</string>
+    <string name="materials_email_not_configured">Email not sent: the email service is not configured (missing Firebase project).</string>
+    <string name="materials_email_still_sending">This email is already being sent. It will be checked again shortly.</string>
+    <string name="materials_email_unconfirmed">The email service did not confirm this send, so it may already have been sent — check your sent items. Pressing Send again is safe: the same email is never sent twice.</string>
+</resources>
