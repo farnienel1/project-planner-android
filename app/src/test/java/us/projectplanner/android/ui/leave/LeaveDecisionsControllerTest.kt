@@ -61,8 +61,12 @@ class LeaveDecisionsControllerTest {
         c.approve("h1")
         c.approveCancellation("h2")
         c.declineNow("h3")
+        c.keepBooking("h4")
         assertEquals(
-            listOf("h1" to LeaveDecision.Approve, "h2" to LeaveDecision.ApproveCancellation, "h3" to LeaveDecision.Decline("")),
+            listOf(
+                "h1" to LeaveDecision.Approve, "h2" to LeaveDecision.ApproveCancellation, "h3" to LeaveDecision.Decline(""),
+                "h4" to LeaveDecision.KeepBooking,
+            ),
             deciding.decided,
         )
         assertEquals(LeaveDecisionAlert.Done(approved = false), c.alert.value)
@@ -154,12 +158,15 @@ class LeaveDecisionsControllerTest {
         assertEquals(LeaveDecisionAlert.Removed, LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.ApproveCancellation))
         assertEquals(LeaveDecisionAlert.Done(approved = true), LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.Approve))
         assertEquals(LeaveDecisionAlert.Done(approved = false), LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.Decline("")))
+        assertEquals(LeaveDecisionAlert.Done(approved = false), LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.KeepBooking))
     }
 
     @Test fun theFeedbackFollowsIos() {
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_APPROVED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.Approve))
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_DECLINED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.Decline("")))
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_REMOVED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.ApproveCancellation))
+        // iOS `refuseCancellation` plays `.leaveDeclined`.
+        assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.LEAVE_DECLINED, LeaveDecisionsController.feedback(LeaveDecisionResult.Saved, LeaveDecision.KeepBooking))
         assertEquals(us.projectplanner.android.ui.feedback.FeedbackEvent.ACTION_REFUSED, LeaveDecisionsController.feedback(LeaveDecisionResult.NoLongerWaiting, LeaveDecision.Approve))
     }
 }
