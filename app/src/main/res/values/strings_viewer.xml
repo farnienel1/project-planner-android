@@ -21,4 +21,5 @@
     <string name="viewer_evidence_title">Evidence</string>
     <string name="viewer_noun_document">document</string>
     <string name="viewer_noun_rams">RAMS</string>
+    <string name="viewer_noun_toolbox_talk">toolbox talk</string>
 </resources>

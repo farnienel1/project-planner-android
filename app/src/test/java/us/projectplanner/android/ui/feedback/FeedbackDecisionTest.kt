@@ -19,6 +19,7 @@ import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
+import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.write.WriteResult
 
 /**
@@ -141,6 +142,15 @@ class FeedbackDecisionTest {
         assertEquals(savedHaptic, FeedbackOutcomes.own(listOf(OwnSave.NothingToSave, OwnSave.Saved)))
         assertNull(FeedbackOutcomes.own(listOf(OwnSave.NothingToSave)))
         assertNull(FeedbackOutcomes.own(emptyList()))
+    }
+
+    @Test fun toolboxSignatures() {
+        assertEquals(savedHaptic, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Saved))
+        assertEquals(offline, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.PendingSync("Signed — will sync when online")))
+        assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Offline("offline")))
+        assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.RulesUnavailable))
+        assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Invalid))
+        assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Failed("x")))
     }
 
     @Test fun otherSaves() {

@@ -1,0 +1,159 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.ArrayUnionMarker
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
+
+/**
+ * Signing a toolbox talk (parity A54) with a stand-in engine. The canned answers copy web lib/canonical
+ * (recordsDocuments.ts `healthSafetySignatureWriteFields`, `healthSafetyDocumentIds`; offlinePolicy.ts) for these
+ * inputs; core/rulebook HealthSafetySignatureRulesTest runs the real pack on the emulator.
+ */
+class ToolboxSignerTest {
+    private var availability = "allowedOffline"
+
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+        "offlineAvailability" to { _ -> JsonPrimitive(availability) },
+        "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "HEALTH_SAFETY_SIGNED_OFFLINE_LABEL" to { _ -> JsonPrimitive("Signed — will sync when online") },
+        "healthSafetyDocumentIds" to { a -> JsonArray(listOf(JsonPrimitive("healthSafety_projects_p1"))) },
+        // As the pack for these inputs: key `{issue}__{user}` lower case, the row id kept, signedAt passed through.
+        "healthSafetySignatureWriteFields" to { a ->
+            val i = a[0].jsonObject
+            val key = "${i["issueId"]!!.jsonPrimitive.content.lowercase()}__${i["userId"]!!.jsonPrimitive.content.lowercase()}"
+            val value = JsonObject(mapOf(
+                "id" to (i["signatureId"] ?: JsonPrimitive(key)),
+                "issueId" to i["issueId"]!!,
+                "userId" to i["userId"]!!,
+                "status" to JsonPrimitive("signed"),
+                "readConfirmed" to JsonPrimitive(true),
+                "signatureImageBase64" to i["signatureImageBase64"]!!,
+                "signedAt" to i["signedAt"]!!,
+            ))
+            JsonObject(mapOf(
+                "fieldPath" to JsonArray(listOf(JsonPrimitive("signatureRecords"), JsonPrimitive(key))),
+                "value" to value,
+                "arrayRow" to value,
+            ))
+        },
+    )
+    private val engine = CannedEngine(rules)
+    private val sink = FakeSink()
+    private val online = MutableStateFlow(true)
+    private val session = Session("u1", "sam@test.example", "o1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+    private val request = ToolboxSignRequest("p1", false, "I1", "S1", "U1", "iVBORw0KGgo=")
+
+    private fun TestScope.signer() = ToolboxSigner(
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope, nowMs = { 1_797_811_200_000L },
+    )
+
+    @Test fun aSignatureIsOnePartialUpdateOfTheJobsDocument() = runTest {
+        assertEquals(ToolboxSignOutcome.Saved, signer().sign(session, request))
+        val (path, fields) = sink.written.first()
+        assertEquals("organizations/o1/settings/healthSafety_projects_p1", path)
+        assertEquals(setOf("signatureRecords.i1__u1", "signatures", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+        @Suppress("UNCHECKED_CAST")
+        val entry = fields["signatureRecords.i1__u1"] as Map<String, Any?>
+        assertEquals("S1", entry["id"])
+        assertEquals("I1", entry["issueId"])
+        assertEquals("U1", entry["userId"])
+        assertEquals("signed", entry["status"])
+        assertEquals(true, entry["readConfirmed"])
+        assertEquals("iVBORw0KGgo=", entry["signatureImageBase64"])
+        assertEquals("TIMESTAMP(1797811200000)", entry["signedAt"])
+        val union = fields["signatures"] as ArrayUnionMarker
+        assertEquals(listOf(entry), union.values)
+        assertEquals("u1", fields["updatedBy"])
+        assertEquals("android", fields["updatedFrom"])
+    }
+
+    @Test fun offlineItIsKeptToSyncWhenTheRulebookAllowsIt() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        assertEquals(ToolboxSignOutcome.PendingSync("Signed — will sync when online"), signer().sign(session, request))
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun offlineNothingIsWrittenWhenTheRulebookKeepsItOnline() = runTest {
+        online.value = false
+        availability = "onlineOnly"
+        assertEquals(ToolboxSignOutcome.Offline("Connect to the internet to change this"), signer().sign(session, request))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun noRulesNoWrite() = runTest {
+        val bare = CannedEngine(cannedWriteRules + mapOf("offlineAvailability" to { _ -> JsonPrimitive("allowedOffline") }))
+        val signer = ToolboxSigner(bare, FirestoreWriter(bare, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope)
+        assertEquals(ToolboxSignOutcome.RulesUnavailable, signer.sign(session, request))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun noDrawingNoWrite() = runTest {
+        assertEquals(ToolboxSignOutcome.Invalid, signer().sign(session, request.copy(signatureImageBase64 = " ")))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun aRefusalIsShown() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val outcome = signer().sign(session, request)
+        assertTrue(outcome.toString(), outcome is ToolboxSignOutcome.Failed)
+    }
+
+    /** The canned reader, issue status and whole-list builder for the status save (as the pack for these inputs). */
+    private fun statusRules(status: String): Map<String, (JsonArray) -> JsonElement> = rules + mapOf(
+        "parseHealthSafetyDocument" to { a -> a[0] },
+        "healthSafetyIssueStatus" to { _ -> JsonPrimitive(status) },
+        "healthSafetyDocumentWriteFields" to { a ->
+            val next = a[1].jsonObject["issues"] as JsonArray
+            val written = JsonArray(next.map { row ->
+                val r = row.jsonObject
+                JsonObject(r + ("status" to JsonPrimitive(if (r["status"]!!.jsonPrimitive.content == "complete") "completed" else r["status"]!!.jsonPrimitive.content)))
+            })
+            JsonObject(mapOf("set" to JsonObject(mapOf("issues" to written)), "remove" to JsonArray(emptyList())))
+        },
+    )
+
+    private val storedDoc = JsonObject(mapOf(
+        "issues" to JsonArray(listOf(JsonObject(mapOf("id" to JsonPrimitive("I1"), "title" to JsonPrimitive("Ladders"), "status" to JsonPrimitive("awaiting"))))),
+        "signatures" to JsonArray(emptyList()),
+    ))
+    private val path = "organizations/o1/settings/healthSafety_projects_p1"
+
+    @Test fun oncePastTheServerAFinishedIssueIsSavedComplete() = runTest {
+        val canned = CannedEngine(statusRules("complete"))
+        sink.docs[path] = storedDoc
+        val signer = ToolboxSigner(canned, FirestoreWriter(canned, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope)
+        assertTrue(signer.saveIssueStatuses(session, path, "p1"))
+        val (written, fields) = sink.committedUpdates.single()
+        assertEquals(path, written)
+        @Suppress("UNCHECKED_CAST")
+        val issue = (fields["issues"] as List<Map<String, Any?>>).single()
+        assertEquals("completed", issue["status"])
+        assertEquals("Ladders", issue["title"])
+        assertEquals("u1", fields["updatedBy"])
+    }
+
+    @Test fun anUnchangedStatusIsNotWritten() = runTest {
+        val canned = CannedEngine(statusRules("awaiting"))
+        sink.docs[path] = storedDoc
+        val signer = ToolboxSigner(canned, FirestoreWriter(canned, sink, PendingWrites(), waitMillis = 1_000), online, backgroundScope)
+        assertEquals(false, signer.saveIssueStatuses(session, path, "p1"))
+        assertTrue(sink.committedUpdates.isEmpty())
+    }
+}

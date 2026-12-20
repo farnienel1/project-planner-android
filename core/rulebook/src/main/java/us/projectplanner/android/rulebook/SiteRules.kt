@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -78,6 +79,41 @@ suspend fun RulebookEngine.healthSafetyIssueStatuses(issues: List<JsonObject>, s
     val all = JsonArray(signatures)
     return batchInTrips(issues.map { RuleCall("healthSafetyIssueStatus", args(it, all)) }, tripSizeCarrying(all)).map { it.valueOrNull().textOrNull() ?: return null }
 }
+
+/**
+ * One person's signature on one toolbox talk or RAMS issue, as `healthSafetySignatureWriteFields` answers it (RULEBOOK
+ * 1.8.0 §1, §13): [value] goes at the field path [fieldPath] (`signatureRecords.{issue}__{user}`, so two signers never
+ * overwrite each other) and [arrayRow] is unioned onto the `signatures` array older builds read.
+ */
+data class HealthSafetySignatureWrite(val fieldPath: List<String>, val value: JsonObject, val arrayRow: JsonObject)
+
+/**
+ * `healthSafetySignatureWriteFields(input)`: `input` is `{ issueId, userId, signatureId, status, readConfirmed,
+ * signatureImageBase64, signedAt, reminderSentAt }` with instants as epoch ms. Null without an answer, and when the
+ * rulebook answers null (no issue or user id). iOS: `CanonicalBusinessEngine.healthSafetySignatureWriteFields`
+ * (`Rulebook+OperationsDocuments.swift`).
+ */
+suspend fun RulebookEngine.healthSafetySignatureWriteFields(input: JsonObject): HealthSafetySignatureWrite? {
+    val answer = call("healthSafetySignatureWriteFields", args(input)).valueOrNull() as? JsonObject ?: return null
+    val path = (answer["fieldPath"] as? JsonArray)?.map { it.textOrNull()?.takeIf(String::isNotEmpty) ?: return null } ?: return null
+    if (path.size != 2) return null
+    val value = answer["value"] as? JsonObject ?: return null
+    val row = answer["arrayRow"] as? JsonObject ?: return null
+    return HealthSafetySignatureWrite(path, value, row)
+}
+
+/**
+ * `healthSafetyDocumentWriteFields(stored, next)` → `{ set, remove }`: a partial update of a job's H&S document that
+ * keeps the stored rows' other fields and file links and writes an issue's status in its stored word
+ * (`HS_ISSUE_STATUS_STORED`). [stored] is the document as read (null when missing). Null without an answer. iOS:
+ * `CanonicalBusinessEngine.healthSafetyDocumentWriteFields`.
+ */
+suspend fun RulebookEngine.healthSafetyDocumentWriteFields(stored: JsonObject?, next: JsonObject): JsonElement? =
+    call("healthSafetyDocumentWriteFields", args(stored ?: JsonNull, next)).valueOrNull()
+
+/** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`: "Signed — will sync when online". iOS: `ProjectHealthSafetyViewModel.pendingSyncLabel`. */
+suspend fun RulebookEngine.healthSafetySignedOfflineLabel(): String? =
+    constant("HEALTH_SAFETY_SIGNED_OFFLINE_LABEL").valueOrNull().textOrNull()
 
 // MARK: - Site map
 

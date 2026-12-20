@@ -8,6 +8,18 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import org.junit.Assert.assertTrue
+import us.projectplanner.android.data.HsSignatureView
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -61,10 +73,117 @@ class HealthSafetyContentTest {
         val picked = mutableListOf<String>()
         rule.setContent { HealthSafetyContent(PageState.Ready(page.copy(operativeMode = true)), "smallWorks", "tracking", onTab = { picked += it }, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("healthSafety.tab.tracking").assertDoesNotExist()
-        rule.onNodeWithTag("healthSafety.rams.R1").assertIsDisplayed()
+        // iOS `HSOperativeTab`: Toolbox first, and this person is not a signer of anything here.
+        rule.onNodeWithTag("healthSafety.toolbox.empty").assertIsDisplayed()
+        rule.onNodeWithText("No talks this week").assertIsDisplayed()
         rule.onNodeWithText("P1 · Small Work").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.tab.other").performClick()
         assertEquals(listOf("other"), picked)
+    }
+
+    private val mineAwaiting = HsSignatureView("S1", "u1", signed = false, signedAtMs = null, signedText = null, imageBase64 = null, pendingSync = false)
+    private val mineSigned = HsSignatureView("S2", "u1", signed = true, signedAtMs = 1796115600000, signedText = "1 Dec 2026", imageBase64 = null, pendingSync = true)
+
+    /** An operative who is a signer of two issues: one still to sign, one signed (still waiting for the server). */
+    private val operativePage = page.copy(
+        operativeMode = true,
+        issues = listOf(
+            page.issues.first().copy(id = "I1", title = "Ladders", status = "awaiting", purpose = "Use ladders safely", keyPoints = listOf("Three points of contact"), mine = mineAwaiting),
+            page.issues.first().copy(id = "I2", title = "Roof RAMS", rams = true, reference = "R1", trade = "Roofing", weekDayKey = null, weekText = null, sentText = "1 Dec 2026", fileUrl = "https://files.test/rams.pdf", fileParentId = "R1", mine = mineSigned),
+            page.issues.first().copy(id = "I3", title = "Not mine"),
+        ),
+        pendingMine = 1,
+        signerName = "Sam Site",
+        signedOfflineLabel = "Signed — will sync when online",
+    )
+
+    @Test fun operativesSeeTheirTalksToSignFirst() {
+        val signing = mutableListOf<String>()
+        val viewing = mutableListOf<String>()
+        rule.setContent {
+            HealthSafetyContent(
+                PageState.Ready(operativePage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {},
+                onSign = { signing += it.id }, onViewSigned = { viewing += it.id },
+            )
+        }
+        rule.onNodeWithText("Toolbox (1)").assertIsDisplayed()
+        rule.onNodeWithText("1 toolbox talk to sign").assertIsDisplayed()
+        rule.onNodeWithText("Your talks").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.mine.I3").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.mine.I1.status", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Awaiting").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.mine.I1.openToSign", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("Sent 1 Dec 2026").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.mine.I2.viewSigned", useUnmergedTree = true).performClick()
+        assertEquals(listOf("I1"), signing)
+        assertEquals(listOf("I2"), viewing)
+    }
+
+    @Test fun theToolboxListStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            HealthSafetyContent(PageState.Ready(operativePage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {})
+        }) { _ ->
+            rule.onNodeWithTag("healthSafety.tab.toolbox").assertUsable()
+            rule.textOf("healthSafety.tab.toolbox").assertTextNotCut()
+            rule.onNodeWithTag("healthSafety.toSign").assertUsable()
+            rule.onNodeWithTag("healthSafety.mine.I1").assertUsable()
+            rule.onNodeWithTag("healthSafety.mine.I1.openToSign", useUnmergedTree = true).assertUsable()
+        }
+    }
+
+    /** The sign page's node tagged [tag], scrolled to in its list (it may not be composed until then). */
+    private fun reach(tag: String): SemanticsNodeInteraction {
+        rule.onNodeWithTag("hsSignTalk.page").performScrollToNode(hasTestTag(tag))
+        return rule.onNodeWithTag(tag)
+    }
+
+    @Test fun theSignPageNeedsTheDeclarationAndASignature() {
+        val submitted = mutableListOf<String>()
+        rule.setContent {
+            SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {})
+        }
+        rule.onNodeWithText("Sign Toolbox Talk").assertExists()
+        rule.onNodeWithText("Use ladders safely").assertExists()
+        rule.onNodeWithText("Three points of contact").assertExists()
+        // A library talk has no stored file to preview.
+        rule.onNodeWithTag("hsSignTalk.preview").assertDoesNotExist()
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+        rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
+        reach("hsSignTalk.readConfirmed").performClick()
+        rule.onNodeWithText("Add your signature before submitting.").assertExists()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
+        assertEquals(1, submitted.size)
+        assertTrue("a base64 PNG", submitted.single().startsWith("iVBOR"))
+    }
+
+    @Test fun clearEmptiesThePad() {
+        rule.setContent {
+            SignTalkDialog(operativePage.issues.first(), onOpenFile = {}, onReportFile = {}, onSubmit = {}, onClose = {})
+        }
+        reach("hsSignaturePad.clear").assertIsNotEnabled()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        reach("hsSignaturePad.clear").assertIsEnabled().performClick()
+        rule.onNodeWithText("Sign with your finger").assertExists()
+    }
+
+    @Test fun aRamsSignPageOffersItsFile() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            SignTalkDialog(operativePage.issues[1].copy(mine = mineAwaiting), onOpenFile = { opened += "${it.ref}|${it.noun}" }, onReportFile = {}, onSubmit = {}, onClose = {})
+        }
+        rule.onNodeWithText("I have read and understood this RAMS").assertExists()
+        reach("hsSignTalk.preview").performClick()
+        assertEquals(listOf("https://files.test/rams.pdf|RAMS"), opened)
+    }
+
+    @Test fun theSignedPageShowsItIsWaitingForTheServer() {
+        rule.setContent {
+            SignedTalkDialog(operativePage.issues[1], operativePage.signerName, operativePage.signedOfflineLabel, onClose = {})
+        }
+        rule.onNodeWithText("Signed Talk").assertExists()
+        rule.onNodeWithText("Signed — will sync when online").assertExists()
+        rule.onNodeWithText("Signed by Sam Site at 1 Dec 2026").assertExists()
     }
 
     @Test fun nothingSentYet() {

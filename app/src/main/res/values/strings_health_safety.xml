@@ -27,4 +27,38 @@
     <string name="hs_no_documents">No documents yet</string>
     <string name="hs_no_documents_message">Add Safe Isolation, COSHH, permits and other trade-specific files here.</string>
     <string name="hs_general">General</string>
+    <!-- Signing a toolbox talk or RAMS (parity A54): iOS ProjectHealthSafetyView.swift operativeContent, operativeToolboxList, HSSignTalkView, HSSignaturePad, HSSignedTalkView. -->
+    <string name="hs_tab_toolbox">Toolbox</string>
+    <plurals name="hs_talks_to_sign">
+        <item quantity="one">%1$d toolbox talk to sign</item>
+        <item quantity="other">%1$d toolbox talks to sign</item>
+    </plurals>
+    <string name="hs_your_talks">Your talks</string>
+    <string name="hs_no_talks">No talks this week</string>
+    <string name="hs_no_talks_message">When a toolbox talk is issued to you, it will show here to preview, download and sign.</string>
+    <string name="hs_open_to_sign">Open to sign</string>
+    <string name="hs_view_signed">View signed</string>
+    <string name="hs_sign_title">Sign Toolbox Talk</string>
+    <string name="hs_sign_off">Sign-off</string>
+    <string name="hs_custom_talk">Custom uploaded talk</string>
+    <string name="hs_about_talk">About this talk</string>
+    <string name="hs_purpose">Purpose</string>
+    <string name="hs_key_points">Key control points</string>
+    <string name="hs_preview_original">Preview / download original file</string>
+    <string name="hs_preview_rams">Preview RAMS</string>
+    <string name="hs_declare_talk">I have read and understood this toolbox talk</string>
+    <string name="hs_declare_rams">I have read and understood this RAMS</string>
+    <string name="hs_signature">Signature</string>
+    <string name="hs_clear">Clear</string>
+    <string name="hs_sign_with_finger">Sign with your finger</string>
+    <string name="hs_hint_both">Confirm you have read the talk and add your signature to submit.</string>
+    <string name="hs_hint_tick">Tick the declaration before submitting.</string>
+    <string name="hs_hint_signature">Add your signature before submitting.</string>
+    <string name="hs_submit_signature">Submit signature</string>
+    <string name="hs_signed_title">Signed Talk</string>
+    <string name="hs_signed_by">Signed by %1$s at %2$s</string>
+    <string name="hs_user">User</string>
+    <string name="hs_signature_image">Your signature</string>
+    <string name="hs_sign_failed">Your signature was not saved. %1$s Try again.</string>
+    <string name="hs_sign_not_saved">Your signature was not saved. Try again.</string>
 </resources>

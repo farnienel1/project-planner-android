@@ -13,11 +13,15 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
+import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
+import us.projectplanner.android.rulebook.normalizeDocumentIds
+import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.mergeHealthSafetyRowCopies
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.safeExternalUrls
@@ -42,6 +46,35 @@ data class HsIssueView(
     val sentText: String?,
     val status: String,
     val recipients: Int,
+    /** The talk's purpose and key points as stored (`parseTalk`), shown on the sign page. Empty for RAMS. */
+    val purpose: String = "",
+    val keyPoints: List<String> = emptyList(),
+    /** The talk was uploaded by the organisation (`source` `uploaded`), not a library talk (iOS `isCustomUpload`). */
+    val customTalk: Boolean = false,
+    /** The file a viewer may open for this issue: the RAMS file, or an uploaded talk's file (null: none to preview). */
+    val fileUrl: String? = null,
+    /** The file's stored name (RAMS only), for "Report a problem with this file". */
+    val fileName: String? = null,
+    /** The RAMS or uploaded talk id the file belongs to (iOS `reportTarget`'s parent id). */
+    val fileParentId: String? = null,
+    /** This person's signature row on the issue, when they are one of its signers (iOS `myAssignedIssueEntries`). */
+    val mine: HsSignatureView? = null,
+)
+
+/**
+ * The signed-in person's signature row on an issue (`parseHealthSafetyDocument`'s folded `signatures`, matched to the
+ * person's ids from `personIdSet` through `normalizeDocumentId`, as iOS `myIdKeys`). [signed] is the reader's `signed`
+ * status. [signedText] is `variationDateText(signedAtMs)` in the organisation zone. [pendingSync]: signed, and the
+ * health & safety document still holds this phone's unconfirmed write (shown with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`).
+ */
+data class HsSignatureView(
+    val id: String,
+    val userId: String,
+    val signed: Boolean,
+    val signedAtMs: Long?,
+    val signedText: String?,
+    val imageBase64: String?,
+    val pendingSync: Boolean,
 )
 
 /**
@@ -62,6 +95,12 @@ data class HealthSafetyPage(
     val issues: List<HsIssueView>,
     val rams: List<HsRamsView>,
     val others: List<HsOtherView>,
+    /** How many issues this person has still to sign (iOS `operativeSegments` / `operativeContent` `pendingMine`). */
+    val pendingMine: Int = 0,
+    /** This person's name for "Signed by …": `rosterPersonName` of their profile, else their email (iOS `signerName`). */
+    val signerName: String? = null,
+    /** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`, for a signature this phone has not had confirmed yet. */
+    val signedOfflineLabel: String? = null,
 )
 
 /**
@@ -82,14 +121,14 @@ class HealthSafetyData(
 ) {
     private sealed interface Docs {
         data object NoAnswer : Docs
-        data class Rows(val documents: List<JsonObject>, val failed: Boolean) : Docs
+        data class Rows(val documents: List<JsonObject>, val failed: Boolean, val pendingWrites: Boolean = false) : Docs
     }
 
     private val docs: Flow<Docs> = flow { emit(engine.healthSafetyDocumentIds(jobId, kind == "smallWorks")) }
         .flatMapLatest { ids ->
             if (ids.isNullOrEmpty()) flowOf(Docs.NoAnswer)
             else combine(ids.map { listener.listenDocument(siteDocumentPath(session.organizationId, "settings", it)) }) { all ->
-                Docs.Rows(all.flatMap { rows -> rows.documents.map { it.data } }, all.any { it.failedSources > 0 })
+                Docs.Rows(all.flatMap { rows -> rows.documents.map { it.data } }, all.any { it.failedSources > 0 }, all.any { it.pendingWrites })
             }
         }
 
@@ -113,7 +152,15 @@ class HealthSafetyData(
         val ramsRows = parsed.siteRows("ramsDocuments")
         val otherRows = parsed.siteRows("otherDocuments")
         val statuses = engine.healthSafetyIssueStatuses(issues, signatures) ?: return SiteState.RulesUnavailable
-        val fileRefs = (ramsRows + otherRows).map { it.text("fileURL") }
+        val ramsById = ramsRows.associateBy { it.text("id").orEmpty() }
+        val talkById = talks.associateBy { it.text("id").orEmpty() }
+        // iOS `isCustomUpload`: an uploaded talk's own file is previewed; a library talk has none stored.
+        val issueTalks = issues.map { talkById[it.text("talkId").orEmpty()] }
+        val issueFiles = issues.mapIndexed { index, issue ->
+            val rams = issue.text("ramsDocumentId")?.let { ramsById[it] }
+            rams?.text("fileURL") ?: issueTalks[index]?.takeIf { it.text("source") == "uploaded" }?.text("fileURL")
+        }
+        val fileRefs = (ramsRows + otherRows).map { it.text("fileURL") } + issueFiles
         val safeUrls = engine.safeExternalUrls(fileRefs) ?: return SiteState.RulesUnavailable
         val urls = engine.openableStoredFileRefs(fileRefs, safeUrls) ?: return SiteState.RulesUnavailable
 
@@ -123,13 +170,18 @@ class HealthSafetyData(
         val moments = issues.map { it.siteNumber("issuedAtMs") } + (ramsRows + otherRows).map { it.siteNumber("uploadedAtMs") }
         val momentTexts = engine.variationDateTextEach(moments, session.timeZone) ?: return SiteState.RulesUnavailable
 
-        val ramsById = ramsRows.associateBy { it.text("id").orEmpty() }
-        val talkById = talks.associateBy { it.text("id").orEmpty() }
+        val mine = mySignatures(viewer.viewer.viewer, issues, signatures) ?: return SiteState.RulesUnavailable
+        val signedTexts = engine.variationDateTextEach(mine.map { it?.siteNumber("signedAtMs") }, session.timeZone)
+            ?: return SiteState.RulesUnavailable
+        val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return SiteState.RulesUnavailable
+        val signerName = engine.rosterPersonName(session.user) ?: return SiteState.RulesUnavailable
         val issueViews = issues.mapIndexed { index, issue ->
             val ramsId = issue.text("ramsDocumentId")
             val rams = ramsId?.let { ramsById[it] }
             val talkId = issue.text("talkId").orEmpty()
-            val talk = talkById[talkId]
+            val talk = issueTalks[index]
+            val own = mine[index]
+            val signed = own?.text("status") == "signed"
             HsIssueView(
                 id = issue.text("id").orEmpty(),
                 title = rams?.text("title") ?: talk?.text("title")?.takeIf { it.isNotBlank() } ?: talkId,
@@ -142,6 +194,23 @@ class HealthSafetyData(
                 sentText = if (ramsId != null) momentTexts[index].ifEmpty { null } else null,
                 status = statuses[index],
                 recipients = (issue["recipientUserIds"] as? JsonArray)?.size ?: 0,
+                purpose = talk?.text("purpose").orEmpty(),
+                keyPoints = (talk?.get("keyPoints") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+                customTalk = talk?.text("source") == "uploaded",
+                fileUrl = urls[ramsRows.size + otherRows.size + index],
+                fileName = rams?.text("fileName"),
+                fileParentId = if (rams != null) ramsId else talk?.text("id"),
+                mine = own?.let {
+                    HsSignatureView(
+                        id = it.text("id").orEmpty(),
+                        userId = it.text("userId").orEmpty(),
+                        signed = signed,
+                        signedAtMs = it.siteLong("signedAtMs"),
+                        signedText = signedTexts[index].ifEmpty { null },
+                        imageBase64 = it.text("signatureImageBase64"),
+                        pendingSync = signed && docs.pendingWrites,
+                    )
+                },
             )
         }
         val ramsViews = ramsRows.mapIndexed { index, row ->
@@ -170,9 +239,31 @@ class HealthSafetyData(
             )
         }
         return SiteState.Ready(
-            HealthSafetyPage(SiteJob.find(jobs.items, jobId, kind), operativeMode, issueViews, ramsViews, otherViews),
+            HealthSafetyPage(
+                SiteJob.find(jobs.items, jobId, kind), operativeMode, issueViews, ramsViews, otherViews,
+                pendingMine = issueViews.count { it.mine != null && !it.mine.signed },
+                signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
+                signedOfflineLabel = signedOfflineLabel,
+            ),
             offline = docs.failed || jobs.failedSources > 0,
         )
+    }
+
+    /**
+     * For each issue, this person's signature row (iOS `myAssignedIssueEntries`: the first row of the issue whose user is
+     * one of the person's ids). The ids are the viewer's `personIdSet` answer plus the sign-in uid (iOS `myIdKeys`), and
+     * every id is compared as `normalizeDocumentId` gives it. Null when the engine had no answer.
+     */
+    private suspend fun mySignatures(viewer: JsonObject, issues: List<JsonObject>, signatures: List<JsonObject>): List<JsonObject?>? {
+        val ownIds = (viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty() + session.uid
+        val signers = signatures.map { it.text("userId").orEmpty() }
+        val keys = engine.normalizeDocumentIds(ownIds + signers) ?: return null
+        val mine = keys.take(ownIds.size).filter { it.isNotEmpty() }.toSet()
+        val signerKeys = keys.drop(ownIds.size)
+        return issues.map { issue ->
+            val issueId = issue.text("id").orEmpty()
+            signatures.indices.firstOrNull { signatures[it].text("issueId") == issueId && signerKeys[it] in mine }?.let { signatures[it] }
+        }
     }
 
     /**

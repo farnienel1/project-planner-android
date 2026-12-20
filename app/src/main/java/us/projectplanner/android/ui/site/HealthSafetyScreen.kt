@@ -46,12 +46,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HealthSafetyData
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
+import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.data.ToolboxSignRequest
+import us.projectplanner.android.data.ToolboxSigner
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -79,11 +85,36 @@ import us.projectplanner.android.ui.filereport.reportableClickable
 import java.util.Locale
 import javax.inject.Inject
 
-/** A job's health & safety records, live ([HealthSafetyData]). One per page. */
+/** A job's health & safety records, live ([HealthSafetyData]), and the person's toolbox signatures ([ToolboxSigner]). One per page. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HealthSafetyViewModel @Inject constructor() : ViewModel() {
+class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigner) : ViewModel() {
     private val data = MutableStateFlow<HealthSafetyData?>(null)
+
+    /** The last signature's outcome the page still has to word (an alert); null when there is nothing to say. */
+    private val _signOutcome = MutableStateFlow<ToolboxSignOutcome?>(null)
+    val signOutcome: StateFlow<ToolboxSignOutcome?> = _signOutcome
+
+    /**
+     * iOS `signTalk` from `HSSignTalkView`'s Submit: the person's own row on [issue] signed with [imageBase64]. The sign
+     * page has already closed (iOS dismisses on Submit); the outcome plays its feedback and, when it was not saved, is
+     * shown in the page's alert. Saved and kept-for-sync show nothing more: the live page shows the signature.
+     */
+    fun sign(session: Session, jobId: String, kind: String, issue: HsIssueView, imageBase64: String) {
+        val own = issue.mine ?: return
+        viewModelScope.launch {
+            val outcome = signer.sign(
+                session,
+                ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64),
+            )
+            Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
+            if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
+        }
+    }
+
+    fun dismissSignOutcome() {
+        _signOutcome.value = null
+    }
 
     val state: StateFlow<SiteState<HealthSafetyPage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
@@ -96,8 +127,10 @@ class HealthSafetyViewModel @Inject constructor() : ViewModel() {
 }
 
 /** iOS `HS` tokens used here (`HSTheme.swift`), light and dark (Settings → Appearance). */
-private object HS {
+internal object HS {
     val Teal: Color get() = ppDynamic(Color(0xFF0FAE9E), Color(0xFF2BD3C1))
+    /** A filled teal button behind white text (iOS `HSFilledButton(tone: .teal)`), darkened to 4.5:1 for its label. */
+    val TealButton: Color get() = Color(0xFF0B7A70)
     val Green: Color get() = ppDynamic(Color(0xFF12A46A), Color(0xFF2ED18D))
     val GreenBg: Color get() = ppDynamic(Color(0xFFE3F6ED), Color(0xFF12321F))
     val Amber: Color get() = ppDynamic(Color(0xFFE08A1E), Color(0xFFF2AE45))
@@ -125,16 +158,45 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     // "Preview" and the "…" menu); Android has no such page, so a long press on the row's View offers it (known issue #66).
     val reports = rememberFileReports()
     var reporting by rememberFileReportTarget()
+    // The issue whose sign page (iOS `selectedIssueToSign`) or signed page (`selectedIssueToView`) is open, by id, so
+    // the live page's newest copy is shown.
+    var signingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var viewingSignedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
+    val page = (state as? SiteState.Ready)?.value
     CompositionLocalProvider(LocalFileReports provides reports) {
-        HealthSafetyContent(state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it })
+        HealthSafetyContent(
+            state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it },
+            onSign = { signingId = it.id },
+            onViewSigned = { viewingSignedId = it.id },
+        )
+        page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
+            SignTalkDialog(
+                issue = issue,
+                onOpenFile = { viewing = it },
+                onReportFile = { reporting = it },
+                onSubmit = { image ->
+                    signingId = null
+                    viewModel.sign(session, jobId, kind, issue, image)
+                },
+                onClose = { signingId = null },
+            )
+        }
+        page?.let { ready ->
+            ready.issues.firstOrNull { it.id == viewingSignedId && it.mine != null }?.let { issue ->
+                SignedTalkDialog(issue, ready.signerName, ready.signedOfflineLabel, onClose = { viewingSignedId = null })
+            }
+        }
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
+    outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
 }
 
 /**
- * The page for one state (tests drive this). Managers get Tracking / RAMS / Other, operatives RAMS / Other (the iPhone's
- * Hub, Library and operative Toolbox tabs are not on Android yet). [tab] null is the first tab.
+ * The page for one state (tests drive this). Managers get Tracking / RAMS / Other (the iPhone's Hub and Library are not
+ * on Android yet), operatives Toolbox / RAMS / Other as on the iPhone (`HSOperativeTab`), with "N toolbox talks to sign"
+ * over each operative tab. [tab] null is the first tab. [onSign] / [onViewSigned] open an issue's sign or signed page.
  */
 @Composable
 internal fun HealthSafetyContent(
@@ -145,9 +207,11 @@ internal fun HealthSafetyContent(
     onBack: () -> Unit,
     onOpenFile: (FileViewerRequest) -> Unit,
     onReportFile: (FileReportTarget) -> Unit = {},
+    onSign: (HsIssueView) -> Unit = {},
+    onViewSigned: (HsIssueView) -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
-    val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("rams", "other")
+    val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
     val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
     PPPage(
@@ -164,11 +228,13 @@ internal fun HealthSafetyContent(
                         val label = stringResource(
                             when (key) {
                                 "tracking" -> R.string.hs_tab_tracking
+                                "toolbox" -> R.string.hs_tab_toolbox
                                 "rams" -> R.string.hs_tab_rams
                                 else -> R.string.hs_tab_other
                             },
                         )
                         val count = when (key) {
+                            "toolbox" -> page.pendingMine
                             "rams" -> page.rams.size
                             "other" -> page.others.size
                             else -> null
@@ -188,7 +254,18 @@ internal fun HealthSafetyContent(
         },
     ) {
         stateItems(state, "healthSafety") { ready ->
+            // iOS `operativeContent`: the person's unsigned talks, over every operative tab.
+            if (ready.operativeMode && ready.pendingMine > 0) item { ToSignBanner(ready.pendingMine) }
             when (shown) {
+                "toolbox" -> {
+                    // iOS `operativeToolboxList`: the issues this person is a signer of. No week chips (known issue #260).
+                    val mine = ready.issues.filter { it.mine != null }
+                    item { SectionTitle(stringResource(R.string.hs_your_talks), rounded = false) }
+                    if (mine.isEmpty()) item { Empty(stringResource(R.string.hs_no_talks), stringResource(R.string.hs_no_talks_message), "healthSafety.toolbox.empty") }
+                    else itemsIndexed(mine, key = { index, issue -> "mine-$index-${issue.id}" }) { _, issue ->
+                        MyTalkCard(issue, onSign = { onSign(issue) }, onViewSigned = { onViewSigned(issue) })
+                    }
+                }
                 "tracking" -> {
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
                     if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
