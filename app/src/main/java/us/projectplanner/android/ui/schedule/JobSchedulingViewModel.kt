@@ -462,10 +462,10 @@ class JobSchedulingViewModel @Inject constructor(
             _bookSub.update { it + 1 }
             return
         }
-        // A person's leave day with no booking opens Schedule booking when `canWriteBooking` allows a new labour booking
+        // A person's leave day with no booking and no figures (iOS `.annualLeave`) opens Schedule booking when `canWriteBooking` allows a new labour booking
         // on this job (iOS `openSchedulingBooking`, `ProjectDetailView.swift:1692–1696`: the tile is `.annualLeave`, not
         // `.empty`, so it skips Quick Add and asks `scheduleDay(subcontractor: false)`).
-        if (GridEditRouting.opensScheduleBooking(cell.bookings.isEmpty(), cell.leave != null, s.mayBookPeople) && s.state.people.any { it.key == row.key }) {
+        if (GridEditRouting.opensScheduleBooking(cell.bookings.isEmpty() && cell.cell == null, cell.leave != null, s.mayBookPeople) && s.state.people.any { it.key == row.key }) {
             _bookPeople.update { it + 1 }
             return
         }
@@ -741,7 +741,7 @@ class JobSchedulingViewModel @Inject constructor(
                     leavePending = (c.leave?.get("pending") as? JsonPrimitive)?.content == "true",
                     bookings = c.bookings.map(::keyOf),
                     opens = GridEditRouting.opens(c.bookings.map(::keyOf), editable) || (bookEmpty && c.bookings.isEmpty()) ||
-                        GridEditRouting.opensScheduleBooking(c.bookings.isEmpty(), c.leave != null, bookLeave),
+                        GridEditRouting.opensScheduleBooking(c.bookings.isEmpty() && c.cell == null, c.leave != null, bookLeave),
                     weekend = c.dayKey in weekend,
                     quickAdd = quickAdd && !row.unresolved && QuickAddTiles.emptyTile(c),
                     emptyLabel = emptyLabels?.get(c.dayKey),
