@@ -23,13 +23,13 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 |---|---|---|---|
 | #271 | home-quick-actions-p207 | Home quick actions, task limit, Up next (P207–P209, P213) | **merged** (20 Dec) |
 | #274 | master-prompt | Master prompt, plus this kit and status | reviewed; the kit and status (added later) need a quick docs review |
-| #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; green at bfecc910; main merged in again after #271 (dfb74c01), checks re-running — merge when green |
+| #275 | account-inbox-iphone | Inbox, the iPhone's look (A14) | reviewed; green at bfecc910; main merged in again after #271 (dfb74c01), checks re-running — merge when green; main merged in after #280 (d21f6800), no same-name clash — merge when green |
 | #276 | jobs-hide-job-ticking | Tick to hide a job from an operative (A41) | fixed: all rows wait while a save runs, plus a test fix ; main merged in after #271 (deafcd9c), all checks re-running (this also re-runs the cancelled app-ui-tests) — merge when green |
 | #279 | jobs-my-list-picker-search | My list picker search (A38) | fixed: dark-mode test now draws the sheet surface; then app-ui-tests failed on a small screen (row j2 not drawn yet), test now scrolls the list to it — needs CI then merge |
 | #280 | people-profile-photo | Profile photo (A58) | **merged** (20 Dec) |
-| #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in again (e17936fd), checks re-running — merge when green |
-| #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210 |
-| #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed |
+| #281 | people-qualifications-proposals | Docs: why Qualifications has no editor (A59) | reviewed; main merged in again (e17936fd), checks re-running — merge when green; main merged in after #280 (5a42ba09), no same-name clash — merge when green |
+| #282 | orgsettings-warnings-edit | Warnings settings editable (A74) | fixed: missing `OrgSettingsSave.Warnings` and apostrophes; all checks green at 9fc8b5f0, then main merged in (71f7dc49), checks re-running — merge when green. Low: name the Kotlin idKey logic in KI #210; main merged in after #280 (4ffc6a5f), no same-name clash — merge when green |
+| #283 | jobs-works-empty-states | Projects / Small works empty states (A37) | reviewed; main merged in after #280 (cf82cdb2), no same-name clash — merge when green |
 | #284 | orgsettings-company-postcode | Office postcode (A71) | **merged** 71ec013d (20 Dec) |
 | #286 | sched-book-yourself-in | Book yourself in (A27) | reviewed; app-ui-tests failed (dark-mode check could not capture the day line after the test scrolled down); test now scrolls back first (913d3da0) — needs CI then merge |
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed; main merged in after #280 (f55c96f3), no same-name clash — merge when green |
