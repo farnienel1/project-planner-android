@@ -13,7 +13,7 @@
 
 ## Merged on 20 Dec
 
-#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #281, #284, #285, #288, #289, #291, #294, #295, #296.
+#248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #281, #284, #285, #288, #289, #291, #294, #295, #296, #299.
 
 ## Open PRs: all reviewed, each waits on CI then merges
 
@@ -21,9 +21,11 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 
 **20 Dec, 18:35:** after #291 merged, main was merged into every open PR (heads: #275 a3ff7c39, #279 44350c2b, #281 050bd9ee, #282 e6589996, #283 634935a3, #286 f57bdc2d, #287 25f7e8eb, #292 55fc653b, #293 bf427935, #297 dc34da18, #298 76554228; #276 was not in conflict). `dupdecl.py` found no class declared twice in one package on any of them. All are re-running CI; the head ids in the rows below may be older than these.
 
-**#299 (CI: screen tests get 90 minutes, not 60):** passing runs take 43–55 minutes and both runs of #276 were cut off at 60. Reviewed (PASS). Merge it first once green, then re-run #276's screen tests.
+**20 Dec, 20:25 update:** #299 **merged** (23a7c4c9): screen tests now get 90 minutes. Main merged in again after it, each with `dupdecl.py` clean: #275 e1fadf98, #276 b129fcdf, #282 375bac7c, #283 4ff8f126, #287 68d2989e, #292 eec07c84, #297 261c6ca5, #298 4759ddb6 (#298's screen tests had been cut off at 60 min). Re-reviews done, all PASS: #276 (876a5356..73d76455), #282 (25084e71..9fc8b5f0), #297 (c3c26b9a, e0ca66f1, 8c650904, 15839a5e — includes the Quote-only change). Test-only fixes since: #292 da69d2cf (scroll to `healthSafety.toSign` / `mine.I1`), #297 15839a5e (plain-text note looked up in the unmerged tree; it sits in a toggleable row). Still to do: #279 re-review; #279 and #286 need main merged in once their current runs end. Every PR above: merge when green.
 
-**Before merging a PR marked "fixed" that does not also say "re-review passed",** run one independent re-review of only the commits after the first review (`git diff <reviewed commit> <head>`), as was done for #288. A fix pushed after review has had no second pair of eyes yet: #276, #279, #282 and #297 (#297 also needs its first review of the Quote-only change). Test-only scroll or import fixes (#286, #292) and #298's rename (`PersonLeaveBookActions`) need only green CI.
+**Lows for the tidy PR (from these reviews):** `JobEditor.setOperativeSees` (JobEditor.kt:398-425) is not in `withContext(NonCancellable)`; `MaterialSendListController.beginSend` (line ~200) should refuse Order when `orderShown` is false (today only the button gate hides it); the Order-hidden test should use the `SendEmailUi()` default, not the constant; confirm the email transport has its own timeout (the send runs NonCancellable).
+
+**Before merging a PR marked "fixed" that does not also say "re-review passed",** run one independent re-review of only the commits after the first review (`git diff <reviewed commit> <head>`), as was done for #288. A fix pushed after review has had no second pair of eyes yet: #279 (the others are done, see the 20:25 update). Test-only scroll or import fixes (#286, #292) and #298's rename (`PersonLeaveBookActions`) need only green CI.
 
 | PR | Branch | What | State |
 |---|---|---|---|
