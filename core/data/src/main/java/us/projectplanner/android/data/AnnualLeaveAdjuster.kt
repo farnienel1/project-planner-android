@@ -14,11 +14,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
+import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentSteps
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentCreateFields
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentLabel
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentPreview
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentSteps
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentSuccessMessage
+import us.projectplanner.android.rulebook.annualLeaveAdjustmentTitle
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentValidationError
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentsCollection
 import us.projectplanner.android.rulebook.annualLeaveBalance
@@ -51,17 +58,29 @@ data class LeaveAdjustBasis(
     val balanceInput: JsonObject,
 )
 
-/** The form's live line: [label] `annualLeaveAdjustmentLabel` ("+2 days"), [remaining] `annualLeaveBalance`'s days left after it. */
-data class LeaveAdjustPreview(val label: String, val remaining: Double)
+/**
+ * The form's live line: [label] `annualLeaveAdjustmentLabel` ("+2 days") and `annualLeaveAdjustmentPreview`'s [text]
+ * ("Remaining becomes 23.5 days.", "… — below zero.") with its [belowZero] flag (rulebook 1.131.0, P281).
+ */
+data class LeaveAdjustPreview(val label: String, val text: String, val belowZero: Boolean)
+
+/**
+ * The form's words and steps (rulebook 1.131.0, P281): `ANNUAL_LEAVE_ADJUSTMENT_COPY`, [title]
+ * `annualLeaveAdjustmentTitle(personName)` ("Adjust Jo's leave") and the stepper's `ANNUAL_LEAVE_ADJUSTMENT_STEP_DAYS` /
+ * `_MIN_DAYS` / `_MAX_DAYS`.
+ */
+data class LeaveAdjustWords(val copy: AnnualLeaveAdjustmentCopy, val title: String, val steps: AnnualLeaveAdjustmentSteps)
 
 /** What saving an adjustment did ([AnnualLeaveAdjuster.save]). */
 sealed interface LeaveAdjustResult {
     /**
      * Written. [pendingSync]: Firestore holds it past its wait; the admins are told once the server confirms it, and a
      * late refusal raises the app's "Change not saved" alert ([LateRefusals]). [pendingMessage] is the rulebook's
-     * `PENDING_SYNC_MESSAGE` for a held write (null with no answer, or when not held).
+     * `PENDING_SYNC_MESSAGE` for a held write (null with no answer, or when not held). [successMessage] is
+     * `annualLeaveAdjustmentSuccessMessage(personName)` ("Annual leave adjusted for Jo.") once the server has it (null
+     * with no answer, or when held).
      */
-    data class Saved(val pendingSync: Boolean, val pendingMessage: String? = null) : LeaveAdjustResult
+    data class Saved(val pendingSync: Boolean, val pendingMessage: String? = null, val successMessage: String? = null) : LeaveAdjustResult
 
     /** `annualLeaveAdjustmentValidationError`'s words; nothing was written. */
     data class Refused(val message: String) : LeaveAdjustResult
@@ -109,7 +128,9 @@ data class AnnualLeaveAdjustedNotice(
  *
  * - `annualLeaveAdjustmentValidationError` checks the amount and reason; `annualLeaveAdjustmentCreateFields` builds the
  *   stored fields for the leave year shown only (`allowedYearKeys`), never for the writer themself;
- * - whether it may be made offline is `offlineAvailability(`[ACTION]`)` (not listed yet, so online only: web P280);
+ * - whether it may be made offline is `offlineAvailability(`[ACTION]`)` (online only, `OFFLINE_ACTIONS` since 1.131.0);
+ * - the form's words, title, steps, "Remaining becomes" line and success message are the rulebook's ([words],
+ *   [preview], `annualLeaveAdjustmentSuccessMessage`; 1.131.0, P281);
  * - it is a new document `organizations/{orgId}/{ANNUAL_LEAVE_ADJUSTMENTS_COLLECTION}/{new id}`, written whole with
  *   [FirestoreWriter.create] (a create, never an update or delete), `createdAt` the server time (RULEBOOK §4.4) and
  *   `writeMetadataFields(uid, 'android')`. The rulebook has no create builder for it (`annualLeaveAdjustmentCreateFields`
@@ -148,14 +169,25 @@ class AnnualLeaveAdjuster(
         return availability == OfflineAvailability.ALLOWED_OFFLINE || isOnline
     }
 
-    /** "+2 days" and the days left after [days] (signed). Null when the engine had no answer. */
+    /** The form's words for [personName] ([LeaveAdjustWords]). Null when the engine had no answer. */
+    suspend fun words(personName: String): LeaveAdjustWords? {
+        val copy = engine.annualLeaveAdjustmentCopy() ?: return null
+        val title = engine.annualLeaveAdjustmentTitle(personName) ?: return null
+        val steps = engine.annualLeaveAdjustmentSteps() ?: return null
+        return LeaveAdjustWords(copy, title, steps)
+    }
+
+    /**
+     * "+2 days" and "Remaining becomes …" for [days] (signed): `annualLeaveAdjustmentPreview({ remaining, days })` with
+     * `remaining` the hero's figure (`annualLeaveBalance` over [LeaveAdjustBasis.balanceInput], the input the hero was
+     * counted with). Null when the engine had no answer (or gave no line).
+     */
     suspend fun preview(basis: LeaveAdjustBasis, days: Double): LeaveAdjustPreview? {
         val label = engine.annualLeaveAdjustmentLabel(JsonPrimitive(days)) ?: return null
-        val adjustments = (basis.balanceInput["adjustments"] as? JsonArray).orEmpty() +
-            JsonObject(mapOf("days" to JsonPrimitive(days), "yearKey" to JsonPrimitive(basis.yearKey)))
-        val answer = engine.annualLeaveBalance(JsonObject(basis.balanceInput + ("adjustments" to JsonArray(adjustments)))) ?: return null
+        val answer = engine.annualLeaveBalance(basis.balanceInput) ?: return null
         val remaining = (answer["remaining"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull() ?: return null
-        return LeaveAdjustPreview(label, remaining)
+        val line = engine.annualLeaveAdjustmentPreview(remaining, days)?.value ?: return null
+        return LeaveAdjustPreview(label, line.text, line.belowZero)
     }
 
     /** Saves [days] (signed) with [reason] for [basis]'s person; [personName] is the name the admins' notice shows. */
@@ -212,7 +244,7 @@ class AnnualLeaveAdjuster(
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite -> {
                 tell(notice)
-                LeaveAdjustResult.Saved(pendingSync = false)
+                LeaveAdjustResult.Saved(pendingSync = false, successMessage = engine.annualLeaveAdjustmentSuccessMessage(personName))
             }
             WriteResult.PendingSync -> LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = engine.pendingSyncMessage())
             WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveAdjustResult.RulesUnavailable
@@ -233,10 +265,7 @@ class AnnualLeaveAdjuster(
     }
 
     companion object {
-        /**
-         * The rulebook action id asked of `offlineAvailability`. Not in `OFFLINE_ACTIONS` yet, so the rulebook answers
-         * online only (§2 lists adjustments under Manage Users, online only); web proposal P280 asks to name it.
-         */
+        /** The rulebook action id asked of `offlineAvailability` (`OFFLINE_ACTIONS`, online only since 1.131.0, P280). */
         const val ACTION = "annual_leave.adjust"
 
         /** RULEBOOK §4.4: "`createdAt` the server time" (iOS `FieldValue.serverTimestamp()`). */
