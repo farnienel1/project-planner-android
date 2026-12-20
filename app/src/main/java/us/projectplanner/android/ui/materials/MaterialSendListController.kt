@@ -92,6 +92,12 @@ data class SendEmailUi(
     /** Why the last press did not send (iOS "Could not send" alert); the screen words it. */
     val error: MaterialSendResult? = null,
     val sent: SendConfirmation? = null,
+    /**
+     * Whether the Order button shows. Off for launch (owner, 20 Dec 2026): until web packs P400 (no Order to two
+     * wholesalers) and P401 (review lines already quoted or ordered), Android could send a duplicate or split real order,
+     * which iOS blocks. Quote stays on. Known issue #300. Turn on once those exports land.
+     */
+    val orderShown: Boolean = ORDER_EMAILS_SHOWN,
 ) {
     /**
      * A filled-in row (name and email) counts without pressing Add while there is room under the rulebook's maximum
@@ -370,3 +376,6 @@ class MaterialSendListController(
         }
     }
 }
+
+/** The launch default for [SendEmailUi.orderShown] (owner, 20 Dec 2026: Quote only until web P400 / P401). */
+const val ORDER_EMAILS_SHOWN = false

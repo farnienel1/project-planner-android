@@ -559,7 +559,7 @@ private fun SendFooter(
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.materials_email_quote), fontWeight = FontWeight.SemiBold)
             }
-            Button(
+            if (email.orderShown) Button(
                 onClick = actions.onOrder,
                 enabled = mayPress,
                 shape = CircleShape,

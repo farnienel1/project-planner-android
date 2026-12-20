@@ -50,7 +50,7 @@ class MaterialsSendEmailContentTest {
     )
 
     private val maxMessage = "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
-    private val ready = SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false)
+    private val ready = SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false, orderShown = true)
     private val ticked = SendListSelection(lineIds = setOf("m1", "m2"), contactIds = setOf("c1"))
 
     private val names = mutableListOf<String>()
@@ -95,6 +95,14 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, orders)
     }
 
+    /** Owner, 20 Dec 2026: Quote only at launch (web P400 / P401); the Order button is not shown by default. */
+    @Test fun orderIsHiddenByDefaultAndQuoteStillSends() {
+        show(ready.copy(orderShown = ORDER_EMAILS_SHOWN))
+        rule.onNodeWithTag("materialsSendList.order").assertDoesNotExist()
+        rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(1, quotes)
+    }
+
     @Test fun plainTextSaysSo() {
         show(ready.copy(plainText = true))
         rule.onNodeWithTag("materialsSendList.plainTextNote").assertTextEquals("Email will be plain text (no styled layout).")
@@ -119,7 +127,7 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun noRulesAnswerSaysSoAndTryAgainAsksAgain() {
-        show(SendEmailUi(rulesUnavailable = true))
+        show(SendEmailUi(rulesUnavailable = true, orderShown = true))
         rule.onNodeWithTag("materialsSendList.emailRulesUnavailable").performScrollTo().assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("materialsSendList.emailRetry").performClick()
         assertEquals(1, ruleRetries)
