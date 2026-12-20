@@ -13,6 +13,7 @@ import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.WholesalerSave
 
 /**
@@ -95,6 +96,16 @@ object FeedbackOutcomes {
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
         is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, is WholesalerSave.Incomplete -> refused
+    }
+
+    /**
+     * Signing a toolbox talk or RAMS (parity A54): iOS `Feedback.saved(signed, pendingSync: queued)` after `signTalk`.
+     */
+    fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback = when (result) {
+        ToolboxSignOutcome.Saved -> saved
+        is ToolboxSignOutcome.PendingSync -> offline
+        is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
+        is ToolboxSignOutcome.LateFailed -> refused
     }
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */

@@ -90,6 +90,7 @@ import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
@@ -462,6 +463,18 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * Signing a toolbox talk or RAMS (parity A54): `healthSafetySignatureWriteFields` through the writer, allowed offline
+     * by `offlineAvailability('health_safety.sign_toolbox_talk')`; the issue statuses are saved from the app's scope once
+     * the server has the signature.
+     */
+    @Provides @Singleton
+    fun provideToolboxSigner(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+    ): ToolboxSigner = ToolboxSigner(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
