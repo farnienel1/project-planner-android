@@ -35,7 +35,7 @@ When the chat paused, its auto-merge jobs stopped with it. Queue them again with
 | #287 | shell-booking-toast | Operative booking toast (A9) | reviewed |
 | #288 | sched-grid-leave-day | Leave day opens Schedule booking (A29) | reviewed fix in; app-ui-tests failed on a small screen (tile below the fold), test now scrolls to it (f8fe4568) — needs CI then merge |
 | #290 | materials-line-editor | Material lines add / edit / delete (A48) | reviewed. **CI red (build-and-test, head c84b483a):** most `MaterialLineEditorControllerTest` cases fail (AssertionError at lines 120, 132, 141, 204, 215…). Many controller tests failing together point to a shared cause in the test set-up (for example, coroutines not run before the assertions) rather than in each case [Guessing]. Find the root cause, fix it, re-queue. Also fix the Lows in `TIDY_FOLLOWUPS.md` |
-| #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed |
+| #291 | shell-warnings-page | Warnings page look (A34, P380) | reviewed; green at 953ba8af, then main merged in (fbf79b0e), checks re-running — merge when green |
 | #292 | records-hs-toolbox-sign | Toolbox talk signing (A54) | fixed: a late offline refusal is shown; re-review passed |
 | #293 | shell-more-quick-create | Quick create User / Task tiles (A10, P381) | reviewed |
 | #294 | data-outbox-retry-timer | Retry queued offline changes on a timer (A81) | fixed: a running send is never cancelled |
