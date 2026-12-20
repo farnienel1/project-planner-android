@@ -5,8 +5,7 @@
     <string name="leave_decision_approve">Approve</string>
     <string name="leave_decision_decline">Decline</string>
     <string name="leave_decision_approve_cancellation">Approve Cancellation</string>
-    <!-- Android only: Keep Booking needs a rulebook write (web proposal P275, known issue #185). -->
-    <string name="leave_decision_keep_booking_missing">Keep Booking isn\'t on Android yet. Use the iPhone or web app to refuse a cancellation.</string>
+    <string name="leave_decision_keep_booking">Keep Booking</string>
     <string name="leave_decline_title">Decline request</string>
     <string name="leave_decline_message">Decline %1$s\'s request for %2$s. A reason is optional.</string>
     <string name="leave_decline_reason">Reason</string>

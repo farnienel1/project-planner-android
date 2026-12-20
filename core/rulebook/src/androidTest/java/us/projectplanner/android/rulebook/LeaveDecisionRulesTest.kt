@@ -76,4 +76,91 @@ class LeaveDecisionRulesTest {
         assertEquals(Answered<JsonObject>(null), engine.holidayDecisionWriteFields(HolidayDecisionStatus.APPROVED, " ", null))
         assertEquals(JsonPrimitive("rejected"), engine.holidayDecisionWriteFields("declined", "boss", null)?.value?.get("status"))
     }
+
+    // MARK: - 1.131.0 (P272, P274, P275)
+
+    private suspend fun record(id: String) = engine.parseHolidays(stored, "Europe/London")!!.single { it.text("id") == id }
+
+    private suspend fun parsed(json: String) = engine.parseHolidays(listOf(StoredDocument("x", objOf(json))), "Europe/London")!!.single()
+
+    /** P274: the decider's buttons come from one export, only for someone `canDecideLeave` allows. */
+    @Test fun theDecisionButtonsAreTheRulebooks() = runTest {
+        assertEquals(listOf("approve", "decline"), engine.leaveDecisionActions(viewer("boss", "manager"), record("p"), roster))
+        assertEquals(listOf("approveCancellation", "keepBooking"), engine.leaveDecisionActions(viewer("ad", "admin"), record("c"), roster))
+        assertEquals(emptyList<String>(), engine.leaveDecisionActions(viewer("other", "manager"), record("p"), roster))
+        assertEquals(emptyList<String>(), engine.leaveDecisionActions(viewer("u1", "operative"), record("c"), roster))
+        // Approved leave with no cancellation asked: nothing to decide.
+        val approved = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved"}""")
+        assertEquals(emptyList<String>(), engine.leaveDecisionActions(viewer("boss", "manager"), approved, roster))
+        // Known issue #203 / web P299: the reader keeps a request stored with only its time as `cancellationRequested`,
+        // but not the time itself, so the actions do not see it on the reader's record.
+        val timeOnly = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved","cancellationRequestedAt":"2026-12-01T10:00:00Z"}""")
+        assertEquals(true, (timeOnly["cancellationRequested"] as JsonPrimitive).content.toBoolean())
+        assertEquals(emptyList<String>(), engine.leaveDecisionActions(viewer("boss", "manager"), timeOnly, roster))
+    }
+
+    /** P272: what the person's own row offers. */
+    @Test fun theOwnRowActionIsTheRulebooks() = runTest {
+        val approved = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved"}""")
+        assertEquals(OwnLeaveRowAction.REQUEST_CANCELLATION, engine.ownLeaveRowAction(approved, selfBooks = false))
+        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("c"), selfBooks = false))
+        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("p"), selfBooks = false))
+        assertEquals(OwnLeaveRowAction.REMOVE, engine.ownLeaveRowAction(record("p"), selfBooks = true))
+        assertEquals(true, engine.holidayCancellationRequested(record("c")))
+        assertEquals(false, engine.holidayCancellationRequested(approved))
+        assertEquals(true, engine.holidayCancellationRequested(objOf("""{"cancellationRequestedByUserId":"u1"}""")))
+    }
+
+    /** P275: Keep Booking clears both request fields with write metadata; a decision stamps `approvedAt`. */
+    @Test fun keepBookingAndTheServerTimeAreTheRulebooks() = runTest {
+        assertEquals(
+            objOf("""{"set":{"cancellationRequestedAt":null,"cancellationRequestedByUserId":null},"withWriteMetadata":true}"""),
+            engine.holidayCancellationRefusalWriteFields(),
+        )
+        assertEquals(listOf("approvedAt"), engine.holidayDecisionServerTimeFields())
+    }
+
+    /** P274: the requester's notice, in web's words, with its fixed id. */
+    @Test fun theDecisionNoticeIsTheRulebooks() = runTest {
+        val approved = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", "u1", "Lee Boss", "2026-12-21", "2026-12-21", "AM", null)!!.value!!
+        assertEquals(engine.notificationDocumentId("holidayDecision|p|u1|true"), approved.text("id"))
+        assertEquals("holiday_request_approved", approved.text("type"))
+        assertEquals("Annual Leave Approved", approved.text("title"))
+        assertEquals("Lee Boss approved your annual leave request for 21 Dec 2026 (AM).", approved.text("message"))
+        assertEquals("u1", approved.text("userId"))
+        assertEquals("p", approved.text("relatedId"))
+
+        val declined = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.DECLINED, "p", "u1", "Lee Boss", "2026-12-21", null, "AM", " Busy week ")!!.value!!
+        assertEquals("holiday_request_declined", declined.text("type"))
+        assertEquals("Lee Boss declined your annual leave request for 21 Dec 2026 (AM). Busy week", declined.text("message"))
+
+        val kept = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.CANCELLATION_DECLINED, "c", "u1", "", "2026-12-21", "2026-12-22", null, null)!!.value!!
+        assertEquals(engine.notificationDocumentId("holidayDecision|c|u1|false|cancellation"), kept.text("id"))
+        assertEquals("Leave Cancellation Declined", kept.text("title"))
+        assertEquals("Manager declined your request to cancel annual leave for 21 Dec 2026 \u2013 22 Dec 2026 (FULL DAY). Your leave still stands.", kept.text("message"))
+
+        val accepted = engine.holidayDecisionNotice(HolidayDecisionNoticeKind.CANCELLATION_APPROVED, "c", "u1", "Lee Boss", "2026-12-22", "2026-12-22", "PM", null)!!.value!!
+        assertEquals("holiday_request_approved", accepted.text("type"))
+        assertEquals("Annual Leave Cancelled", accepted.text("title"))
+
+        // An unknown kind, or no recipient: refused.
+        assertEquals(Answered<JsonObject>(null), engine.holidayDecisionNotice("maybe", "p", "u1", "Lee", "2026-12-21", null, null, null))
+        assertEquals(Answered<JsonObject>(null), engine.holidayDecisionNotice(HolidayDecisionNoticeKind.APPROVED, "p", " ", "Lee", "2026-12-21", null, null, null))
+
+        assertEquals("21 Dec 2026 (AM)", engine.holidayDecisionDateText("2026-12-21", "2026-12-21", "am"))
+        assertEquals("Annual Leave Declined", engine.holidayDecisionNoticeTitles()?.get(HolidayDecisionNoticeKind.DECLINED))
+    }
+
+    /** The requester is told, never the decider. */
+    @Test fun theRequesterIsToldNeverTheDecider() = runTest {
+        val requester = roster.single { it.text("id") == "u1" }
+        assertEquals(listOf("u1"), engine.holidayDecisionRecipients(requester, objOf("""{"id":"boss"}"""), roster))
+        assertEquals(emptyList<String>(), engine.holidayDecisionRecipients(requester, objOf("""{"id":"u1"}"""), roster))
+    }
+
+    @Test fun theRequesterIsTheRecordsPerson() = runTest {
+        assertEquals("u1", engine.leaveDecisionRequester(record("p"), roster)?.value?.text("id"))
+        assertEquals("sam@x.test", engine.leaveDecisionRequester(record("p"), roster)?.value?.text("email"))
+        assertEquals(Answered<JsonObject>(null), engine.leaveDecisionRequester(objOf("""{"id":"x","status":"pending"}"""), roster))
+    }
 }
