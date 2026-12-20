@@ -94,7 +94,8 @@ class PeopleFormRulesTest {
         assertEquals(2.5, answered(engine.addUserLeaveDays("2,5", 25.0)), 0.0)
         assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "operative", ghost = false))
         assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "manager", ghost = true))
-        assertEquals(emptyList<String>(), engine.addUserDefaultLineManagers(admin, "operative", ghost = false))
+        // 1.132.0 (owner decisions 20 Dec, web / iPhone alignment row 1): an admin adding an operative starts as its line manager too.
+        assertEquals(listOf("a1"), engine.addUserDefaultLineManagers(admin, "operative", ghost = false))
     }
 
     @Test fun thePlaceholderIsTheRulebooksWholeDocument() = runTest {

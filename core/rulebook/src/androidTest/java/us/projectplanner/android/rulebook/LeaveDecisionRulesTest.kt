@@ -92,11 +92,11 @@ class LeaveDecisionRulesTest {
         // Approved leave with no cancellation asked: nothing to decide.
         val approved = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved"}""")
         assertEquals(emptyList<String>(), engine.leaveDecisionActions(viewer("boss", "manager"), approved, roster))
-        // Known issue #203 / web P299: the reader keeps a request stored with only its time as `cancellationRequested`,
-        // but not the time itself, so the actions do not see it on the reader's record.
+        // Known issue #203, fixed by web P299 in 1.132.0: a request stored with only its time is read as asked
+        // (`cancellationRequested`, and `cancellationRequestedAt` is kept), so the decider gets its buttons.
         val timeOnly = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved","cancellationRequestedAt":"2026-12-01T10:00:00Z"}""")
         assertEquals(true, (timeOnly["cancellationRequested"] as JsonPrimitive).content.toBoolean())
-        assertEquals(emptyList<String>(), engine.leaveDecisionActions(viewer("boss", "manager"), timeOnly, roster))
+        assertEquals(listOf("approveCancellation", "keepBooking"), engine.leaveDecisionActions(viewer("boss", "manager"), timeOnly, roster))
     }
 
     /** P272: what the person's own row offers. */
