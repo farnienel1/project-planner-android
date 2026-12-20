@@ -25,6 +25,8 @@ import us.projectplanner.android.rulebook.bookingBreakText
 import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
 import us.projectplanner.android.rulebook.bookingHoursCountText
 import us.projectplanner.android.rulebook.bookingHoursTiles
+import us.projectplanner.android.rulebook.bookingOnSiteHours
+import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.customHoursBookingFields
 import us.projectplanner.android.rulebook.customHoursBreakWarning
@@ -40,7 +42,6 @@ import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
-import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.clock
 import us.projectplanner.android.ui.booking.BookingEditorController.Companion.minutesOf
 import us.projectplanner.android.ui.booking.BookingEditorUi
@@ -100,13 +101,9 @@ data class WizardHoursSheetInput(
  * `payrollMultipliedHours`, `formatOverviewHours`, `bookingHoursCountText`, `saveHoursLabel`, `bookingHoursTiles`,
  * `bookingBreakDeductionText`, `bookingHoursBreakdownDays` (every chosen day), `overtimeRateControl`,
  * `overtimeRateCreateControl` + `overtimeMultiplierCreateFields` (`pickedRate`: a pick equal to the organisation's rate
- * is the organisation's), `overtimeMultiplierValidationError` (`validatedOtMultiplier`) and `customHoursBreakWarning`.
- *
- * Not here (web proposal P206 `customHoursTimesError`): iOS refuses an end at or before the start in Swift
- * (BookingHoursEditSheet.swift :1490, :1836). Android has no rulebook answer for that yet, so it refuses nothing of its
- * own: the figures shown are the rulebook's for the times on the wheels.
- *
- * Display arithmetic only, as iOS: the quarter-hour wheels and the on-site hours (finish − start, "owner decision 2").
+ * is the organisation's), `overtimeMultiplierValidationError` (`validatedOtMultiplier`), `customHoursBreakWarning`,
+ * `customHoursBookingFields` (Save's end-after-start check), `bookingWheelTimes` (where the wheels open, 1.127.0 P212;
+ * iOS `clampToQuarterHour`) and `bookingOnSiteHours` ("9h on site", 1.127.0 P211; iOS `onSiteHours`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WizardHoursSheet(
@@ -131,6 +128,12 @@ class WizardHoursSheet(
     private data class Inputs(
         val start: Int = 0,
         val end: Int = 0,
+        /** The wheel moved since the sheet opened (an untouched wheel saves [keepStart] / [keepEnd] when there is one). */
+        val startTouched: Boolean = false,
+        val endTouched: Boolean = false,
+        /** The time the sheet opened on where `bookingWheelTimes` moved the wheel off it; else null. */
+        val keepStart: String? = null,
+        val keepEnd: String? = null,
         val breakOn: Boolean = true,
         val rate: Double? = null,
         val openField: TimeField? = null,
@@ -180,19 +183,21 @@ class WizardHoursSheet(
             val initial = input.initial
             val start = initial?.start?.trim()?.ifEmpty { null }
             val end = initial?.end?.trim()?.ifEmpty { null }
-            // iOS `openingHoursAndMinutes`: the hours' own times, else `customHoursPrefillForDays`' as given. iOS also
-            // clamps a time off the quarter-hour wheels to its own 08:00 / 16:30 (`clampToQuarterHour`); Android makes
-            // up no time: one the wheels cannot hold is "Couldn't load the rules — try again" (web proposal P212).
+            // iOS `openingHoursAndMinutes`: the hours' own times, else `customHoursPrefillForDays`' as given. The wheels
+            // open where `bookingWheelTimes` says (1.127.0, P212): the nearest quarter hour, 08:00 / 16:30 with no time.
             val times = if (start != null && end != null) start to end else input.opening
-            val startMinutes = onWheels(times.first)
-            val endMinutes = onWheels(times.second)
-            if (startMinutes == null || endMinutes == null) {
+            val wheels = engine.bookingWheelTimes(times.first, times.second)
+            val startMinutes = minutesOf(wheels?.start)
+            val endMinutes = minutesOf(wheels?.end)
+            if (wheels == null || startMinutes == null || endMinutes == null) {
                 load.value = Load.Failed
                 return@launch
             }
             inputs.value = Inputs(
                 start = startMinutes,
                 end = endMinutes,
+                keepStart = times.first.trim().takeIf { wheels.startMoved },
+                keepEnd = times.second.trim().takeIf { wheels.endMoved },
                 // iOS `initialBreakIncluded`: on for new hours, else the hours' own switch.
                 breakOn = !(initial?.breakRemoved ?: false),
                 rate = initial?.rate,
@@ -276,8 +281,7 @@ class WizardHoursSheet(
         val orgMultiplier = control?.dbl("organizationMultiplier")
         val clockNow = if (choices != null && i.rateSheetOpen) multiplied.value?.dbl("clockHours")?.takeIf { it > 0.005 } else null
 
-        // Every hour figure in one `formatOverviewHours` trip. iOS's "Xh on site" (finish − start, worked out in Swift) is
-        // left out: no rulebook rule gives it (web proposal P211), and Android works out no hours of its own.
+        // Every hour figure in one `formatOverviewHours` trip.
         val titleValues: List<Double?> = if (choices != null) listOf<Double?>(null) + choices + listOfNotNull(i.rate) else emptyList()
         val hoursAsked = buildList<Double> {
             titleValues.forEach { v -> (v ?: orgMultiplier)?.let { add(it) } }
@@ -293,9 +297,11 @@ class WizardHoursSheet(
         val glance = if (showsGlance) {
             val count = engine.bookingHoursCountText(total) ?: return null
             val tiles = engine.bookingHoursTiles(policy, day, probe, timeZone) ?: return null
+            // "9h on site" (`bookingOnSiteHours`, 1.127.0 P211; iOS `onSiteHours`); none while the finish is not after the start.
+            val onSite = engine.bookingOnSiteHours(clock(i.start), clock(i.end)) ?: return null
             Glance(
                 primary = count,
-                onSiteHours = null,
+                onSiteHours = onSite.value?.text,
                 tiles = tiles.map { t ->
                     val overtime = t.text("kind") == "overtime"
                     Tile(t.text("value").orEmpty(), t.text("label").orEmpty(), if (overtime) multiplied.value?.text("text") else null, overtime)
@@ -427,11 +433,11 @@ class WizardHoursSheet(
 
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
 
-    /** The start wheel moved. Nothing is refused here: iOS's end-after-start check waits on P206. */
-    fun setStart(minutes: Int) = inputs.update { it.copy(start = minutes, error = null) }
+    /** The start wheel moved. Nothing is refused here: whether the finish is after the start is asked at Save (P196). */
+    fun setStart(minutes: Int) = inputs.update { it.copy(start = minutes, startTouched = true, error = null) }
 
-    /** The end wheel moved. Nothing is refused here: iOS's end-after-start check waits on P206. */
-    fun setEnd(minutes: Int) = inputs.update { it.copy(end = minutes, error = null) }
+    /** The end wheel moved. Nothing is refused here: whether the finish is after the start is asked at Save (P196). */
+    fun setEnd(minutes: Int) = inputs.update { it.copy(end = minutes, endTouched = true, error = null) }
 
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
@@ -504,9 +510,12 @@ class WizardHoursSheet(
     private suspend fun saved(breakWarningConfirmed: Boolean): ScheduleHoursChoice? {
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
+        // `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off its time and was not touched keeps that time.
+        val startAsked = if (i.startTouched) clock(i.start) else i.keepStart ?: clock(i.start)
+        val endAsked = if (i.endTouched) clock(i.end) else i.keepEnd ?: clock(i.end)
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): the booking's fields, or the rulebook's refusal (a time
         // missing, a finish not after the start, a rate of its own that cannot be booked), before anything else is asked.
-        val fields = when (val answer = engine.customHoursBookingFields(clock(i.start), clock(i.end), !i.breakOn, i.rate, f.organizationRate)) {
+        val fields = when (val answer = engine.customHoursBookingFields(startAsked, endAsked, !i.breakOn, i.rate, f.organizationRate)) {
             null -> return fail(EditorMessage.RulesUnavailable)
             is CustomHoursFields.Refused -> return fail(EditorMessage.Text(answer.message))
             is CustomHoursFields.Ok -> answer
@@ -550,12 +559,6 @@ class WizardHoursSheet(
             keepHours = keepHours,
             payHours = payHours,
         )
-    }
-
-    /** [text] ("HH:mm") as minutes when the time wheels hold it (hours 0–23, quarter hours); else null. */
-    private fun onWheels(text: String?): Int? {
-        val minutes = minutesOf(text) ?: return null
-        return minutes.takeIf { it / 60 in 0..23 && it % 60 in BookingEditorController.QUARTERS }
     }
 }
 

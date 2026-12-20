@@ -319,7 +319,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
             RowDivider(start = 60.dp)
         }
-        // Read only: Edit user has no trade picker yet (known issue #150; Add user has one); the stored trade is shown (`staffTradeLabel`).
+        // Read only: Edit user has no trade picker yet (known issue #150, web proposal P303: `editUserAccess` has no trade section; Add user has one); the stored trade is shown (`staffTradeLabel`).
         StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
     }
     if (picking) {

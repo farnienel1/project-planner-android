@@ -73,8 +73,10 @@ data class CreateHeading(val personName: String?)
 
 enum class TimeField { START, END }
 
-/** "This booking at a glance": `bookingHoursCountText`, the on-site hours, `bookingHoursTiles`. */
-/** [onSiteHours]: the "Xh on site" figure; null leaves the line out (the wizard's Hours sheet: no rule gives it, web P211). */
+/**
+ * "This booking at a glance": `bookingHoursCountText`, the on-site line, `bookingHoursTiles`. [onSiteHours] is
+ * `bookingOnSiteHours`' whole line ("9h on site", 1.127.0 P211); null leaves the line out (no finish after the start).
+ */
 data class Glance(val primary: String, val onSiteHours: String?, val tiles: List<Tile>)
 
 data class Tile(val value: String, val label: String, val detail: String?, val overtime: Boolean)
