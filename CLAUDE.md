@@ -4,6 +4,10 @@ The rules live in the file below. This file only imports it, so there is still o
 
 @AGENTS.md
 
+The standing brief for every chat (goal, definition of done, how to work, when to ask the owner):
+
+@docs/MASTER_PROMPT.md
+
 Read `docs/RULEBOOK.md` (a mirror of web's rulebook — never edit it here) before changing bookings, warnings, invoicing, labour, organisation context, dates, people, invites, notifications, or billing.
 
 Read `docs/HANDOVER.md` first in every new chat: it says which phase the work is in and where to stop.
