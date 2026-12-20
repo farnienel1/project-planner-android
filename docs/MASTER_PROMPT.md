@@ -31,7 +31,8 @@ A row is ✅ only when all of these are true:
    comes from `RulebookEngine` here. Name the function and its iOS wrapper in the PR. If the engine has no answer, the
    screen says "Couldn't load the rules — try again".
 3. **Automated tests.**
-   - A JVM test of the screen's model, with the rulebook's real answers.
+   - A JVM test of the screen's model, using the rulebook's fixture answers (JVM tests cannot run the real engine).
+   - An emulator test (`connectedDebugAndroidTest`) of every new rulebook wrapper against the real engine.
    - A screen test covering what the owner would tap.
    - The phone conditions check (`showUnderEachCondition`: largest text, dark mode, small phone).
    - A fixed bug gets a test that failed before the fix.
@@ -51,7 +52,8 @@ Anything less is 🟡, with what is missing written in the row.
 4. Test, open a draft PR (the template's every heading, the 4-factor table), get the review, fix, go green.
 5. **Merge your own PR once it is green and reviewed** (owner, 20 Dec 2026: "merge everything that's ready and green").
    A rulebook sync PR merges the same way once green.
-6. Update the checklist row, the known issues and the top of `docs/HANDOVER.md` in the same PR. Then the next row.
+6. Update the checklist row, the known issues and the top of `docs/HANDOVER.md` in the same PR. Then the next row,
+   unless `docs/HANDOVER.md` says to stop (AGENTS.md hard rule 6).
 
 Run several screens at once only when they touch different files. Each one still gets its own branch, PR and review.
 
@@ -67,8 +69,8 @@ Do not ask for:
 - what a rule is (read the rulebook);
 - permission to merge a green, reviewed PR.
 
-When the rulebook lacks a rule Android needs, don't stop. Write it as the next proposal (P-number) in
-`docs/reports/WEB_PROMPT_NEXT.md`, as one paste-ready block for a web chat, mark the row 🟡 "waiting on Pxxx", tell
+When the rulebook lacks a rule Android needs, don't stop. Write it as the next proposal (P-number) in a
+known-issue row and in a paste-ready web prompt file `docs/reports/WEB_PROMPT_Pxxx_Pyyy.md`, mark the row 🟡 "waiting on Pxxx", tell
 the owner in one line and move to the next row.
 
 ## Reporting to the owner
