@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A job's material lines: Add, Edit and Delete (iOS AdminManagerMaterialsView, OperativeMaterialsPanel,
+         MaterialsAddWithCatalogueSheet, MaterialsOrderUnitRow). Words exactly as iOS. -->
+    <string name="materials_add">Add</string>
+    <string name="materials_add_material">Add material</string>
+    <string name="materials_delete">Delete</string>
+    <string name="materials_could_not_delete">Could Not Delete Material</string>
+
+    <string name="material_line_add_title">Add material</string>
+    <string name="material_line_edit_title">Edit material</string>
+    <string name="material_line_cancel">Cancel</string>
+    <string name="material_line_save">Save</string>
+    <string name="material_line_ok">OK</string>
+    <string name="material_line_could_not_save">Could not save</string>
+
+    <string name="material_line_section_material">MATERIAL</string>
+    <string name="material_line_search">Try 2.5mm LS or a product code</string>
+    <string name="material_line_matched_auto">Matched from organisation catalogue · auto-filled</string>
+    <string name="material_line_matched_edit">Matched from organisation catalogue · line-item detail edit enabled</string>
+    <string name="material_line_code">Code: %1$s</string>
+    <string name="material_line_edit_details">Change this line\'s details</string>
+    <string name="material_line_clear_match">Not this catalogue item</string>
+    <string name="material_line_matches">%1$d matches</string>
+    <string name="material_line_no_match">No items match</string>
+    <string name="material_line_in_catalogue">In catalogue</string>
+    <string name="material_line_previously_used">Previously used</string>
+    <string name="material_line_use_custom">Use “%1$s” as custom item</string>
+    <string name="material_line_use_custom_detail">Not in catalogue · add details below</string>
+    <string name="material_line_hint">Predictions use your catalogue and previously used materials (name · brand · code · unit · size/length).</string>
+    <string name="material_line_no_code">—</string>
+    <string name="material_line_size">Size: %1$s</string>
+    <string name="material_line_unit_in_one">%1$s · %2$s in one</string>
+
+    <string name="material_line_section_details">ITEM DETAILS</string>
+    <string name="material_line_item_name">Item name</string>
+    <string name="material_line_item_name_placeholder">Item name *</string>
+    <string name="material_line_category">Category</string>
+    <string name="material_line_category_placeholder">Category *</string>
+    <string name="material_line_manufacturer">Manufacturer (Optional)</string>
+    <string name="material_line_code_optional">Code (Optional)</string>
+    <string name="material_line_size_optional">Size (Optional)</string>
+    <string name="material_line_website">Product website URL (Optional)</string>
+
+    <string name="material_line_quantity">QUANTITY</string>
+    <string name="material_line_quantity_placeholder">1</string>
+    <string name="material_line_order_unit">ORDER UNIT</string>
+    <string name="material_line_whats_in_one">WHAT\'S IN ONE (OPTIONAL)</string>
+    <string name="material_line_whats_in_one_placeholder">e.g. 50</string>
+    <string name="material_line_measure">MEASURE</string>
+
+    <string name="material_line_date_needed">DATE NEEDED</string>
+    <string name="material_line_notes">NOTES · OPTIONAL</string>
+    <string name="material_line_notes_placeholder">e.g. for Level 3 plant room</string>
+</resources>
