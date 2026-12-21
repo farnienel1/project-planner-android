@@ -363,17 +363,42 @@ class EditUserControllerTest {
         assertFalse(run.controller.closed.value)
     }
 
+    /**
+     * Review of #315: the delete removes `users/{id}`, so the page's state turns NotFound while it runs. The page still
+     * closes, and a skipped-record notice goes to Manage users (iOS `userStore.deleteNotice` on `ManageUsersView`).
+     */
     @Test
-    fun aRecordNoticeIsShownBeforeThePageCloses() = runTest {
-        val run = startDeleting(FakeDeleting(UserDeleteResult.Deleted("NOTICE")))
-        run.controller.askDelete()
-        run.controller.confirmDelete()
+    fun aDeleteClosesThePageEvenOnceThePersonIsGone() = runTest {
+        val notices = UserDeleteNotices()
+        val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
+        val gone = object : UserDeleting {
+            override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+                states.value = EditUserState.NotFound(offline = false)
+                return UserDeleteResult.Deleted()
+            }
+        }
+        val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, gone, notices)
         runCurrent()
-        assertEquals("NOTICE", run.ui.deleteNotice)
-        assertFalse(run.controller.closed.value)
-        run.controller.closeDeleteNotice()
+        controller.askDelete()
+        controller.confirmDelete()
         runCurrent()
-        assertTrue(run.controller.closed.value)
+        assertTrue(controller.closed.value)
+        assertEquals(null, notices.notice.value)
+    }
+
+    @Test
+    fun aSkippedRecordClosesThePageAndLeavesTheNoticeForManageUsers() = runTest {
+        val notices = UserDeleteNotices()
+        val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
+        val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, FakeDeleting(UserDeleteResult.Deleted("NOTICE")), notices)
+        runCurrent()
+        controller.askDelete()
+        controller.confirmDelete()
+        runCurrent()
+        assertTrue(controller.closed.value)
+        assertEquals("NOTICE", notices.notice.value)
+        notices.shown()
+        assertEquals(null, notices.notice.value)
     }
 
     @Test

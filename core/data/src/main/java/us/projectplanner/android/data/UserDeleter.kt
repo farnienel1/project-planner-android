@@ -143,13 +143,17 @@ class UserDeleter(
         val lookup = idSpellings(ids + operativeRows.map { it.id } + managerRows.map { it.id })
         val labour = mutableListOf<JsonObject>()
         val site = mutableListOf<JsonObject>()
+        // Every booking found counts towards keeping a former-person record, dated or not (iOS reads an undated booking
+        // as the distant past, so it is history); only dated ones go to the plan, which removes from today on.
+        var labourFound = 0
+        var siteFound = 0
         for (chunk in lookup.chunked(IN_LIMIT)) {
             when (val r = reads.query("$ORGANIZATIONS/$org/$BOOKINGS", inField = OPERATIVE_ID, inValues = chunk)) {
-                is ServerRead.Found -> r.value.forEach { doc -> bookingRow(doc, OPERATIVE_ID)?.let(labour::add) }
+                is ServerRead.Found -> r.value.forEach { doc -> labourFound++; bookingRow(doc, OPERATIVE_ID)?.let(labour::add) }
                 is ServerRead.Failed -> return failed(r)
             }
             when (val r = reads.query("$ORGANIZATIONS/$org/$MANAGER_SITE_BOOKINGS", inField = USER_ID, inValues = chunk)) {
-                is ServerRead.Found -> r.value.forEach { doc -> bookingRow(doc, USER_ID)?.let(site::add) }
+                is ServerRead.Found -> r.value.forEach { doc -> siteFound++; bookingRow(doc, USER_ID)?.let(site::add) }
                 is ServerRead.Failed -> return failed(r)
             }
         }
@@ -184,8 +188,8 @@ class UserDeleter(
             else -> 0
         }
         val keepFormer = engine.formerPersonRecordNeeded(mapOf(
-            "bookings" to labour.size,
-            "managerSiteBookings" to site.size,
+            "bookings" to labourFound,
+            "managerSiteBookings" to siteFound,
             "leaveRecords" to leave,
             "payHistoryRows" to anyUnder(org, PAY_HISTORY, USER_ID, allIds),
             "timesheets" to anyUnder(org, SETTINGS, USER_ID, allIds),
@@ -456,7 +460,7 @@ class UserDeleter(
         /**
          * A `UserDeleteBooking { id, operativeId, dateMs }` ([personField] is the person field: `operativeId`, or a manager
          * site booking's `userId`), with the stored `date` as epoch milliseconds. A booking with no date is on no day, so
-         * never "from today on" (iOS reads it as the distant past): it is left out.
+         * never "from today on" (iOS reads it as the distant past): it is left out of the plan, but still counted as history.
          */
         private fun bookingRow(doc: StoredDocument, personField: String): JsonObject? {
             val date = doc.data["date"] as? JsonObject ?: return null

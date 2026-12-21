@@ -146,8 +146,6 @@ data class EditUserUi(
     val confirmDelete: Boolean = false,
     /** A delete is being sent (the button and the dialog's Delete are greyed out). */
     val deleting: Boolean = false,
-    /** iOS `deleteNotice` after a delete: `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`; OK closes the page. */
-    val deleteNotice: String? = null,
 ) {
     /**
      * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (`editUserAccess` may edit, not the
@@ -182,8 +180,6 @@ interface EditUserActions {
     fun cancelDelete() = Unit
     /** The alert's Delete: `UserDeleter` (`userDeleteWrites`). */
     fun confirmDelete() = Unit
-    /** OK on the notice after a delete: the page closes. */
-    fun closeDeleteNotice() = Unit
 }
 
 /** Does nothing (Compose tests of one state). */
@@ -219,6 +215,8 @@ class EditUserController(
     states: Flow<EditUserState>,
     /** Delete user's writes; null where the page cannot delete (the button is then not offered). */
     private val deleting: UserDeleting? = null,
+    /** Where a delete's notice goes: Manage users shows it once Edit user has closed (iOS `userStore.deleteNotice`). */
+    private val deleteNotices: UserDeleteNotices? = null,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -232,7 +230,7 @@ class EditUserController(
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
 
-    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val notice: String? = null)
+    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false)
 
     private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean)
 
@@ -246,7 +244,7 @@ class EditUserController(
                 EditUserState.RulesUnavailable -> PageState.RulesUnavailable
                 is EditUserState.NotFound -> null
                 is EditUserState.Ready -> present(state, d, c, online)
-                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleting = del.busy, deleteNotice = del.notice) }
+                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleting = del.busy) }
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
@@ -364,8 +362,10 @@ class EditUserController(
     override fun cancelDelete() = delete.update { it.copy(confirm = false) }
 
     /**
-     * iOS `EditUserView.deleteUser`: the delete, then the page closes; a refused or failed delete keeps the page open with
-     * the message above Save (iOS `saveErrorMessage`); a kept-without-record delete shows the notice first.
+     * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
+     * say "Person not found"); a kept-without-record delete leaves its notice for Manage users ([deleteNotices], iOS
+     * `userStore.deleteNotice` on `ManageUsersView`). A refused or failed delete keeps the page open with the message
+     * above Save (iOS `saveErrorMessage`).
      */
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
@@ -376,18 +376,16 @@ class EditUserController(
             val result = deleter.delete(session, loaded)
             delete.value = DeleteChrome()
             when (result) {
-                is UserDeleteResult.Deleted -> if (result.notice != null) delete.value = DeleteChrome(notice = result.notice) else _closed.value = true
+                is UserDeleteResult.Deleted -> {
+                    result.notice?.let { deleteNotices?.post(it) }
+                    _closed.value = true
+                }
                 is UserDeleteResult.Refused -> refusal.value = result.message
                 is UserDeleteResult.Failed -> refusal.value = result.message
                 UserDeleteResult.Offline -> refusal.value = loaded.onlineOnlyMessage
                 UserDeleteResult.RulesUnavailable -> refusal.value = RULES_UNAVAILABLE
             }
         }
-    }
-
-    override fun closeDeleteNotice() {
-        delete.value = DeleteChrome()
-        _closed.value = true
     }
 
     /** Change user type: opens on the person's stored type (iOS `storedAccountKind`). */

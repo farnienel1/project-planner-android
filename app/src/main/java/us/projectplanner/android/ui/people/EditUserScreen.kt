@@ -482,14 +482,6 @@ private fun EditUserDialogs(ui: EditUserUi, actions: EditUserActions, tag: Strin
             modifier = Modifier.testTag("$tag.deleteDialog"),
         )
     }
-    ui.deleteNotice?.let { notice ->
-        // iOS Manage users' notice after a delete (`userStore.deleteNotice`): `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`.
-        AlertDialog(
-            onDismissRequest = actions::closeDeleteNotice,
-            text = { Text(notice, modifier = Modifier.testTag("$tag.deleteNotice")) },
-            confirmButton = { TextButton(onClick = actions::closeDeleteNotice, modifier = Modifier.testTag("$tag.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) } },
-        )
-    }
     ui.typeSheet?.let { ChangeUserTypeSheet(it, nameOf(ui.loaded.summary.person), actions) }
 }
 

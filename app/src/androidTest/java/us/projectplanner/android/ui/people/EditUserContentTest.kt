@@ -70,12 +70,12 @@ class EditUserContentTest {
 
     private fun ui(
         loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
-        confirmDelete: Boolean = false, deleteNotice: String? = null,
+        confirmDelete: Boolean = false,
     ) = EditUserUi(
         loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
         selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
         hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
-        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete, deleteNotice = deleteNotice,
+        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete,
     )
 
     private class Recorder : EditUserActions by NoEditUserActions {
@@ -89,7 +89,6 @@ class EditUserContentTest {
         override fun askDelete() { calls += "askDelete" }
         override fun confirmDelete() { calls += "confirmDelete" }
         override fun cancelDelete() { calls += "cancelDelete" }
-        override fun closeDeleteNotice() { calls += "closeNotice" }
     }
 
     @Test fun theEditPageShowsEachSectionAndPassesTaps() {
@@ -204,12 +203,12 @@ class EditUserContentTest {
         assertEquals(listOf("confirmDelete"), actions.calls)
     }
 
-    @Test fun theSkippedRecordNoticeClosesWithOk() {
-        val actions = Recorder()
-        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), deleteNotice = "The former person record was skipped.")), actions, onCancel = {}) }
-        rule.onNodeWithTag("editUser.deleteNotice").assertUsable()
-        rule.onNodeWithTag("editUser.deleteNoticeOk").assertUsable().performClick()
-        assertEquals(listOf("closeNotice"), actions.calls)
+    @Test fun manageUsersShowsTheDeleteNoticeOnce() {
+        var shown = 0
+        rule.setContent { ManageUsersDeleteNotice("The former person record was skipped.") { shown++ } }
+        rule.onNodeWithTag("manageUsers.deleteNotice").assertUsable()
+        rule.onNodeWithTag("manageUsers.deleteNoticeOk").assertUsable().performClick()
+        assertEquals(1, shown)
     }
 
     /** Launch checklist 6.7 for the delete row and alert. */
