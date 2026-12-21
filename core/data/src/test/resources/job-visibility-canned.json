@@ -1,6 +1,6 @@
 {
- "rulebook": "1.131.0",
- "note": "JobVisibilityToggleTest's calls. The offline, write and metadata answers are copied from job-editor-canned.json (recorded with node from the packed canonical-business.js). The visibleJobs and jobSaveFields answers were worked out by hand from the packed 1.131.0 source (visibleJobs: an operative-mode viewer sees a job of theirs unless an id in hiddenOperativeUserIds matches theirs ignoring case and a user: prefix; jobSaveFields: with only hiddenOperativeUserIds given and it differing from the stored list, jobWriteFields sets that one field, serverTimeFields [updatedAt]); ComplianceAndJobViewContractTest checks the same cases against the real engine on the emulator.",
+ "rulebook": "1.132.0",
+ "note": "JobVisibilityToggleTest's calls. The offline, write and metadata answers are copied from job-editor-canned.json (recorded with node from the packed canonical-business.js). The hiddenOperativeIdsAfterToggle answers were recorded with node from the packed 1.132.0 script. The jobSaveFields answers were worked out by hand from the packed 1.131.0 source (with only hiddenOperativeUserIds given and it differing from the stored list, jobWriteFields sets that one field, serverTimeFields [updatedAt]). Every answer except the constant was re-run with node against the packed 1.132.0 script and is unchanged; ComplianceAndJobViewContractTest checks the toggle cases against the real engine on the emulator.",
  "calls": [
   {
    "function": "offlineAvailability",
@@ -40,64 +40,54 @@
    "answer": "Connect to the internet to change this"
   },
   {
-   "function": "visibleJobs",
+   "function": "hiddenOperativeIdsAfterToggle",
    "args": [
     [
-     {
-      "id": "job1",
-      "hiddenOperativeUserIds": [
-       "OLLIE"
-      ]
-     }
+     "OLLIE",
+     "u9"
     ],
-    {
-     "role": {
-      "isOperativeMode": true
-     },
-     "ids": [
-      "ollie"
-     ]
-    },
-    {
-     "deadlineJobIds": [
-      "job1"
-     ]
-    }
-   ],
-   "answer": []
-  },
-  {
-   "function": "visibleJobs",
-   "args": [
     [
-     {
-      "id": "job1",
-      "hiddenOperativeUserIds": [
-       "u9"
-      ]
-     }
+     "u1"
     ],
-    {
-     "role": {
-      "isOperativeMode": true
-     },
-     "ids": [
-      "ollie"
-     ]
-    },
-    {
-     "deadlineJobIds": [
-      "job1"
-     ]
-    }
+    true
    ],
    "answer": [
-    {
-     "id": "job1",
-     "hiddenOperativeUserIds": [
-      "u9"
-     ]
-    }
+    "OLLIE",
+    "u9",
+    "u1"
+   ]
+  },
+  {
+   "function": "hiddenOperativeIdsAfterToggle",
+   "args": [
+    [
+     "OLLIE",
+     "u9"
+    ],
+    [
+     "ollie"
+    ],
+    false
+   ],
+   "answer": [
+    "u9"
+   ]
+  },
+  {
+   "function": "hiddenOperativeIdsAfterToggle",
+   "args": [
+    [
+     "OLLIE",
+     "u9"
+    ],
+    [
+     "ollie-new",
+     "Ollie"
+    ],
+    false
+   ],
+   "answer": [
+    "u9"
    ]
   },
   {

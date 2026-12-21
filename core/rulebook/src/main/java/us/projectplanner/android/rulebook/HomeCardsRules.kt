@@ -113,6 +113,14 @@ suspend fun RulebookEngine.onboardingCardVisible(checklist: OnboardingChecklist,
         "org" to organization,
     )))).valueOrNull().bool()
 
+/**
+ * `onboardingDismissWriteFields(uid)`: who hid the Getting started card (`{ onboardingDismissedBy: uid }`), null without
+ * an answer or an id. The caller adds `ONBOARDING_DISMISSED_AT_FIELD` as the server time and the write metadata, as iOS
+ * `FirebaseBackend.dismissOnboardingChecklist`. iOS: `CanonicalBusinessEngine.onboardingDismissWriteFields`.
+ */
+suspend fun RulebookEngine.onboardingDismissWriteFields(userId: String): JsonObject? =
+    call("onboardingDismissWriteFields", args(JsonPrimitive(userId))).valueOrNull() as? JsonObject
+
 /** An `ONBOARDING_*` text constant (`ONBOARDING_OPTIONAL_LABEL`…). iOS: `CanonicalBusinessEngine.onboardingText`. */
 suspend fun RulebookEngine.onboardingText(name: String): String? = constant(name).valueOrNull().str()
 

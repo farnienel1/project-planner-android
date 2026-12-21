@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,7 +54,8 @@ sealed interface HomeQuickActionsState {
  * removed are the rulebook's (§38): `homeQuickActionLayout(saved, user, options)`, `homeQuickActionChoices`,
  * `homeQuickActionRemovable`, the words `HOME_QUICK_ACTION_TILES`. The user is the users document with
  * `organizationSuperAdmin` from `isOrganizationSuperAdmin` (the organisation's stored `creatorUserId`), as the menu asks
- * `navigationPages` ([us.projectplanner.android.ui.nav.MenuViewModel]); the grid waits for the organisation document.
+ * `navigationPages` ([us.projectplanner.android.ui.nav.MenuViewModel]). As iOS, the grid does not wait for the
+ * organisation document: it is drawn with no creator yet and asked again once the document answers.
  * The order is kept on this phone only ([HomeQuickActionStore], iOS `LocalLayoutPreferences`). Kotlin only moves the ids
  * the person moved; a saved id the person may not have now is kept at the end of what is saved, as iOS keeps it
  * ("permission blips at launch cannot rewrite the user's layout").
@@ -84,6 +86,12 @@ class HomeQuickActionsViewModel @Inject constructor(
 
     private var session: Session? = null
     private var user: JsonObject? = null
+
+    /**
+     * The organisation document has answered (its creator is known). Until then the grid is drawn without the
+     * creator's tiles, so Customise stays off and nothing is saved: a saved order must never drop tiles the person has.
+     */
+    @Volatile private var creatorKnown = false
     private var asking: Job? = null
 
     fun open(session: Session) {
@@ -99,22 +107,28 @@ class HomeQuickActionsViewModel @Inject constructor(
 
     private fun listen(session: Session) {
         asking?.cancel()
+        creatorKnown = false
         _state.value = HomeQuickActionsState.Loading
         asking = viewModelScope.launch {
             listener.listenOrganization(session.organizationId)
                 .map { rows -> creatorOf(rows) }
+                // Never blank while the organisation document is slow or missing: iOS draws the grid from the profile
+                // it has (`HomeView.quickActionsIconGrid` does not wait for the organisation), so the grid is asked
+                // for at once with no creator yet, and again once the document answers.
+                .onStart { emit(Creator.Waiting) }
                 .distinctUntilChanged()
                 .collectLatest { creator ->
-                    if (creator !is Creator.Known) {
-                        _state.value = HomeQuickActionsState.Loading
-                        return@collectLatest
+                    creatorKnown = creator is Creator.Known
+                    if (!creatorKnown) {
+                        _customising.value = false
+                        _adding.value = false
                     }
                     val superAdmin = engine.isOrganizationSuperAdmin(
                         viewerId = session.uid,
                         viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
                         viewerOrganizationId = (session.user["organizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
                         organizationId = session.organizationId,
-                        creatorUserId = creator.id,
+                        creatorUserId = (creator as? Creator.Known)?.id,
                     )
                     if (superAdmin == null) {
                         _state.value = HomeQuickActionsState.RulesUnavailable
@@ -136,6 +150,7 @@ class HomeQuickActionsViewModel @Inject constructor(
     /** Customise / Done (iOS `home.done2`). The first Customise on this phone shows the hint. */
     fun toggleCustomise() {
         val uid = session?.uid ?: return
+        if (!creatorKnown) return
         if (_customising.value) {
             _customising.value = false
             _adding.value = false
@@ -180,6 +195,7 @@ class HomeQuickActionsViewModel @Inject constructor(
      * and asks the rulebook again.
      */
     private fun save(change: (List<String>) -> List<String>) {
+        if (!creatorKnown) return
         val session = session ?: return
         val ready = _state.value as? HomeQuickActionsState.Ready ?: return
         val shown = ready.tiles.map { it.id }
@@ -190,6 +206,7 @@ class HomeQuickActionsViewModel @Inject constructor(
         viewModelScope.launch { rebuild() }
     }
 
+    /** Waiting: the organisation document has not answered yet (the grid is still drawn, as iOS). */
     private sealed interface Creator {
         data object Waiting : Creator
         data class Known(val id: String?) : Creator

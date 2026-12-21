@@ -610,8 +610,8 @@ class FirestoreWriter(
      * the rulebook (`editOfMissingDocumentIsRefused`): a batch with an update reads "deleted on another device" as
      * [update] does; a batch of sets and deletes only is read as a create.
      *
-     * A delete of a booking or leave request ([DELETED_WITH_TOMBSTONE]) is refused ([WriteResult.NotAllowed], nothing
-     * written): those go through the booking editor with their tombstone.
+     * A delete of a booking ([DELETED_WITH_TOMBSTONE]) is refused ([WriteResult.NotAllowed], nothing written): those go
+     * through the booking editor with their tombstone.
      */
     suspend fun batch(
         ops: List<BatchWrite>,
@@ -622,7 +622,7 @@ class FirestoreWriter(
     ): WriteResult {
         if (ops.size > MAX_BATCH_OPERATIONS) return WriteResult.NotAllowed
         for (op in ops) {
-            // A booking or leave request is deleted with its tombstone (RULEBOOK §2, [us.projectplanner.android.data.BookingEditor.delete]),
+            // A booking is deleted with its tombstone (RULEBOOK §2, [us.projectplanner.android.data.BookingEditor.delete]),
             // never as a bare delete in a batch, which would let another phone's queue bring it back.
             if (op is BatchWrite.DeleteDocument && CreateGuard.organizationCollection(op.path) in DELETED_WITH_TOMBSTONE) return WriteResult.NotAllowed
             if (op is BatchWrite.CreateDocument && !createGuard.allowsCreateDocument(op.path)) return WriteResult.NotAllowed
@@ -902,9 +902,12 @@ class FirestoreWriter(
 
         /**
          * Collections whose documents are deleted only with their tombstone (RULEBOOK §2, the booking editor): a bare
-         * delete of one in [batch] is refused.
+         * delete of one in [batch] is refused. The rulebook's `TOMBSTONED_BOOKING_COLLECTIONS`, which does not list
+         * `holidayBookings`: leave is removed with a bare delete on every app (iOS `deleteHolidayBooking`, web
+         * `deleteBooking`; 1.133.0 P300 queues a self-booker's removal offline as `annual_leave.remove_own`).
+         * `FirestoreWriterBatchTest.aLeaveRecordIsABareDelete` pins the list to the rulebook 1.133.0 one.
          */
-        val DELETED_WITH_TOMBSTONE: Set<String> = setOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")
+        val DELETED_WITH_TOMBSTONE: Set<String> = setOf("bookings", "managerSiteBookings", "subcontractorBookings")
 
         /**
          * The fields [deviceOwnedTransaction] and [deviceOwnedArrayRemove] may write on `users/{uid}`: this device's push

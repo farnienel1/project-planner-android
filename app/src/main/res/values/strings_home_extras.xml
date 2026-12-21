@@ -9,6 +9,10 @@
     <string name="home_getting_started_item_done">%1$s, done</string>
     <string name="home_getting_started_item_open">%1$s, not done yet</string>
     <string name="home_getting_started_item_optional">%1$s · %2$s</string>
+    <!-- Hide (iOS GettingStartedHomeCard: the confirm's Cancel and the failure under the items; Hide and the question are
+         the rulebook's ONBOARDING_DISMISS_LABEL and ONBOARDING_DISMISS_CONFIRM) -->
+    <string name="home_getting_started_hide_cancel">Cancel</string>
+    <string name="home_getting_started_hide_failed">Could not hide the card. Try again.</string>
 
     <!-- Insurance reminder (iOS OrgComplianceHomeReminderCard) -->
     <string name="home_insurance_reminder_hint">Opens insurance and accreditations</string>
