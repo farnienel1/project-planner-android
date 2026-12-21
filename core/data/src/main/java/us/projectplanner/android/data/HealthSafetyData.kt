@@ -59,6 +59,12 @@ data class HsIssueView(
     val fileParentId: String? = null,
     /** This person's signature row on the issue, when they are one of its signers (iOS `myAssignedIssueEntries`). */
     val mine: HsSignatureView? = null,
+    /**
+     * The issue's signature rows (the reader's folded `signatures` with this issue id, iOS `signatures(for:)`) and how
+     * many of them are `signed`: "N of M operatives signed" (iOS `HSTalkCard.signedProgress`).
+     */
+    val signatureCount: Int = 0,
+    val signedCount: Int = 0,
 )
 
 /**
@@ -102,6 +108,14 @@ data class HealthSafetyPage(
     val signerName: String? = null,
     /** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`, for a signature this phone has not had confirmed yet. */
     val signedOfflineLabel: String? = null,
+    /** Every signature row still `pending` on the job (iOS `pendingSignatureCount`, the Tracking tab's count). */
+    val pendingSignatures: Int = 0,
+    /**
+     * Tracking's sign-off hero (iOS `trackingSignOffTotals`): the signed rows and all rows of the issues listed. iOS
+     * counts only issues already published (`visibleIssues`); Android lists every issue (known issue #260 (1), P360).
+     */
+    val signOffSigned: Int = 0,
+    val signOffTotal: Int = 0,
 )
 
 /**
@@ -176,13 +190,14 @@ class HealthSafetyData(
             ?: return SiteState.RulesUnavailable
         val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return SiteState.RulesUnavailable
         val signerName = engine.rosterPersonName(session.user) ?: return SiteState.RulesUnavailable
+        val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
         val issueViews = issues.mapIndexed { index, issue ->
             val ramsId = issue.text("ramsDocumentId")
             val rams = ramsId?.let { ramsById[it] }
             val talkId = issue.text("talkId").orEmpty()
             val talk = issueTalks[index]
             val own = mine[index]
-            val signed = own?.text("status") == "signed"
+            val signed = own?.text("status") == HsSignatureCounts.SIGNED
             HsIssueView(
                 id = issue.text("id").orEmpty(),
                 title = rams?.text("title") ?: talk?.text("title")?.takeIf { it.isNotBlank() } ?: talkId,
@@ -212,6 +227,8 @@ class HealthSafetyData(
                         pendingSync = signed && docs.pendingWrites,
                     )
                 },
+                signatureCount = counts[index].total,
+                signedCount = counts[index].signed,
             )
         }
         val ramsViews = ramsRows.mapIndexed { index, row ->
@@ -245,6 +262,9 @@ class HealthSafetyData(
                 pendingMine = issueViews.count { it.mine != null && !it.mine.signed },
                 signerName = signerName.ifEmpty { session.user.text("email")?.trim()?.ifEmpty { null } },
                 signedOfflineLabel = signedOfflineLabel,
+                pendingSignatures = HsSignatureCounts.pending(signatures),
+                signOffSigned = issueViews.sumOf { it.signedCount },
+                signOffTotal = issueViews.sumOf { it.signatureCount },
             ),
             offline = docs.failed || jobs.failedSources > 0,
         )
@@ -291,4 +311,27 @@ class HealthSafetyData(
     private fun objectsOf(value: kotlinx.serialization.json.JsonElement?) = JsonArray((value as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty())
 
     private fun listOfArray(value: kotlinx.serialization.json.JsonElement?) = (value as? JsonArray)?.toList().orEmpty()
+}
+
+/**
+ * Counts of the rulebook reader's signature rows (`parseHealthSafetyDocument`'s folded `signatures`, each `status`
+ * already `normalizeHSSignatureStatus`'s `pending` or `signed`). Counting only: who signed is the reader's answer.
+ */
+internal object HsSignatureCounts {
+    const val SIGNED = "signed"
+    const val PENDING = "pending"
+
+    data class Progress(val signed: Int, val total: Int)
+
+    /** For each issue id, its rows (iOS `signatures(for:)`, matched by the stored issue id) and the signed ones. */
+    fun perIssue(issueIds: List<String>, signatures: List<JsonObject>): List<Progress> {
+        val byIssue = signatures.groupBy { it.text("issueId").orEmpty() }
+        return issueIds.map { id ->
+            val rows = byIssue[id].orEmpty()
+            Progress(rows.count { it.text("status") == SIGNED }, rows.size)
+        }
+    }
+
+    /** iOS `pendingSignatureCount`: every row still `pending`. */
+    fun pending(signatures: List<JsonObject>): Int = signatures.count { it.text("status") == PENDING }
 }
