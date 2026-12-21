@@ -20,6 +20,8 @@ import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserEdit
+import us.projectplanner.android.data.UserDeleteResult
+import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
@@ -140,7 +142,17 @@ data class EditUserUi(
     val confirmDeactivate: Boolean,
     /** The organisation's zone, for "Last active" (never the phone's). */
     val zone: String,
+    /** iOS "Delete user?" is open. */
+    val confirmDelete: Boolean = false,
+    /** A delete is being sent (the button and the dialog's Delete are greyed out). */
+    val deleting: Boolean = false,
 ) {
+    /**
+     * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (`editUserAccess` may edit, not the
+     * Super Admin, `userDeleteRefusal` null) and this page can delete.
+     */
+    val showsDelete: Boolean get() = loaded.canDelete
+
     /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, or offline. */
     val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && blockingMessage == null
 }
@@ -163,6 +175,11 @@ interface EditUserActions {
     fun closeTypeSheet()
     fun cancelPromote()
     fun applyType(confirmed: Boolean = false)
+    /** iOS "Delete user" → "Delete user?". */
+    fun askDelete() = Unit
+    fun cancelDelete() = Unit
+    /** The alert's Delete: `UserDeleter` (`userDeleteWrites`). */
+    fun confirmDelete() = Unit
 }
 
 /** Does nothing (Compose tests of one state). */
@@ -196,6 +213,10 @@ class EditUserController(
     private val editing: UserEditing,
     private val rules: EditUserRules,
     states: Flow<EditUserState>,
+    /** Delete user's writes; null where the page cannot delete (the button is then not offered). */
+    private val deleting: UserDeleting? = null,
+    /** Where a delete's notice goes: Manage users shows it once Edit user has closed (iOS `userStore.deleteNotice`). */
+    private val deleteNotices: UserDeleteNotices? = null,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -203,28 +224,33 @@ class EditUserController(
     private val note = MutableStateFlow<String?>(null)
     private val sheet = MutableStateFlow<TypeSheet?>(null)
     private val confirmDeactivate = MutableStateFlow(false)
+    private val delete = MutableStateFlow(DeleteChrome())
     private val _closed = MutableStateFlow(false)
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     private val latest = MutableStateFlow<EditUserState>(EditUserState.Loading)
 
+    private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false)
+
     private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean)
 
     private val chrome: Flow<Chrome> = combine(saving, refusal, note, sheet, confirmDeactivate) { s, r, n, t, c -> Chrome(s, r, n, t, c) }
 
-    val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection) { state, d, c, online -> Quad(state, d, c, online) }
-        .mapLatest { (state, d, c, online) ->
+    val ui: StateFlow<PageState<EditUserUi>?> = combine(states, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
+        .mapLatest { (state, d, c, online, del) ->
             latest.value = state
             when (state) {
                 EditUserState.Loading -> PageState.Loading
                 EditUserState.RulesUnavailable -> PageState.RulesUnavailable
                 is EditUserState.NotFound -> null
-                is EditUserState.Ready -> present(state, d, c, online)?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
+                is EditUserState.Ready -> present(state, d, c, online)
+                    ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleting = del.busy) }
+                    ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, PageState.Loading)
 
-    private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean)
+    private data class Quad(val state: EditUserState, val draft: EditUserDraft, val chrome: Chrome, val online: Boolean, val delete: DeleteChrome)
 
     private suspend fun present(loaded: EditUserState.Ready, d: EditUserDraft, c: Chrome, online: Boolean): EditUserUi? {
         val edit = edit(loaded, d)
@@ -322,6 +348,42 @@ class EditUserController(
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
                 else -> refusal.value = message(result, loaded)
+            }
+        }
+    }
+
+    override fun askDelete() {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        if (deleting == null || !loaded.canDelete || !editing.connection.value) return
+        refusal.value = null
+        delete.update { it.copy(confirm = true) }
+    }
+
+    override fun cancelDelete() = delete.update { it.copy(confirm = false) }
+
+    /**
+     * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
+     * say "Person not found"); a kept-without-record delete leaves its notice for Manage users ([deleteNotices], iOS
+     * `userStore.deleteNotice` on `ManageUsersView`). A refused or failed delete keeps the page open with the message
+     * above Save (iOS `saveErrorMessage`).
+     */
+    override fun confirmDelete() {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        val deleter = deleting ?: return
+        if (delete.value.busy || !loaded.canDelete || !editing.connection.value) return
+        delete.value = DeleteChrome(confirm = false, busy = true)
+        scope.launch {
+            val result = deleter.delete(session, loaded)
+            delete.value = DeleteChrome()
+            when (result) {
+                is UserDeleteResult.Deleted -> {
+                    result.notice?.let { deleteNotices?.post(it) }
+                    _closed.value = true
+                }
+                is UserDeleteResult.Refused -> refusal.value = result.message
+                is UserDeleteResult.Failed -> refusal.value = result.message
+                UserDeleteResult.Offline -> refusal.value = loaded.onlineOnlyMessage
+                UserDeleteResult.RulesUnavailable -> refusal.value = RULES_UNAVAILABLE
             }
         }
     }

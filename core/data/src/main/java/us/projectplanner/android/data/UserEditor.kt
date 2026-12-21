@@ -113,7 +113,11 @@ class UserEditor(
     private val listener: PlannedListener,
     override val connection: StateFlow<Boolean>,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
-) : UserEditing {
+) : UserEditing, ManagedJobsRemoval {
+
+    /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
+    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave =
+        removeFromJobs(session, loaded, change)
 
     override suspend fun save(session: Session, edit: UserEdit): UserEditSave {
         if (!edit.hasChanges) return UserEditSave.NothingToSave
