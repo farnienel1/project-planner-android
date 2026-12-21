@@ -11,15 +11,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import us.projectplanner.android.data.HomeCardsData
 import us.projectplanner.android.data.HomeCardsState
+import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
+
+/** Why Getting started's Hide did not hide the card (shown under the items, as iOS `hideError`). */
+enum class HideProblem {
+    /** The server refused it: "Could not hide the card. Try again." (iOS wording). */
+    NotHidden,
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
+    RulesUnavailable,
+}
 
 /** The Home avatar: the person's name (for initials) and safe photo URL, as the Settings header shows them. */
 data class HomeAvatar(val name: String, val photoUrl: String?)
@@ -30,8 +43,14 @@ data class HomeAvatar(val name: String, val photoUrl: String?)
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HomeCardsViewModel @Inject constructor() : ViewModel() {
+class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDismisser) : ViewModel() {
     private val data = MutableStateFlow<Pair<HomeCardsData, Flow<HomeAvatar?>>?>(null)
+    private var session: Session? = null
+
+    private val _hideProblem = MutableStateFlow<HideProblem?>(null)
+
+    /** The last Hide's problem, null when there is none (cleared by the next Hide). */
+    val hideProblem: StateFlow<HideProblem?> = _hideProblem.asStateFlow()
 
     val cards: StateFlow<HomeCardsState> = data
         .flatMapLatest { it?.first?.state ?: flowOf(HomeCardsState.Loading) }
@@ -44,7 +63,34 @@ class HomeCardsViewModel @Inject constructor() : ViewModel() {
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val cards = HomeCardsData(shared.engine, shared.organization(session), shared.listener, session)
+        this.session = session
         data.value = cards to avatar(shared.engine, session)
+    }
+
+    /**
+     * The confirm's Hide (iOS `GettingStartedHomeCard.hide`): the card hides as soon as the write is handed to Firestore
+     * and is never waited on; the server's answer plays the haptic, and a refusal brings the card back with the iOS words.
+     */
+    fun hide() {
+        val cards = data.value?.first ?: return
+        val session = session ?: return
+        _hideProblem.value = null
+        viewModelScope.launch {
+            when (dismisser.dismiss(session.organizationId, session.uid, onSending = cards::hideLocally)) {
+                OnboardingDismisser.Outcome.Saved -> Feedback.saved(true)
+                OnboardingDismisser.Outcome.Failed -> {
+                    cards.undoHide()
+                    _hideProblem.value = HideProblem.NotHidden
+                    Feedback.saved(false)
+                }
+                OnboardingDismisser.Outcome.RulesUnavailable -> {
+                    cards.undoHide()
+                    _hideProblem.value = HideProblem.RulesUnavailable
+                }
+                // As iOS: no signed-in user or organisation, nothing written and nothing shown.
+                OnboardingDismisser.Outcome.NotSent -> Unit
+            }
+        }
     }
 
     /** "Try again" under "Couldn't load the rules": the cards ask the rulebook again. */
