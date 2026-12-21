@@ -28,6 +28,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Home
@@ -67,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,8 +109,11 @@ fun MyScheduleScreen(
     dayKey: String? = null,
     onClose: () -> Unit,
     onOpenWarnings: () -> Unit,
-    /** "+ Add booking" in the manager view: "Book yourself in" on the day shown (`YYYY-MM-DD`). */
-    onAddBooking: (String) -> Unit = {},
+    /**
+     * "+ Add booking" in the manager view: "Book yourself in" on these days (`YYYY-MM-DD`, sorted): the days picked with
+     * "Book more than one day", else the day shown.
+     */
+    onAddBooking: (List<String>) -> Unit = {},
 ) {
     // This visit of the page (kept across rotation and Warnings above it, new when My Schedule is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -118,6 +124,7 @@ fun MyScheduleScreen(
     val ui = if (shown == visit) latest else MyScheduleUi.Loading
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val daysMessage by viewModel.daysMessage.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the page underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
@@ -125,7 +132,7 @@ fun MyScheduleScreen(
                 ui,
                 onClose = onClose,
                 onShift = viewModel::shift,
-                onSelect = viewModel::select,
+                onSelect = viewModel::tapDay,
                 onPickDay = viewModel::pickDay,
                 onOpenWarnings = onOpenWarnings,
                 onEdit = { b -> viewModel.openEditor(b.id, labour = b.kind == MyScheduleViewModel.LABOUR) },
@@ -133,6 +140,10 @@ fun MyScheduleScreen(
                 notice = notice,
                 onNoticeShown = viewModel::noticeShown,
                 onAddBooking = onAddBooking,
+                onToggleMultiDay = viewModel::toggleMultiDay,
+                onClearDays = viewModel::clearDays,
+                daysMessage = daysMessage,
+                onDaysMessageDone = viewModel::daysMessageShown,
             )
         }
         // Edit booking over the page (iOS presents it as a sheet); its own back closes it first.
@@ -156,7 +167,14 @@ internal fun MyScheduleContent(
     onDelete: (ScheduleBookingUi) -> Unit = {},
     notice: BookingEditRouting.Notice? = null,
     onNoticeShown: (Long) -> Unit = {},
-    onAddBooking: (String) -> Unit = {},
+    onAddBooking: (List<String>) -> Unit = {},
+    /** "Book more than one day" / "Booking N days" (iOS `isMultiDaySelectionEnabled.toggle()`). */
+    onToggleMultiDay: () -> Unit = {},
+    /** "Clear" while it is on (iOS `selectedDates = []`). */
+    onClearDays: () -> Unit = {},
+    /** iOS's "Choose days" alert: `WEEKEND_WEEKDAY_MIX_MESSAGE` after a day that would mix weekdays and weekend days. */
+    daysMessage: String? = null,
+    onDaysMessageDone: () -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
@@ -180,6 +198,7 @@ internal fun MyScheduleContent(
                     ui is MyScheduleUi.Ready && ui.operative -> WeekNavigator(ui, onShift)
                     ui is MyScheduleUi.Ready -> {
                         DayNavigator(ui, onShift, onPickDay = { choosingDay = true })
+                        MultiDayPills(ui.multiDays, onToggleMultiDay, onClearDays)
                         WeekStrip(ui, onSelect)
                     }
                 }
@@ -211,6 +230,18 @@ internal fun MyScheduleContent(
     val pickable = (ui as? MyScheduleUi.Ready)?.takeUnless { it.operative }
     if (choosingDay && pickable != null) {
         ChooseDayDialog(selectedKey = pickable.selectedKey, onPicked = onPickDay, onDismiss = { choosingDay = false })
+    }
+    daysMessage?.let { message ->
+        // iOS `.alert("Choose days")` with OK (`MyScheduleView.swift`, `weekendMixMessage`).
+        AlertDialog(
+            onDismissRequest = onDaysMessageDone,
+            modifier = Modifier.testTag("schedule.daysMessage"),
+            title = { Text(stringResource(R.string.schedule_choose_days)) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = onDaysMessageDone, modifier = Modifier.testTag("schedule.daysMessage.ok")) { Text(stringResource(R.string.schedule_ok)) }
+            },
+        )
     }
     marker?.let { m ->
         AlertDialog(
@@ -294,12 +325,15 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
     ) {
         for (day in ui.days) {
             val on = day.dayKey == ui.selectedKey
+            // "Book more than one day": a picked day has a 2-wide glow outline (iOS `isMultiSelected`, :1704–1709).
+            val picked = ui.multiDays?.contains(day.dayKey) == true
             val shape = RoundedCornerShape(14.dp)
             Box(
                 Modifier.size(48.dp, 64.dp)
                     .background(if (on) Color.White else PPColor.OnNavyFill, shape)
-                    .border(0.5.dp, PPColor.OnNavyStroke, shape)
+                    .border(if (picked) 2.dp else 0.5.dp, if (picked) PPColor.Glow else PPColor.OnNavyStroke, shape)
                     .clickable(role = Role.Tab) { onSelect(day.dayKey) }
+                    .then(if (ui.multiDays != null) Modifier.semantics { selected = picked } else Modifier)
                     .testTag("schedule.strip.${day.dayKey}"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -328,13 +362,51 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
     }
 }
 
+/**
+ * iOS `managerNavyHeader`'s multi-day row (`MyScheduleView.swift:1782–1809`): "Book more than one day" (calendar) or
+ * "Booking N days" (a filled tick; N is at least 1) on the left, and "Clear" (✕) on the right while it is on; 18 above.
+ */
+@Composable
+private fun MultiDayPills(picked: List<String>?, onToggle: () -> Unit, onClear: () -> Unit) {
+    Row(Modifier.padding(top = 18.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        OnNavyPill(
+            text = if (picked == null) stringResource(R.string.schedule_book_more_days) else stringResource(R.string.schedule_booking_days, maxOf(picked.size, 1)),
+            icon = if (picked == null) Icons.Rounded.CalendarToday else Icons.Rounded.CheckCircle,
+            tag = "schedule.multiDay",
+            onClick = onToggle,
+        )
+        Spacer(Modifier.weight(1f))
+        if (picked != null) OnNavyPill(stringResource(R.string.schedule_clear_days), Icons.Rounded.Close, "schedule.clearDays", onClear)
+    }
+}
+
+/** iOS `PPOnNavyPill`: a glass capsule with a hairline, a 14 icon and semibold white words (as Daily Overview's). */
+@Composable
+private fun OnNavyPill(text: String, icon: ImageVector, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(PPColor.OnNavyFill)
+            .border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
+    }
+}
+
 /** iOS `PPMetrics.screenGutter`: the header's side padding (`PPPage`), which the week strip runs under. */
 private val StripGutter = 16.dp
 
 @Composable
 private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))
 
-private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (String) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
+private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (List<String>) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
     if (day.leaveSlot != null) {
         item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
@@ -347,7 +419,8 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
         for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
     // iOS `dashedAddBookingButton` under the Bookings (`MyScheduleView.swift:1728–1748`, :1907–1908).
-    item(key = "addBooking") { AddBookingButton { onAddBooking(day.dayKey) } }
+    // With "Book more than one day" on and days picked, those days; else the day shown (iOS `onBook`'s `daysToBook`).
+    item(key = "addBooking") { AddBookingButton { onAddBooking(ui.multiDays?.takeIf { it.isNotEmpty() } ?: listOf(day.dayKey)) } }
     if (day.onSite.isNotEmpty()) {
         item { SectionTitle(stringResource(R.string.schedule_projects_section)) }
         for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }

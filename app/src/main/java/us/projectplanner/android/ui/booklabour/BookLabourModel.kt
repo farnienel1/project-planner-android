@@ -518,11 +518,12 @@ class BookLabourModel(
             val word = customWord() ?: return@launch fail()
             val notes = source.weekendNotes(snap) ?: return@launch fail()
             val opening = source.prefill(snap) ?: return@launch fail()
-            val policy = snap.settings["payrollPolicy"] as? JsonObject ?: return@launch fail()
+            // Every day booked (Book yourself in's "Book more than one day"), each with its own working hours.
+            val policies = snap.dayKeys.associateWith { day -> snap.daySettings[day]?.get("payrollPolicy") as? JsonObject ?: return@launch fail() }
             val party = partyOf(snap, draft.value)
             val input = WizardHoursSheetInput(
-                dayKeys = listOf(snap.dayKey),
-                policies = mapOf(snap.dayKey to policy),
+                dayKeys = snap.dayKeys,
+                policies = policies,
                 policyState = snap.settings["payrollPolicyState"] ?: JsonNull,
                 organization = snap.organization,
                 weekendNotes = notes,

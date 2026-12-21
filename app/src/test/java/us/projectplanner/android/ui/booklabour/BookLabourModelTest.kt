@@ -662,8 +662,43 @@ class BookLabourModelTest {
         assertEquals(BookLabourStep.People, h.model.ready().step)
     }
 
+    // MARK: - Book yourself in on several days (My Schedule's "Book more than one day")
+
+    private fun severalDays(settingsFor: List<String> = listOf(DAY, NEXT_DAY)) = selfSnapshot().copy(
+        dayKeys = listOf(DAY, NEXT_DAY),
+        daySettings = settingsFor.associateWith { obj("payrollPolicy" to obj("day" to it), "payrollPolicyState" to obj()) },
+    )
+
+    @Test
+    fun customHoursOnSeveralDaysOpenOverEveryDayWithItsOwnWorkingHours() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(Source(severalDays()), noClash())
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.openCustom()
+        advanceUntilIdle()
+        val sheet = h.model.sheet.value
+        assertNotNull(sheet)
+        assertEquals(listOf(DAY, NEXT_DAY), sheet!!.input.dayKeys)
+        assertEquals(obj("day" to NEXT_DAY), sheet.input.policies[NEXT_DAY])
+        assertEquals(obj("day" to DAY), sheet.input.policies[DAY])
+    }
+
+    @Test
+    fun aDayWithNoWorkingHoursAnswerOpensNoHoursSheet() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.selfHarness(Source(severalDays(settingsFor = listOf(DAY))), noClash())
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.openCustom()
+        advanceUntilIdle()
+        assertNull(h.model.sheet.value)
+        assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
+    }
+
     private companion object {
         const val DAY = "2026-12-16"
+        const val NEXT_DAY = "2026-12-17"
 
         /**
          * A finished save as `bookingSaveOutcome` words it (1.125.0, P187): every kind but `notSaved` clears the choices

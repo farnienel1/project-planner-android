@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
 import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.warningScopeFor
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.rulebook.worksListMembership
@@ -82,10 +83,14 @@ data class BookLabourPlace(
     val customLocationName: String? = null,
 )
 
-/** Everything Book labour reads for one day, as last loaded. */
+/** Everything Book labour reads for one day (Book yourself in: for its days), as last loaded. */
 data class BookLabourSnapshot(
+    /** The day, or the first of [dayKeys]. */
     val dayKey: String,
-    /** `englishDayKeyText(dayKey, "weekdayDayShortMonth")`: "Wednesday 16 Dec" (iOS `bookFlowDayLine`). */
+    /**
+     * `englishDayKeyText(dayKey, "weekdayDayShortMonth")`: "Wednesday 16 Dec" (iOS `bookFlowDayLine`). For several days
+     * (Book yourself in's "Book more than one day"), each day's `timesheetChangeDayLabel` ("Wed 16 Dec"), comma-separated.
+     */
     val dayLine: String,
     val now: Long,
     val organization: JsonObject,
@@ -119,6 +124,10 @@ data class BookLabourSnapshot(
      * "My projects and small works" (iOS `myManagedProjects` / `myManagedSmallWorks`). Empty for Book labour.
      */
     val managedJobIds: Set<String> = emptySet(),
+    /** Every day booked, sorted: [dayKey] alone, or Book yourself in's days ("Book more than one day"). */
+    val dayKeys: List<String> = listOf(dayKey),
+    /** `dailyOverviewSettings` of each of [dayKeys] (each day priced under its own working hours). */
+    val daySettings: Map<String, JsonObject> = mapOf(dayKey to settings),
 )
 
 sealed interface BookLabourState {
@@ -144,13 +153,16 @@ interface BookLabourSource {
     /** `canBookOtherLocationsFor(viewer, userIds)`. */
     suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>): Boolean?
 
-    /** `allowedTimeSlotsOnDay(dayKey)`: the named slots offered ("FULL DAY", "AM", "PM", "CUSTOM"). */
+    /**
+     * `allowedTimeSlotsOnDay(dayKey)`: the named slots offered ("FULL DAY", "AM", "PM", "CUSTOM"), on the first day (the
+     * days never mix weekdays and weekend days: My Schedule refuses that with `bookingDaysMixWeekdayAndWeekend`).
+     */
     suspend fun slots(snapshot: BookLabourSnapshot): List<String>?
 
-    /** `weekendBookingNotes` for the day (empty on a weekday). */
+    /** `weekendBookingNotes` for the days (empty on weekdays). */
     suspend fun weekendNotes(snapshot: BookLabourSnapshot): List<String>?
 
-    /** `customHoursPrefillForDays([dayKey])`: the custom hours the Hours sheet opens on. */
+    /** `customHoursPrefillForDays(dayKeys)`: the custom hours the Hours sheet opens on. */
     suspend fun prefill(snapshot: BookLabourSnapshot): Pair<String, String>?
 
     /** The bookings are downloaded back to the day and the day before (`bookingLoadStart`); null with no answer. */
@@ -211,7 +223,14 @@ class BookLabourData(
      * nobody else is listed. The same gate as Book labour (`canScheduleOperatives`, the manager view of My Schedule).
      */
     private val selfBooking: Boolean = false,
+    /**
+     * Book yourself in's days (iOS `daysToBook`: the days picked with "Book more than one day", else the day shown),
+     * sorted, [dayKey] the first. One request per day, each priced under that day's working hours, as Schedule booking
+     * books several days. Book labour books [dayKey] alone.
+     */
+    private val bookDayKeys: List<String> = listOf(dayKey),
 ) : BookLabourSource {
+    private val days: List<String> = if (selfBooking) (bookDayKeys + dayKey).distinct().sorted() else listOf(dayKey)
     private val org = sources.org
     private val zone get() = sources.zone
 
@@ -249,8 +268,14 @@ class BookLabourData(
         // The job-scope gate is about listing other people's unbooked labour (P214); booking yourself lists nobody else.
         if (!selfBooking && (bookLabourJobScoped(engine, read, day) ?: return unavailable)) return BookLabourState.NotBuilt
         val organization = day.organization ?: return BookLabourState.Loading
-        val settings = sources.settings(organization, listOf(dayKey), now)?.get(dayKey) ?: return unavailable
-        val dayLine = engine.englishDayKeyText(dayKey, DAY_LINE) ?: return unavailable
+        val daySettings = sources.settings(organization, days, now) ?: return unavailable
+        val settings = daySettings[dayKey] ?: return unavailable
+        if (days.any { it !in daySettings }) return unavailable
+        val dayLine = if (days.size == 1) {
+            engine.englishDayKeyText(dayKey, DAY_LINE) ?: return unavailable
+        } else {
+            days.map { engine.timesheetChangeDayLabel(it) ?: return unavailable }.joinToString(", ")
+        }
 
         val candidates = (if (selfBooking) self(read, stored, operatives.stored) else candidates(day, settings, stored, operatives.stored))
             ?: return unavailable
@@ -316,6 +341,8 @@ class BookLabourData(
             fromCache = day.fromCache || labour.fromCache || schedule.fromCache,
             failedSources = day.failedSources + labour.failedSources + schedule.failedSources,
             managedJobIds = managedJobIds,
+            dayKeys = days,
+            daySettings = days.associateWith { daySettings.getValue(it) },
         ))
     }
 
@@ -400,16 +427,17 @@ class BookLabourData(
 
     override suspend fun slots(snapshot: BookLabourSnapshot): List<String>? = engine.allowedTimeSlotsOnDay(snapshot.dayKey, zone)
 
+    /** Under the first day's working-hours state, as Schedule booking asks it for several days. */
     override suspend fun weekendNotes(snapshot: BookLabourSnapshot): List<String>? =
-        engine.weekendBookingNotes(snapshot.settings["payrollPolicyState"] ?: JsonNull, listOf(snapshot.dayKey), zone)
+        engine.weekendBookingNotes(snapshot.settings["payrollPolicyState"] ?: JsonNull, snapshot.dayKeys, zone)
 
     override suspend fun prefill(snapshot: BookLabourSnapshot): Pair<String, String>? {
-        val prefill = engine.customHoursPrefillForDays(snapshot.settings["payrollPolicyState"] ?: JsonNull, listOf(snapshot.dayKey), zone)?.value ?: return null
+        val prefill = engine.customHoursPrefillForDays(snapshot.settings["payrollPolicyState"] ?: JsonNull, snapshot.dayKeys, zone)?.value ?: return null
         return (prefill.text("start") ?: return null) to (prefill.text("end") ?: return null)
     }
 
     override suspend fun covered(snapshot: BookLabourSnapshot): Boolean? =
-        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), listOf(snapshot.dayKey), snapshot.downloadUnanswered, zone)
+        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), snapshot.dayKeys, snapshot.downloadUnanswered, zone)
 
     override suspend fun blocks(snapshot: BookLabourSnapshot, people: List<BookLabourCandidate>): List<MultiPersonBookingBlock>? {
         if (people.size < 2) return emptyList()
@@ -444,35 +472,17 @@ class BookLabourData(
         if (people.isEmpty()) return null
         // Never a plan on bookings that do not reach the day yet (the screen waits for [covered] first).
         if (covered(snapshot) != true) return null
-        val day = snapshot.dayKey
-        val policy = snapshot.settings["payrollPolicy"] ?: JsonNull
-        val priced = sources.price(hours.json(), day, policy) ?: return null
-        val rate = hours.rate?.let { (engine.storedCreateRate(snapshot.organization, it, day, zone) ?: return null).value }
         val jobId = place.job?.text("id")
-        val requests = people.map { person ->
-            val labour = person.labour && place.job != null
-            BookingSaveRequest(
-                requestId = requestId(person.userId, day),
-                collection = if (labour) BookingCollection.LABOUR else BookingCollection.MANAGER_SCHEDULE,
-                personId = if (labour) person.labourPersonId ?: return null else person.userId,
-                personIds = (person.personIds + person.userId).distinct(),
-                personName = person.name,
-                dayKey = day,
-                timeSlot = hours.timeSlot,
-                workStartTime = hours.start,
-                workEndTime = hours.end,
-                isBreakRemoved = hours.breakRemoved,
-                locationType = if (labour) null else place.locationType,
-                locationId = jobId,
-                customLocationName = place.customLocationName,
-                otMultiplierOverride = rate,
-                jobCollection = place.jobCollection,
-                summary = SyncSummaryBooking(day, place.title, priced.start, priced.end, hours.timeSlot),
-            )
+        // One request per person and day (Book yourself in's several days), each day priced under its own working hours.
+        val requests = snapshot.dayKeys.flatMap { day ->
+            val policy = snapshot.daySettings[day]?.get("payrollPolicy") ?: return null
+            val priced = sources.price(hours.json(), day, policy) ?: return null
+            val rate = hours.rate?.let { (engine.storedCreateRate(snapshot.organization, it, day, zone) ?: return null).value }
+            people.map { person -> request(person, place, hours, day, jobId, rate, priced) ?: return null }
         }
         val ids = requests.flatMap { it.personIds + it.personId }.distinct()
         val context = bookingPlanContext(
-            engine, sources, saver, session, listOf(day), ids, snapshot.labour, snapshot.schedule, snapshot.viewer, snapshot.jobs,
+            engine, sources, saver, session, snapshot.dayKeys, ids, snapshot.labour, snapshot.schedule, snapshot.viewer, snapshot.jobs,
             snapshot.managers, snapshot.users, snapshot.operatives, snapshot.storedUsers, snapshot.storedOperatives,
         ) ?: return null
         return BookingSaveInput(
@@ -486,6 +496,37 @@ class BookLabourData(
             notices = place.job?.let { BookingSaveNoticeContext(snapshot.users, snapshot.operatives, it, place.jobCollection) },
             personContext = context.personContext,
             people = context.people,
+        )
+    }
+
+    /** [person]'s request on [day]. Null: a labour person with no catalogue row (the screen refuses that first). */
+    private fun request(
+        person: BookLabourCandidate,
+        place: BookLabourPlace,
+        hours: ScheduleHoursChoice,
+        day: String,
+        jobId: String?,
+        rate: Double?,
+        priced: PricedBooking,
+    ): BookingSaveRequest? {
+        val labour = person.labour && place.job != null
+        return BookingSaveRequest(
+            requestId = requestId(person.userId, day),
+            collection = if (labour) BookingCollection.LABOUR else BookingCollection.MANAGER_SCHEDULE,
+            personId = if (labour) person.labourPersonId ?: return null else person.userId,
+            personIds = (person.personIds + person.userId).distinct(),
+            personName = person.name,
+            dayKey = day,
+            timeSlot = hours.timeSlot,
+            workStartTime = hours.start,
+            workEndTime = hours.end,
+            isBreakRemoved = hours.breakRemoved,
+            locationType = if (labour) null else place.locationType,
+            locationId = jobId,
+            customLocationName = place.customLocationName,
+            otMultiplierOverride = rate,
+            jobCollection = place.jobCollection,
+            summary = SyncSummaryBooking(day, place.title, priced.start, priced.end, hours.timeSlot),
         )
     }
 
