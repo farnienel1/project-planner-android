@@ -369,23 +369,32 @@ private fun WeekStrip(ui: MyScheduleUi.Ready, onSelect: (String) -> Unit) {
  */
 @Composable
 private fun MultiDayPills(picked: List<String>?, onToggle: () -> Unit, onClear: () -> Unit) {
-    Row(Modifier.padding(top = 18.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // At the largest text on a small phone the left pill would take the whole row and squeeze "Clear" to one letter:
+    // it may only shrink (and wrap its own words), and "Clear" keeps the width its word needs.
+    Row(
+        Modifier.padding(top = 18.dp).fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         OnNavyPill(
             text = if (picked == null) stringResource(R.string.schedule_book_more_days) else stringResource(R.string.schedule_booking_days, maxOf(picked.size, 1)),
             icon = if (picked == null) Icons.Rounded.CalendarToday else Icons.Rounded.CheckCircle,
             tag = "schedule.multiDay",
             onClick = onToggle,
+            modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(Modifier.weight(1f))
-        if (picked != null) OnNavyPill(stringResource(R.string.schedule_clear_days), Icons.Rounded.Close, "schedule.clearDays", onClear)
+        if (picked != null) {
+            Spacer(Modifier.width(8.dp))
+            OnNavyPill(stringResource(R.string.schedule_clear_days), Icons.Rounded.Close, "schedule.clearDays", onClear)
+        }
     }
 }
 
 /** iOS `PPOnNavyPill`: a glass capsule with a hairline, a 14 icon and semibold white words (as Daily Overview's). */
 @Composable
-private fun OnNavyPill(text: String, icon: ImageVector, tag: String, onClick: () -> Unit) {
+private fun OnNavyPill(text: String, icon: ImageVector, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier
+        modifier
             .clip(CircleShape)
             .background(PPColor.OnNavyFill)
             .border(0.5.dp, PPColor.OnNavyStroke, CircleShape)
