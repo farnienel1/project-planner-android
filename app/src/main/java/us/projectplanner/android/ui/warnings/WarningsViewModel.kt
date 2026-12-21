@@ -246,8 +246,8 @@ class WarningsViewModel @Inject constructor(
                 approved = state.approved,
                 direction = direction,
                 fallbackNotice = state.fallbackNotice,
-                // A failed input, or (only offline: [WarningsData.untilServerAnswers]) a list from this phone's cache.
-                offline = state.failedSources > 0 || state.fromCache,
+                // A failed input, or a list from this phone's cache alone (offline, or the wait for the server ran out).
+                offline = state.failedSources > 0 || state.cacheOnly,
                 approveGate = approveGate,
                 approving = approving,
                 unapproving = unapproving,

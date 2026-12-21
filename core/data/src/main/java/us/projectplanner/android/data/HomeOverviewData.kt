@@ -446,13 +446,13 @@ class HomeOverviewData(
 /**
  * Home's warnings count from the Warnings page's scan. While the scan waits for the server it is "Scanning…"
  * ([WarningsData.untilServerAnswers] gives [WarningsState.Loading]). When some checks could not run, or (offline) the
- * list is only this phone's cache, and nothing is active, the count is unknown ("–"), never "All clear" or 0 on a guess;
+ * list is only this phone's cache ([WarningsState.Ready.cacheOnly]), and nothing is active, the count is unknown ("–"), never "All clear" or 0 on a guess;
  * with rows active, those rows are counted.
  */
 internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when (state) {
     WarningsState.Loading -> HomeWarningsCount.Scanning
     is WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
     is WarningsState.Ready ->
-        if (state.active.isEmpty() && (state.skipped.isNotEmpty() || (state.fromCache && state.failedSources == 0))) HomeWarningsCount.Unavailable
+        if (state.active.isEmpty() && (state.skipped.isNotEmpty() || state.cacheOnly)) HomeWarningsCount.Unavailable
         else HomeWarningsCount.Count(state.active.size)
 }

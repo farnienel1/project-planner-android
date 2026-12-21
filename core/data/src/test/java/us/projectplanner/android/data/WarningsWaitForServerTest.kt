@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -72,14 +73,49 @@ class WarningsWaitForServerTest {
         val job = launch { WarningsData.waitForServer(flowOf(cachedEmpty), online).toList(seen) }
         runCurrent()
         // Offline: the page shows the cached list under its offline label; Home's chip shows "–", never "All clear".
-        assertEquals(cachedEmpty, seen.last())
-        assertTrue(seen.last() is WarningsState.Ready)
-        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(cachedEmpty))
-        assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(ready(listOf(row), fromCache = true)))
-        // Back online with the server still to answer: waiting again.
+        val shown = seen.last() as WarningsState.Ready
+        assertTrue(shown.cacheOnly)
+        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(shown))
+        assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(shown.copy(active = listOf(row))))
+        // Back online with the server still to answer, inside the wait: waiting again.
         online.value = true
         runCurrent()
         job.cancel()
         assertEquals(WarningsState.Loading, seen.last())
+    }
+
+    @Test fun anUnconfirmedWriteAfterTheServerAnsweredNeverBlanksThePage() = runTest {
+        val scan = MutableStateFlow<WarningsState>(ready(listOf(row), fromCache = false))
+        val seen = mutableListOf<WarningsState>()
+        val job = launch { WarningsData.waitForServer(scan, flowOf(true)).toList(seen) }
+        runCurrent()
+        // An approve, a booking write or a new job's material listener: some input is "cached" again.
+        val afterWrite = ready(emptyList(), fromCache = true)
+        scan.value = afterWrite
+        runCurrent()
+        scan.value = ready(listOf(row, row.copy(key = "q2")), fromCache = true)
+        runCurrent()
+        job.cancel()
+        assertFalse("never Loading again", seen.drop(1).any { it == WarningsState.Loading })
+        assertEquals(afterWrite, seen[1])
+        assertFalse("not labelled offline", (seen.last() as WarningsState.Ready).cacheOnly)
+    }
+
+    @Test fun aServerThatNeverAnswersShowsTheCacheAfterTheWait() = runTest {
+        val cached = ready(listOf(row), fromCache = true)
+        val seen = mutableListOf<WarningsState>()
+        // Online by the phone's reckoning, but Firestore can't connect.
+        val job = launch { WarningsData.waitForServer(flowOf(cached), flowOf(true)).toList(seen) }
+        runCurrent()
+        assertEquals(WarningsState.Loading, seen.last())
+        advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS - 1)
+        runCurrent()
+        assertEquals(WarningsState.Loading, seen.last())
+        advanceTimeBy(2)
+        runCurrent()
+        job.cancel()
+        assertEquals(cached.copy(cacheOnly = true), seen.last())
+        assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(seen.last()))
+        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf((seen.last() as WarningsState.Ready).copy(active = emptyList())))
     }
 }

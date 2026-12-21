@@ -1370,7 +1370,7 @@ Opened from / who sees it: the Home Warnings tile and the Weekly report sheet. S
 
 **States**
 - [ ] Phases: loading / incomplete / ready / saved.
-- [ ] Loading: "Loading warnings…" or "Scanning for warnings…" plus the inputs message. Data scan waits for every input (`WarningInputsReadiness`, :1418). 🟡 Android (branch `warnings-wait-for-server`): the scan now waits for every input's server answer (or failure) before any count, on the page and Home's chip; no inputs message, saved scan or weak-signal note yet (known issues #360, #365, P465).
+- [ ] Loading: "Loading warnings…" or "Scanning for warnings…" plus the inputs message. Data scan waits for every input (`WarningInputsReadiness`, :1418). 🟡 Android (branch `warnings-wait-for-server`): the scan now waits for every input's server answer (or failure) before any count, on the page and Home's chip; after 10 s without the server, or offline, the cached list shows under the offline label. Offline with an empty cached list Home's chip shows "–" where iOS shows "Checking…". No inputs message, saved scan or weak-signal note yet (known issues #360, #365, P465).
 - [ ] Empty: "No active warnings" plus the severity explanation, and the approved clashes section.
 
 **Hero and filters**
