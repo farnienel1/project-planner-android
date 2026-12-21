@@ -240,8 +240,45 @@ class WarningsContentTest {
     }
 
     @Test fun noRulesSaysSo() {
-        show(WarningsUi.RulesUnavailable)
+        show(WarningsUi.RulesUnavailable())
         rule.onNodeWithTag("warnings.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.rulesUnavailable.detail").assertDoesNotExist()
+    }
+
+    @Test fun noRulesNamesWhatFailedUnderTheMessage() {
+        // Owner report 21 Dec: the page must say which input or rule failed, so it can be found without a device log.
+        show(WarningsUi.RulesUnavailable("organisation document"))
+        rule.onNodeWithTag("warnings.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.rulesUnavailable.detail").assertTextEquals("Details: organisation document")
+    }
+
+    @Test fun checksThatCouldNotRunAreSaidAndTheOtherRowsStay() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("material cut-off")))
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: material cut-off. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.hero").assertIsDisplayed()
+    }
+
+    @Test fun anEmptyListWithChecksThatCouldNotRunNeverReadsAsAllClearAlone() {
+        show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, skipped = listOf("operative clashes", "manager clashes")))
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: operative clashes, manager clashes. Their warnings are not listed.")
+        // No tick and "No active warnings" under it: that would be a guess.
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
+    @Test fun theFailureDetailsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.RulesUnavailable("approvals (warningResolutions / acceptedBookingClashes read)"), onClose = {}, onSort = {})
+        }) { _ ->
+            rule.onNodeWithTag("warnings.rulesUnavailable.detail").assertTextNotCut()
+        }
+    }
+
+    @Test fun theSkippedNoteStaysReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("qualification expiry", "unverified accounts")), onClose = {}, onSort = {})
+        }) { _ ->
+            rule.onNodeWithTag("warnings.skipped").assertTextNotCut()
+        }
     }
 
     // The rulebook's own words (`unverifiedOperativeRows`, `materialCutOffWarningRows`, run with node).

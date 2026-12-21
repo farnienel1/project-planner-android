@@ -149,7 +149,7 @@ internal fun WarningsContent(
 ) {
     val state: PageState<WarningsUi.Ready> = when (ui) {
         is WarningsUi.Ready -> PageState.Ready(ui, ui.offline)
-        WarningsUi.RulesUnavailable -> PageState.RulesUnavailable
+        is WarningsUi.RulesUnavailable -> PageState.RulesUnavailable
         else -> PageState.Loading
     }
     val ready = ui as? WarningsUi.Ready
@@ -172,11 +172,14 @@ internal fun WarningsContent(
             if (ui == WarningsUi.Loading) {
                 item { WarningsLoading() }
             } else stateItems(state, "warnings") { r ->
+                // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
+                if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
                 if (r.active.isEmpty()) {
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
                     // then the approved clashes. Android also keeps its note that it lists no unbooked or leave rows
                     // yet, so the page never claims there are none (known issue #108).
-                    item { WarningsEmpty() }
+                    // With checks that could not run, "No active warnings" would be a guess: only the note above.
+                    if (r.skipped.isEmpty()) item { WarningsEmpty() }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
@@ -217,9 +220,41 @@ internal fun WarningsContent(
                 }
                 if (filter == FILTER_ALL || filter == FILTER_CLASHES) approvedItems(r, actions)
             }
+            // Under "Couldn't load the rules — try again": which input or rule failed, in developer words.
+            (ui as? WarningsUi.RulesUnavailable)?.detail?.let { detail -> item { WarningsFailureDetail(detail) } }
         }
         WarningsMessageHost(message, onMessageShown, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** The small secondary line under "Couldn't load the rules — try again": "Details: organisation document". */
+@Composable
+private fun WarningsFailureDetail(detail: String) {
+    Text(
+        stringResource(R.string.warnings_failure_detail, failureDetailWords(detail)),
+        style = MaterialTheme.typography.bodySmall,
+        color = PPInk.Ink2,
+        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp).testTag("warnings.rulesUnavailable.detail"),
+    )
+}
+
+/**
+ * [detail] with each developer name split into its words ("acceptedBookingClashes" → "accepted booking clashes"), so
+ * the line wraps between words at the largest text on a small phone instead of splitting a name mid-word (CI, 21 Dec:
+ * "acceptedBookingClash|es" at LargeTextSmallScreen). Display only: the device log keeps the names as written.
+ */
+internal fun failureDetailWords(detail: String): String =
+    detail.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ").lowercase()
+
+/** "Some checks could not run: material cut-off. Their warnings are not listed." Over the list, never a guess. */
+@Composable
+private fun WarningsSkippedNote(skipped: List<String>) {
+    Text(
+        stringResource(R.string.warnings_checks_skipped, skipped.joinToString()),
+        style = MaterialTheme.typography.bodySmall,
+        color = PPInk.AmberText,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.skipped"),
+    )
 }
 
 /** iOS `approvedClashesSection`: the title, its caption and one row per approved clash with Un-approve. */

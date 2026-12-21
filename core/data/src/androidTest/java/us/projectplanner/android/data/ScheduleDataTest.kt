@@ -336,12 +336,13 @@ class ScheduleDataTest {
         val failed = sources("ollie", failing = setOf("organization"))
         assertEquals(MyScheduleState.RulesUnavailable, MyScheduleData(engine, failed, BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading })
         assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization")), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
-        assertEquals(WarningsState.RulesUnavailable, WarningsData(engine, sources("ada", failing = setOf("organization"))).clashes("oldest").first { it !is WarningsState.Loading })
+        // The page names what failed ("Details: organisation document").
+        assertEquals(WarningsState.RulesUnavailable("organisation document"), WarningsData(engine, sources("ada", failing = setOf("organization"))).clashes("oldest").first { it !is WarningsState.Loading })
     }
 
     @Test fun approvalsThatCantBeReadAreNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
         val state = WarningsData(engine, sources("ada", failing = setOf("warningResolutions"))).clashes("oldest").first { it !is WarningsState.Loading }
-        assertEquals(WarningsState.RulesUnavailable, state)
+        assertEquals(WarningsState.RulesUnavailable("approvals (warningResolutions / acceptedBookingClashes read)"), state)
     }
 
     /**
