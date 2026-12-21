@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -114,6 +115,8 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         actions = WarningsContentActions(
             onApprove = viewModel::approve,
             onUnapprove = viewModel::unapprove,
+            // iOS `BookingClashWarningCard` footer "Open daily overview": Daily Overview on the clash's day.
+            onOpenDay = { dayKey -> nav.open(Routes.DAILY_OVERVIEW, "dayKey" to dayKey) },
         ),
         message = message,
         onMessageShown = viewModel::messageShown,
@@ -127,6 +130,8 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
 internal data class WarningsContentActions(
     val onApprove: (String) -> Unit = {},
     val onUnapprove: (String) -> Unit = {},
+    /** A clash card's "Open daily overview", with the clash's organisation day (`YYYY-MM-DD`). */
+    val onOpenDay: (String) -> Unit = {},
 )
 
 @Composable
@@ -205,7 +210,7 @@ internal fun WarningsContent(
                 for (row in rows) {
                     when (row) {
                         is ClashCard -> item(key = "a-${row.key}") {
-                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) })
+                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) }, onOpenDay = { actions.onOpenDay(row.dayKey) })
                         }
                         is NoticeRow -> item(key = "n-${row.key}") { NoticeRowView(row) }
                     }
@@ -347,7 +352,7 @@ private fun GateReason(gate: ActionGate, tag: String) {
 
 /** iOS clash card: title, lede, one line per booking, then Approve. */
 @Composable
-private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit) {
+private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit = {}) {
     StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -388,6 +393,18 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Text(stringResource(R.string.warnings_approve), fontWeight = FontWeight.SemiBold)
                 }
                 GateReason(r.approveGate, "warnings.clash.${card.key}.approve.offline")
+            }
+            // iOS `BookingClashWarningCard.footer`: "Open daily overview" on the clash's day (the sheet iOS opens is a
+            // page here), under a hairline. Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
+            // iOS's "Dismiss" beside it waits for its notice (P63).
+            if (card.dayKey.isNotEmpty()) {
+                RowDivider(start = 0.dp)
+                TextButton(
+                    onClick = onOpenDay,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("warnings.clash.${card.key}.openDailyOverview"),
+                ) {
+                    Text(stringResource(R.string.warnings_open_daily_overview), fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

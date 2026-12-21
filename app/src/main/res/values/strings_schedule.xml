@@ -79,6 +79,8 @@
     <string name="warnings_clash_title">Booking clash</string>
     <string name="warnings_clash_lede">%1$s is booked in %2$d places on %3$s. Approve if it\'s intentional and it\'ll be noted on the weekly report.</string>
     <string name="warnings_booking_row">%1$s–%2$s · %3$s</string>
+    <!-- iOS BookingClashWarningCard footer: opens Daily Overview on the clash day. -->
+    <string name="warnings_open_daily_overview">Open daily overview</string>
     <string name="warnings_approved_section">Approved clashes</string>
     <string name="warnings_approved_caption">Noted on the weekly report. Un-approve to list a clash as a warning again.</string>
     <string name="warnings_approved_row">%1$s · %2$s</string>
