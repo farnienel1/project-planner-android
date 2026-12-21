@@ -342,7 +342,8 @@ class AnnualLeaveData(
         val queued = queuedRecords(queuedEntries)?.filter { q -> storedMine.none { it.text("id").equals(q.text("id"), ignoreCase = true) } } ?: return unavailable
         val queuedIds = queued.mapNotNull { it.text("id") }.toSet()
         val mineRecords = storedMine + queued
-        // What each of your rows offers you (`ownLeaveRowAction`, P272): whether your leave saves approved decides it.
+        // What each of your rows offers you (`ownLeaveRowAction`, P272, P300): whether your leave saves approved decides it,
+        // and for a self-booker the organisation's today (Remove only on leave that has not ended).
         val selfBooks = engine.canSelfBookAnnualLeave(person, users.items) ?: return unavailable
         val mine = mineRecords.map { record ->
             val start = record.text("startDayKey") ?: return unavailable
@@ -351,7 +352,7 @@ class AnnualLeaveData(
             // `leaveDecisionNoteText(parseHolidayDecisionNote(booking.decisionNote))`, "Manager note: …"; "" is none).
             val parsedNote = engine.parseHolidayDecisionNote(record["decisionNote"]) ?: return unavailable
             val note = parsedNote.value?.let { engine.leaveDecisionNoteText(it) ?: return unavailable }?.ifEmpty { null }
-            val action = engine.ownLeaveRowAction(record, selfBooks) ?: return unavailable
+            val action = engine.ownLeaveRowAction(record, selfBooks, today) ?: return unavailable
             LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable, note, record.text("id") in queuedIds, action)
         }
         // The month's days: calendar counting on the organisation's day key, no zone involved.
