@@ -38,4 +38,18 @@ class WarningsFailureNameTest {
         val two = lists(failing = 4).toMutableList().also { it[6] = Live.RulesUnavailable }
         assertEquals("bookings", WarningsData.missingInput(ViewerState.Loading, two, DecisionsState.Failed))
     }
+
+    private fun readyWith(active: List<WarningRow>, skipped: List<String>) =
+        WarningsState.Ready(active, emptyList(), null, fromCache = false, failedSources = 0, skipped = skipped)
+
+    private val row = NoticeRow("q1", NoticeRow.QUALIFICATION, "2026-12-21", "Qualification expired", "x")
+
+    @Test fun homeNeverSaysAllClearWhenSomeChecksCouldNotRun() {
+        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(readyWith(emptyList(), listOf(WarningsData.CHECK_MATERIALS))))
+        // Rows that did load are counted.
+        assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(readyWith(listOf(row), listOf(WarningsData.CHECK_MATERIALS))))
+        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(readyWith(emptyList(), emptyList())))
+        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(WarningsState.RulesUnavailable("users")))
+        assertEquals(HomeWarningsCount.Scanning, homeWarningsCountOf(WarningsState.Loading))
+    }
 }

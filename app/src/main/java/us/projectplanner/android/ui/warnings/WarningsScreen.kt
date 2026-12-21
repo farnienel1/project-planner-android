@@ -173,7 +173,8 @@ internal fun WarningsContent(
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
                     // then the approved clashes. Android also keeps its note that it lists no unbooked or leave rows
                     // yet, so the page never claims there are none (known issue #108).
-                    item { WarningsEmpty() }
+                    // With checks that could not run, "No active warnings" would be a guess: only the note above.
+                    if (r.skipped.isEmpty()) item { WarningsEmpty() }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }

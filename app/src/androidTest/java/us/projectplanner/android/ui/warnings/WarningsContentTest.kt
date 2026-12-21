@@ -245,6 +245,8 @@ class WarningsContentTest {
     @Test fun anEmptyListWithChecksThatCouldNotRunNeverReadsAsAllClearAlone() {
         show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, skipped = listOf("operative clashes", "manager clashes")))
         rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: operative clashes, manager clashes. Their warnings are not listed.")
+        // No tick and "No active warnings" under it: that would be a guess.
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
 
     @Test fun theFailureDetailsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
