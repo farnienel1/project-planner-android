@@ -123,7 +123,7 @@ class WarningsViewModel @Inject constructor(
                     Gate.Unanswered -> flowOf(WarningsUi.RulesUnavailable(WarningsDiagnostics.logged(WarningsDiagnostics.GATE)))
                     Gate.Locked -> flowOf(WarningsUi.Locked)
                     Gate.Open -> if (d == null || s == null) flowOf(WarningsUi.Loading) else {
-                        combine(d.clashes(s).onEach { shown = it as? WarningsState.Ready }, approveGate, busy) { state, g2, b -> Triple(state, g2, b) }
+                        combine(d.clashes(s, connectivity.isOnline).onEach { shown = it as? WarningsState.Ready }, approveGate, busy) { state, g2, b -> Triple(state, g2, b) }
                             .mapLatest { (state, g2, b) -> present(state, s, g2, b.first, b.second) }
                     }
                 }
@@ -246,7 +246,8 @@ class WarningsViewModel @Inject constructor(
                 approved = state.approved,
                 direction = direction,
                 fallbackNotice = state.fallbackNotice,
-                offline = state.failedSources > 0,
+                // A failed input, or (only offline: [WarningsData.untilServerAnswers]) a list from this phone's cache.
+                offline = state.failedSources > 0 || state.fromCache,
                 approveGate = approveGate,
                 approving = approving,
                 unapproving = unapproving,

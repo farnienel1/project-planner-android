@@ -79,6 +79,7 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
             watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
             chosenMetrics = stored,
             need = { days -> shared.need("home.warnings", days) },
+            online = shared.isOnline,
         )
         loadStored()
     }

@@ -280,6 +280,8 @@ class HomeOverviewData(
     chosenMetrics: Flow<HomeStoredChoice> = flowOf(HomeStoredChoice.Loaded(null)),
     /** Asks the session's booking download for the days the warnings scan reads (`SessionDataViewModel.need`). */
     private val need: (List<String>) -> Unit = {},
+    /** The phone's connection: online, the Warnings chip waits for the server's answer ([WarningsData.untilServerAnswers]). */
+    private val online: Flow<Boolean> = flowOf(true),
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)
@@ -330,7 +332,7 @@ class HomeOverviewData(
             val direction = engine.parseWarningsSortDirection(null) ?: return@flatMapLatest flowOf(HomeWarningsCount.Unavailable)
             val scan = WarningsData(engine, sources)
             merge(
-                scan.clashes(direction).map(::homeWarningsCountOf),
+                scan.clashes(direction, online).map(::homeWarningsCountOf),
                 scan.scanWindow().transform<List<String>?, HomeWarningsCount> { days -> days?.let(need) },
             )
         }
@@ -442,13 +444,15 @@ class HomeOverviewData(
 }
 
 /**
- * Home's warnings count from the Warnings page's scan. When some checks could not run and nothing is active, the count
- * is unknown ("–"), never "All clear" or 0 on a guess; with rows active, those rows are counted.
+ * Home's warnings count from the Warnings page's scan. While the scan waits for the server it is "Scanning…"
+ * ([WarningsData.untilServerAnswers] gives [WarningsState.Loading]). When some checks could not run, or (offline) the
+ * list is only this phone's cache, and nothing is active, the count is unknown ("–"), never "All clear" or 0 on a guess;
+ * with rows active, those rows are counted.
  */
 internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when (state) {
     WarningsState.Loading -> HomeWarningsCount.Scanning
     is WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
     is WarningsState.Ready ->
-        if (state.active.isEmpty() && state.skipped.isNotEmpty()) HomeWarningsCount.Unavailable
+        if (state.active.isEmpty() && (state.skipped.isNotEmpty() || (state.fromCache && state.failedSources == 0))) HomeWarningsCount.Unavailable
         else HomeWarningsCount.Count(state.active.size)
 }

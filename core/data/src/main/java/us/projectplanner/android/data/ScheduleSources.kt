@@ -55,7 +55,12 @@ sealed interface DecisionsState {
      * [resolutionDocuments] are the `warningResolutions` documents as stored, for an un-approve
      * (`clashDocumentsToRemove` over `parseWarningResolutionDocument`, iOS `storedResolutionRows`).
      */
-    data class Ready(val decisions: JsonObject, val resolutionDocuments: List<StoredDocument> = emptyList()) : DecisionsState {
+    data class Ready(
+        val decisions: JsonObject,
+        val resolutionDocuments: List<StoredDocument> = emptyList(),
+        /** Only this phone's cache has answered one of the two listeners so far (Warnings waits for the server). */
+        val fromCache: Boolean = false,
+    ) : DecisionsState {
         /** The `acceptedBookingClashes` rows `{ id, bookingAId, bookingBId, … }` as stored. */
         val acceptedClashes: List<JsonObject>
             get() = (decisions["acceptedClashes"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
@@ -132,6 +137,7 @@ class ScheduleSources(
                 "acceptedClashes" to JsonArray(acceptedRows),
             )),
             resolutions.documents,
+            fromCache = resolutions.fromCache || accepted.fromCache,
         )
     }.onStart { emit(DecisionsState.NotLoaded) }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
