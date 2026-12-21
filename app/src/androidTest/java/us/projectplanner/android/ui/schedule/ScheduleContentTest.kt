@@ -59,8 +59,9 @@ class ScheduleContentTest {
         )
     }
 
-    private fun ready(operative: Boolean, selected: String = "2026-12-08") =
-        MyScheduleUi.Ready(operative, selected, "2026-12-08", "2026-12-07", "2026-12-13", days(), offline = false)
+    /** [multi]: "Book more than one day" on with these days picked (the strip shows only then, as iOS). */
+    private fun ready(operative: Boolean, selected: String = "2026-12-08", multi: List<String>? = null) =
+        MyScheduleUi.Ready(operative, selected, "2026-12-08", "2026-12-07", "2026-12-13", days(), offline = false, multiDays = multi)
 
     private val shifts = mutableListOf<Int>()
     private val picked = mutableListOf<String>()
@@ -80,8 +81,15 @@ class ScheduleContentTest {
         rule.onNodeWithTag("schedule.booking.b1.ot").assertIsDisplayed()
     }
 
-    @Test fun theArrowsAndTheStripMoveTheDay() {
+    /** iOS `MyScheduleView.swift:1811–1813`: the day strip only while "Book more than one day" is on. */
+    @Test fun theStripShowsOnlyWhileBookingMoreThanOneDay() {
         show(ready(operative = false))
+        rule.onNodeWithTag("schedule.strip").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.multiDay").assertIsDisplayed()
+    }
+
+    @Test fun theArrowsAndTheStripMoveTheDay() {
+        show(ready(operative = false, multi = emptyList()))
         rule.onNodeWithTag("schedule.next").performClick()
         rule.onNodeWithTag("schedule.previous").performClick()
         rule.onNodeWithTag("schedule.strip.2026-12-10").performClick()
@@ -95,7 +103,7 @@ class ScheduleContentTest {
      * SF Rounded, at 22 sp, with the same weights. The weekday above it keeps the app's normal font, as iOS's (:1673).
      */
     @Test fun theStripsDayNumbersAreInTheRoundedFontAsIos() {
-        show(ready(operative = false))
+        show(ready(operative = false, multi = emptyList()))
         week.forEach { key ->
             val number = key.takeLast(2).trimStart('0')
             val layout = textLayoutIn("schedule.strip.$key", number)
@@ -197,7 +205,7 @@ class ScheduleContentTest {
      */
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            MyScheduleContent(ready(operative = false), onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
+            MyScheduleContent(ready(operative = false, multi = emptyList()), onClose = {}, onShift = { shifts += it }, onSelect = { picked += it }, onOpenWarnings = { warningsOpened++ })
         }) { condition ->
             rule.onNodeWithTag("schedule.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("schedule.previous").assertUsable().performClick()

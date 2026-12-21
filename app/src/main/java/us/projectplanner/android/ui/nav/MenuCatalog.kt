@@ -76,7 +76,10 @@ object Routes {
     const val SCHEDULE_BOOKING = "scheduleBooking"
     /** Book labour from Daily Overview (S7, iOS `BookLabourFlowView`): arg `dayKey` (`YYYY-MM-DD`). */
     const val BOOK_LABOUR = "bookLabour"
-    /** My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): arg `dayKey` (`YYYY-MM-DD`). */
+    /**
+     * My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`): arg `dayKey` (`YYYY-MM-DD`, the first
+     * day) and, for "Book more than one day", `days` (every day, comma-separated, sorted).
+     */
     const val BOOK_YOURSELF = "bookYourself"
     /** Schedule subcontractor from a job's Scheduling page (S8, iOS `ScheduleSubcontractorView`): args `id` and `kind`. */
     const val SCHEDULE_SUBCONTRACTOR = "scheduleSubcontractor"

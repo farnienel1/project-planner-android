@@ -44,15 +44,23 @@ class BookLabourViewModel @Inject constructor(
     /** Set when Book labour closes itself (true: something was booked). */
     val closed: StateFlow<Boolean?> = _closed
 
-    /** The days asked for while shown (the day and one either side). */
+    /** The days asked for while shown (the days booked and one either side). */
     val asking: StateFlow<Unit?> = days.askedWhileShown<Unit> { need }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * Opens Book labour on [dayKey] (`YYYY-MM-DD`, the organisation's day) for the page visit [visit]; [selfBooking]: My
-     * Schedule's "Book yourself in" (the viewer alone, as a manager schedule booking).
+     * Schedule's "Book yourself in" (the viewer alone, as a manager schedule booking), on every one of [dayKeys] ("Book
+     * more than one day"; Book labour books [dayKey] alone).
      */
-    fun open(session: Session, shared: SessionDataViewModel, dayKey: String, visit: String, selfBooking: Boolean = false) {
+    fun open(
+        session: Session,
+        shared: SessionDataViewModel,
+        dayKey: String,
+        visit: String,
+        selfBooking: Boolean = false,
+        dayKeys: List<String> = listOf(dayKey),
+    ) {
         val started = visits.start(visit) {
             _model.value = null
             _closed.value = null
@@ -62,7 +70,8 @@ class BookLabourViewModel @Inject constructor(
         val org = shared.organization(session)
         val sources = ScheduleSources(engine, org, shared.listener, session, scope)
         val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope)
-        val data = BookLabourData(engine, sources, overview, dayKey, selfBooking = selfBooking)
+        val days = if (selfBooking) (dayKeys + dayKey).distinct().sorted() else listOf(dayKey)
+        val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days)
         need = { keys -> shared.need(NEED_OWNER, keys) }
         val model = BookLabourModel(
             engine = engine,
@@ -77,7 +86,9 @@ class BookLabourViewModel @Inject constructor(
         model.start()
         _model.value = model
         scope.launch {
-            days.value = listOfNotNull(engine.addCalendarDayKeys(dayKey, -1), dayKey, engine.addCalendarDayKeys(dayKey, 1))
+            // Every day booked, with the day before the first and after the last (overnight bookings).
+            this@BookLabourViewModel.days.value = (listOfNotNull(engine.addCalendarDayKeys(days.first(), -1), engine.addCalendarDayKeys(days.last(), 1)) + days)
+                .distinct().sorted()
         }
     }
 

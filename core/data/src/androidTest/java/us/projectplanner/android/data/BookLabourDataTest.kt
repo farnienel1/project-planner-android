@@ -26,6 +26,8 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -97,14 +99,14 @@ class BookLabourDataTest {
         return Session("admin-uid", "bo@example.test", "orgA", "Acme Build", zone, "admin", person, raw)
     }
 
-    private suspend fun ready(session: Session, selfBooking: Boolean = false): Pair<BookLabourData, BookLabourSnapshot> {
+    private suspend fun ready(session: Session, selfBooking: Boolean = false, days: List<String> = listOf(day)): Pair<BookLabourData, BookLabourSnapshot> {
         val listener = Listener(stored)
         val scope = CoroutineScope(Dispatchers.Default)
         val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
         val sources = ScheduleSources(engine, org, listener, session, scope, now)
         val overview = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(emptyList())), scope, nowMs = now)
-        val data = BookLabourData(engine, sources, overview, day, selfBooking = selfBooking)
+        val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days)
         // Real time: the engine answers from another process.
         val state = withContext(Dispatchers.Default) { data.state().first { it != BookLabourState.Loading } }
         assertTrue("got $state", state is BookLabourState.Ready)
@@ -192,5 +194,48 @@ class BookLabourDataTest {
         assertEquals("project", request.locationType)
         assertEquals("job-1", request.locationId)
         assertEquals("admin-uid|$day", request.requestId)
+    }
+
+    /**
+     * "Book more than one day" (iOS `daysToBook` into `runBookingFlow`): one manager schedule request per day picked,
+     * each day priced under its own working hours; the day line names every day (`timesheetChangeDayLabel`).
+     */
+    @Test fun bookYourselfOnSeveralDaysAsksOneRequestPerDay() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val wednesday = "2026-12-09"
+        val (data, snap) = ready(session, selfBooking = true, days = listOf(day, wednesday))
+        assertEquals(listOf(day, wednesday), snap.dayKeys)
+        assertEquals(setOf(day, wednesday), snap.daySettings.keys)
+        val line = withContext(Dispatchers.Default) { listOf(day, wednesday).map { engine.timesheetChangeDayLabel(it)!! }.joinToString(", ") }
+        assertEquals(line, snap.dayLine)
+
+        val me = snap.candidates.single()
+        val job = snap.projects.single()
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, listOf(me), BookLabourPlace("project", "C1 One", job, "projects"), ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)
+        }
+        assertNotNull("no input", input)
+        assertEquals(listOf("admin-uid|$day", "admin-uid|$wednesday"), input!!.requests.map { it.requestId })
+        assertEquals(listOf(day, wednesday), input.requests.map { it.dayKey })
+        assertTrue(input.requests.all { it.collection == BookingCollection.MANAGER_SCHEDULE && it.personId == "admin-uid" && it.timeSlot == "FULL DAY" })
+        assertEquals(listOf(day, wednesday), input.requests.map { it.summary?.dayKey })
+    }
+
+    /**
+     * Review of PR #303: a weekday and a Saturday together. The slots are those the rulebook offers on every day (the
+     * Saturday's), the days are said to mix, and no plan is made.
+     */
+    @Test fun bookYourselfOnAWeekdayAndASaturdayIsRefused() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val saturday = "2026-12-12"
+        val (data, snap) = ready(session, selfBooking = true, days = listOf(day, saturday))
+        val slots = withContext(Dispatchers.Default) { data.slots(snap) }
+        val saturdaySlots = withContext(Dispatchers.Default) { engine.allowedTimeSlotsOnDay(saturday, zone) }
+        assertEquals(saturdaySlots, slots)
+        assertEquals(true, withContext(Dispatchers.Default) { data.daysMixed(snap) })
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, snap.candidates, BookLabourPlace("office", "Office"), ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)
+        }
+        assertNull(input)
     }
 }

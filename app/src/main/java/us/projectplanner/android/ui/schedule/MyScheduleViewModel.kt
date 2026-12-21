@@ -126,6 +126,11 @@ sealed interface MyScheduleUi {
          * leave report; iOS shows none).
          */
         val holidaysMissing: Boolean = false,
+        /**
+         * Manager view: "Book more than one day" is on and these days are picked (sorted; empty after Clear), as iOS
+         * `isMultiDaySelectionEnabled` / `selectedDates`. Null: off (Book yourself in books the day shown).
+         */
+        val multiDays: List<String>? = null,
     ) : MyScheduleUi {
         val selected: ScheduleDayUi? get() = days.firstOrNull { it.dayKey == selectedKey }
         val isThisWeek: Boolean get() = todayKey in weekStartKey..weekEndKey
@@ -165,6 +170,17 @@ class MyScheduleViewModel @Inject constructor(
     /** The visit shown; the screen shows Loading until its own visit has started. */
     val visit: StateFlow<String?> = visits.visit
 
+    /** "Book more than one day" (manager view; iOS `isMultiDaySelectionEnabled` / `selectedDates`). */
+    private val multiDayPicker = MutableStateFlow<MultiDayPicker?>(null)
+    private val multiDays = multiDayPicker.flatMapLatest { it?.picked ?: flowOf<List<String>?>(null) }
+
+    /**
+     * iOS's "Choose days" alert: `WEEKEND_WEEKDAY_MIX_MESSAGE` when a picked day would mix weekdays and weekend days
+     * (`bookingDaysMixWeekdayAndWeekend`), until OK.
+     */
+    val daysMessage: StateFlow<String?> = multiDayPicker.flatMapLatest { it?.message ?: flowOf<String?>(null) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val ui: StateFlow<MyScheduleUi> = merge(
         combine(mode, data, selected) { m, d, s -> Triple(m, d, s) }
             .flatMapLatest { (m, d, s) ->
@@ -174,7 +190,8 @@ class MyScheduleViewModel @Inject constructor(
                     Mode.Locked -> flowOf(MyScheduleUi.Locked)
                     else -> if (d == null || s == null) flowOf(MyScheduleUi.Loading) else combine(d.week(s), queued) { week, q -> present(d, week, s, m == Mode.Operative, q) }
                 }
-            },
+            }
+            .combine(multiDays) { page, picked -> if (page is MyScheduleUi.Ready && !page.operative) page.copy(multiDays = picked) else page },
         neededDays.askedWhileShown<MyScheduleUi> { need },
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyScheduleUi.Loading)
 
@@ -190,6 +207,7 @@ class MyScheduleViewModel @Inject constructor(
             data.value = null
             selected.value = null
             neededDays.value = emptyList()
+            multiDayPicker.value?.reset()
             // A new visit starts with no editor and nothing of the last visit's week to edit from.
             shown = null
             _editor.value?.cancel()
@@ -197,6 +215,11 @@ class MyScheduleViewModel @Inject constructor(
         if (!started) return
         this.session = session
         val scope = visits.scope
+        if (multiDayPicker.value == null) {
+            multiDayPicker.value = MultiDayPicker(engine, session.timeZone, viewModelScope) {
+                post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
+            }
+        }
         scope.launch {
             val operative = askUntilAnswered({ mode.value = Mode.Unanswered }) {
                 engine.taskViewerRole(session.userDocument)?.flag("isOperativeMode")
@@ -244,6 +267,31 @@ class MyScheduleViewModel @Inject constructor(
     fun pickDay(utcMillis: Long) {
         if (session == null) return
         visits.scope.launch { PickedDay.pick(engine, utcMillis)?.let(::select) }
+    }
+
+    /**
+     * A tile of the week strip tapped: that day is shown; with "Book more than one day" on it is also picked or unpicked
+     * (iOS `dayButton`'s tap and its `simultaneousGesture`), as [MultiDayPicker.tap] decides.
+     */
+    fun tapDay(dayKey: String) {
+        select(dayKey)
+        multiDayPicker.value?.tap(dayKey)
+    }
+
+    /** "Book more than one day" / "Booking N days" (iOS `isMultiDaySelectionEnabled.toggle()`), from the day shown. */
+    fun toggleMultiDay() {
+        val shownDay = selected.value ?: return
+        multiDayPicker.value?.toggle(shownDay)
+    }
+
+    /** "Clear" (iOS `selectedDates = []`). */
+    fun clearDays() {
+        multiDayPicker.value?.clear()
+    }
+
+    /** OK on "Choose days". */
+    fun daysMessageShown() {
+        multiDayPicker.value?.messageShown()
     }
 
     /** The day before or after (manager view), or the week before or after (operative view: ±7). */
