@@ -43,7 +43,9 @@ class EditUserContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
-    private val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative","email":"o1@x.test","mobileNumber":"07700 900123","passwordSet":true}""")
+    // A roster row as the rulebook's user reader gives it: `displayName` is what the page names the person by
+    // (`nameOf`, iOS `fullName`), so the delete alert reads "…delete Olly Operative?" and not the email.
+    private val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative","displayName":"Olly Operative","email":"o1@x.test","mobileNumber":"07700 900123","passwordSet":true}""")
 
     private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true, canDelete: Boolean = false) = EditUserState.Ready(
         summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
