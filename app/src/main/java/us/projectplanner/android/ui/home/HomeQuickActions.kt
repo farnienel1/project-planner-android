@@ -94,6 +94,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.HomeTaskLimitBanner
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.tabs.MainTab
@@ -275,7 +276,9 @@ internal fun HomeQuickActionsGrid(
     onRetry: () -> Unit,
 ) {
     when (state) {
-        HomeQuickActionsState.Loading -> Unit
+        // Until the rulebook answers (moments, as the grid no longer waits for the organisation document): a
+        // "Loading…" row, never a blank space under the heading.
+        HomeQuickActionsState.Loading -> LoadingRow("home.quickActions")
         HomeQuickActionsState.RulesUnavailable -> Row(
             Modifier.fillMaxWidth().testTag("home.quickActions.rulesUnavailable"),
             verticalAlignment = Alignment.CenterVertically,
