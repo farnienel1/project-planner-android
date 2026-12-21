@@ -176,7 +176,9 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve"))
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertIsNotEnabled()
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.offline").assertIsDisplayed()
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4.unapprove"))
+        // Scroll to the reason itself: it sits under Un-approve, so scrolling only to the button can leave it just
+        // below the fold now that a clash card is taller ("Open daily overview", CI 21 Dec).
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4.offline"))
         rule.onNodeWithTag("warnings.approved.b3|b4.unapprove").assertIsNotEnabled()
         rule.onNodeWithTag("warnings.approved.b3|b4.offline").assertIsDisplayed()
     }
