@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.orgComplianceReminder
 import us.projectplanner.android.rulebook.orgComplianceTodayKey
 import us.projectplanner.android.rulebook.parseOrgComplianceDocuments
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
 
 /** Home's admin cards, read only. */
@@ -43,6 +44,10 @@ sealed interface HomeCardsState {
         val optionalLabel: String,
         /** `orgComplianceReminder` over `orgComplianceCounts`, null when nothing needs attention (or not an admin). */
         val insuranceReminder: OrgComplianceReminder?,
+        /** `ONBOARDING_DISMISS_LABEL` ("Hide"), the card's button and the confirm's action. */
+        val hideLabel: String = "",
+        /** `ONBOARDING_DISMISS_CONFIRM`, the confirm's question. */
+        val hideConfirm: String = "",
     ) : HomeCardsState
 }
 
@@ -59,6 +64,9 @@ sealed interface HomeCardsState {
  * - The "Invite your team" count is not passed (known issue #35, proposal P35): iOS and web count the roster without
  *   the organisation's creator in app code, and the rulebook has no function for it. With that count unknown the
  *   rulebook's checklist is never `ready`, so `onboardingCardVisible` keeps the card hidden on Android until P35.
+ * - Hide ([OnboardingDismisser]): the card hides at once on the phone ([hideLocally]), as iOS sets
+ *   `onboardingDismissedAt` to the phone's time on its copy of the organisation until the server answers; the rulebook
+ *   (`onboardingCardVisible` → `onboardingDismissed`) then reads that copy. A refused write puts the card back ([undoHide]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeCardsData(
@@ -76,6 +84,23 @@ class HomeCardsData(
     /** Asks the rulebook again after "Couldn't load the rules — try again" (iOS re-asks on its next refresh). */
     fun retry() {
         attempts.update { it + 1 }
+    }
+
+    /**
+     * The phone's time (epoch ms) put on this phone's copy of the organisation document as `ONBOARDING_DISMISSED_AT_FIELD`
+     * once Hide is sent, null otherwise. Firestore reads a pending server time as missing, so without it the card would
+     * stay until the server answered (and for ever offline).
+     */
+    private val hiddenAtMs = MutableStateFlow<Long?>(null)
+
+    /** Hide was sent: the card hides now (iOS `dismissOnboardingChecklist` sets the time on `currentOrganization`). */
+    fun hideLocally() {
+        hiddenAtMs.value = nowMs()
+    }
+
+    /** The server refused Hide: the card comes back as the stored document says (iOS puts the previous copy back). */
+    fun undoHide() {
+        hiddenAtMs.value = null
     }
 
     /**
@@ -157,9 +182,12 @@ class HomeCardsData(
         .mapLatest { engine.orgComplianceTodayKey(it, zone) }
 
     val state: Flow<HomeCardsState> = flowOf(Unit).flatMapLatest {
-        combine(admin, organization, compliance, org.jobs, today, teamCounts, attempts) { values ->
+        combine(admin, organization, compliance, org.jobs, today, teamCounts, hiddenAtMs, attempts) { values ->
             @Suppress("UNCHECKED_CAST")
-            Inputs(values[0] as Admin, values[1] as OrgDoc, values[2] as Compliance, values[3] as Live?, values[4] as String?, values[5] as TeamCounts?)
+            Inputs(
+                values[0] as Admin, values[1] as OrgDoc, values[2] as Compliance, values[3] as Live?, values[4] as String?,
+                values[5] as TeamCounts?, values[6] as Long?,
+            )
         }
     }.mapLatest { build(it) }.distinctUntilChanged()
 
@@ -170,6 +198,7 @@ class HomeCardsData(
         val jobs: Live?,
         val today: String?,
         val team: TeamCounts?,
+        val hiddenAtMs: Long?,
     )
 
     private suspend fun build(inputs: Inputs): HomeCardsState {
@@ -187,8 +216,15 @@ class HomeCardsData(
         }
         val reminder = counts?.let { engine.orgComplianceReminder(it) ?: return HomeCardsState.RulesUnavailable }?.value
         val optional = engine.onboardingText("ONBOARDING_OPTIONAL_LABEL") ?: return HomeCardsState.RulesUnavailable
+        val hideLabel = engine.onboardingText("ONBOARDING_DISMISS_LABEL") ?: return HomeCardsState.RulesUnavailable
+        val hideConfirm = engine.onboardingText("ONBOARDING_DISMISS_CONFIRM") ?: return HomeCardsState.RulesUnavailable
         // iOS shows the card only with the organisation document read (`onboardingDocumentJSON`).
-        val orgDoc = (inputs.doc as? OrgDoc.Known)?.data ?: return HomeCardsState.Ready(null, optional, reminder)
+        val stored = (inputs.doc as? OrgDoc.Known)?.data ?: return HomeCardsState.Ready(null, optional, reminder, hideLabel, hideConfirm)
+        // Hidden on this phone, not yet confirmed: the phone's time on this copy, as iOS (the rulebook reads it).
+        val orgDoc = inputs.hiddenAtMs?.let { at ->
+            val field = engine.textConstant(OnboardingDismisser.DISMISSED_AT_CONSTANT) ?: return HomeCardsState.RulesUnavailable
+            JsonObject(stored + (field to JsonPrimitive(at)))
+        } ?: stored
         val jobs = when (val j = inputs.jobs) {
             Live.RulesUnavailable -> return HomeCardsState.RulesUnavailable
             // As iOS `ProjectStore.finishedLoadOrganizationId`: the number of job documents once the server answered.
@@ -203,6 +239,6 @@ class HomeCardsData(
             complianceDocuments = counts?.total,
         ) ?: return HomeCardsState.RulesUnavailable
         val visible = engine.onboardingCardVisible(checklist, viewerIsAdmin = true, organization = orgDoc) ?: return HomeCardsState.RulesUnavailable
-        return HomeCardsState.Ready(checklist.takeIf { visible }, optional, reminder)
+        return HomeCardsState.Ready(checklist.takeIf { visible }, optional, reminder, hideLabel, hideConfirm)
     }
 }

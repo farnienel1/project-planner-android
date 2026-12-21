@@ -1,0 +1,182 @@
+{
+ "taskViewerRoleAdmin": {
+  "isSuperAdmin": false,
+  "isAdmin": true,
+  "isManager": false,
+  "isOperativeMode": false
+ },
+ "taskViewerRoleOperative": {
+  "isSuperAdmin": false,
+  "isAdmin": false,
+  "isManager": false,
+  "isOperativeMode": true
+ },
+ "userDeleteRefusal": null,
+ "selfRefusal": "self",
+ "USER_DELETE_REFUSAL_MESSAGES": {
+  "not_admin": "Only an admin can delete people.",
+  "self": "You cannot delete your own account here.",
+  "super_admin": "The super admin cannot be deleted.",
+  "creator": "The company owner cannot be deleted.",
+  "admin_needs_super_admin": "Only the super admin can delete an admin.",
+  "operatives_only": "With the Operatives permission you can delete operatives only."
+ },
+ "lineManagerChangeBlock": {
+  "blocked": false,
+  "reports": [],
+  "message": null
+ },
+ "invitationListConstraints": [
+  [
+   [
+    "organizationId",
+    "org1"
+   ],
+   [
+    "email",
+    "o1@x.test"
+   ]
+  ]
+ ],
+ "formerPersonRecordNeeded": true,
+ "formerPersonUser": {
+  "fields": {
+   "displayName": "Olly Operative",
+   "email": "o1@x.test",
+   "personIds": [
+    "o1"
+   ],
+   "deletedBy": "a1"
+  },
+  "serverTimestampFields": [
+   "deletedAt"
+  ]
+ },
+ "formerPersonRow": {
+  "fields": {
+   "displayName": "Olly Operative",
+   "email": "o1@x.test",
+   "personIds": [
+    "r1"
+   ],
+   "deletedBy": "a1"
+  },
+  "serverTimestampFields": [
+   "deletedAt"
+  ]
+ },
+ "userDeleteWrites": [
+  {
+   "step": "account",
+   "writes": [
+    {
+     "op": "delete",
+     "path": "users/o1"
+    },
+    {
+     "op": "delete",
+     "path": "users/o1/private/taxIds"
+    },
+    {
+     "op": "delete",
+     "path": "users/o1/orgMemberships/org1"
+    },
+    {
+     "op": "delete",
+     "path": "organizations/org1/userEmails/o1@x.test"
+    },
+    {
+     "op": "delete",
+     "path": "organizations/org1/memberNames/o1",
+     "optional": true
+    },
+    {
+     "op": "delete",
+     "path": "organizations/org1/memberLineManagers/o1",
+     "optional": true
+    },
+    {
+     "op": "update",
+     "path": "organizations/org1",
+     "deleteFields": [
+      "members.o1"
+     ]
+    },
+    {
+     "op": "set",
+     "path": "organizations/org1/deletedPeople/o1",
+     "fields": {
+      "displayName": "Olly Operative",
+      "email": "o1@x.test",
+      "personIds": [
+       "o1"
+      ],
+      "deletedBy": "a1"
+     },
+     "serverTimestampFields": [
+      "deletedAt"
+     ],
+     "optional": true
+    }
+   ]
+  },
+  {
+   "step": "bookings",
+   "writes": [
+    {
+     "op": "delete",
+     "path": "organizations/org1/bookings/b1"
+    },
+    {
+     "op": "set",
+     "path": "organizations/org1/deletedBookings/b1",
+     "fields": {
+      "bookingId": "b1",
+      "collection": "bookings",
+      "deletedBy": "a1",
+      "deletedFrom": "android"
+     },
+     "serverTimestampFields": [
+      "deletedAt"
+     ]
+    }
+   ]
+  },
+  {
+   "step": "rosterRows",
+   "writes": [
+    {
+     "op": "delete",
+     "path": "organizations/org1/operatives/r1"
+    },
+    {
+     "op": "set",
+     "path": "organizations/org1/deletedPeople/r1",
+     "fields": {
+      "displayName": "Olly Operative",
+      "email": "o1@x.test",
+      "personIds": [
+       "r1"
+      ],
+      "deletedBy": "a1"
+     },
+     "serverTimestampFields": [
+      "deletedAt"
+     ],
+     "optional": true
+    }
+   ]
+  },
+  {
+   "step": "invitations",
+   "writes": [
+    {
+     "op": "delete",
+     "path": "invitations/inv1"
+    }
+   ]
+  }
+ ],
+ "FORMER_PERSON_RECORD_SKIPPED_MESSAGE": "Deleted. Their past bookings could not keep their name, so they will show as \"Unknown person\". An admin can link them to a person in Settings → Data health.",
+ "invitationReadErrorIsSkippable": true
+}

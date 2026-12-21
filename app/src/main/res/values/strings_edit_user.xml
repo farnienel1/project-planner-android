@@ -51,6 +51,11 @@
     <string name="edit_user_deactivate_title">Deactivate user?</string>
     <string name="edit_user_deactivate_message">Are you sure you want to deactivate %1$s? They will not be able to sign in until an administrator reactivates them.</string>
     <string name="edit_user_deactivate_confirm">Deactivate</string>
+    <string name="edit_user_delete">Delete user</string>
+    <string name="edit_user_delete_subtitle">Permanently remove account</string>
+    <string name="edit_user_delete_title">Delete user?</string>
+    <string name="edit_user_delete_message">Are you sure you want to permanently delete %1$s? This cannot be undone.</string>
+    <string name="edit_user_delete_confirm">Delete</string>
     <string name="edit_user_could_not_save">Could Not Save</string>
 
     <string name="change_type_title">Change user type</string>

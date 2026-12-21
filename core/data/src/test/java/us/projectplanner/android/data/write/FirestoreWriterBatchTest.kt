@@ -165,8 +165,8 @@ class FirestoreWriterBatchTest {
         assertEquals(WriteResult.Failed("refused: not-found", "not-found"), writer(gone).batch(listOf(set), "u1", SyncWriteTrigger.USER_ACTION))
     }
 
-    @Test fun aBareDeleteOfABookingOrLeaveRequestStopsTheWholeBatch() = runTest {
-        for (collection in listOf("bookings", "managerSiteBookings", "subcontractorBookings", "holidayBookings")) {
+    @Test fun aBareDeleteOfABookingStopsTheWholeBatch() = runTest {
+        for (collection in listOf("bookings", "managerSiteBookings", "subcontractorBookings")) {
             val sink = FakeSink()
             val result = writer(sink).batch(listOf(delete, BatchWrite.DeleteDocument("organizations/o1/$collection/b1")), "u1", SyncWriteTrigger.USER_ACTION)
             assertEquals(collection, WriteResult.NotAllowed, result)
@@ -176,6 +176,19 @@ class FirestoreWriterBatchTest {
         val sink = FakeSink()
         assertEquals(WriteResult.NotAllowed, writer(sink, CreateGuard { true }).batch(listOf(BatchWrite.DeleteDocument("organizations/o1/bookings/b1")), "u1", SyncWriteTrigger.USER_ACTION))
         assertTrue(sink.batches.isEmpty())
+    }
+
+    /**
+     * Leave is not tombstoned: the rulebook's `TOMBSTONED_BOOKING_COLLECTIONS` (1.133.0) is `bookings`,
+     * `managerSiteBookings`, `subcontractorBookings`, so removing your own leave (P300) is a bare delete, as iOS
+     * `deleteHolidayBooking`.
+     */
+    @Test fun aLeaveRecordIsABareDelete() = runTest {
+        assertEquals(setOf("bookings", "managerSiteBookings", "subcontractorBookings"), FirestoreWriter.DELETED_WITH_TOMBSTONE)
+        val sink = FakeSink()
+        val result = writer(sink).batch(listOf(BatchWrite.DeleteDocument("organizations/o1/holidayBookings/h1")), "u1", SyncWriteTrigger.USER_ACTION)
+        assertEquals(WriteResult.Saved, result)
+        assertEquals(1, sink.batches.size)
     }
 
     private fun sets(n: Int) = (1..n).map { BatchWrite.SetDocument("organizations/o1/materialCatalogue/c$it", fields, withMetadata = true) }

@@ -41,6 +41,15 @@ internal object JsCalls {
             // [RuleCall.sortWith]: a copy of the list sorted with the exported comparator, as iOS's `.sort(ProjectPlannerCanonical.<name>)`.
             return head + "var a=$args;if(!Array.isArray(a[0]))return {$THREW:'not a list'};var r=a[0].slice().sort(f);" + tail
         }
+        if (call.dateArgs.isNotEmpty()) {
+            // [RuleCall.dateArgs]: each named argument, an ISO-8601 instant, becomes `new Date(value)`, as iOS writes
+            // `new Date(<iso>)` in its script. Not a string or not a valid instant: no answer (iOS returns nil).
+            val idx = JsonArray(call.dateArgs.map { JsonPrimitive(it) }).toString()
+            return head + "var a=$args;var d=$idx;for(var n=0;n<d.length;n++){var s=a[d[n]];" +
+                "if(typeof s!=='string')return {$THREW:'not an instant'};var t=new Date(s);" +
+                "if(isNaN(t.getTime()))return {$THREW:'not an instant'};a[d[n]]=t;}" +
+                "var r=f.apply(null,a);" + tail
+        }
         if (call.mapKeys.isEmpty()) return head + "var r=f.apply(null,$args);" + tail
         // iOS `CanonicalBusinessEngine.callJSON(_:input:mapKeys:)`: each named key of the input object whose value is a
         // plain object becomes `new Map(Object.entries(value))`; nothing else changes.

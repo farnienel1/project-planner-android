@@ -7,6 +7,7 @@ import us.projectplanner.android.data.ComplianceOutcome
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DocumentOutcome
 import us.projectplanner.android.data.FileReportOutcome
+import us.projectplanner.android.data.MaterialLineSave
 import us.projectplanner.android.data.OvertimeWriteResult
 import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.data.PasswordChangeResult
@@ -88,6 +89,15 @@ object FeedbackOutcomes {
         CatalogueSave.Saved -> saved
         CatalogueSave.PendingSync, is CatalogueSave.WaitingForServer -> offline
         CatalogueSave.NothingToSave -> null
+        else -> refused
+    }
+
+    /** A job's material lines, Add material, Edit material and Delete (iOS `MaterialsAddWithCatalogueSheet` / the line's
+     * Delete: `Feedback.saved(true)` / `saved(false)`). */
+    fun materialLine(result: MaterialLineSave): SaveFeedback? = when (result) {
+        MaterialLineSave.Saved -> saved
+        MaterialLineSave.PendingSync, is MaterialLineSave.WaitingForServer -> offline
+        MaterialLineSave.NothingToSave -> null
         else -> refused
     }
 

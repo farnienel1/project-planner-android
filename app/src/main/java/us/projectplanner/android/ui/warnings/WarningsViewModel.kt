@@ -42,7 +42,12 @@ import javax.inject.Inject
 
 sealed interface WarningsUi {
     data object Loading : WarningsUi
-    data object RulesUnavailable : WarningsUi
+
+    /**
+     * "Couldn't load the rules — try again", with [detail] naming the input or rule that failed in developer words
+     * (the small "Details" line), so the owner can say what broke without a device log.
+     */
+    data class RulesUnavailable(val detail: String? = null) : WarningsUi
 
     /** Not an admin or manager (`canViewStaffWarnings` false). */
     data object Locked : WarningsUi
@@ -61,6 +66,8 @@ sealed interface WarningsUi {
         val approving: Set<String> = emptySet(),
         /** The approved clash being un-approved (iOS `unapprovingKey`): its button spins, the others wait. */
         val unapproving: String? = null,
+        /** The checks that could not run this time ([WarningsState.Ready.skipped]): the page says so. */
+        val skipped: List<String> = emptyList(),
     ) : WarningsUi
 }
 
@@ -113,10 +120,10 @@ class WarningsViewModel @Inject constructor(
             .flatMapLatest { (g, d, s) ->
                 when (g) {
                     Gate.Asking -> flowOf(WarningsUi.Loading)
-                    Gate.Unanswered -> flowOf(WarningsUi.RulesUnavailable)
+                    Gate.Unanswered -> flowOf(WarningsUi.RulesUnavailable(WarningsDiagnostics.logged(WarningsDiagnostics.GATE)))
                     Gate.Locked -> flowOf(WarningsUi.Locked)
                     Gate.Open -> if (d == null || s == null) flowOf(WarningsUi.Loading) else {
-                        combine(d.clashes(s).onEach { shown = it as? WarningsState.Ready }, approveGate, busy) { state, g2, b -> Triple(state, g2, b) }
+                        combine(d.clashes(s, connectivity.isOnline).onEach { shown = it as? WarningsState.Ready }, approveGate, busy) { state, g2, b -> Triple(state, g2, b) }
                             .mapLatest { (state, g2, b) -> present(state, s, g2, b.first, b.second) }
                     }
                 }
@@ -233,16 +240,18 @@ class WarningsViewModel @Inject constructor(
     private fun present(state: WarningsState, direction: String, approveGate: ActionGate, approving: Set<String>, unapproving: String?): WarningsUi =
         when (state) {
             WarningsState.Loading -> WarningsUi.Loading
-            WarningsState.RulesUnavailable -> WarningsUi.RulesUnavailable
+            is WarningsState.RulesUnavailable -> WarningsUi.RulesUnavailable(WarningsDiagnostics.logged(state.failed))
             is WarningsState.Ready -> WarningsUi.Ready(
                 active = state.active,
                 approved = state.approved,
                 direction = direction,
                 fallbackNotice = state.fallbackNotice,
-                offline = state.failedSources > 0,
+                // A failed input, or a list from this phone's cache alone (offline, or the wait for the server ran out).
+                offline = state.failedSources > 0 || state.cacheOnly,
                 approveGate = approveGate,
                 approving = approving,
                 unapproving = unapproving,
+                skipped = WarningsDiagnostics.loggedSkipped(state.skipped),
             )
         }
 }

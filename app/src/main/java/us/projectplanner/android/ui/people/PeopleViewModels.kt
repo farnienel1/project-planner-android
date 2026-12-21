@@ -250,7 +250,13 @@ class RosterViewModel @Inject constructor(private val config: PlatformConfigRepo
 class ManageUsersViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     connectivity: Connectivity,
+    private val deleteNotices: UserDeleteNotices,
 ) : ViewModel() {
+    /** A delete's notice from Edit user (iOS `userStore.deleteNotice`: `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
+    val deleteNotice: StateFlow<String?> = deleteNotices.notice
+
+    fun deleteNoticeShown() = deleteNotices.shown()
+
     /** iOS `ManageUsersView`: "Add" is disabled offline (RULEBOOK §2: invites are online only). */
     val online: StateFlow<Boolean> = connectivity.isOnline
     private val data = MutableStateFlow<PeopleData?>(null)

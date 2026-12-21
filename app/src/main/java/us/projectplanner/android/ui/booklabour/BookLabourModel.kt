@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookLabourCandidate
@@ -44,6 +46,7 @@ import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
 import us.projectplanner.android.rulebook.namedSlotKind
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingModel
@@ -140,6 +143,9 @@ sealed interface BookLabourAlert {
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data object RulesUnavailable : BookLabourAlert
+
+    /** The days mix weekdays and weekend days: "Choose days" with `WEEKEND_WEEKDAY_MIX_MESSAGE` (nothing saved). */
+    data class DaysRefused(val message: String) : BookLabourAlert
 }
 
 sealed interface BookLabourUi {
@@ -503,7 +509,7 @@ class BookLabourModel(
         val step = draft.value.step as? BookLabourStep.Slot ?: return
         val ready = _ui.value as? BookLabourUi.Ready ?: return
         if (ready.slots.none { it.value == slot && it.enabled }) return
-        book(step.place, ScheduleHoursChoice(slot))
+        book(step.place, ScheduleHoursChoice(slot), namedSlot = slot)
     }
 
     /** "Custom": the Hours sheet (iOS `pickCustomManager`), opening on the day's custom hours prefill. */
@@ -518,11 +524,12 @@ class BookLabourModel(
             val word = customWord() ?: return@launch fail()
             val notes = source.weekendNotes(snap) ?: return@launch fail()
             val opening = source.prefill(snap) ?: return@launch fail()
-            val policy = snap.settings["payrollPolicy"] as? JsonObject ?: return@launch fail()
+            // Every day booked (Book yourself in's "Book more than one day"), each with its own working hours.
+            val policies = snap.dayKeys.associateWith { day -> snap.daySettings[day]?.get("payrollPolicy") as? JsonObject ?: return@launch fail() }
             val party = partyOf(snap, draft.value)
             val input = WizardHoursSheetInput(
-                dayKeys = listOf(snap.dayKey),
-                policies = mapOf(snap.dayKey to policy),
+                dayKeys = snap.dayKeys,
+                policies = policies,
                 policyState = snap.settings["payrollPolicyState"] ?: JsonNull,
                 organization = snap.organization,
                 weekendNotes = notes,
@@ -554,7 +561,7 @@ class BookLabourModel(
      * The party booked at [place] for [hours] (iOS `savePartyBookings`): the multi-person check again (a booking may have
      * arrived since Continue), then the save plan; rows to decide open "Check these days", else it saves.
      */
-    private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice) {
+    private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice, namedSlot: String? = null) {
         val snap = snapshot ?: return
         if (draft.value.saving) return
         val party = partyOf(snap, draft.value)
@@ -565,6 +572,20 @@ class BookLabourModel(
             if (party.size > 1) {
                 val blocks = source.blocks(snap, party) ?: return@launch stop(BookLabourAlert.BlocksUnavailable)
                 if (blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
+            }
+            // RULEBOOK §4.3: one request never mixes weekdays and weekend days (`bookingDaysMixWeekdayAndWeekend`), and a
+            // named slot must be offered on every day booked (`allowedTimeSlotsOnDay` for each). Asked again here, on the
+            // days as saved, whatever the page showed.
+            when (source.daysMixed(snap)) {
+                null -> return@launch stop(BookLabourAlert.RulesUnavailable)
+                true -> return@launch stop(engine.weekendWeekdayMixMessage()?.let { BookLabourAlert.DaysRefused(it) } ?: BookLabourAlert.RulesUnavailable)
+                false -> Unit
+            }
+            if (namedSlot != null) {
+                val offered = source.slots(snap) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                // Not offered on some day although the days do not mix: the rulebook gives no words for that, so the
+                // screen says it could not get the rules rather than guess (nothing is saved).
+                if (namedSlot !in offered) return@launch stop(BookLabourAlert.RulesUnavailable)
             }
             when (source.covered(snap)) {
                 null -> return@launch stop(BookLabourAlert.RulesUnavailable)
@@ -647,7 +668,8 @@ class BookLabourModel(
     }
 
     private suspend fun save(input: BookingSaveInput, p: Pending) {
-        val report = saver.save(session, input)
+        // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
+        val report = withContext(NonCancellable) { saver.save(session, input) }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
         draft.update { it.copy(saving = false) }
         val outcome = report.outcome
