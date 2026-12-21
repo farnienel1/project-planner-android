@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -353,10 +354,24 @@ fun ManageUsersScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
+    val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson,
+    )
+    deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
+}
+
+/** iOS `ManageUsersView`'s alert for `userStore.deleteNotice` after a delete (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
+@Composable
+internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onShown,
+        text = { Text(notice, modifier = Modifier.testTag("manageUsers.deleteNotice")) },
+        confirmButton = {
+            TextButton(onClick = onShown, modifier = Modifier.testTag("manageUsers.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) }
+        },
     )
 }
 
