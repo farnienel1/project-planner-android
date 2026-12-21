@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.site
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -228,8 +230,8 @@ internal fun withUnconfirmed(page: HealthSafetyPage, unconfirmed: Set<PendingSig
 )
 
 /**
- * The page for one state (tests drive this). Managers get Tracking / RAMS / Other (the iPhone's Hub and Library are not
- * on Android yet), operatives Toolbox / RAMS / Other as on the iPhone (`HSOperativeTab`), with "N toolbox talks to sign"
+ * The page for one state (tests drive this). Managers get Hub / Tracking / RAMS / Other (the iPhone's Library is not on
+ * Android yet, known issue #372), operatives Toolbox / RAMS / Other as on the iPhone (`HSOperativeTab`), with "N toolbox talks to sign"
  * over each operative tab. [tab] null is the first tab. [onSign] / [onViewSigned] open an issue's sign or signed page:
  * from the operative Toolbox tab, and from Tracking's "Assigned to me" for a manager or admin the talk was issued to
  * (iOS `managerTracking` / `assignedTalkCard`).
@@ -248,7 +250,8 @@ internal fun HealthSafetyContent(
     onTrack: (HsIssueView) -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
-    val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("toolbox", "rams", "other")
+    // iOS `HSManagerTab` without Library (the talk library is Swift only, known issue #372).
+    val tabs = if (page?.operativeMode == false) listOf("hub", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
     // iOS `showAllAssignedInTracking`: Tracking's "Assigned to me" shows three until "See all".
     var showAllAssigned by rememberSaveable { mutableStateOf(false) }
@@ -262,10 +265,12 @@ internal fun HealthSafetyContent(
         header = {
             Eyebrow(page?.job?.jobNumber?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_eyebrow, it, kindLabel) } ?: kindLabel)
             if (page != null) {
-                Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // iOS `HSSegmented` scrolls sideways: four manager tabs do not fit a small phone at the largest text.
+                Row(Modifier.padding(top = 14.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     tabs.forEach { key ->
                         val label = stringResource(
                             when (key) {
+                                "hub" -> R.string.hs_tab_hub
                                 "tracking" -> R.string.hs_tab_tracking
                                 "toolbox" -> R.string.hs_tab_toolbox
                                 "rams" -> R.string.hs_tab_rams
@@ -297,6 +302,45 @@ internal fun HealthSafetyContent(
             // iOS `operativeContent`: the person's unsigned talks, over every operative tab.
             if (ready.operativeMode && ready.pendingMine > 0) item { ToSignBanner(ready.pendingMine) }
             when (shown) {
+                "hub" -> {
+                    // iOS `managerHub`: Manager access, My toolbox talks, this job's figures. iOS's quick actions
+                    // (issue, upload, scheduled) are not on Android yet (known issue #372).
+                    item { ManagerAccessCard() }
+                    val mine = assignedTalks(ready)
+                    item {
+                        HsSectionHeader(
+                            stringResource(R.string.hs_my_talks),
+                            tag = "healthSafety.hub.mine.header",
+                            trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(R.string.hs_see_all) else null,
+                            onTrailing = {
+                                showAllAssigned = true
+                                onTab("tracking")
+                            },
+                        )
+                    }
+                    if (mine.isEmpty()) {
+                        item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty") }
+                    } else {
+                        itemsIndexed(assignedShown(mine, showAll = false), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
+                            MyTalkCard(
+                                issue,
+                                onSign = { onSign(issue) },
+                                onViewSigned = { onViewSigned(issue) },
+                                tagPrefix = "healthSafety.hubMine",
+                                signLabel = R.string.hs_sign_now,
+                                showProgress = true,
+                                onDetails = { onTrack(issue) },
+                            )
+                        }
+                    }
+                    item {
+                        HsSectionHeader(
+                            stringResource(if (kind == "smallWorks") R.string.hs_this_small_work else R.string.hs_this_project),
+                            tag = "healthSafety.hub.figures",
+                        )
+                    }
+                    item { HubStatGrid(hubStats(ready), onOpen = { onTab(it.opens) }) }
+                }
                 "toolbox" -> {
                     // iOS `operativeToolboxList`: the issues this person is a signer of. No week chips (known issue #260).
                     val mine = ready.issues.filter { it.mine != null }
