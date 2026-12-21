@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -84,15 +85,17 @@ private fun HubStat.look(): Pair<ImageVector, Color> = when (key) {
 
 /**
  * The Hub's tiles two to a row (iOS `LazyVGrid` of two flexible columns, 10 pt apart); a row with one tile keeps it
- * half wide.
+ * half wide. With the phone's text well above standard the tiles go one to a row: half a small phone's width could not
+ * hold "signatures" at 2x, so the label split mid-word (CI 21 Dec, LargeTextSmallScreen). Layout only.
  */
 @Composable
 internal fun HubStatGrid(stats: List<HubStat>, onOpen: (HubStat) -> Unit) {
+    val perRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("healthSafety.hub.stats"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        stats.chunked(2).forEach { pair ->
+        stats.chunked(perRow).forEach { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { stat -> HubStatTile(stat, onOpen = { onOpen(stat) }, modifier = Modifier.weight(1f).fillMaxHeight()) }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                if (pair.size < perRow) Spacer(Modifier.weight(1f))
             }
         }
     }
