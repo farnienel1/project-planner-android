@@ -24,6 +24,8 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserEdit
+import us.projectplanner.android.data.UserDeleteResult
+import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.rulebook.Answered
@@ -304,5 +306,111 @@ class EditUserControllerTest {
 
     private companion object {
         val ALL = EditUserSections(true, true, true, true, true, true, true)
+    }
+
+    private class FakeDeleting(var answer: UserDeleteResult = UserDeleteResult.Deleted()) : UserDeleting {
+        val deleted = mutableListOf<String>()
+        override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+            deleted += loaded.stored["id"].toString()
+            return answer
+        }
+    }
+
+    private fun TestScope.startDeleting(deleting: FakeDeleting, canDelete: Boolean = true): Run {
+        val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = canDelete))
+        val editing = FakeEditing()
+        val rules = FakeRules()
+        val controller = EditUserController(backgroundScope, session, editing, rules, states, deleting)
+        runCurrent()
+        return Run(controller, editing, rules, states)
+    }
+
+    @Test
+    fun deleteAsksFirstThenDeletesAndCloses() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        assertTrue(run.ui.showsDelete)
+        run.controller.askDelete()
+        runCurrent()
+        assertTrue(run.ui.confirmDelete)
+        assertTrue(deleting.deleted.isEmpty())
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals(1, deleting.deleted.size)
+        assertFalse(run.ui.confirmDelete)
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test
+    fun deleteCancelWritesNothing() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        run.controller.askDelete()
+        runCurrent()
+        run.controller.cancelDelete()
+        runCurrent()
+        assertFalse(run.ui.confirmDelete)
+        assertTrue(deleting.deleted.isEmpty())
+    }
+
+    @Test
+    fun aRefusedDeleteKeepsThePageOpenWithItsWords() = runTest {
+        val run = startDeleting(FakeDeleting(UserDeleteResult.Refused("Only the super admin can delete an admin.")))
+        run.controller.askDelete()
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals("Only the super admin can delete an admin.", run.ui.blockingMessage)
+        assertFalse(run.controller.closed.value)
+    }
+
+    /**
+     * Review of #315: the delete removes `users/{id}`, so the page's state turns NotFound while it runs. The page still
+     * closes, and a skipped-record notice goes to Manage users (iOS `userStore.deleteNotice` on `ManageUsersView`).
+     */
+    @Test
+    fun aDeleteClosesThePageEvenOnceThePersonIsGone() = runTest {
+        val notices = UserDeleteNotices()
+        val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
+        val gone = object : UserDeleting {
+            override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+                states.value = EditUserState.NotFound(offline = false)
+                return UserDeleteResult.Deleted()
+            }
+        }
+        val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, gone, notices)
+        runCurrent()
+        controller.askDelete()
+        controller.confirmDelete()
+        runCurrent()
+        assertTrue(controller.closed.value)
+        assertEquals(null, notices.notice.value)
+    }
+
+    @Test
+    fun aSkippedRecordClosesThePageAndLeavesTheNoticeForManageUsers() = runTest {
+        val notices = UserDeleteNotices()
+        val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
+        val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, FakeDeleting(UserDeleteResult.Deleted("NOTICE")), notices)
+        runCurrent()
+        controller.askDelete()
+        controller.confirmDelete()
+        runCurrent()
+        assertTrue(controller.closed.value)
+        assertEquals("NOTICE", notices.notice.value)
+        notices.shown()
+        assertEquals(null, notices.notice.value)
+    }
+
+    @Test
+    fun noDeleteWhereTheRulebookRefusesOrThePageCannotDelete() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting, canDelete = false)
+        assertFalse(run.ui.showsDelete)
+        run.controller.askDelete()
+        run.controller.confirmDelete()
+        runCurrent()
+        assertTrue(deleting.deleted.isEmpty())
+        val without = start(ready().copy(canDelete = true))
+        assertFalse(without.ui.showsDelete)
     }
 }

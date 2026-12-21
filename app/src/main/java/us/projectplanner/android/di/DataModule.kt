@@ -97,6 +97,8 @@ import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
+import us.projectplanner.android.data.FirestoreUserDeleteReads
+import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
@@ -546,6 +548,19 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
     ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
+
+    /**
+     * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS
+     * `UserStore.deleteUser` makes, `formerPersonRecordNeeded` / `formerPersonRecordFields`, then `userDeleteWrites` step
+     * by step, and the person's jobs through [UserEditor] (`jobManagerRemovalWrites`). Online only.
+     */
+    @Provides @Singleton
+    fun provideUserDeleter(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        editor: UserEditor,
+        connectivity: Connectivity,
+    ): UserDeleter = UserDeleter(engine, writer, FirestoreUserDeleteReads(Firebase.firestore), editor, connectivity.isOnline)
 
     /**
      * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0
