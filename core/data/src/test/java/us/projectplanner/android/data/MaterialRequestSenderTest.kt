@@ -1,7 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -237,6 +240,31 @@ class MaterialRequestSenderTest {
         // Confirmed: the next press is a new email with a new id.
         s.send(session, input())
         assertNotEquals(transport.sent[1].requestId, transport.sent[2].requestId)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aTransportThatNeverAnswersIsUnconfirmedAndKeepsItsRequestId() = runTest {
+        // The send runs where nothing can cancel it, so it has its own limit: a transport that hangs (a token or the
+        // call never coming back) ends as "not confirmed" after SEND_LIMIT_MS, never a spinner for ever (review of #297).
+        val sink = FakeSink()
+        val answered = FakeTransport(sentAnswer)
+        var hung: MaterialEmailRequest? = null
+        val transport = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                if (hung == null) {
+                    hung = request
+                    awaitCancellation()
+                }
+                return answered.send(request)
+            }
+        }
+        val s = sender(engine(), sink, transport)
+        val started = currentTime
+        assertEquals(MaterialSendResult.Unconfirmed, s.send(session, input()))
+        assertEquals(MaterialRequestSender.SEND_LIMIT_MS, currentTime - started)
+        assertTrue("nothing is recorded until it is confirmed", sink.written.isEmpty())
+        assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        assertEquals("Send again reuses the request id, so the function never emails it twice", hung!!.requestId, answered.sent.single().requestId)
     }
 
     @Test fun theFunctionsAnswersReadAsIOSReadsThem() {

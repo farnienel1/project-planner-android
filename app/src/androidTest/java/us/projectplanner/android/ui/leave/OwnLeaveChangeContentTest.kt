@@ -14,11 +14,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /**
  * My leave's own changes (web P57): "Request cancellation" where `ownLeaveRowAction` offers it (P272, iOS
  * `HolidayRowView`), the slot
- * editor a half day opens (iOS `HalfDayHolidayBookingEditorSheet`), and their alert and toast.
+ * editor a half day opens (iOS `HalfDayHolidayBookingEditorSheet`), a self-booker's "Remove" with "Remove this
+ * booking?" (1.133.0, P300), and their alerts and toast.
  */
 @RunWith(AndroidJUnit4::class)
 class OwnLeaveChangeContentTest {
@@ -45,6 +52,9 @@ class OwnLeaveChangeContentTest {
                 onSave = { asked += "save" },
                 onCloseEditor = { asked += "close" },
                 onMessageShown = { asked += "shown" },
+                onRemove = { id, dates -> asked += "remove:$id:$dates" },
+                onConfirmRemove = { asked += "confirmRemove" },
+                onKeep = { asked += "keep" },
             ),
         )
     }
@@ -95,5 +105,60 @@ class OwnLeaveChangeContentTest {
         show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Updated))
         rule.onNodeWithTag("leave.change.toast").assertIsDisplayed()
         rule.onNodeWithText("Leave updated.").assertIsDisplayed()
+    }
+
+    // MARK: - Remove (rulebook 1.133.0, P300; iOS `HolidayRowView` "Remove", `OwnLeaveRemoveConfirmation`)
+
+    /** The 1.133.0 pack's `OWN_LEAVE_REMOVE_COPY`. */
+    private val copy = OwnLeaveRemoveCopy("Remove this booking?", "Remove", "Keep it", "Annual leave removed.")
+
+    @Test fun aRowOfferedRemoveAsksFirst() {
+        show(ready(listOf(approved.copy(canRemove = true))))
+        scrollTo("leave.mine.h1.remove")
+        rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertDoesNotExist()
+        rule.onNodeWithTag("leave.mine.h1.remove").assertUsable().performClick()
+        assertEquals(listOf("remove:h1:21 Dec 2026"), asked)
+    }
+
+    @Test fun aRowNotOfferedRemoveShowsNone() {
+        show(ready())
+        scrollTo("leave.mine.h1")
+        rule.onNodeWithTag("leave.mine.h1.remove").assertDoesNotExist()
+    }
+
+    @Test fun theRemoveAlertUsesTheRulebooksWords() {
+        show(ready(listOf(approved.copy(canRemove = true))), LeaveChangesUi(confirmRemove = RemoveConfirmUi("h1", "21 Dec 2026", copy)))
+        rule.onNodeWithText("Remove this booking?").assertIsDisplayed()
+        rule.onNodeWithTag("leave.removeOwn.dates").assertIsDisplayed()
+        rule.onNodeWithTag("leave.removeOwn.keep").assertUsable().performClick()
+        rule.onNodeWithTag("leave.removeOwn.confirm").assertUsable().performClick()
+        assertEquals(listOf("keep", "confirmRemove"), asked)
+    }
+
+    @Test fun aRemovalSaysTheRulebooksOutcome() {
+        show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Removal("Annual leave removed.")))
+        rule.onNodeWithTag("leave.change.toast").assertIsDisplayed()
+        rule.onNodeWithText("Annual leave removed.").assertIsDisplayed()
+    }
+
+    /** Launch checklist 6.7: the Remove button and its alert at the largest text, in dark mode and on a small phone. */
+    @Test fun removeStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready(listOf(approved.copy(canRemove = true))), onPage = {}, onMonth = {})
+        }) { condition ->
+            scrollTo("leave.mine.h1.remove")
+            rule.onNodeWithTag("leave.mine.h1.remove").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.textOf("leave.mine.h1.remove").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theRemoveAlertStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            AnnualLeaveContent(ready(), onPage = {}, onMonth = {}, changes = LeaveChangesUi(confirmRemove = RemoveConfirmUi("h1", "21 Dec 2026", copy)))
+        }) { _ ->
+            rule.onNodeWithTag("leave.removeOwn.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("leave.removeOwn.confirm").assertUsable()
+            rule.onNodeWithTag("leave.removeOwn.keep").assertUsable()
+        }
     }
 }

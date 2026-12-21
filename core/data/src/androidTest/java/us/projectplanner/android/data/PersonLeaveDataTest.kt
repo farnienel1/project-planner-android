@@ -507,8 +507,10 @@ class PersonLeaveDataTest {
 
     @Test fun theReportCountsApprovedLeaveInTheLeaveYear() = runTest(timeout = 120.seconds) {
         val s = ready(report("mia", "ollie"))
-        // Self-employed by default: the organisation's calendar year, from the year Ollie joined.
-        assertEquals(listOf("2026-01-01"), s.years.map { it.text("startDayKey") })
+        // Self-employed by default: the organisation's calendar year. Since 1.133.0 (P29 pt 3) the years run back to
+        // `leaveReportFirstDayKey`: Ollie has no start date, so his oldest record (h-last-year, 2 June 2025) is the
+        // first day, newest year first (iOS `HolidayReportView.availableYears`).
+        assertEquals(listOf("2026-01-01", "2025-01-01"), s.years.map { it.text("startDayKey") })
         assertEquals("2026-01-01", s.selected?.text("startDayKey"))
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertEquals(listOf("h-approved"), rows.map { it.text("id") })
@@ -516,14 +518,29 @@ class PersonLeaveDataTest {
     }
 
     /**
-     * No rulebook first day yet (proposal P29), so only the current leave year is offered: asking for an earlier
-     * one falls back to it.
+     * The rulebook now gives the first day (1.133.0, P29 pt 3 `leaveReportFirstDayKey`, which this test used to wait
+     * for as "onlyTheCurrentYearUntilTheRulebookGivesAFirstDay"): the earlier of the start date and the oldest leave
+     * record, as iOS `HolidayReportView.firstDayKey`. So the leave year of Ollie's June 2025 record can be chosen and
+     * counts only that year's leave; a year before the first day is still not offered and falls back to the current one.
      */
-    @Test fun onlyTheCurrentYearUntilTheRulebookGivesAFirstDay() = runTest(timeout = 120.seconds) {
-        val s = ready(report("mia", "ollie", year = "2025-01-01"))
-        assertEquals("2026-01-01", s.selected?.text("startDayKey"))
-        val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
+    @Test fun anEarlierLeaveYearRunsBackToTheRulebooksFirstDay() = runTest(timeout = 120.seconds) {
+        val earlier = ready(report("mia", "ollie", year = "2025-01-01"))
+        assertEquals("2025-01-01", earlier.selected?.text("startDayKey"))
+        val earlierRows = (earlier.report?.get("rows") as JsonArray).map { it as JsonObject }
+        assertEquals(listOf("h-last-year"), earlierRows.map { it.text("id") })
+
+        val beforeTheFirstDay = ready(report("mia", "ollie", year = "2024-01-01"))
+        assertEquals(listOf("2026-01-01", "2025-01-01"), beforeTheFirstDay.years.map { it.text("startDayKey") })
+        assertEquals("2026-01-01", beforeTheFirstDay.selected?.text("startDayKey"))
+        val rows = (beforeTheFirstDay.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertTrue(rows.none { it.text("id") == "h-last-year" })
+    }
+
+    /** A start date before the oldest record is the first day (`leaveReportFirstDayKey`, iOS `employmentStartDate`). */
+    @Test fun theStartDateBeforeTheOldestRecordIsTheFirstDay() = runTest(timeout = 120.seconds) {
+        val s = ready(report("mia", "ollie", stored(ollie("employmentStartDate" to "2024-02-01"))))
+        assertEquals(listOf("2026-01-01", "2025-01-01", "2024-01-01"), s.years.map { it.text("startDayKey") })
+        assertEquals("2026-01-01", s.selected?.text("startDayKey"))
     }
 
     /**
@@ -533,9 +550,10 @@ class PersonLeaveDataTest {
     @Test fun theReportsLeaveYearIsTheTopLevelLeaveDefaults() = runTest(timeout = 120.seconds) {
         val april = mapOf("daysPerYear" to 28, "startMonth" to 4, "endMonth" to 3)
         val topLevel = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "annualLeaveDefaults" to april)
-        assertEquals(listOf("2026-04-01"), ready(report("mia", "ollie", stored(org = topLevel))).years.map { it.text("startDayKey") })
+        // Back to the leave year of Ollie's oldest record (2 June 2025), `leaveReportFirstDayKey` (1.133.0).
+        assertEquals(listOf("2026-04-01", "2025-04-01"), ready(report("mia", "ollie", stored(org = topLevel))).years.map { it.text("startDayKey") })
         val nested = doc("orgA", "name" to "Acme Build", "countryCode" to "GB", "settings" to mapOf("annualLeaveDefaults" to april))
-        assertEquals(listOf("2026-01-01"), ready(report("mia", "ollie", stored(org = nested))).years.map { it.text("startDayKey") })
+        assertEquals(listOf("2026-01-01", "2025-01-01"), ready(report("mia", "ollie", stored(org = nested))).years.map { it.text("startDayKey") })
     }
 
     /**
@@ -550,14 +568,16 @@ class PersonLeaveDataTest {
         val s = ready(report("mia", "ollie", stored(ollie("employmentType" to "paye"), org = org)))
         assertEquals(JsonPrimitive(4), s.user["annualLeaveYearStartMonth"])
         assertEquals(JsonPrimitive(3), s.user["annualLeaveYearEndMonth"])
-        assertEquals(listOf("2026-04-01"), s.years.map { it.text("startDayKey") })
+        // April to March, back to the year of the oldest record (`leaveReportFirstDayKey`, 1.133.0).
+        assertEquals(listOf("2026-04-01", "2025-04-01"), s.years.map { it.text("startDayKey") })
     }
 
     /** `annualLeaveReportYearMonths`: a PAYE person with an allowance counts their own leave year. */
     @Test fun aPayePersonsOwnLeaveYear() = runTest(timeout = 120.seconds) {
         val docs = stored(ollie("employmentType" to "paye", "annualLeaveYearStartMonth" to 4, "annualLeaveYearEndMonth" to 3))
         val s = ready(report("mia", "ollie", docs))
-        assertEquals(listOf("2026-04-01"), s.years.map { it.text("startDayKey") })
+        // Their own April–March year, back to the year of the oldest record (`leaveReportFirstDayKey`, 1.133.0).
+        assertEquals(listOf("2026-04-01", "2025-04-01"), s.years.map { it.text("startDayKey") })
     }
 
     /** With private pay on, the employment type comes from the pay profile (iOS `AnnualLeaveEmploymentModel`). */

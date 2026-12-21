@@ -103,6 +103,22 @@ class BookingLeaveRulesTest {
         assertEquals(listOf("zz"), engine.bookingIdsForPerson("zz", people))
     }
 
+    /**
+     * 1.133.0 (P76): a row linked to an account by its stored link counts as that person, both ways; a stale link
+     * (another account has the row's email) does not. Expected values worked from the 1.133.0 pack's source.
+     */
+    @Test fun theLeaveCheckPersonFollowsAStoredLink() = runTest {
+        fun account(id: String, email: String) = obj("id" to id, "email" to email, "formerIds" to emptyList<String>(), "aliasIds" to emptyList<String>())
+        val linked = obj("accounts" to listOf(account("U", "u@y.test")), "operatives" to listOf(obj("id" to "R", "email" to "r@x.test", "linkedUserId" to "U")))
+        assertEquals(LeaveCheckPerson("R", "U", listOf("R", "U"), "r@x.test"), engine.leaveCheckPersonForBooking("R", linked))
+        assertEquals(LeaveCheckPerson("U", "U", listOf("U", "R"), "u@y.test"), engine.leaveCheckPersonForBooking("U", linked))
+        val stale = obj(
+            "accounts" to listOf(account("U", "u@y.test"), account("V", "r@x.test")),
+            "operatives" to listOf(obj("id" to "R", "email" to "r@x.test", "linkedUserId" to "U")),
+        )
+        assertEquals(LeaveCheckPerson("U", "U", listOf("U"), "u@y.test"), engine.leaveCheckPersonForBooking("U", stale))
+    }
+
     @Test fun thePersonPayloadKeepsIosShape() {
         assertEquals(
             obj("id" to "op-1", "operativeIds" to listOf("u-1"), "userId" to null, "email" to null),

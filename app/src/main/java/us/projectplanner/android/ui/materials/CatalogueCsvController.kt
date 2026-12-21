@@ -40,6 +40,19 @@ fun interface CsvFiles {
 /** A written CSV for the current screen to hand to the share sheet (iOS `MaterialTemplateShareSheet`): its content link. */
 data class CsvShared(val fileName: String, val uri: String)
 
+/**
+ * The limit line under each upload (iOS `csvDropZone`: `CanonicalBusinessEngine.materialCatalogueCsvLimitText`), the
+ * rulebook's `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT` (1.132.0, row 3).
+ */
+sealed interface CsvLimit {
+    data object Loading : CsvLimit
+
+    /** No answer: "Couldn't load the rules — try again" under the uploads (iOS falls back to its own copy). */
+    data object RulesUnavailable : CsvLimit
+
+    data class Text(val value: String) : CsvLimit
+}
+
 /** The page's question or message (iOS alerts on `MaterialCatalogueBulkImportView`). */
 sealed interface CsvAlert {
     /** iOS "⚠️ CSV Warning" before a download (Cancel / Download CSV). */

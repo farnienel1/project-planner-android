@@ -146,12 +146,16 @@ class HomeFiguresBuilderTest {
     private suspend fun build(role: String, inputs: HomeFiguresInputs, rules: Map<String, (JsonArray) -> JsonElement> = rules()) =
         HomeFiguresBuilder(CannedEngine(rules), session(role)).build(inputs)
 
+    private suspend fun header(role: String, inputs: HomeFiguresInputs, rules: Map<String, (JsonArray) -> JsonElement> = rules()) =
+        HomeFiguresBuilder(CannedEngine(rules), session(role)).header(inputs)
+
     @Test fun anAdminSeesTheirChosenFiguresThePillTheChipAndTheSheet() = runTest {
-        val state = build("admin", inputs(chosen = HomeStoredChoice.Loaded(listOf("operativesOnSite")))) as HomeFiguresState.Ready
+        val header = header("admin", inputs(chosen = HomeStoredChoice.Loaded(listOf("operativesOnSite"))))
+        val state = header.figures as HomeFiguresState.Ready
         assertEquals(listOf("tasksDueTodayPersonal", "operativesOnSite", "warnings"), state.figures.map { it.id })
         assertEquals(HomeOverviewPill("warnings", "Warnings", 2), state.figures[2])
         assertEquals("Heads up", state.status)
-        assertEquals("2 active", state.warningsChip)
+        assertEquals(HomeChips(showWarnings = true, warnings = "2 active", tasks = "2 pending"), header.chips)
         // What the phone stored goes to the rulebook as it is; the rulebook picks.
         assertEquals(listOf("operativesOnSite"), pillsInput!!["chosen"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals(true, pillsInput!!["admin"]!!.jsonPrimitive.booleanOrNull)
@@ -164,21 +168,23 @@ class HomeFiguresBuilderTest {
     }
 
     @Test fun anOperativeSeesTheirTaskFiguresAndNoChipOrSheet() = runTest {
-        val state = build("operative", inputs(operativeMode = true, warnings = HomeWarningsCount.NotStaff), rules(staff = false)) as HomeFiguresState.Ready
+        val header = header("operative", inputs(operativeMode = true, warnings = HomeWarningsCount.NotStaff), rules(staff = false))
+        val state = header.figures as HomeFiguresState.Ready
         assertEquals(listOf("tasksDueToday", "tasksDueThisWeek", "tasksOverdue"), state.figures.map { it.id })
         assertEquals(true, pillsInput!!["operative"]!!.jsonPrimitive.booleanOrNull)
-        assertNull(state.warningsChip)
+        assertFalse(header.chips.showWarnings)
         assertNull(state.customise)
     }
 
     @Test fun anyoneElseSeesEveryRulebookFigureTheOpenTasksOneFromHomePendingTasks() = runTest {
-        val state = build("manager", inputs()) as HomeFiguresState.Ready
+        val header = header("manager", inputs())
+        val state = header.figures as HomeFiguresState.Ready
         // P208: the count is `homePendingTasks`' (one visible task and one leave request here), passed to the pills as is.
         assertEquals(JsonPrimitive(2), pillsInput!!["assignedTasksCount"])
         assertEquals(listOf("tasksDueToday", "tasksDueThisWeek", "assignedTasks"), state.figures.map { it.id })
         assertEquals(HomeOverviewPill("assignedTasks", "Open Tasks (My Tasks)", 2), state.figures[2])
-        assertEquals("2 pending", state.tasksChip)
-        assertEquals("2 active", state.warningsChip)
+        assertEquals("2 pending", header.chips.tasks)
+        assertEquals("2 active", header.chips.warnings)
         assertNull(state.customise)
         assertNull(state.taskLimit)
     }
@@ -212,8 +218,9 @@ class HomeFiguresBuilderTest {
     }
 
     @Test fun whileTheScanRunsTheChipSaysTheRulebooksWordsAndTheFigureHasNoNumber() = runTest {
-        val state = build("admin", inputs(warnings = HomeWarningsCount.Scanning)) as HomeFiguresState.Ready
-        assertEquals("Scanning…", state.warningsChip)
+        val header = header("admin", inputs(warnings = HomeWarningsCount.Scanning))
+        val state = header.figures as HomeFiguresState.Ready
+        assertEquals("Scanning…", header.chips.warnings)
         assertNull(state.figures.single { it.id == "warnings" }.value)
         assertNull(state.customise!!.metrics.single { it.id == "warnings" }.value)
         assertEquals(JsonNull, pillsInput!!["warningsCount"])
@@ -236,9 +243,45 @@ class HomeFiguresBuilderTest {
         }
     }
 
-    @Test fun aScanWithNoAnswerLeavesTheChipOut() = runTest {
-        val state = build("admin", inputs(warnings = HomeWarningsCount.Unavailable)) as HomeFiguresState.Ready
-        assertNull(state.warningsChip)
+    @Test fun aScanWithNoAnswerKeepsTheChipWithADash() = runTest {
+        // iOS draws the chip whenever `canViewStaffWarnings`; with no count it has no number ("–" on screen).
+        val header = header("admin", inputs(warnings = HomeWarningsCount.Unavailable))
+        assertTrue(header.figures is HomeFiguresState.Ready)
+        assertEquals(HomeChips(showWarnings = true, warnings = null, tasks = "2 pending"), header.chips)
+    }
+
+    @Test fun theChipsStayWhenOneFigureHasNoAnswer() = runTest {
+        // iOS `homeSecondaryStatusRow` draws both chips whatever the figures do (HomeView.swift:887–913).
+        for (rule in listOf("homeOverviewMetrics", "dailyOverviewScopeFor", "homeOverviewPills", "homeTodayStatus", "homeTaskLimitBanner")) {
+            val header = header("admin", inputs(), rules().apply { remove(rule) })
+            assertEquals(rule, HomeFiguresState.RulesUnavailable, header.figures)
+            assertEquals(rule, HomeChips(showWarnings = true, warnings = "2 active", tasks = "2 pending"), header.chips)
+        }
+    }
+
+    @Test fun aChipWithNoAnswerShowsNoNumberAndTheOtherChipStays() = runTest {
+        val noTasks = header("admin", inputs(), rules().apply { remove("homePendingTasks") })
+        assertEquals(HomeFiguresState.RulesUnavailable, noTasks.figures)
+        assertEquals(HomeChips(showWarnings = true, warnings = "2 active", tasks = null), noTasks.chips)
+        val noWords = header("admin", inputs(), rules().apply { remove("homeWarningsStatusLabel") })
+        assertTrue(noWords.figures is HomeFiguresState.Ready)
+        assertEquals(HomeChips(showWarnings = true, warnings = null, tasks = "2 pending"), noWords.chips)
+        // No answer on who may open Warnings: no Warnings chip (never guessed), the Tasks chip stays.
+        val noGate = header("admin", inputs(), rules().apply { remove("canViewStaffWarnings") })
+        assertEquals(HomeChips(showWarnings = false, warnings = null, tasks = "2 pending"), noGate.chips)
+    }
+
+    @Test fun whileAnAdminsFiguresWaitTheChipsAreAlreadyThere() = runTest {
+        val header = header("admin", inputs(chosen = HomeStoredChoice.Loading))
+        assertEquals(HomeFiguresState.Loading, header.figures)
+        assertEquals(HomeChips(showWarnings = true, warnings = "2 active", tasks = "2 pending"), header.chips)
+    }
+
+    @Test fun beforeTheListsAreReadTheChipsShowTheScanAndNoTaskCount() = runTest {
+        val builder = HomeFiguresBuilder(CannedEngine(rules()), session("admin"))
+        assertEquals(HomeChips(showWarnings = true, warnings = "Scanning…", tasks = null), builder.chips(viewer(false), HomeWarningsCount.Scanning))
+        assertEquals(HomeChips(), builder.chips(viewer(false), HomeWarningsCount.NotStaff))
+        assertEquals(HomeChips(showWarnings = true, warnings = null), builder.chips(viewer(false), HomeWarningsCount.Unavailable))
     }
 
     @Test fun theFiguresGetTheInputsAsTheRulebookReadsThem() = runTest {
@@ -260,8 +303,8 @@ class HomeFiguresBuilderTest {
 
     @Test fun noAnswerIsCouldntLoadTheRulesNeverAGuess() = runTest {
         for (rule in listOf(
-            "isAdminOutsideOperativeMode", "canViewStaffWarnings", "visibleTasksForViewer", "dailyOverviewScopeFor",
-            "homeOverviewMetrics", "homeOverviewPills", "homeTodayStatus", "homeWarningsStatusLabel",
+            "isAdminOutsideOperativeMode", "visibleTasksForViewer", "dailyOverviewScopeFor",
+            "homeOverviewMetrics", "homeOverviewPills", "homeTodayStatus",
             "homeOverviewChosenMetrics", "HOME_OVERVIEW_METRICS_MAX", "homeOverviewMetricValue", "homePendingTasks",
             "homeTaskLimitBanner",
         )) {

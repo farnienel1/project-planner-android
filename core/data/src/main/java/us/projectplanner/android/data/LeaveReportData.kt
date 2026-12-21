@@ -32,6 +32,8 @@ import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveReportRows
 import us.projectplanner.android.rulebook.leaveReportYears
+import us.projectplanner.android.rulebook.leaveRecordsForAccount
+import us.projectplanner.android.rulebook.leaveReportFirstDayKey
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.payProfilePath
@@ -74,8 +76,8 @@ sealed interface LeaveReportState {
  * - The leave year's months: `annualLeaveReportYearMonths` (the balance's year) over the person's users row, the
  *   organisation's `parseAnnualLeaveDefaults`, and the employment input `annualLeaveEmploymentInput` from the pay
  *   profile (`payProfilePath`) while `securitySwitchOn(…, "privatePay")`, as iOS `AnnualLeaveEmploymentModel`.
- * - The years: `leaveReportYears` with no first day, so the current leave year only, until the rulebook has
- *   proposal P29 `leaveReportFirstDayKey` (known issue #28). Kotlin never picks the join day itself.
+ * - The years: `leaveReportYears` from `leaveReportFirstDayKey` (1.133.0, P29 pt 3: the earlier of the person's start
+ *   date and their oldest leave record, else today). Kotlin never picks the first day itself.
  * - The rows: `leaveReportRows` under every id the person goes by (`personIdSet` and `bookingIdsForAccount`).
  *
  * Only an account whose leave history `canViewAnnualLeaveAdjustments` lets the viewer see is reported (the subject
@@ -278,13 +280,6 @@ class LeaveReportData(
         val months = engine.annualLeaveReportYearMonths(JsonObject(monthsInput)) ?: return unavailable
         val startMonth = months["startMonth"] ?: return unavailable
 
-        // The rulebook has no function for the report's first day yet (known issue #28, proposal P29
-        // `leaveReportFirstDayKey`; iOS `joinDate` and web use different rules). Android passes none, so
-        // `leaveReportYears` gives the current leave year only. Earlier years come once P29 is synced.
-        val firstDay: String? = null
-        val years = engine.leaveReportYears(firstDay, today, startMonth) ?: return unavailable
-        val selected = years.firstOrNull { it.text("startDayKey") == selectedYearStart } ?: years.firstOrNull()
-
         // Every id the person goes by (iOS `RulebookPeople.ownerIds` plus operative ids on their email).
         val ownerIds = engine.personIdSet(user, JsonArray(users.items)) ?: return unavailable
         val account = JsonObject(mapOf(
@@ -293,6 +288,18 @@ class LeaveReportData(
             "formerIds" to (user["formerUserIds"] ?: JsonArray(emptyList())),
             "aliasIds" to JsonArray(ownerIds.map(::JsonPrimitive)),
         ))
+
+        // The report's first day (1.133.0, P29 pt 3): `leaveReportFirstDayKey` over the person's start date and their
+        // leave records (`leaveRecordsForAccount`), as iOS `HolidayReportView.firstDayKey` passes
+        // `employmentStartDate` and `myBookings(account:operatives:)`. Earlier leave years can then be chosen.
+        val records = engine.leaveRecordsForAccount(leave.items, account, OwnLeave.operativeRows(operatives.items)) ?: return unavailable
+        val firstDay = engine.leaveReportFirstDayKey(
+            employmentStartDayKey = user.text("employmentStartDayKey"),
+            recordStartDayKeys = records.mapNotNull { it.text("startDayKey") },
+            todayDayKey = today,
+        ) ?: return unavailable
+        val years = engine.leaveReportYears(firstDay, today, startMonth) ?: return unavailable
+        val selected = years.firstOrNull { it.text("startDayKey") == selectedYearStart } ?: years.firstOrNull()
         val personIds = engine.bookingIdsForAccount(account, JsonArray(team.operativeRows)) ?: return unavailable
         // The chosen leave year's bank holidays: every calendar year from its first to its last day (the rulebook's
         // `leaveReportYears` bounds). Asked for here; the report waits for them, then counts with what loaded.

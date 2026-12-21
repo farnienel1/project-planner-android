@@ -113,9 +113,14 @@ suspend fun RulebookEngine.catalogueSearchRecords(items: List<JsonObject>): List
 }
 
 /**
- * `rankMaterialRecords(query, records)`: the indexes of [records] that match, best first (every index in order for an
- * empty query). iOS: `CanonicalBusinessEngine.rankMaterialRecords`.
+ * `rankMaterialRecords(query, records, limit)`: the indexes of [records] that match, best first (every index in order
+ * for an empty query), at most [limit] when one is given (Add material passes 80, as iOS). iOS:
+ * `CanonicalBusinessEngine.rankMaterialRecords(query:records:limit:)`.
  */
-suspend fun RulebookEngine.rankMaterialRecords(query: String, records: List<JsonObject>): List<Int>? =
-    call("rankMaterialRecords", args(JsonPrimitive(query), JsonArray(records))).valueOrNull().objects()
+suspend fun RulebookEngine.rankMaterialRecords(query: String, records: List<JsonObject>, limit: Int? = null): List<Int>? =
+    call(
+        "rankMaterialRecords",
+        if (limit == null) args(JsonPrimitive(query), JsonArray(records))
+        else args(JsonPrimitive(query), JsonArray(records), JsonPrimitive(limit)),
+    ).valueOrNull().objects()
         ?.map { (it["index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return null }

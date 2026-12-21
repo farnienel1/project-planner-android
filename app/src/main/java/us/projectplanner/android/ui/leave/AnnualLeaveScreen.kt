@@ -202,6 +202,9 @@ fun AnnualLeaveScreen(
             onSave = viewModel.changes::saveSlot,
             onCloseEditor = viewModel.changes::closeEditor,
             onMessageShown = viewModel.changes::messageShown,
+            onRemove = viewModel.changes::askRemove,
+            onConfirmRemove = viewModel.changes::confirmRemove,
+            onKeep = viewModel.changes::keep,
         ),
     )
     decisions?.let { LeaveDecisionDialogs(it) }
@@ -385,6 +388,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
             LeaveCard(
                 row, "leave.mine.${row.id}",
                 onRequestCancellation = if (row.canRequestCancellation) ({ changeActions.onRequestCancellation(row.id) }) else null,
+                onRemove = if (row.canRemove) ({ changeActions.onRemove(row.id, row.dates) }) else null,
                 actionEnabled = !changing,
             )
         }
@@ -912,6 +916,8 @@ internal fun LeaveCard(
     tag: String,
     /** iOS `HolidayRowView`'s "Request cancellation" button; null shows none. */
     onRequestCancellation: (() -> Unit)? = null,
+    /** iOS `HolidayRowView` with `actionTitle: "Remove"` (a self-booker, 1.133.0 P300); null shows none. */
+    onRemove: (() -> Unit)? = null,
     actionEnabled: Boolean = true,
 ) {
     // iOS `HolidayRowView`: dates, the slot, the status in its colour. The stripe keeps the tone; the words take its text
@@ -938,14 +944,15 @@ internal fun LeaveCard(
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
             // iOS `PendingSyncIndicator(leave:)`: the shared badge with the rulebook's word.
             row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
-            // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.
+            // iOS `HolidayRowView`: `leaveDecisionNoteText`'s "Manager note: …" under the status, caption size, secondary ink.
             row.note?.let {
                 Text(
-                    stringResource(R.string.leave_decision_note, it), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
+                    it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
                     modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
                 )
             }
             onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
+            onRemove?.let { RemoveOwnLeaveButton(actionEnabled, "$tag.remove", it) }
         }
     }
 }

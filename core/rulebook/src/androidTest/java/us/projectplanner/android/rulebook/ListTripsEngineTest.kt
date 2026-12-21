@@ -3,7 +3,6 @@ package us.projectplanner.android.rulebook
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -49,18 +48,13 @@ class ListTripsEngineTest {
         assertEquals("€3,137.50", texts.last())
     }
 
-    @Test fun jobVisibilityForMoreThanOneTripFollowsTheHideList() = runTest {
-        val ids = (0 until 260).map { "u$it" }
-        val hidden = listOf("u5", "U250", "user:u259")
-        val job = JsonObject(mapOf(
-            "id" to JsonPrimitive("p1"),
-            "collection" to JsonPrimitive("projects"),
-            "hiddenOperativeUserIds" to JsonArray(hidden.map(::JsonPrimitive)),
-        ))
-        val seen = answered(engine.jobVisibleToOperatives(job, ids))
-        assertEquals(ids.map { answered(engine.jobVisibleToOperatives(job, listOf(it))).single() }, seen)
+    @Test fun hiddenFromMoreThanOneTripFollowsTheHideList() = runTest {
+        val people = (0 until 260).map { listOf("u$it") }
+        val hidden = JsonArray(listOf("u5", "U250", "user:u259").map(::JsonPrimitive))
+        val seen = answered(engine.jobHiddenFromPeople(hidden, people))
+        assertEquals(people.map { answered(engine.jobHiddenFromPeople(hidden, listOf(it))).single() }, seen)
         // The rulebook matches ids without case or the `user:` prefix (as in ComplianceAndJobViewContractTest).
-        assertEquals(listOf("u5", "u250", "u259"), ids.filterIndexed { i, _ -> !seen[i] })
+        assertEquals(listOf("u5", "u250", "u259"), people.filterIndexed { i, _ -> seen[i] }.map { it[0] })
     }
 
     @Test fun rosterSegmentsForMoreThanOneTripAreTheOneAtATimeAnswers() = runTest {

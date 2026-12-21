@@ -7,12 +7,15 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.LeaveChangeFields
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.OwnLeaveChangeAction
+import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
+import us.projectplanner.android.rulebook.OwnLeaveRemoveOutcome
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.holidayCancellationRequestWriteFields
@@ -20,6 +23,8 @@ import us.projectplanner.android.rulebook.holidaySlotChangeWriteFields
 import us.projectplanner.android.rulebook.leaveSlotIncreaseCheck
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.ownLeaveRemoveCopy
+import us.projectplanner.android.rulebook.ownLeaveRemoveOutcomeText
 import us.projectplanner.android.rulebook.text
 
 /** What a change to the person's own leave did ([OwnLeaveChanger]). */
@@ -60,6 +65,8 @@ sealed interface LeaveChangeResult {
  * - **Change a booked day's slot**: `leaveSlotIncreaseCheck` first (it refuses a longer day the leave year has no
  *   days for), then `holidaySlotChangeWriteFields` (`timeSlot` only; nothing when unchanged), a partial update with
  *   the write metadata. No notice: iOS sends none and the rulebook names none for it.
+ *
+ * - **Remove** (a self-booker, 1.133.0 P300): [removeOwn], a bare delete, allowed offline.
  *
  * Writes go to the open organisation only ([LeaveRequestBasis.organizationId]), at the record's own document id.
  */
@@ -123,6 +130,49 @@ class OwnLeaveChanger(
         val answer = engine.holidaySlotChangeWriteFields(newTimeSlot, record.text("timeSlot")) ?: return LeaveChangeResult.RulesUnavailable
         val fields = answer.value ?: return LeaveChangeResult.NothingToChange
         return outcome(write(basis, path, fields) { error -> if (error != null) lateRefused() })
+    }
+
+    /**
+     * Removes [record] (the person's own leave, offered `remove` by `ownLeaveRowAction`): iOS `HolidayView.removeOwnLeave`
+     * → `HolidayStore.deleteBooking` → `FirebaseBackend.deleteHolidayBooking` (RULEBOOK 1.133.0 §2 / §9, P300). A bare
+     * delete of `holidayBookings/{id}` (not tombstoned: `TOMBSTONED_BOOKING_COLLECTIONS`), no notice. Allowed offline
+     * as the rulebook says (`offlineAvailability('annual_leave.remove_own')`): Firestore holds it and the answer is
+     * `Saved(pendingSync = true)` until the server confirms it; a late refusal raises the app's "Change not saved".
+     */
+    suspend fun removeOwn(basis: LeaveRequestBasis, record: JsonObject): LeaveChangeResult {
+        blocked(OwnLeaveChangeAction.REMOVE_OWN)?.let { return it }
+        val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
+        val result = try {
+            writer.batch(
+                ops = listOf(BatchWrite.DeleteDocument(path)),
+                uid = basis.uid,
+                trigger = SyncWriteTrigger.USER_ACTION,
+                wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+                onSettledAfterTimeout = { error -> if (error != null) lateRefused() },
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+        return outcome(result)
+    }
+
+    /** `OWN_LEAVE_REMOVE_COPY` for "Remove this booking?" (iOS `CanonicalBusinessEngine.ownLeaveRemoveCopy`); null without an answer. */
+    suspend fun removeCopy(): OwnLeaveRemoveCopy? = engine.ownLeaveRemoveCopy()
+
+    /**
+     * What a removal says (iOS `removeOwnLeave`: `ownLeaveRemoveOutcomeText`): `removed` once the server confirmed it,
+     * `pendingSync` while Firestore holds it, `failed` when it was refused or could not be sent. Null for an answer that
+     * is not a removal's outcome (offline and online only, no rulebook answer): the caller shows those itself.
+     */
+    suspend fun removeOutcomeText(result: LeaveChangeResult): String? {
+        val outcome = when (result) {
+            is LeaveChangeResult.Saved -> if (result.pendingSync) OwnLeaveRemoveOutcome.PENDING_SYNC else OwnLeaveRemoveOutcome.REMOVED
+            is LeaveChangeResult.Refused, is LeaveChangeResult.Failed -> OwnLeaveRemoveOutcome.FAILED
+            LeaveChangeResult.NothingToChange, is LeaveChangeResult.OnlineOnly, LeaveChangeResult.RulesUnavailable -> return null
+        }
+        return engine.ownLeaveRemoveOutcomeText(outcome)
     }
 
     /** Null when the action may go ahead now; else why not (iOS `.onlineOnly(isOnline:)`). */

@@ -201,4 +201,75 @@ class MyScheduleEditContentTest {
             rule.assertTextsNotCut("schedule.addBookingHint")
         }
     }
+
+    // MARK: - "Book more than one day" (iOS `managerNavyHeader`'s pills, `selectedDates`)
+
+    private var toggles = 0
+    private var clears = 0
+    private var messagesDone = 0
+
+    private fun showMulti(ui: MyScheduleUi, message: String? = null) = rule.setContent {
+        MyScheduleContent(
+            ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {},
+            onAddBooking = { added += it },
+            onToggleMultiDay = { toggles++ },
+            onClearDays = { clears++ },
+            daysMessage = message,
+            onDaysMessageDone = { messagesDone++ },
+        )
+    }
+
+    @Test fun theManagerViewOffersBookMoreThanOneDay() {
+        showMulti(ready(operative = false))
+        rule.onNodeWithText("Book more than one day").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.clearDays").assertDoesNotExist()
+        rule.onNodeWithTag("schedule.multiDay").assertUsable().performClick()
+        assertEquals(1, toggles)
+    }
+
+    @Test fun withDaysPickedAddBookingBooksThemAll() {
+        showMulti(ready(operative = false).copy(multiDays = listOf("2026-12-08", "2026-12-10")))
+        rule.onNodeWithText("Booking 2 days").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.clearDays").assertUsable().performClick()
+        assertEquals(1, clears)
+        scrollTo("schedule.addBooking")
+        rule.onNodeWithTag("schedule.addBooking").performClick()
+        assertEquals(listOf("2026-12-08", "2026-12-10"), added)
+    }
+
+    /** iOS: "Booking \(max(selectedDates.count, 1)) days"; with none picked "+ Add booking" books the day shown. */
+    @Test fun afterClearItReadsOneDayAndBooksTheDayShown() {
+        showMulti(ready(operative = false).copy(multiDays = emptyList()))
+        rule.onNodeWithText("Booking 1 days").assertIsDisplayed()
+        scrollTo("schedule.addBooking")
+        rule.onNodeWithTag("schedule.addBooking").performClick()
+        assertEquals(listOf("2026-12-08"), added)
+    }
+
+    @Test fun theOperativeWeekHasNoMultiDayPills() {
+        showMulti(ready(operative = true))
+        rule.onNodeWithTag("schedule.multiDay").assertDoesNotExist()
+    }
+
+    @Test fun aMixOfWeekdaysAndWeekendShowsChooseDays() {
+        showMulti(ready(operative = false).copy(multiDays = listOf("2026-12-08")), message = "Weekends cannot be booked alongside Weekdays.")
+        rule.onNodeWithText("Choose days").assertIsDisplayed()
+        rule.onNodeWithText("Weekends cannot be booked alongside Weekdays.").assertIsDisplayed()
+        rule.onNodeWithTag("schedule.daysMessage.ok").performClick()
+        assertEquals(1, messagesDone)
+    }
+
+    @Test fun multiDayPillsUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            MyScheduleContent(
+                ready(operative = false).copy(multiDays = listOf("2026-12-08", "2026-12-10")),
+                onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {},
+            )
+        }) { _ ->
+            rule.onNodeWithTag("schedule.multiDay").assertUsable()
+            rule.onNodeWithTag("schedule.clearDays").assertUsable()
+            rule.assertTextsNotCut("schedule.multiDay")
+            rule.assertTextsNotCut("schedule.clearDays")
+        }
+    }
 }

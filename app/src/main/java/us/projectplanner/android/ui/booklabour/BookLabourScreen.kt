@@ -121,9 +121,11 @@ fun BookLabourScreen(
     onClose: () -> Unit,
     /** My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`) instead of Book labour. */
     selfBooking: Boolean = false,
+    /** Book yourself in: every day to book ("Book more than one day"), sorted; [dayKey] is the first. */
+    dayKeys: List<String> = listOf(dayKey),
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, dayKey, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking) }
+    LaunchedEffect(session, dayKey, dayKeys, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking, dayKeys) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
@@ -201,6 +203,8 @@ internal fun BookLabourAlertHost(alert: BookLabourAlert?, onDone: (Boolean) -> U
         BookLabourAlert.StillLoading -> couldNot to stringResource(R.string.book_labour_still_loading)
         is BookLabourAlert.ReplaceWarning -> stringResource(R.string.booking_deleted) to alert.message
         BookLabourAlert.RulesUnavailable -> couldNot to stringResource(R.string.engine_failed)
+        // iOS's "Choose days" alert (`weekendMixMessage`), with the rulebook's words.
+        is BookLabourAlert.DaysRefused -> stringResource(R.string.schedule_choose_days) to alert.message
         is BookLabourAlert.Outcome -> return
     }
     AlertDialog(

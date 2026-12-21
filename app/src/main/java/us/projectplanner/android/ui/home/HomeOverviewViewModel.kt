@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.HomeChips
 import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewData
 import us.projectplanner.android.data.HomeStoredChoice
@@ -49,10 +50,15 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
         .flatMapLatest { it?.state ?: flowOf(HomeOverviewState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeOverviewState.Loading)
 
-    /** The figures, the status pill, the Warnings chip and the ⚙ sheet's metrics. */
+    /** The figures, the status pill and the ⚙ sheet's metrics. */
     val figures: StateFlow<HomeFiguresState> = data
         .flatMapLatest { it?.figures ?: flowOf(HomeFiguresState.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeFiguresState.Loading)
+
+    /** The Warnings and Tasks chips, each on its own (iOS `homeSecondaryStatusRow`): "–" where a number has no answer. */
+    val chips: StateFlow<HomeChips> = data
+        .flatMapLatest { it?.chips ?: flowOf(HomeChips()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeChips())
 
     /** `homeHeaderDayLabel`: "Wednesday 9 Dec" on the organisation's day. Null until (or without) an answer. */
     val dayLabel: StateFlow<String?> = data
@@ -73,6 +79,7 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
             watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
             chosenMetrics = stored,
             need = { days -> shared.need("home.warnings", days) },
+            online = shared.isOnline,
         )
         loadStored()
     }
