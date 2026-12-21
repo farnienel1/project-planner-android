@@ -47,8 +47,14 @@ interface RulebookEngine {
  * `.sort(ProjectPlannerCanonical.compareInboxNotificationsByCreatedAt)`). Kotlin never sorts by a rule itself. Not a
  * list: no answer. False (the default) for every other call.
  *
- * At most one of [constant], [mapKeys] and [sortWith] is set: the script can read a call only one way, so a call that
- * asks for two is refused when it is built instead of one silently winning.
+ * [dateArgs]: for a rule that takes a JavaScript `Date` (JSON cannot carry one), the indexes of [args] that hold an
+ * ISO-8601 instant; each becomes `new Date(value)` inside the engine before the call, as iOS builds
+ * `new Date(<iso>)` in its script (for example `CanonicalBusinessEngine.clockMinutesFromDeliveryInstant` and
+ * `formatMaterialDeliveryRequired`). A value that is not a string or not a valid instant is no answer (iOS returns nil).
+ * Empty (the default) for every other call.
+ *
+ * At most one of [constant], [mapKeys], [sortWith] and [dateArgs] is set: the script can read a call only one way, so a
+ * call that asks for two is refused when it is built instead of one silently winning.
  */
 data class RuleCall(
     val function: String,
@@ -56,10 +62,11 @@ data class RuleCall(
     val constant: Boolean = false,
     val mapKeys: List<String> = emptyList(),
     val sortWith: Boolean = false,
+    val dateArgs: List<Int> = emptyList(),
 ) {
     init {
-        require(listOf(constant, mapKeys.isNotEmpty(), sortWith).count { it } <= 1) {
-            "RuleCall $function: set only one of constant, mapKeys or sortWith"
+        require(listOf(constant, mapKeys.isNotEmpty(), sortWith, dateArgs.isNotEmpty()).count { it } <= 1) {
+            "RuleCall $function: set only one of constant, mapKeys, sortWith or dateArgs"
         }
     }
 }
@@ -76,6 +83,14 @@ suspend fun RulebookEngine.constant(name: String): RuleAnswer =
  */
 suspend fun RulebookEngine.callWithMaps(function: String, input: JsonObject, mapKeys: List<String>): RuleAnswer =
     batch(listOf(RuleCall(function, JsonArray(listOf(input)), mapKeys = mapKeys))).single()
+
+/**
+ * Calls `ProjectPlannerCanonical[function].apply(null, args)` after turning each argument at [dateArgs] (an ISO-8601
+ * instant) into a JavaScript `Date` ([RuleCall.dateArgs]), as iOS passes `new Date(<iso>)` in its script. Never
+ * memoised. No answer when the engine has none or a value is not an instant.
+ */
+suspend fun RulebookEngine.callWithDates(function: String, args: JsonArray, dateArgs: List<Int>): RuleAnswer =
+    batch(listOf(RuleCall(function, args, dateArgs = dateArgs))).single()
 
 /** The answer to one call. */
 sealed interface RuleAnswer {
