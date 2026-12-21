@@ -464,6 +464,11 @@ class CatalogueCsvViewModel @Inject constructor(
         .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogueManage.Loading)
 
+    /** The limit line under each upload (`MATERIAL_CATALOGUE_CSV_LIMIT_TEXT`), asked again with [retryManage]. */
+    val limit: StateFlow<CsvLimit> = retries
+        .mapLatest { csv.limitText()?.let { CsvLimit.Text(it) } ?: CsvLimit.RulesUnavailable }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CsvLimit.Loading)
+
     /** The page's state, once it is open. */
     val controller = CatalogueCsvController(
         csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, session = { session.value }, items = { catalogue.value },
@@ -475,7 +480,7 @@ class CatalogueCsvViewModel @Inject constructor(
         this.session.value = session
     }
 
-    /** Try again on the upload buttons' "Couldn't load the rules — try again". */
+    /** Try again on the upload buttons' (or their limit line's) "Couldn't load the rules — try again". */
     fun retryManage() {
         retries.value += 1
     }
