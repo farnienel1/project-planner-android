@@ -1,0 +1,141 @@
+{
+  "rulebook": "1.132.0",
+  "note": "Produced by running the packed canonical-business.js with node: each entry is a function, the exact arguments Android passes (an instant as its ISO-8601 text; the engine turns it into a Date) and the rulebook's answer. The required delivery editor (iOS MaterialRequiredDeliveryEditor): the list's default, then a day and a time picked.",
+  "calls": [
+    {
+      "function": "dayKeyInOrganizationZone",
+      "args": [
+        "2026-12-11T08:00:00.000Z",
+        "Europe/London"
+      ],
+      "answer": "2026-12-11"
+    },
+    {
+      "function": "clockMinutesFromDeliveryInstant",
+      "args": [
+        "2026-12-11T08:00:00.000Z",
+        "Europe/London"
+      ],
+      "answer": 480
+    },
+    {
+      "function": "englishDayKeyText",
+      "args": [
+        "2026-12-11",
+        "dayShortMonthYear"
+      ],
+      "answer": "11 Dec 2026"
+    },
+    {
+      "function": "formatClockMinutes",
+      "args": [
+        480
+      ],
+      "answer": "08:00"
+    },
+    {
+      "function": "formatMaterialDeliveryRequired",
+      "args": [
+        "2026-12-11T08:00:00.000Z",
+        "Europe/London"
+      ],
+      "answer": "Friday 11 December at 08:00"
+    },
+    {
+      "function": "materialDeliveryInstant",
+      "args": [
+        "2026-12-14",
+        480,
+        "Europe/London"
+      ],
+      "answer": "2026-12-14T08:00:00.000Z"
+    },
+    {
+      "function": "dayKeyInOrganizationZone",
+      "args": [
+        "2026-12-14T08:00:00.000Z",
+        "Europe/London"
+      ],
+      "answer": "2026-12-14"
+    },
+    {
+      "function": "clockMinutesFromDeliveryInstant",
+      "args": [
+        "2026-12-14T08:00:00.000Z",
+        "Europe/London"
+      ],
+      "answer": 480
+    },
+    {
+      "function": "englishDayKeyText",
+      "args": [
+        "2026-12-14",
+        "dayShortMonthYear"
+      ],
+      "answer": "14 Dec 2026"
+    },
+    {
+      "function": "formatClockMinutes",
+      "args": [
+        480
+      ],
+      "answer": "08:00"
+    },
+    {
+      "function": "formatMaterialDeliveryRequired",
+      "args": [
+        "2026-12-14T08:00:00.000Z",
+        "Europe/London"
+      ],
+      "answer": "Monday 14 December at 08:00"
+    },
+    {
+      "function": "materialDeliveryInstant",
+      "args": [
+        "2026-12-14",
+        825,
+        "Europe/London"
+      ],
+      "answer": "2026-12-14T13:45:00.000Z"
+    },
+    {
+      "function": "dayKeyInOrganizationZone",
+      "args": [
+        "2026-12-14T13:45:00.000Z",
+        "Europe/London"
+      ],
+      "answer": "2026-12-14"
+    },
+    {
+      "function": "clockMinutesFromDeliveryInstant",
+      "args": [
+        "2026-12-14T13:45:00.000Z",
+        "Europe/London"
+      ],
+      "answer": 825
+    },
+    {
+      "function": "englishDayKeyText",
+      "args": [
+        "2026-12-14",
+        "dayShortMonthYear"
+      ],
+      "answer": "14 Dec 2026"
+    },
+    {
+      "function": "formatClockMinutes",
+      "args": [
+        825
+      ],
+      "answer": "13:45"
+    },
+    {
+      "function": "formatMaterialDeliveryRequired",
+      "args": [
+        "2026-12-14T13:45:00.000Z",
+        "Europe/London"
+      ],
+      "answer": "Monday 14 December at 13:45"
+    }
+  ]
+}

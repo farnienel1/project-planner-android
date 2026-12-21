@@ -227,6 +227,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     val selection by c.selection.collectAsState()
     val needsRecipient by c.needsRecipient.collectAsState()
     val email by c.email.collectAsState()
+    val delivery by c.delivery.collectAsState()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val whatsApp by c.whatsApp.collectAsState()
     val context = LocalContext.current
@@ -271,8 +272,12 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
             onDismissError = c::dismissSendError,
             onDone = onBack,
             onRetryRules = c::loadEmailRules,
+            onDeliveryDay = c::setDeliveryDay,
+            onDeliveryTime = c::setDeliveryTime,
+            onRetryDelivery = c::retryDelivery,
         ),
         online = online,
+        delivery = delivery,
     )
 }
 
@@ -310,6 +315,10 @@ internal data class SendEmailActions(
     val onDismissError: () -> Unit = {},
     val onDone: () -> Unit = {},
     val onRetryRules: () -> Unit = {},
+    /** The required delivery editor (shown only with Order): a day picked, a time picked (minutes after midnight), Try again. */
+    val onDeliveryDay: (String) -> Unit = {},
+    val onDeliveryTime: (Int) -> Unit = {},
+    val onRetryDelivery: () -> Unit = {},
 )
 
 /** The Send list for one state, with no live data (tests). */
@@ -327,6 +336,7 @@ internal fun MaterialSendListContent(
     email: SendEmailUi = SendEmailUi(),
     actions: SendEmailActions = SendEmailActions(),
     online: Boolean = true,
+    delivery: DeliveryUi = DeliveryUi(),
 ) {
     val sent = email.sent
     if (sent != null) {
@@ -353,6 +363,11 @@ internal fun MaterialSendListContent(
                     } else stateItems(ui, "materialsSendList") { list ->
                         item { Spacer(Modifier.height(12.dp)) }
                         item { ProjectCard(list, selection, linesOpen, onToggleOpen = { linesOpen = !linesOpen }, onToggleLine = onToggleLine) }
+                        // iOS puts the required delivery under the project card. It is used on orders only, so it shows
+                        // only while Order does (owner 21 Dec 2026: Order ships at launch; flag on once P400 / P401 sync).
+                        if (email.orderShown) item {
+                            MaterialDeliveryEditor(delivery, onDay = actions.onDeliveryDay, onTime = actions.onDeliveryTime, onRetry = actions.onRetryDelivery)
+                        }
                         item {
                             Text(
                                 stringResource(R.string.materials_send_wholesalers, selection.contactIds.size),

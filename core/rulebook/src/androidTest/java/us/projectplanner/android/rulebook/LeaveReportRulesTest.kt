@@ -35,6 +35,14 @@ class LeaveReportRulesTest {
         )
     }
 
+    /** 1.133.0 (P29 pt 3): the earlier of the start date and the oldest record, else today (iOS `leaveReportFirstDayKey`). */
+    @Test fun theFirstDayIsTheEarlierOfTheStartDateAndTheOldestRecord() = runTest {
+        assertEquals("2024-05-10", engine.leaveReportFirstDayKey("2025-01-06", listOf("2026-12-07", "2024-05-10"), "2026-12-21"))
+        assertEquals("2025-01-06", engine.leaveReportFirstDayKey("2025-01-06", listOf("2026-12-07"), "2026-12-21"))
+        assertEquals("2026-12-07", engine.leaveReportFirstDayKey(null, listOf("2026-12-07", "not a day"), "2026-12-21"))
+        assertEquals("2026-12-21", engine.leaveReportFirstDayKey(null, emptyList(), "2026-12-21"))
+    }
+
     @Test fun rowsAreTheApprovedLeaveOfThePersonsIdsWithoutNonWorkingDays() = runTest {
         val records = objsOf(
             """[{"id":"h1","userId":"u1","status":"approved","startDayKey":"2026-12-07","endDayKey":"2026-12-11","timeSlot":"full"},

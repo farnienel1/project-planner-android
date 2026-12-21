@@ -94,9 +94,12 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, orders)
     }
 
-    /** Owner, 20 Dec 2026: Quote only at launch (web P400 / P401); the Order button is not shown by default. */
+    /**
+     * Owner, 20 Dec 2026: Quote only at launch (web P400 / P401); the Order button is not shown by default. Uses the
+     * state's own default (not the constant), so a default that drifts from the constant fails here (review of #297).
+     */
     @Test fun orderIsHiddenByDefaultAndQuoteStillSends() {
-        show(ready.copy(orderShown = ORDER_EMAILS_SHOWN))
+        show(ready.copy(orderShown = SendEmailUi().orderShown))
         rule.onNodeWithTag("materialsSendList.order").assertDoesNotExist()
         rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsEnabled().performClick()
         assertEquals(1, quotes)

@@ -18,6 +18,12 @@ import us.projectplanner.android.rulebook.MaterialWhatsAppInput
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.MaterialWhatsAppRow
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.clockMinutesFromDeliveryInstant
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.englishDayKeyText
+import us.projectplanner.android.rulebook.formatClockMinutes
+import us.projectplanner.android.rulebook.formatMaterialDeliveryRequired
+import us.projectplanner.android.rulebook.materialDeliveryInstant
 import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
 import us.projectplanner.android.rulebook.materialWhatsAppLine
 import us.projectplanner.android.rulebook.materialWhatsAppRows
@@ -68,6 +74,26 @@ data class OneOffRecipient(val id: String, val name: String, val email: String)
 
 /** The Quote / Order buttons' request type; [script] is the rulebook's and the function's `requestType`. */
 enum class MaterialRequestType(val script: String) { Quote("quote"), Order("order") }
+
+/**
+ * iOS `MaterialRequiredDeliveryEditor`: the required delivery ([at], ISO-8601 UTC) and the rulebook's reading of it in the
+ * organisation's zone: [dayKey] (`dayKeyInOrganizationZone`), [minutes] (`clockMinutesFromDeliveryInstant`), the picker
+ * buttons' [dayText] (`englishDayKeyText`, `dayShortMonthYear`) and [timeText] (`formatClockMinutes`), and the line
+ * under them, [label] (`formatMaterialDeliveryRequired`). Null fields are not answered yet. [failed]: the rulebook gave no
+ * answer for the last change or reading: "Couldn't load the rules — try again", and the delivery stays [at].
+ */
+data class DeliveryUi(
+    val at: String? = null,
+    val dayKey: String? = null,
+    val minutes: Int? = null,
+    val dayText: String? = null,
+    val timeText: String? = null,
+    val label: String? = null,
+    val failed: Boolean = false,
+) {
+    /** Every reading answered: the editor shows the pickers and the line. */
+    val ready: Boolean get() = at != null && dayKey != null && minutes != null && dayText != null && timeText != null && label != null
+}
 
 /** iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only). */
 data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int)
@@ -143,11 +169,13 @@ class MaterialSendListController(
     private val emailSending: MaterialEmailSending? = null,
     private val session: Session? = null,
     private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
+    /** Whether Order is offered ([SendEmailUi.orderShown]); tests of the hidden Order part turn it on. */
+    orderShown: Boolean = ORDER_EMAILS_SHOWN,
 ) {
     private val _selection = MutableStateFlow(SendListSelection())
     val selection: StateFlow<SendListSelection> = _selection
 
-    private val _email = MutableStateFlow(SendEmailUi())
+    private val _email = MutableStateFlow(SendEmailUi(orderShown = orderShown))
     /** The email part's state (iOS one-off rows, plain text, Quote / Order, "Could not send", the sent page). */
     val email: StateFlow<SendEmailUi> = _email
 
@@ -195,12 +223,14 @@ class MaterialSendListController(
      * Quote or Order (iOS `beginSend` → `proceedSend`): the ticked lines to the ticked contacts and one-off rows. Who may
      * send, online only, the recipient check, the delivery, the email and the writes are [MaterialEmailSending]'s (the
      * rulebook's). Not here, as no rulebook export decides them yet (known issue #300): the one-wholesaler rule for orders
-     * and the review of lines already quoted or ordered.
+     * and the review of lines already quoted or ordered. While Order is hidden ([SendEmailUi.orderShown], owner 20 Dec
+     * 2026) an Order press is refused here too, not only by the missing button.
      */
     fun beginSend(type: MaterialRequestType, list: MaterialSendList, jobId: String, dayKey: String) {
         val sending = emailSending ?: return
         val s = session ?: return
         val ui = _email.value
+        if (type == MaterialRequestType.Order && !ui.orderShown) return
         val lines = selectedLines(list)
         if (lines.isEmpty() || recipientCount() == 0 || ui.sending) return
         val ticked = _selection.value.contactIds
@@ -223,7 +253,7 @@ class MaterialSendListController(
             recipients = contacts + ui.oneOffs.map { MaterialSendRecipient(it.name, it.email, null) },
             savedContactEmails = saved,
             sendAsPlainText = ui.plainText,
-            deliveryAt = list.deliveryAt,
+            deliveryAt = deliveryAt(list),
         )
         _email.update { it.copy(sending = true, error = null) }
         scope.launch {
@@ -253,6 +283,66 @@ class MaterialSendListController(
      */
     fun listReady(list: MaterialSendList) {
         _selection.update { s -> if (s.touched) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.toSet()) }
+        if (_delivery.value.at == null) readDelivery(list.deliveryAt)
+    }
+
+    // MARK: - The required delivery (iOS `MaterialRequiredDeliveryEditor`)
+
+    private val _delivery = MutableStateFlow(DeliveryUi())
+    /** The required delivery editor's state; starts on the list's default (`defaultMaterialDeliveryRequiredAt`). */
+    val delivery: StateFlow<DeliveryUi> = _delivery
+    private var deliveryWork: Job? = null
+
+    /** The delivery a send uses (iOS `requiredDeliveryAt`): the editor's, else the list's default. */
+    fun deliveryAt(list: MaterialSendList): String = _delivery.value.at ?: list.deliveryAt
+
+    /** A day picked (iOS `dayBinding`): that day at the kept time, `materialDeliveryInstant(dayKey, minutes, zone)`. */
+    fun setDeliveryDay(dayKey: String) {
+        val minutes = _delivery.value.minutes ?: return
+        moveDelivery { engine.materialDeliveryInstant(dayKey, minutes, sender.timeZone) }
+    }
+
+    /** A time picked (iOS `timeBinding`): the kept day at that time of day, `materialDeliveryInstant(dayKey, minutes, zone)`. */
+    fun setDeliveryTime(minutes: Int) {
+        val dayKey = _delivery.value.dayKey ?: return
+        moveDelivery { engine.materialDeliveryInstant(dayKey, minutes, sender.timeZone) }
+    }
+
+    /** "Try again" under the editor: reads the kept delivery again. */
+    fun retryDelivery() {
+        readDelivery(_delivery.value.at ?: return)
+    }
+
+    private fun moveDelivery(next: suspend () -> String?) {
+        deliveryWork?.cancel()
+        deliveryWork = scope.launch {
+            val at = next()
+            if (at == null) _delivery.update { it.copy(failed = true) } else read(at)
+        }
+    }
+
+    private fun readDelivery(at: String) {
+        deliveryWork?.cancel()
+        deliveryWork = scope.launch { read(at) }
+    }
+
+    /** The rulebook's reading of [at]; the delivery becomes [at] only once every reading answered (iOS keeps the old one). */
+    private suspend fun read(at: String) {
+        val zone = sender.timeZone
+        val dayKey = engine.dayKeyInOrganizationZone(at, zone)
+        val minutes = engine.clockMinutesFromDeliveryInstant(at, zone)
+        val dayText = dayKey?.let { engine.englishDayKeyText(it, DELIVERY_DAY_STYLE) }?.takeIf { it.isNotEmpty() }
+        val timeText = minutes?.let { engine.formatClockMinutes(it) }
+        val label = engine.formatMaterialDeliveryRequired(at, zone)
+        val read = DeliveryUi(at, dayKey, minutes, dayText, timeText, label)
+        _delivery.update { current ->
+            when {
+                read.ready -> read
+                // The first reading of the default: keep it as the delivery (a send still uses it), with the failure.
+                current.at == null -> read.copy(failed = true)
+                else -> current.copy(failed = true)
+            }
+        }
     }
 
     fun toggleLine(id: String) = _selection.update { s -> s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id, touched = true) }
@@ -360,7 +450,7 @@ class MaterialSendListController(
                         jobNumber = list.jobNumber,
                         projectName = list.siteName,
                         projectAddress = list.siteAddress,
-                        deliveryAt = if (it) list.deliveryAt else null,
+                        deliveryAt = if (it) deliveryAt(list) else null,
                         countryCode = list.countryCode,
                         timeZone = sender.timeZone,
                         materials = lines.map(::materialWhatsAppLine),
@@ -377,5 +467,8 @@ class MaterialSendListController(
     }
 }
 
-/** The launch default for [SendEmailUi.orderShown] (owner, 20 Dec 2026: Quote only until web P400 / P401). */
+/** The rulebook's day style on the delivery editor's day button ("11 Dec 2026", as iOS's compact date picker). */
+private const val DELIVERY_DAY_STYLE = "dayShortMonthYear"
+
+/** The default for [SendEmailUi.orderShown]: off until web P400 / P401 sync (owner 21 Dec 2026: Order ships at launch; replaces the 20 Dec Quote-only ruling). */
 const val ORDER_EMAILS_SHOWN = false
