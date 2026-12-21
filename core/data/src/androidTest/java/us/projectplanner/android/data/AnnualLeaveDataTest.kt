@@ -289,7 +289,12 @@ class AnnualLeaveDataTest {
         assertEquals(HolidayStatus.Loaded, s.bankHolidayStatus)
     }
 
-    /** Parity A61: the manager's decision note, as `parseHolidayDecisionNote` reads it (iOS `HolidayRowView`). */
+    /**
+     * Parity A61: the manager's decision note, as `parseHolidayDecisionNote` reads it and, since 1.133.0 (P159),
+     * `leaveDecisionNoteText` words it: "Manager note: …" on any status, nothing for a blank note. iOS `HolidayRowView`
+     * shows `leaveDecisionNoteText(parseHolidayDecisionNote(booking.decisionNote))` as it is, so the row carries the
+     * rulebook's whole text (with the label) and the screen adds nothing.
+     */
     @Test fun myRecordsCarryTheDecisionNote() = runTest(timeout = 120.seconds) {
         val base = stored()
         val docs = base + ("holidayBookings" to base.getValue("holidayBookings").map { stored ->
@@ -303,9 +308,9 @@ class AnnualLeaveDataTest {
             }
         })
         val s = state("ollie", docs)
-        assertEquals("Too many off that week", s.mine.first { it.record.text("id") == "h-rejected" }.note)
+        assertEquals("Manager note: Too many off that week", s.mine.first { it.record.text("id") == "h-rejected" }.note)
         assertEquals(null, s.mine.first { it.record.text("id") == "h-approved" }.note)
-        assertEquals("Asked again", s.mine.first { it.record.text("id") == "h-pending" }.note)
+        assertEquals("Manager note: Asked again", s.mine.first { it.record.text("id") == "h-pending" }.note)
     }
 
     @Test fun theBalanceCountsWithTheBankHolidays() = runTest(timeout = 120.seconds) {

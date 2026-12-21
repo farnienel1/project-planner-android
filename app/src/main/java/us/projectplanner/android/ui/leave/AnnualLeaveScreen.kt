@@ -944,10 +944,10 @@ internal fun LeaveCard(
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
             // iOS `PendingSyncIndicator(leave:)`: the shared badge with the rulebook's word.
             row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
-            // iOS `HolidayRowView`: "Note: …" under the status, caption size, secondary ink.
+            // iOS `HolidayRowView`: `leaveDecisionNoteText`'s "Manager note: …" under the status, caption size, secondary ink.
             row.note?.let {
                 Text(
-                    stringResource(R.string.leave_decision_note, it), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
+                    it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
                     modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
                 )
             }

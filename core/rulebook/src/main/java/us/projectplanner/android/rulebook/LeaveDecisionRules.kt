@@ -111,6 +111,17 @@ suspend fun RulebookEngine.ownLeaveRemoveOutcomeText(outcome: String): String? =
 suspend fun RulebookEngine.ownLeaveRemoveFailedMessage(): String? =
     constant("OWN_LEAVE_REMOVE_FAILED_MESSAGE").valueOrNull().textOrNull()
 
+/**
+ * `leaveDecisionNoteText(note)` (1.133.0, P159): a decision note as every app shows it, "Manager note: Crew covered"
+ * (`LEAVE_DECISION_NOTE_LABEL`), for any status; "" when the note is blank. iOS twin:
+ * `CanonicalBusinessEngine.leaveDecisionNoteText(_:)` (`Rulebook+OwnLeave.swift`). Null without an answer.
+ */
+suspend fun RulebookEngine.leaveDecisionNoteText(note: String?): String? =
+    call("leaveDecisionNoteText", args(note?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().textOrNull()
+
+/** `LEAVE_DECISION_NOTE_LABEL` (1.133.0, P159): "Manager note". Null without an answer. */
+suspend fun RulebookEngine.leaveDecisionNoteLabel(): String? = constant("LEAVE_DECISION_NOTE_LABEL").valueOrNull().textOrNull()
+
 /** `leaveDecisionActions`' answers. Names only; the rulebook picks them. */
 object LeaveDecisionAction {
     const val APPROVE = "approve"
