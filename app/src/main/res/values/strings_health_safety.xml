@@ -5,6 +5,7 @@
     <string name="hs_eyebrow">%1$s · %2$s</string>
     <string name="hs_kind_project">Project</string>
     <string name="hs_kind_small_work">Small Work</string>
+    <string name="hs_tab_hub">Hub</string>
     <string name="hs_tab_tracking">Tracking</string>
     <string name="hs_tab_rams">RAMS</string>
     <string name="hs_tab_other">Other</string>
@@ -56,6 +57,17 @@
     <string name="hs_pending">Pending</string>
     <string name="hs_signed_on">Signed %1$s</string>
     <string name="hs_open">Open</string>
+    <!-- Hub (iOS managerHub, HSStatTile). -->
+    <string name="hs_manager_access">Manager access</string>
+    <string name="hs_manager_access_message">Add, edit, issue &amp; track all H&amp;S records</string>
+    <string name="hs_my_talks">My toolbox talks</string>
+    <string name="hs_nothing_to_sign">Nothing to sign</string>
+    <string name="hs_nothing_to_sign_message">Toolbox talks issued to you will appear here for sign-off.</string>
+    <string name="hs_this_project">This project</string>
+    <string name="hs_this_small_work">This small work</string>
+    <string name="hs_talks_issued">Talks issued</string>
+    <string name="hs_awaiting_signatures">Awaiting signatures</string>
+    <string name="hs_rams_documents">RAMS documents</string>
     <string name="hs_sign_title">Sign Toolbox Talk</string>
     <string name="hs_sign_off">Sign-off</string>
     <string name="hs_custom_talk">Custom uploaded talk</string>

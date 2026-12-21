@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -46,8 +48,8 @@ class HealthSafetyContentTest {
         others = listOf(HsOtherView("O1", "COSHH", null, "site_wide", null, null, null, null)),
     )
 
-    @Test fun managersStartOnTrackingWithTheRulebooksStatus() {
-        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", null, onTab = {}, onBack = {}, onOpenFile = {}) }
+    @Test fun trackingShowsTheRulebooksStatus() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithText("High Street").assertIsDisplayed()
         rule.onNodeWithText("P1 · Project").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.issue.I1").assertIsDisplayed()
@@ -162,7 +164,7 @@ class HealthSafetyContentTest {
         val viewing = mutableListOf<String>()
         rule.setContent {
             HealthSafetyContent(
-                PageState.Ready(managerPage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {},
+                PageState.Ready(managerPage), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {},
                 onSign = { signing += it.id }, onViewSigned = { viewing += it.id },
             )
         }
@@ -196,7 +198,7 @@ class HealthSafetyContentTest {
 
     @Test fun theAssignedListStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = {
-            HealthSafetyContent(PageState.Ready(managerPage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {})
+            HealthSafetyContent(PageState.Ready(managerPage), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {})
         }) { _ ->
             rule.onNodeWithTag("healthSafety.tab.tracking").assertUsable()
             rule.textOf("healthSafety.tab.tracking").assertTextNotCut()
@@ -266,6 +268,57 @@ class HealthSafetyContentTest {
         }
     }
 
+    @Test fun managersStartOnTheHub() {
+        val tabs = mutableListOf<String>()
+        val signing = mutableListOf<String>()
+        val tracking = mutableListOf<String>()
+        rule.setContent {
+            HealthSafetyContent(
+                PageState.Ready(managerPage), "smallWorks", null, onTab = { tabs += it }, onBack = {}, onOpenFile = {},
+                onSign = { signing += it.id }, onTrack = { tracking += it.id },
+            )
+        }
+        rule.onNodeWithTag("healthSafety.hub.access").assertIsDisplayed()
+        rule.onNodeWithText("Manager access").assertIsDisplayed()
+        rule.onNodeWithText("My toolbox talks").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hubMine.I1"))
+        rule.onNodeWithTag("healthSafety.hubMine.I1.openToSign", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("healthSafety.hubMine.I1.details", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("healthSafety.hubMine.I5").assertDoesNotExist()
+        assertEquals(listOf("I1"), signing)
+        assertEquals(listOf("I1"), tracking)
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
+        rule.onNodeWithText("This small work").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.hub.stat.issued.value", useUnmergedTree = true).assertTextEquals("5")
+        rule.onNodeWithTag("healthSafety.hub.stat.awaiting.value", useUnmergedTree = true).assertTextEquals("4")
+        rule.onNodeWithTag("healthSafety.hub.stat.rams.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("healthSafety.hub.stat.rams").performClick()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.mine.header"))
+        rule.onNodeWithTag("healthSafety.hub.mine.header.trailing", useUnmergedTree = true).performClick()
+        assertEquals(listOf("rams", "tracking"), tabs)
+    }
+
+    @Test fun aManagerWithNothingToSign() {
+        rule.setContent { HealthSafetyContent(PageState.Ready(page), "projects", "hub", onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.onNodeWithTag("healthSafety.hub.mine.empty").assertIsDisplayed()
+        rule.onNodeWithText("Nothing to sign").assertIsDisplayed()
+    }
+
+    @Test fun theHubStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            HealthSafetyContent(PageState.Ready(managerPage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {})
+        }) { _ ->
+            rule.onNodeWithTag("healthSafety.tab.hub").assertUsable()
+            rule.textOf("healthSafety.tab.hub").assertTextNotCut()
+            // The page's bar is the list's first item and can fill a small phone at the largest text: scroll to the card.
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.access"))
+            rule.onNodeWithTag("healthSafety.hub.access").assertUsable()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
+            rule.onNodeWithTag("healthSafety.hub.stat.awaiting").assertUsable()
+            rule.assertTextsNotCut("healthSafety.hub.stat.awaiting")
+        }
+    }
+
     @Test fun theSignPageNeedsTheDeclarationAndASignature() {
         val submitted = mutableListOf<String>()
         rule.setContent {
@@ -328,7 +381,7 @@ class HealthSafetyContentTest {
     )
 
     @Test fun duplicateIssueIdsDoNotCrash() {
-        rule.setContent { HealthSafetyContent(PageState.Ready(doubled), "projects", null, onTab = {}, onBack = {}, onOpenFile = {}) }
+        rule.setContent { HealthSafetyContent(PageState.Ready(doubled), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithText("Ladders again").assertExists()
     }
 
