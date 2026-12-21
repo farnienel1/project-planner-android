@@ -173,7 +173,7 @@ class WarningsContentTest {
 
     @Test fun offlineApproveAndUnapproveAreGreyedWithTheRulebooksWords() {
         show(WarningsUi.Ready(listOf(clash), listOf(old), "oldest", null, false, approveGate = offline))
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.approve.offline"))
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertIsNotEnabled()
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.offline").assertIsDisplayed()
         // Scroll to the reason itself: it sits under Un-approve, so scrolling only to the button can leave it just
