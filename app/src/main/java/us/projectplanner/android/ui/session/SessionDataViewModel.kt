@@ -130,6 +130,9 @@ class SessionDataViewModel @Inject constructor(
      */
     fun dataCheck(session: Session): DataParityMonitor = dataChecks.get(session)
 
+    /** The phone's connection ([Connectivity.isOnline]), for the Home Warnings chip's wait for the server. */
+    val isOnline: Flow<Boolean> get() = connectivity.isOnline
+
     /** The organisation days [owner] shows; replaces that screen's earlier ones. */
     fun need(owner: String, dayKeys: List<String>) {
         requests.update { it + (owner to dayKeys) }

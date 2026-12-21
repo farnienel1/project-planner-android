@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -120,6 +121,8 @@ internal sealed interface MaterialReads {
         val records: List<JsonObject>,
         /** The jobs whose lines were read; the others get no cut-off row this time, as iOS (`loadedProjectIds`). */
         val loadedJobIds: Set<String>,
+        /** Only this phone's cache has answered some job's lines or send records so far (Warnings waits for the server). */
+        val fromCache: Boolean = false,
     ) : MaterialReads
 }
 
@@ -149,6 +152,12 @@ sealed interface WarningsState {
          * could not run. iOS leaves such a family out too (`WarningsComputation.generate`).
          */
         val skipped: List<String> = emptyList(),
+        /**
+         * Shown before any server answer: only this phone's cache had answered and the phone was offline, or the wait
+         * for the server ran out ([WarningsData.waitForServer]). The page shows its offline label; Home never says
+         * "All clear" on it.
+         */
+        val cacheOnly: Boolean = false,
     ) : WarningsState
 }
 
@@ -245,16 +254,18 @@ class WarningsData(
             val lines = ArrayList<Pair<String, JsonObject>>()
             val records = ArrayList<JsonObject>()
             val loaded = LinkedHashSet<String>()
+            var cached = false
             for ((id, l, r) in reads) {
                 l as Live.Rows
                 r as Live.Rows
+                if ((l.fromCache && l.failedSources == 0) || (r.fromCache && r.failedSources == 0)) cached = true
                 // A job whose lines could not be read gets no row: a failed read is never "nothing ordered" (iOS).
                 if (l.failedSources > 0) continue
                 loaded += id
                 l.items.forEach { lines += id to it }
                 if (r.failedSources == 0) records += r.items
             }
-            MaterialReads.Ready(lines, records, loaded)
+            MaterialReads.Ready(lines, records, loaded, cached)
         }
     }
 
@@ -309,16 +320,25 @@ class WarningsData(
         }
         .distinctUntilChanged()
 
-    fun clashes(direction: String): Flow<WarningsState> {
+    /**
+     * The warnings, published only once every input has a server answer or has failed ([untilServerAnswers], as iOS
+     * `scanWhenInputsHaveLoaded` waits for `WarningInputsReadiness`): never a count or an all-clear from this phone's
+     * cache while the server may still answer. [online] is the phone's connection
+     * ([us.projectplanner.android.data.offline.Connectivity.isOnline]); offline, the cached list is shown with the
+     * page's offline label, as iOS shows its "Last updated" label over a scan of what its stores hold; so it is when
+     * the server has not answered within [WAIT_FOR_SERVER_MS] (iOS shows its saved list and "Weak signal" then).
+     */
+    fun clashes(direction: String, online: Flow<Boolean> = flowOf(true)): Flow<WarningsState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings,
             org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings, materials,
         )
-        return combine(inputs) { it.toList() }
+        val scan = combine(inputs) { it.toList() }
             .mapLatest { values -> build(direction, values) }
             .distinctUntilChanged()
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
+        return waitForServer(scan, online)
     }
 
     /** What [build] made, and `materialCutOffWarningRows`' input without `now` (null: nothing to ask). */
@@ -386,7 +406,10 @@ class WarningsData(
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) fail(INPUTS[0]) else loading
         val read = viewer.viewer
-        val fromCache = rows.any { it.fromCache }
+        // Every input the scan read, the approvals, the dismissals and tomorrow's material reads included: until each
+        // has a server answer (or failed), the list is only the cache's and is not shown online ([untilServerAnswers]).
+        val fromCache = rows.any { it.fromCache } || approvals.fromCache ||
+            (dismissed.fromCache && dismissed.failedSources == 0) || (materialReads as? MaterialReads.Ready)?.fromCache == true
         val failed = rows.sumOf { it.failedSources }
         val skipped = ArrayList<String>()
 
@@ -703,6 +726,49 @@ class WarningsData(
         const val CHECK_OPERATIVE_CLASHES = "operative clashes"
         const val CHECK_MANAGER_CLASHES = "manager clashes"
         const val CHECK_MATERIALS = "material cut-off"
+
+        /**
+         * Data readiness, not a rule (iOS `WarningInputsReadiness`, `WarningsDisplayPhase.loading`): a list built while
+         * some input has only this phone's cache, none has failed and the phone is online is [WarningsState.Loading]
+         * ("Loading warnings…" on the page, the rulebook's "Scanning…" on Home's chip), so a cached or empty first
+         * snapshot never shows as "0" or "No active warnings" before the server answers. A failed input keeps the list
+         * (the page's offline label, as before). Offline, or after [WAIT_FOR_SERVER_MS], the cached list is shown
+         * marked [WarningsState.Ready.cacheOnly] (the offline label). The wait happens once per collection.
+         */
+        internal fun waitForServer(
+            scan: Flow<WarningsState>,
+            online: Flow<Boolean>,
+            waitMs: Long = WAIT_FOR_SERVER_MS,
+        ): Flow<WarningsState> = flow {
+            // As iOS `hasCompletedLiveDetection`: once a list with every input's server answer (or a failure) has been
+            // published, later lists are shown as they come. This phone's own unconfirmed write (an approve, a booking)
+            // or a new job's material listener marks a list as cached again, and must not blank the page.
+            var answered = false
+            val waited = flow {
+                emit(false)
+                delay(waitMs)
+                emit(true)
+            }
+            emitAll(
+                combine(scan, online.distinctUntilChanged(), waited) { state, isOnline, timedOut ->
+                    if (state is WarningsState.Ready && (!state.fromCache || state.failedSources > 0)) answered = true
+                    untilServerAnswers(state, isOnline, answered, timedOut)
+                },
+            )
+        }.distinctUntilChanged()
+
+        /**
+         * [waitForServer] for one list: [WarningsState.Loading] while it is only the cache's, no list has had the
+         * server's answer yet, the phone is online and the wait has not run out. Offline, or once the wait runs out
+         * (iOS `WarningsWeakSignal.waitSeconds`), the cached list is shown marked [WarningsState.Ready.cacheOnly].
+         */
+        internal fun untilServerAnswers(state: WarningsState, online: Boolean, answered: Boolean = false, timedOut: Boolean = false): WarningsState {
+            if (state !is WarningsState.Ready || answered || !state.fromCache || state.failedSources > 0) return state
+            return if (online && !timedOut) WarningsState.Loading else state.copy(cacheOnly = true)
+        }
+
+        /** iOS `WarningsWeakSignal.waitSeconds` (10 s): how long Warnings waits on the server before showing the cache. */
+        internal const val WAIT_FOR_SERVER_MS = 10_000L
 
         /** The lists [clashes] reads, in its order, as [WarningsState.RulesUnavailable.failed] names them. */
         internal val INPUTS = listOf("organisation document", "users", "operatives", "managers", "bookings", "manager bookings", "jobs")
