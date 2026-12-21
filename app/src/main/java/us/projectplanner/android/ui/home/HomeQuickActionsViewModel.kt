@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,7 +54,8 @@ sealed interface HomeQuickActionsState {
  * removed are the rulebook's (§38): `homeQuickActionLayout(saved, user, options)`, `homeQuickActionChoices`,
  * `homeQuickActionRemovable`, the words `HOME_QUICK_ACTION_TILES`. The user is the users document with
  * `organizationSuperAdmin` from `isOrganizationSuperAdmin` (the organisation's stored `creatorUserId`), as the menu asks
- * `navigationPages` ([us.projectplanner.android.ui.nav.MenuViewModel]); the grid waits for the organisation document.
+ * `navigationPages` ([us.projectplanner.android.ui.nav.MenuViewModel]). As iOS, the grid does not wait for the
+ * organisation document: it is drawn with no creator yet and asked again once the document answers.
  * The order is kept on this phone only ([HomeQuickActionStore], iOS `LocalLayoutPreferences`). Kotlin only moves the ids
  * the person moved; a saved id the person may not have now is kept at the end of what is saved, as iOS keeps it
  * ("permission blips at launch cannot rewrite the user's layout").
@@ -103,18 +105,18 @@ class HomeQuickActionsViewModel @Inject constructor(
         asking = viewModelScope.launch {
             listener.listenOrganization(session.organizationId)
                 .map { rows -> creatorOf(rows) }
+                // Never blank while the organisation document is slow or missing: iOS draws the grid from the profile
+                // it has (`HomeView.quickActionsIconGrid` does not wait for the organisation), so the grid is asked
+                // for at once with no creator yet, and again once the document answers.
+                .onStart { emit(Creator.Waiting) }
                 .distinctUntilChanged()
                 .collectLatest { creator ->
-                    if (creator !is Creator.Known) {
-                        _state.value = HomeQuickActionsState.Loading
-                        return@collectLatest
-                    }
                     val superAdmin = engine.isOrganizationSuperAdmin(
                         viewerId = session.uid,
                         viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
                         viewerOrganizationId = (session.user["organizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
                         organizationId = session.organizationId,
-                        creatorUserId = creator.id,
+                        creatorUserId = (creator as? Creator.Known)?.id,
                     )
                     if (superAdmin == null) {
                         _state.value = HomeQuickActionsState.RulesUnavailable
@@ -190,6 +192,7 @@ class HomeQuickActionsViewModel @Inject constructor(
         viewModelScope.launch { rebuild() }
     }
 
+    /** Waiting: the organisation document has not answered yet (the grid is still drawn, as iOS). */
     private sealed interface Creator {
         data object Waiting : Creator
         data class Known(val id: String?) : Creator

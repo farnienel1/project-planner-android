@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.HomeChips
 import us.projectplanner.android.data.HomeCustomise
 import us.projectplanner.android.data.HomeCustomiseMetric
 import us.projectplanner.android.data.HomeFiguresState
@@ -61,7 +62,6 @@ class HomeFiguresContentTest {
                 HomeOverviewPill("warnings", "Warnings", null),
             ),
             status = "Heads up",
-            warningsChip = "3 active",
             customise = HomeCustomise(listOf("tasksDueTodayPersonal", "operativesOnSite", "warnings"), 3, metrics),
             fromCache = false,
         )
@@ -73,10 +73,12 @@ class HomeFiguresContentTest {
                 HomeOverviewPill("tasksOverdue", "My Tasks Overdue", 0),
             ),
             status = "On track",
-            warningsChip = null,
             customise = null,
             fromCache = false,
         )
+
+        val adminChips = HomeChips(showWarnings = true, warnings = "3 active", tasks = null)
+        val operativeChips = HomeChips(showWarnings = false, warnings = null, tasks = null)
     }
 
     private val overview = HomeOverviewState.Ready(4, emptyList(), siteMapCard = true, maintenanceTeaser = true, fromCache = false)
@@ -85,10 +87,10 @@ class HomeFiguresContentTest {
     private var tasks = 0
     private var retries = 0
 
-    private fun show(figures: HomeFiguresState, state: HomeOverviewState = overview) = rule.setContent {
+    private fun show(figures: HomeFiguresState, state: HomeOverviewState = overview, chips: HomeChips = adminChips) = rule.setContent {
         Column(Modifier.fillMaxWidth().background(PPColor.Navy).padding(16.dp)) {
             HomeOverviewTitle(state, figures = figures, onCustomise = { customised++ }, onRetry = { retries++ })
-            HomeStatusChips(figures, onWarnings = { warnings++ }, onTasks = { tasks++ }, modifier = Modifier.padding(top = 18.dp))
+            HomeStatusChips(chips, onWarnings = { warnings++ }, onTasks = { tasks++ }, modifier = Modifier.padding(top = 18.dp))
         }
     }
 
@@ -114,29 +116,29 @@ class HomeFiguresContentTest {
     }
 
     @Test fun wordsThatAreNotACountAreShownWhole() {
-        show(adminFigures.copy(warningsChip = "Scanning…"))
+        show(adminFigures, chips = adminChips.copy(warnings = "Scanning…"))
         rule.onNodeWithTag("home.warnings.value", useUnmergedTree = true).assertTextEquals("Scanning…")
         rule.onNodeWithTag("home.warnings.unit", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun theTasksChipOpensTasksAndShowsNoCountWithoutAnAnswer() {
+    @Test fun theTasksChipOpensTasksAndShowsADashWithoutAnAnswer() {
         show(adminFigures)
         rule.onNodeWithTag("home.tasks.title", useUnmergedTree = true).assertTextEquals("Tasks")
-        // No `homePendingTasks` words: no number is made up here.
-        rule.onNodeWithTag("home.tasks.value", useUnmergedTree = true).assertDoesNotExist()
+        // No `homePendingTasks` words: iOS's dash, no number made up here.
+        rule.onNodeWithTag("home.tasks.value", useUnmergedTree = true).assertTextEquals("–")
         rule.onNodeWithTag("home.tasks").performClick()
         assertEquals(1, tasks)
     }
 
     @Test fun theTasksChipShowsTheRulebooksPendingWordsAsNumberAndUnit() {
         // P208: `homePendingTasks`' label, drawn as iOS draws "\(assignedTasksCount) pending".
-        show(adminFigures.copy(tasksChip = "5 pending"))
+        show(adminFigures, chips = adminChips.copy(tasks = "5 pending"))
         rule.onNodeWithTag("home.tasks.value", useUnmergedTree = true).assertTextEquals("5")
         rule.onNodeWithTag("home.tasks.unit", useUnmergedTree = true).assertTextEquals("pending")
     }
 
     @Test fun anOperativeSeesTheirFiguresOnTrackAndNoGearOrWarningsChip() {
-        show(operativeFigures)
+        show(operativeFigures, chips = operativeChips)
         rule.onNodeWithTag("home.figure.tasksOverdue.title", useUnmergedTree = true).assertTextEquals("My Tasks Overdue")
         rule.onNodeWithTag("home.status.text", useUnmergedTree = true).assertTextEquals("On track")
         rule.onNodeWithTag("home.customize").assertDoesNotExist()
@@ -150,25 +152,30 @@ class HomeFiguresContentTest {
             HomeOverviewPill("tasksDueToday", "Tasks Due Today", 1),
             HomeOverviewPill("tasksDueThisWeek", "Tasks Due This Week", 2),
             HomeOverviewPill("assignedTasks", "Open Tasks (My Tasks)", null),
-        ), warningsChip = "All clear"))
+        )))
         rule.onNodeWithTag("home.figure.assignedTasks.title", useUnmergedTree = true).assertTextEquals("Open Tasks (My Tasks)")
         rule.onNodeWithTag("home.figure.assignedTasks.value", useUnmergedTree = true).assertTextEquals("–")
     }
 
-    @Test fun whileTheFiguresLoadNothingIsGuessed() {
+    @Test fun whileTheFiguresLoadNothingIsGuessedButTheChipsStay() {
         show(HomeFiguresState.Loading)
         rule.onNodeWithTag("home.overview.count").assertTextEquals("4")
         rule.onNodeWithTag("home.figures").assertDoesNotExist()
         rule.onNodeWithTag("home.status").assertDoesNotExist()
-        rule.onNodeWithTag("home.chips").assertDoesNotExist()
         rule.onNodeWithTag("home.figures.rulesUnavailable").assertDoesNotExist()
+        // iOS `homeSecondaryStatusRow` draws both chips whatever the figures do.
+        rule.onNodeWithTag("home.warnings").assertIsDisplayed()
+        rule.onNodeWithTag("home.tasks").assertIsDisplayed()
     }
 
-    @Test fun noAnswerSaysCouldntLoadTheRulesAndTriesAgain() {
-        show(HomeFiguresState.RulesUnavailable)
+    @Test fun noAnswerSaysCouldntLoadTheRulesAndTriesAgainWithTheChipsStillThere() {
+        show(HomeFiguresState.RulesUnavailable, chips = adminChips.copy(warnings = null))
         rule.onNodeWithTag("home.figures.rulesUnavailable").assertIsDisplayed()
         rule.onNodeWithTag("home.figures").assertDoesNotExist()
-        rule.onNodeWithTag("home.chips").assertDoesNotExist()
+        // A chip with no number shows "–" and still opens its page.
+        rule.onNodeWithTag("home.warnings.value", useUnmergedTree = true).assertTextEquals("–")
+        rule.onNodeWithTag("home.warnings").performClick()
+        assertEquals(1, warnings)
         rule.onNodeWithTag("home.figures.retry").performClick()
         assertEquals(1, retries)
     }
@@ -230,7 +237,7 @@ class HomeFiguresContentTest {
             Column(Modifier.fillMaxSize().background(PPInk.Page).verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().background(PPColor.Navy).padding(16.dp)) {
                     HomeOverviewTitle(overview, figures = adminFigures, onCustomise = { customised++ })
-                    HomeStatusChips(adminFigures, onWarnings = { warnings++ }, onTasks = { tasks++ }, modifier = Modifier.padding(top = 18.dp))
+                    HomeStatusChips(adminChips, onWarnings = { warnings++ }, onTasks = { tasks++ }, modifier = Modifier.padding(top = 18.dp))
                 }
             }
         }) { _ ->
