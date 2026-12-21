@@ -40,6 +40,13 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Handyman
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.ui.text.style.TextAlign
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.theme.PPFamily
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -251,38 +258,20 @@ internal fun WorksListContent(
                         rows == null -> item {
                             Text(stringResource(R.string.works_my_list_loading), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp).testTag("${kind.tag}.myList.loading"))
                         }
-                        // iOS: the tab has jobs but the search keeps none.
+                        // iOS `emptySearchState`: the tab has jobs but the search keeps none.
                         rows.isEmpty() && ui.tabHasJobs -> item {
-                            Text(
-                                stringResource(kind.noMatch),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.noMatch"),
-                            )
-                        }
-                        rows.isEmpty() -> item {
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconTile(Icons.Rounded.Search, PPFamily.System, size = 44.dp)
                                 Text(
-                                    if (ui.tab == "mine") ui.myEmptyTitle else stringResource(R.string.works_empty),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    // iOS empty state: `.title3` rounded semibold (ProjectsView.swift:157–159, :528–530).
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = PPFont.Rounded,
+                                    stringResource(kind.noMatch),
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.fillMaxWidth().padding(28.dp).testTag("${kind.tag}.empty"),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(top = 12.dp).testTag("${kind.tag}.noMatch"),
                                 )
-                                // iOS `myListEmptyState`: the rulebook's `myWorksEmptyActionLabel` ("Choose projects") in a
-                                // brand capsule opens the ⚙ My list picker.
-                                if (ui.tab == "mine" && ui.hasMine && ui.myEmptyAction.isNotEmpty()) {
-                                    Button(
-                                        onClick = onOpenPicker,
-                                        shape = CircleShape,
-                                        colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
-                                        modifier = Modifier.padding(bottom = 28.dp).testTag("${kind.tag}.myList.choose"),
-                                    ) { Text(ui.myEmptyAction, fontWeight = FontWeight.SemiBold) }
-                                }
                             }
                         }
+                        rows.isEmpty() -> item { WorksEmptyState(kind, ui, onChoose, onOpenPicker, refresh?.onRefresh) }
                         else -> items(rows, key = { it.id }) { row ->
                             JobCard(kind, row, ui.showClient, Modifier.padding(horizontal = 16.dp, vertical = 6.5.dp)) { onOpen(row.id) }
                         }
@@ -633,5 +622,104 @@ private fun Tag(label: String, colour: Color, tint: Color, modifier: Modifier) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(colour))
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), maxLines = 1)
+    }
+}
+
+/**
+ * iOS `emptyStateView` / `myListEmptyState` (`ProjectsView.swift`, `SmallWorksView.swift`) when the tab shows no job:
+ * an icon tile, a title, a message and at most one brand capsule. Which one is display only, from what the list
+ * already holds (the rulebook's `worksTabCounts` for "the list has jobs", the failed listeners for a load problem):
+ *
+ * - My list with jobs in the list: the rulebook's `myWorksEmptyTitle` and `myWorksEmptyActionLabel` (opens the ⚙).
+ * - A status tab while the list has jobs: "No projects in this filter" with "Show all projects" (iOS
+ *   `isEmptyDueToStatusFilterOnly`, `chooseStatus(nil)`).
+ * - A load problem ([WorksUi.Ready.offline]): "Couldn’t load projects" with Retry, which does what a pull does here.
+ * - Else "No projects found", with iOS `emptyCreatePrompt` when the person may create one (`canCreateJob`).
+ *
+ * iOS's "Jobs couldn’t be matched to you" (an operative with no operatives row on their email) is decided in Swift
+ * (known issue #231, P330) and is not shown.
+ */
+@Composable
+private fun WorksEmptyState(kind: WorksKind, ui: WorksUi.Ready, onChoose: (String) -> Unit, onOpenPicker: () -> Unit, onRetry: (() -> Unit)?) {
+    val projects = kind == WorksKind.Projects
+    val listHasJobs = (ui.counts["all"] ?: 0) > 0
+    val family = if (projects) PPFamily.Sites else PPFamily.Trade
+    when {
+        ui.tab == "mine" && listHasJobs -> EmptyState(
+            Icons.Rounded.StarOutline, PPFamily.Sites, ui.myEmptyTitle, message = null, tag = kind.tag,
+            button = ui.myEmptyAction.takeIf { ui.hasMine && it.isNotEmpty() }, buttonTag = "${kind.tag}.myList.choose", onButton = onOpenPicker,
+        )
+        ui.tab != "mine" && ui.tab != "all" && listHasJobs -> EmptyState(
+            if (projects) Icons.Rounded.Folder else Icons.Rounded.Handyman, family,
+            stringResource(if (projects) R.string.works_empty_filter_projects else R.string.works_empty_filter_small_works),
+            message = stringResource(R.string.works_empty_filter_message), tag = kind.tag,
+            button = stringResource(if (projects) R.string.works_show_all_projects else R.string.works_show_all_small_works),
+            buttonTag = if (projects) "projects.showAll" else "smallWorks.showAllSmallWorks", onButton = { onChoose("all") },
+        )
+        ui.offline -> EmptyState(
+            Icons.Rounded.WifiOff, family,
+            stringResource(if (projects) R.string.works_load_failed_projects else R.string.works_load_failed_small_works),
+            message = stringResource(R.string.works_load_failed_message), tag = kind.tag,
+            button = onRetry?.let { stringResource(R.string.works_retry) }, buttonTag = "${kind.tag}.retry", onButton = { onRetry?.invoke() },
+        )
+        else -> EmptyState(
+            if (projects) Icons.Rounded.Folder else Icons.Rounded.Handyman, family,
+            stringResource(if (projects) R.string.works_none_projects else R.string.works_none_small_works),
+            message = when {
+                !ui.canCreate -> stringResource(R.string.works_empty)
+                projects -> stringResource(R.string.works_empty_create_project)
+                else -> stringResource(R.string.works_empty_create_small_works)
+            },
+            tag = kind.tag, button = null, buttonTag = "", onButton = {},
+        )
+    }
+}
+
+/** One empty state: iOS `PPIconTile` (58, lifted), `.title3` rounded semibold, `.subheadline` secondary, a capsule. */
+@Composable
+private fun EmptyState(
+    icon: ImageVector,
+    family: PPFamily,
+    title: String,
+    message: String?,
+    tag: String,
+    button: String?,
+    buttonTag: String,
+    onButton: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp).testTag("$tag.emptyState"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.shadow(7.dp, RoundedCornerShape(58.dp * 0.29f), ambientColor = family.bottom, spotColor = family.bottom)) {
+            IconTile(icon, family, size = 58.dp)
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = PPFont.Rounded,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().testTag("$tag.empty"),
+        )
+        message?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().testTag("$tag.empty.message"),
+            )
+        }
+        button?.let { label ->
+            Button(
+                onClick = onButton,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
+                modifier = Modifier.testTag(buttonTag),
+            ) { Text(label, fontWeight = FontWeight.SemiBold) }
+        }
     }
 }

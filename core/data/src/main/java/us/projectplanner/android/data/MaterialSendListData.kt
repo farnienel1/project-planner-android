@@ -15,9 +15,11 @@ import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.defaultMaterialDeliveryRequiredAt
+import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.parseCompanyDetails
 import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseWholesalers
+import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -47,6 +49,11 @@ data class MaterialSendList(
     val countryCode: String?,
     /** `defaultMaterialDeliveryRequiredAt(now, zone)`: the delivery a new list starts with (iOS `fillDefaultIfEmpty`). */
     val deliveryAt: String,
+    /**
+     * The organisation's material cut-off time, `formatMaterialCutOffClock(resolveMaterialCutOffClock(settings))`
+     * ("16:00"), for the footer's "Cut-off 16:00" (iOS `cutOffLabel`). Null without an answer: iOS then shows no label.
+     */
+    val cutOff: String? = null,
 )
 
 /**
@@ -136,6 +143,7 @@ class MaterialSendListData(
             val details = engine.parseCompanyDetails(organization) ?: return unavailable
             val job = jobs.items.firstOrNull { it.text("id") == jobId }
             val day = lines.items.filter { it.text("dayKey") == dayKey }
+            val cutOff = engine.resolveMaterialCutOffClock(organization["settings"] as? JsonObject)?.let { engine.formatMaterialCutOffClock(it) }
             return ReadState.Ready(
                 MaterialSendList(
                     jobNumber = job?.text("jobNumber").orEmpty(),
@@ -145,6 +153,7 @@ class MaterialSendListData(
                     wholesalers = wholesalers.items,
                     countryCode = details.text("countryCode")?.ifBlank { null },
                     deliveryAt = deliveryAt,
+                    cutOff = cutOff,
                 ),
                 fromCache = jobs.fromCache || lines.fromCache || wholesalers.fromCache,
                 failedSources = jobs.failedSources + lines.failedSources + wholesalers.failedSources + orgDoc.failedSources,

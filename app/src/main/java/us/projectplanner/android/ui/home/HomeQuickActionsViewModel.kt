@@ -1,0 +1,245 @@
+package us.projectplanner.android.ui.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.data.PlannedListener
+import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.homeQuickActionChoices
+import us.projectplanner.android.rulebook.homeQuickActionLayout
+import us.projectplanner.android.rulebook.homeQuickActionOptions
+import us.projectplanner.android.rulebook.homeQuickActionRemovable
+import us.projectplanner.android.rulebook.homeQuickActionTiles
+import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
+import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
+import javax.inject.Inject
+
+/** One quick-action tile as Home draws it: the stored id and the rulebook's words (`HOME_QUICK_ACTION_TILES`). */
+data class HomeQuickTile(val id: String, val title: String)
+
+/** Home's Quick actions (RULEBOOK §38, P207). */
+sealed interface HomeQuickActionsState {
+    data object Loading : HomeQuickActionsState
+
+    /** The engine had no answer: "Couldn't load the rules — try again". Never a guessed grid. */
+    data object RulesUnavailable : HomeQuickActionsState
+
+    data class Ready(
+        /** `homeQuickActionLayout`, in order, the tiles whose page Android has ([HomeQuickActionsViewModel.UNBUILT]). */
+        val tiles: List<HomeQuickTile>,
+        /** Customise's "+" sheet: `homeQuickActionChoices` not shown yet, sorted as the rulebook sorts them. */
+        val addable: List<HomeQuickTile>,
+        /** The shown tiles Customise may remove (`homeQuickActionRemovable`). */
+        val removable: Set<String>,
+    ) : HomeQuickActionsState
+}
+
+/**
+ * Home's Quick actions grid and Customise (iOS `HomeView.quickActionsHeaderRow`, `quickActionsIconGrid`,
+ * `quickActionCustomizeTile`, `HomeQuickActionAddSheet`). Which tiles show, the defaults, what "+" offers and what may be
+ * removed are the rulebook's (§38): `homeQuickActionLayout(saved, user, options)`, `homeQuickActionChoices`,
+ * `homeQuickActionRemovable`, the words `HOME_QUICK_ACTION_TILES`. The user is the users document with
+ * `organizationSuperAdmin` from `isOrganizationSuperAdmin` (the organisation's stored `creatorUserId`), as the menu asks
+ * `navigationPages` ([us.projectplanner.android.ui.nav.MenuViewModel]); the grid waits for the organisation document.
+ * The order is kept on this phone only ([HomeQuickActionStore], iOS `LocalLayoutPreferences`). Kotlin only moves the ids
+ * the person moved; a saved id the person may not have now is kept at the end of what is saved, as iOS keeps it
+ * ("permission blips at launch cannot rewrite the user's layout").
+ */
+@HiltViewModel
+class HomeQuickActionsViewModel @Inject constructor(
+    private val engine: RulebookEngine,
+    private val listener: PlannedListener,
+    private val store: HomeQuickActionStore,
+) : ViewModel() {
+    private val _state = MutableStateFlow<HomeQuickActionsState>(HomeQuickActionsState.Loading)
+    val state: StateFlow<HomeQuickActionsState> = _state.asStateFlow()
+
+    private val _customising = MutableStateFlow(false)
+
+    /** iOS `isCustomisingQuickActions`: remove badges on, drag to reorder, "+" in the header. */
+    val customising: StateFlow<Boolean> = _customising.asStateFlow()
+
+    private val _hint = MutableStateFlow(false)
+
+    /** iOS's first-time "Quick actions" alert ("Drag the icons to your desired layout."). */
+    val hint: StateFlow<Boolean> = _hint.asStateFlow()
+
+    private val _adding = MutableStateFlow(false)
+
+    /** iOS `showingAddQuickActionPicker`: the "+" sheet is open. */
+    val adding: StateFlow<Boolean> = _adding.asStateFlow()
+
+    private var session: Session? = null
+    private var user: JsonObject? = null
+    private var asking: Job? = null
+
+    fun open(session: Session) {
+        if (this.session == session && _state.value != HomeQuickActionsState.RulesUnavailable) return
+        this.session = session
+        listen(session)
+    }
+
+    /** "Try again" under "Couldn't load the rules". */
+    fun retry() {
+        session?.let(::listen)
+    }
+
+    private fun listen(session: Session) {
+        asking?.cancel()
+        _state.value = HomeQuickActionsState.Loading
+        asking = viewModelScope.launch {
+            listener.listenOrganization(session.organizationId)
+                .map { rows -> creatorOf(rows) }
+                .distinctUntilChanged()
+                .collectLatest { creator ->
+                    if (creator !is Creator.Known) {
+                        _state.value = HomeQuickActionsState.Loading
+                        return@collectLatest
+                    }
+                    val superAdmin = engine.isOrganizationSuperAdmin(
+                        viewerId = session.uid,
+                        viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
+                        viewerOrganizationId = (session.user["organizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+                        organizationId = session.organizationId,
+                        creatorUserId = creator.id,
+                    )
+                    if (superAdmin == null) {
+                        _state.value = HomeQuickActionsState.RulesUnavailable
+                        return@collectLatest
+                    }
+                    user = withOrganizationSuperAdmin(session.userDocument, superAdmin)
+                    rebuild()
+                }
+        }
+    }
+
+    /** The grid from the rulebook, for what this phone saved now. */
+    private suspend fun rebuild() {
+        val session = session ?: return
+        val user = user ?: return
+        _state.value = build(engine, user, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId), store.order(session.uid))
+    }
+
+    /** Customise / Done (iOS `home.done2`). The first Customise on this phone shows the hint. */
+    fun toggleCustomise() {
+        val uid = session?.uid ?: return
+        if (_customising.value) {
+            _customising.value = false
+            _adding.value = false
+            return
+        }
+        _customising.value = true
+        if (!store.hintShown(uid)) _hint.value = true
+    }
+
+    /** The hint's OK: never shown again for this person on this phone. */
+    fun dismissHint() {
+        session?.uid?.let(store::markHintShown)
+        _hint.value = false
+    }
+
+    fun openAdd() {
+        if (_customising.value) _adding.value = true
+    }
+
+    fun closeAdd() {
+        _adding.value = false
+    }
+
+    /** "+" sheet: the tile goes at the end (iOS `appendQuickAction`). */
+    fun add(id: String) {
+        _adding.value = false
+        save { shown -> if (id in shown) shown else shown + id }
+    }
+
+    /** The remove badge (iOS `removeQuickAction`); only on tiles `homeQuickActionRemovable` allows. */
+    fun remove(id: String) {
+        val ready = _state.value as? HomeQuickActionsState.Ready ?: return
+        if (id !in ready.removable) return
+        save { shown -> shown - id }
+    }
+
+    /** A tile dropped on another (iOS `reorderQuickAction(fromId:toId:)`). */
+    fun move(fromId: String, toId: String) = save { shown -> reordered(shown, fromId, toId) }
+
+    /**
+     * Saves the shown order after [change], then the saved ids the person may not have now (kept, as iOS keeps them),
+     * and asks the rulebook again.
+     */
+    private fun save(change: (List<String>) -> List<String>) {
+        val session = session ?: return
+        val ready = _state.value as? HomeQuickActionsState.Ready ?: return
+        val shown = ready.tiles.map { it.id }
+        val next = change(shown)
+        if (next == shown) return
+        val kept = store.order(session.uid).orEmpty().filter { it !in shown && it !in next }
+        store.setOrder(session.uid, next + kept)
+        viewModelScope.launch { rebuild() }
+    }
+
+    private sealed interface Creator {
+        data object Waiting : Creator
+        data class Known(val id: String?) : Creator
+    }
+
+    /** The organisation's stored `creatorUserId`, as [us.projectplanner.android.ui.nav.MenuViewModel] reads it. */
+    private fun creatorOf(rows: PlannedRows): Creator {
+        val doc = rows.documents.firstOrNull()?.data
+            ?: return if (rows.fromCache && rows.failedSources == 0) Creator.Waiting else Creator.Known(null)
+        return Creator.Known((doc["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+    }
+
+    companion object {
+        /**
+         * Tiles whose page Android does not have yet (Clients and Job types show "coming later"): left out of the grid and
+         * the "+" sheet until the page is built (known issue #205). The rulebook says nothing about them.
+         */
+        val UNBUILT = setOf("staff-clients", "staff-job-types")
+
+        /**
+         * The grid for [saved] (null: nothing saved) from the rulebook: the layout, the choices, the removable tiles and
+         * the words. Null answers are [HomeQuickActionsState.RulesUnavailable].
+         */
+        suspend fun build(engine: RulebookEngine, user: JsonObject, options: JsonObject, saved: List<String>?): HomeQuickActionsState {
+            val no = HomeQuickActionsState.RulesUnavailable
+            val words = engine.homeQuickActionTiles()?.associate { it.id to it.title } ?: return no
+            val layout = engine.homeQuickActionLayout(saved, user, options) ?: return no
+            val choices = engine.homeQuickActionChoices(user, options) ?: return no
+            val shown = layout.filter { it !in UNBUILT }
+            val removable = shown.filter { id -> engine.homeQuickActionRemovable(id, user, options) ?: return no }.toSet()
+            fun tile(id: String): HomeQuickTile? = words[id]?.let { HomeQuickTile(id, it) }
+            return HomeQuickActionsState.Ready(
+                tiles = shown.map { tile(it) ?: return no },
+                addable = choices.filter { it !in UNBUILT && it !in layout }.map { tile(it) ?: return no },
+                removable = removable,
+            )
+        }
+
+        /**
+         * iOS `reorderQuickAction(fromId:toId:)`: the dragged tile is taken out, then put back just before the tile it
+         * was dropped on.
+         */
+        fun reordered(ids: List<String>, fromId: String, toId: String): List<String> {
+            val from = ids.indexOf(fromId)
+            val to = ids.indexOf(toId)
+            if (from < 0 || to < 0 || from == to) return ids
+            val out = ids.toMutableList()
+            val item = out.removeAt(from)
+            out.add(if (from < to) to - 1 else to, item)
+            return out
+        }
+    }
+}

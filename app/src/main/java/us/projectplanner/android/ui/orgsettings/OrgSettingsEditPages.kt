@@ -47,6 +47,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
+import androidx.activity.compose.BackHandler
+import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.ExcludablePerson
 import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrgSettingsSave
@@ -64,7 +67,7 @@ import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.WithSaveBar
 
-/** The page's save id, or null for the pages that stay read only (Warnings: P26 item 38; Annual leave: P111 / P113). */
+/** The page's save id, or null for the pages that stay read only (Annual leave: P111 / P113). */
 internal val OrgSection.save: OrgSettingsSave?
     get() = when (this) {
         OrgSection.Company -> OrgSettingsSave.Company
@@ -73,20 +76,29 @@ internal val OrgSection.save: OrgSettingsSave?
         OrgSection.Schedule -> OrgSettingsSave.Schedule
         OrgSection.CutOff -> OrgSettingsSave.CutOff
         OrgSection.PayRuns -> OrgSettingsSave.PayRuns
-        OrgSection.Leave, OrgSection.Warnings -> null
+        OrgSection.Warnings -> OrgSettingsSave.Warnings
+        OrgSection.Leave -> null
     }
 
-/** Whether [section] opens as an editor: an admin, a page that saves, and (Payment runs) an `invoicing` map on the server. */
+/**
+ * Whether [section] opens as an editor: an admin, a page that saves, (Payment runs) an `invoicing` map on the server,
+ * and (Warnings) no nested `settings.warningDetection` map ([OrgSettingsEditBase.warnings], known issue #20).
+ */
 internal fun editable(section: OrgSection, settings: OrganisationSettings?, edit: OrgEditState): Boolean {
     val base = settings?.edit ?: return false
     if (section.save == null || edit.mayEdit != true) return false
-    return section != OrgSection.PayRuns || base.payRuns != null
+    return when (section) {
+        OrgSection.PayRuns -> base.payRuns != null
+        OrgSection.Warnings -> base.warnings != null
+        else -> true
+    }
 }
 
 /** What the editors call ([OrgSettingsEditController]). No-ops by default, for a page drawn in a test. */
 data class OrgEditActions(
     val company: (us.projectplanner.android.data.CompanyDraft) -> Unit = {},
     val companyCountry: (String) -> Unit = {},
+    val companyPostcode: (String) -> Unit = {},
     val currency: (String) -> Unit = {},
     val hoursField: (List<String>, JsonElement) -> Unit = { _, _ -> },
     val hoursFrom: (String) -> Unit = {},
@@ -102,6 +114,13 @@ data class OrgEditActions(
     val scheduleHours: () -> Unit = {},
     val cancelScheduled: () -> Unit = {},
     val discard: () -> Unit = {},
+    val warnings: (us.projectplanner.android.data.WarningsDraft) -> Unit = {},
+    val warningsMode: (String) -> Unit = {},
+    val warningsDays: (Int) -> Unit = {},
+    val includeWeekends: (Boolean) -> Unit = {},
+    val coverDay: (String, Boolean) -> Unit = { _, _ -> },
+    val coverTime: (String, Boolean, String) -> Unit = { _, _, _ -> },
+    val excluded: (List<String>) -> Unit = {},
 )
 
 /**
@@ -115,6 +134,10 @@ internal fun OrgSettingsEditContent(
     edit: OrgEditState,
     actions: OrgEditActions,
     onBack: () -> Unit,
+    /** Warnings: the people the exclusion list offers ([OrgSettingsViewModel.people]). */
+    people: AccountLoad<List<ExcludablePerson>> = AccountLoad.Loading,
+    /** Warnings' "Set up payment runs" opens Payment runs & timesheets. */
+    onOpenSection: (OrgSection) -> Unit = {},
 ) {
     val page = section.save ?: return
     val base = settings.edit ?: return
@@ -129,8 +152,19 @@ internal fun OrgSettingsEditContent(
     var askApply by rememberSaveable { mutableStateOf(false) }
     var askSchedule by rememberSaveable { mutableStateOf(false) }
     var askCancel by rememberSaveable { mutableStateOf(false) }
+    // Warnings' full exclusion list (iOS pushes `WarningExcludedUsersPickerView`): drawn over the page, the draft kept.
+    var picking by rememberSaveable { mutableStateOf(false) }
     UnsavedLeaveGuard(dirty = dirty, onLeave = { actions.discard(); onBack() }, onDiscard = { actions.discard() }) { back ->
-        WithSaveBar(
+        if (section == OrgSection.Warnings && picking) {
+            BackHandler { picking = false }
+            ExcludedUsersPicker(
+                excluded = (edit.warnings ?: base.warnings)?.excluded.orEmpty(),
+                people = people,
+                enabled = edit.saving == null,
+                onChange = actions.excluded,
+                onBack = { picking = false },
+            )
+        } else WithSaveBar(
             bar = {
                 // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                 val waiting = edit.notes[page] is OrgNote.WaitingForServer
@@ -143,7 +177,15 @@ internal fun OrgSettingsEditContent(
                 )
             },
         ) {
-            PPPage(plainBar = true, title = stringResource(section.titleRes()), tag = tag, onBack = back) {
+            // iOS: only the Warnings page has the navy header with its subtitle; the others the flat bar.
+            val navyHeader = section == OrgSection.Warnings
+            PPPage(
+                plainBar = !navyHeader,
+                subtitle = if (navyHeader) stringResource(R.string.org_warnings_header) else null,
+                title = stringResource(section.titleRes()),
+                tag = tag,
+                onBack = back,
+            ) {
                 when (section) {
                     OrgSection.Company -> companyPage(edit, base, actions, tag)
                     OrgSection.Currency -> currencyPage(edit, base, actions, tag)
@@ -151,7 +193,8 @@ internal fun OrgSettingsEditContent(
                     OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
                     OrgSection.CutOff -> cutOffPage(settings, edit, base, actions, tag)
                     OrgSection.PayRuns -> payRunsPage(settings, edit, base, actions, tag)
-                    OrgSection.Leave, OrgSection.Warnings -> Unit
+                    OrgSection.Warnings -> warningsPage(settings, edit, base, actions, tag, people, onOpenList = { picking = true }, onSetUpRuns = { onOpenSection(OrgSection.PayRuns) })
+                    OrgSection.Leave -> Unit
                 }
                 edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
                 item { Spacer(Modifier.padding(bottom = 24.dp)) }
@@ -224,7 +267,16 @@ internal fun OrgSection.titleRes(): Int = when (this) {
 @Composable
 private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
     when (note) {
-        OrgNote.Saved -> SaveNoteLine(stringResource(if (page == OrgSettingsSave.Hours) R.string.org_edit_hours_saved else R.string.org_edit_saved), ok = true, tag = tag)
+        OrgNote.Saved -> SaveNoteLine(
+            stringResource(
+                when (page) {
+                    OrgSettingsSave.Hours -> R.string.org_edit_hours_saved
+                    OrgSettingsSave.Warnings -> R.string.org_warn_saved
+                    else -> R.string.org_edit_saved
+                },
+            ),
+            ok = true, tag = tag,
+        )
         OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
@@ -270,8 +322,8 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 EditField(stringResource(R.string.org_edit_line2), d.line2, "$tag.line2", enabled) { actions.company(d.copy(line2 = it)) }
                 EditField(stringResource(R.string.org_edit_city), d.city, "$tag.city", enabled) { actions.company(d.copy(city = it)) }
                 EditField(stringResource(R.string.org_edit_county), d.county, "$tag.county", enabled) { actions.company(d.copy(county = it)) }
-                // Saved exactly as typed: no postcode tidying (P23 item 25).
-                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled) { actions.company(d.copy(postcode = it)) }
+                // iOS `UKPostcodeText.inputValue` while typing: the rulebook's `postcodeInputValue`.
+                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled) { actions.companyPostcode(it) }
             }
         }
     }

@@ -69,4 +69,12 @@
     <string name="book_labour_no_operative_some">No operative profile is linked to one of the selected users.</string>
     <string name="book_labour_blocked">%1$s: %2$s</string>
     <string name="book_labour_still_loading">This day\'s bookings are still loading. Try again in a moment.</string>
+
+    <!-- My Schedule "Book yourself in" (iOS MyScheduleView.swift ManagerSelfBookingLocationPickerSheet, word for word) -->
+    <string name="book_yourself_title">Book yourself in</string>
+    <string name="book_yourself_company_locations">Company locations</string>
+    <string name="book_yourself_my_jobs">My projects and small works</string>
+    <string name="book_yourself_no_my_jobs">No projects or small works assigned to you.</string>
+    <string name="book_yourself_jobs">Jobs</string>
+    <string name="book_yourself_active_count">%d active</string>
 </resources>

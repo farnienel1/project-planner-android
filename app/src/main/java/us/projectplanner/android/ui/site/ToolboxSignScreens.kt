@@ -1,0 +1,542 @@
+package us.projectplanner.android.ui.site
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Paint
+import android.util.Base64
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import us.projectplanner.android.R
+import us.projectplanner.android.data.FileReportTarget
+import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.StatusPill
+import us.projectplanner.android.ui.filereport.FileReportMenu
+import us.projectplanner.android.ui.filereport.rememberFileReportMenu
+import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.theme.ppDynamic
+import us.projectplanner.android.ui.viewer.FileViewerRequest
+import java.io.ByteArrayOutputStream
+import kotlin.math.ceil
+
+/*
+ * Signing a toolbox talk or RAMS (parity A54). iOS: `ProjectHealthSafetyView.swift` — `operativeContent` (the "N toolbox
+ * talks to sign" card), `operativeToolboxList` with `HSTalkCard` (`HSComponents.swift`), `HSSignTalkView`,
+ * `HSSignaturePad` and `HSSignedTalkView`. Words are the iPhone's (string resources); the save is `ToolboxSigner`'s.
+ */
+
+/** iOS `operativeContent`'s card: "N toolbox talk(s) to sign". */
+@Composable
+internal fun ToSignBanner(count: Int) {
+    PPCard(tag = "healthSafety.toSign") {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = HS.Amber)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                pluralStringResource(R.plurals.hs_talks_to_sign, count, count),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = PPInk.Ink,
+            )
+        }
+    }
+}
+
+/**
+ * iOS `operativeToolboxList`'s `HSTalkCard`: the title, "W/C …" (or "Sent …" for RAMS), Signed / Awaiting, the reference
+ * and trade, and "Open to sign" / "View signed". The whole card opens the same page (iOS `onOpen`). No "Overdue" (known
+ * issue #260).
+ */
+@Composable
+internal fun MyTalkCard(issue: HsIssueView, onSign: () -> Unit, onViewSigned: () -> Unit) {
+    val signed = issue.mine?.signed == true
+    val open = if (signed) onViewSigned else onSign
+    val tag = "healthSafety.mine.${issue.id}"
+    PPCard(tag = tag, onClick = open) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                IconTile(
+                    if (signed) Icons.Rounded.Verified else Icons.Rounded.Description,
+                    if (signed) HS.Green else HS.Amber,
+                    if (signed) HS.GreenBg else HS.AmberBg,
+                    size = 40.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                    issueDateLine(issue)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1) }
+                }
+                Spacer(Modifier.width(6.dp))
+                if (signed) StatusPill(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg, Modifier.testTag("$tag.status"))
+                else StatusPill(stringResource(R.string.hs_status_awaiting), HS.Amber, HS.AmberBg, Modifier.testTag("$tag.status"))
+            }
+            val reference = issue.reference?.takeIf { it.isNotEmpty() }
+            val trade = issue.trade?.takeIf { it.isNotEmpty() }
+            if (reference != null || trade != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    reference?.let { SiteChip(it) }
+                    trade?.let { SitePill(it, HS.Blue, HS.BlueBg) }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                val tone = if (signed) HS.Blue else HS.Green
+                val toneBg = if (signed) HS.BlueBg else HS.GreenBg
+                Text(
+                    stringResource(if (signed) R.string.hs_view_signed else R.string.hs_open_to_sign),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = PPInk.textFor(tone),
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(toneBg)
+                        .clickable(role = Role.Button, onClick = open)
+                        .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag(if (signed) "$tag.viewSigned" else "$tag.openToSign"),
+                )
+            }
+        }
+    }
+}
+
+/** "W/C 7 Dec 2026" for a talk, "Sent 1 Dec 2026" for RAMS (iOS `HSTalkCard.weekCommencing`). */
+@Composable
+private fun issueDateLine(issue: HsIssueView): String? =
+    issue.weekText?.let { stringResource(R.string.hs_week, it) } ?: issue.sentText?.let { stringResource(R.string.hs_sent, it) }
+
+/**
+ * iOS `HSSignTalkView`: the talk (title, date, "Custom uploaded talk"), its purpose and key control points, Preview, the
+ * declaration, the signature pad and Submit (on only with the declaration ticked and a signature drawn). Submit hands
+ * the drawing (base64 PNG) to [onSubmit]; the caller closes the page, as iOS dismisses on Submit. A library talk has no
+ * stored file, so its Preview (iOS draws the talk as a PDF in Swift) is not offered (known issue #260).
+ */
+@Composable
+internal fun SignTalkDialog(
+    issue: HsIssueView,
+    onOpenFile: (FileViewerRequest) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit,
+    onSubmit: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    var readConfirmed by remember { mutableStateOf(false) }
+    val pad = remember { SignaturePadState() }
+    val density = LocalDensity.current.density
+    val canSubmit = readConfirmed && pad.hasDrawing
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PPPage(title = stringResource(R.string.hs_sign_title), tag = "hsSignTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
+            item {
+                PPCard(tag = "hsSignTalk.header") {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            issue.title.ifBlank { stringResource(R.string.hs_sign_off) },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PPInk.Ink,
+                        )
+                        issueDateLine(issue)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+                        if (issue.customTalk) SitePill(stringResource(R.string.hs_custom_talk), HS.Violet, HS.VioletBg, tag = "hsSignTalk.custom")
+                    }
+                }
+            }
+            if (issue.purpose.isNotEmpty()) {
+                item {
+                    PPCard(tag = "hsSignTalk.purpose") {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallHeading(stringResource(if (issue.customTalk) R.string.hs_about_talk else R.string.hs_purpose))
+                            Text(issue.purpose, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                        }
+                    }
+                }
+            }
+            if (!issue.customTalk && issue.keyPoints.isNotEmpty()) {
+                item {
+                    PPCard(tag = "hsSignTalk.keyPoints") {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallHeading(stringResource(R.string.hs_key_points))
+                            issue.keyPoints.forEachIndexed { index, point ->
+                                Row {
+                                    Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(point, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            issue.fileUrl?.let { url ->
+                item { PreviewButton(issue, url, onOpenFile, onReportFile) }
+            }
+            item {
+                PPCard(tag = "hsSignTalk.declaration") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .toggleable(value = readConfirmed, role = Role.Checkbox, onValueChange = { readConfirmed = it })
+                            .border(
+                                BorderStroke(if (readConfirmed) 2.dp else 1.dp, if (readConfirmed) HS.Teal else PPInk.Ink2.copy(alpha = 0.35f)),
+                                RoundedCornerShape(16.dp),
+                            )
+                            .padding(14.dp)
+                            .testTag("hsSignTalk.readConfirmed"),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            if (readConfirmed) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                            contentDescription = null,
+                            tint = if (readConfirmed) HS.Teal else PPInk.Ink2,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            stringResource(if (issue.rams) R.string.hs_declare_rams else R.string.hs_declare_talk),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = PPInk.Ink,
+                        )
+                    }
+                }
+            }
+            item { SignaturePad(pad) }
+            if (!canSubmit) {
+                item {
+                    Text(
+                        stringResource(
+                            when {
+                                !readConfirmed && !pad.hasDrawing -> R.string.hs_hint_both
+                                !readConfirmed -> R.string.hs_hint_tick
+                                else -> R.string.hs_hint_signature
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PPInk.Ink2,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("hsSignTalk.hint"),
+                    )
+                }
+            }
+            item {
+                Button(
+                    onClick = { SignaturePng.encode(pad.strokes, density)?.let(onSubmit) },
+                    enabled = canSubmit,
+                    colors = ButtonDefaults.buttonColors(containerColor = HS.TealButton, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsSignTalk.submitSignature"),
+                ) {
+                    Icon(Icons.Rounded.Verified, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.hs_submit_signature), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * iOS's Preview button: "Preview RAMS", or "Preview / download original file" for an uploaded talk, opening the stored
+ * file in the app's viewer. A long press offers "Report a problem with this file" (iOS `contextMenu`).
+ */
+@Composable
+private fun PreviewButton(issue: HsIssueView, url: String, onOpenFile: (FileViewerRequest) -> Unit, onReportFile: (FileReportTarget) -> Unit) {
+    val noun = stringResource(if (issue.rams) R.string.viewer_noun_rams else R.string.viewer_noun_toolbox_talk)
+    val report = issue.fileParentId?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, it, url, issue.fileName.orEmpty()) }
+    val menu = rememberFileReportMenu(report)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
+                .reportableClickable(menu) { onOpenFile(FileViewerRequest(url, issue.title, noun)) }
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsSignTalk.preview"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = HS.Blue)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(if (issue.rams) R.string.hs_preview_rams else R.string.hs_preview_original),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = PPInk.textFor(HS.Blue),
+            )
+        }
+        FileReportMenu(menu, "hsSignTalk.preview", onReportFile)
+    }
+}
+
+@Composable
+private fun SmallHeading(text: String) {
+    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+}
+
+/** The strokes drawn on the pad, in pixels of the pad. */
+internal class SignaturePadState {
+    val strokes: SnapshotStateList<SnapshotStateList<Offset>> = mutableStateListOf()
+    val hasDrawing: Boolean get() = strokes.any { it.isNotEmpty() }
+
+    fun start(at: Offset) {
+        strokes.add(mutableStateListOf(at))
+    }
+
+    fun extend(to: Offset) {
+        strokes.lastOrNull()?.add(to)
+    }
+
+    fun clear() = strokes.clear()
+}
+
+/**
+ * iOS `HSSignaturePad`: "SIGNATURE" and Clear over a dashed 170 pt box with "Sign with your finger" until something is
+ * drawn, and a line near the bottom. The ink is iOS's (`#16202E`, 3 pt); in dark mode it is drawn light on screen so it
+ * can be seen, and saved in iOS's ink ([SignaturePng]).
+ */
+@Composable
+internal fun SignaturePad(state: SignaturePadState) {
+    val inkOnScreen = ppDynamic(SignaturePng.INK, Color(0xFFF2F5F9))
+    val padFill = PPInk.SlateTint
+    val edge = if (state.hasDrawing) HS.Teal.copy(alpha = 0.5f) else PPInk.Ink2.copy(alpha = 0.45f)
+    PPCard(tag = "hsSignaturePad") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallHeading(stringResource(R.string.hs_signature))
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { state.clear() }, enabled = state.hasDrawing, modifier = Modifier.testTag("hsSignaturePad.clear")) {
+                    Text(stringResource(R.string.hs_clear), fontWeight = FontWeight.SemiBold, color = if (state.hasDrawing) PPInk.RedText else PPInk.Ink2)
+                }
+            }
+            Box(
+                Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(16.dp)).background(padFill)
+                    .border(BorderStroke(1.5.dp, edge), RoundedCornerShape(16.dp))
+                    .pointerInput(state) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            state.start(down.position)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                state.extend(change.position)
+                                change.consume()
+                            }
+                        }
+                    }
+                    .testTag("hsSignaturePad.canvas"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val baseline = size.height - 22.dp.toPx()
+                    drawLine(PadGuideLine, Offset(22.dp.toPx(), baseline), Offset(size.width - 22.dp.toPx(), baseline), strokeWidth = 1.dp.toPx())
+                    val width = SignaturePng.STROKE_DP.dp.toPx()
+                    state.strokes.forEach { points ->
+                        if (points.size == 1) {
+                            drawCircle(inkOnScreen, radius = width / 2, center = points.first())
+                        } else if (points.size > 1) {
+                            val path = Path().apply {
+                                moveTo(points.first().x, points.first().y)
+                                points.drop(1).forEach { lineTo(it.x, it.y) }
+                            }
+                            drawPath(path, inkOnScreen, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                    }
+                }
+                if (!state.hasDrawing) {
+                    Text(stringResource(R.string.hs_sign_with_finger), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+                }
+            }
+        }
+    }
+}
+
+/** The pad's guide line (iOS `HS.slate2.opacity(0.25)`), decoration only. */
+private val PadGuideLine = Color(0x406B7A90)
+
+/**
+ * The drawing as a PNG, base64 (iOS `exportSignaturePNG` → `signatureImageData.base64EncodedString()`): the strokes'
+ * bounds at one pixel per dp (iOS: one pixel per point, so the image stays small in the job's one H&S document), in
+ * iOS's ink on a clear background. Null when nothing is drawn. Display plumbing; nothing here is a rule.
+ */
+internal object SignaturePng {
+    /** iOS `PKInkingTool(.pen, color: UIColor(red: 0.086, green: 0.125, blue: 0.18), width: 3)`. */
+    val INK = Color(0xFF16202E)
+    const val STROKE_DP = 3f
+
+    fun encode(strokes: List<List<Offset>>, density: Float): String? {
+        val points = strokes.flatten()
+        if (points.isEmpty() || density <= 0f) return null
+        val half = STROKE_DP / 2f
+        val minX = points.minOf { it.x } / density - half
+        val minY = points.minOf { it.y } / density - half
+        val maxX = points.maxOf { it.x } / density + half
+        val maxY = points.maxOf { it.y } / density + half
+        val width = ceil(maxX - minX).toInt().coerceAtLeast(1)
+        val height = ceil(maxY - minY).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = INK.toArgb()
+            strokeWidth = STROKE_DP
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val dot = Paint(paint).apply { style = Paint.Style.FILL }
+        for (stroke in strokes) {
+            if (stroke.isEmpty()) continue
+            val xs = stroke.map { it.x / density - minX }
+            val ys = stroke.map { it.y / density - minY }
+            if (stroke.size == 1) {
+                canvas.drawCircle(xs[0], ys[0], half, dot)
+                continue
+            }
+            val path = android.graphics.Path()
+            path.moveTo(xs[0], ys[0])
+            for (i in 1 until stroke.size) path.lineTo(xs[i], ys[i])
+            canvas.drawPath(path, paint)
+        }
+        val bytes = ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+        bitmap.recycle()
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+}
+
+/**
+ * iOS `HSSignedTalkView`: the title, the date line, "Signed" (or `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL` while this phone
+ * has not had it confirmed), the purpose, the signature image and "Signed by … at …" (the day only: the rulebook has no
+ * date-and-time text yet, known issue #260).
+ */
+@Composable
+internal fun SignedTalkDialog(issue: HsIssueView, signerName: String?, offlineLabel: String?, onClose: () -> Unit) {
+    val mine = issue.mine ?: return
+    val image = remember(mine.imageBase64) { mine.imageBase64?.let(::decodeSignature) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PPPage(title = stringResource(R.string.hs_signed_title), tag = "hsSignedTalk", onBack = onClose, inlineTitle = true, plainBar = true) {
+            item {
+                PPCard(tag = "hsSignedTalk.card") {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(issue.title.ifBlank { stringResource(R.string.hs_sign_off) }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                        issueDateLine(issue)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+                        val pendingLabel = offlineLabel?.takeIf { mine.pendingSync }
+                        StatusPill(
+                            pendingLabel ?: stringResource(R.string.hs_status_signed),
+                            if (pendingLabel != null) HS.Amber else HS.Green,
+                            if (pendingLabel != null) HS.AmberBg else HS.GreenBg,
+                            Modifier.testTag("hsSignedTalk.status"),
+                        )
+                        if (issue.purpose.isNotEmpty()) Text(issue.purpose, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+                        image?.let {
+                            Image(
+                                it,
+                                contentDescription = stringResource(R.string.hs_signature_image),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White).border(BorderStroke(1.dp, PPInk.Ink2.copy(alpha = 0.3f)), RoundedCornerShape(12.dp))
+                                    .padding(8.dp).testTag("hsSignedTalk.image"),
+                            )
+                        }
+                        mine.signedText?.let { day ->
+                            Text(
+                                stringResource(R.string.hs_signed_by, signerName ?: stringResource(R.string.hs_user), day),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PPInk.Ink2,
+                                modifier = Modifier.testTag("hsSignedTalk.signedBy"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun decodeSignature(base64: String) = try {
+    val bytes = Base64.decode(base64, Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+/**
+ * iOS's "Health & Safety" alert for a signature that was not saved (`vm.errorMessage`). Saved and kept-for-sync show no
+ * alert (the page shows the signature).
+ */
+@Composable
+internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) {
+    val message = when (outcome) {
+        is ToolboxSignOutcome.Offline -> outcome.message
+        is ToolboxSignOutcome.Failed -> stringResource(R.string.hs_sign_failed, outcome.message)
+        ToolboxSignOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        ToolboxSignOutcome.Invalid -> stringResource(R.string.hs_sign_not_saved)
+        is ToolboxSignOutcome.LateFailed -> outcome.message?.let { stringResource(R.string.hs_sign_offline_failed, it) }
+            ?: stringResource(R.string.hs_sign_offline_failed_plain)
+        ToolboxSignOutcome.Saved, is ToolboxSignOutcome.PendingSync -> return
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.hs_title)) },
+        text = { Text(message, modifier = Modifier.testTag("healthSafety.signOutcome")) },
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("healthSafety.signOutcome.ok")) { Text(stringResource(android.R.string.ok)) } },
+    )
+}
+
+/** iOS `FileReportTarget(surface: "health_safety", …)` (`HSSignTalkView.reportTarget`). */
+private const val HEALTH_SAFETY_REPORT_SURFACE = "health_safety"

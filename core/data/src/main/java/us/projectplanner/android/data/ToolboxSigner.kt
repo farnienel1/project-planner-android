@@ -1,0 +1,264 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.write.FirestoreValues
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
+import us.projectplanner.android.data.write.StoredRows
+import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.healthSafetyDocumentIds
+import us.projectplanner.android.rulebook.healthSafetyDocumentWriteFields
+import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
+import us.projectplanner.android.rulebook.healthSafetySignatureWriteFields
+import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
+import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.text
+
+/** One signature to save: what the sign page holds (iOS `HSSignTalkView`'s submit, `signTalk`'s arguments). */
+data class ToolboxSignRequest(
+    val jobId: String,
+    val isSmallWorks: Boolean,
+    val issueId: String,
+    /**
+     * The person's own signature row on the issue (the pending row written when the talk was issued to them): its id and
+     * stored user id. iOS `signTalk` signs that row (`signatures[idx]`), so the entry lands under the same
+     * `signatureRecords` key the issue already names.
+     */
+    val signatureId: String,
+    val userId: String,
+    /** The signature drawn on the pad, as base64 PNG (iOS `signatureImageData.base64EncodedString()`). */
+    val signatureImageBase64: String,
+)
+
+/** A signature sent from this phone: the issue and the signed row's id ([ToolboxSignRequest.signatureId]). */
+data class PendingSignature(val issueId: String, val signatureId: String)
+
+/** What one signature came to. The screen words each one; none of them is a guess. */
+sealed interface ToolboxSignOutcome {
+    /** The server confirmed it. */
+    data object Saved : ToolboxSignOutcome
+
+    /**
+     * Kept on this phone and sent when the connection returns (`health_safety.sign_toolbox_talk` is allowed offline,
+     * RULEBOOK §2), or the server has not confirmed it yet; [label] is `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`.
+     */
+    data class PendingSync(val label: String) : ToolboxSignOutcome
+
+    /** Offline and the rulebook keeps signing online only: nothing written; [message] is `OFFLINE_ONLINE_ONLY_MESSAGE`. */
+    data class Offline(val message: String) : ToolboxSignOutcome
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
+    data object RulesUnavailable : ToolboxSignOutcome
+
+    /** Nothing to sign with (no drawing, no row), or the rulebook's `syncWriteAllowed` refused the write: nothing written. */
+    data object Invalid : ToolboxSignOutcome
+
+    /** The server refused it, or it could not be sent; [message] is the reason. */
+    data class Failed(val message: String) : ToolboxSignOutcome
+
+    /**
+     * A signature kept to sync ([PendingSync]) that the server refused later (iOS `queueOfflineSignature`'s "Your
+     * signature made offline was not saved. … Please sign again."); [message] is Firestore's, null when it gave none.
+     */
+    data class LateFailed(val message: String?) : ToolboxSignOutcome
+}
+
+/**
+ * Signs a toolbox talk or RAMS (parity A54), as iOS `ProjectHealthSafetyViewModel.signTalk` →
+ * `FirebaseBackend.saveHealthSafetySignature` / `queueHealthSafetySignature`:
+ *
+ * 1. `offlineAvailability('health_safety.sign_toolbox_talk')` (RULEBOOK §2, 1.96.0: allowed offline);
+ * 2. `healthSafetySignatureWriteFields({ issueId, userId, signatureId, status: 'signed', readConfirmed: true,
+ *    signatureImageBase64, signedAt })` → one partial update of the job's shared H&S document
+ *    (`healthSafetyDocumentIds(jobId, isSmallWorks)`, first id): the entry at its field path plus an `arrayUnion` of the
+ *    row onto `signatures`, with the write metadata; `signedAt` written as a Timestamp, as iOS
+ *    `healthSafetySignatureUpdate`. A job whose H&S document is missing is refused with the rulebook's
+ *    `EDIT_OF_MISSING_DOCUMENT_MESSAGE` (`editOfMissingDocumentIsRefused`, the writer's rule for every edit); iOS
+ *    creates the document there instead (known issue #260);
+ * 3. once the server has it, the issue statuses (`healthSafetyIssueStatus` of the stored issues with the stored
+ *    signatures) are saved in one transaction through `healthSafetyDocumentWriteFields`, which writes each in its stored
+ *    word, as iOS `persist(fields: ["issues"])` after `recalculateIssueStatuses`. Only the `status` of an issue whose
+ *    answer changed is changed; every other stored field is written back exactly as read ([StoredRows]).
+ *
+ * The write runs on Firestore's own queue: offline it is held on this phone and the live page shows the signature at
+ * once, marked with `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL` while the document still holds the unconfirmed write.
+ */
+class ToolboxSigner(
+    private val engine: RulebookEngine,
+    private val writer: FirestoreWriter,
+    private val online: StateFlow<Boolean>,
+    /** Outlives the page, so the status save after a late confirmation is never cut. */
+    private val scope: CoroutineScope,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val gate = OfflineGate(engine)
+
+    private val _lateFailures = MutableSharedFlow<ToolboxSignOutcome.LateFailed>(extraBufferCapacity = 8)
+
+    /** Signatures kept to sync that the server refused later ([ToolboxSignOutcome.LateFailed]), for the open page. */
+    val lateFailures: SharedFlow<ToolboxSignOutcome.LateFailed> = _lateFailures.asSharedFlow()
+
+    private val _unconfirmed = MutableStateFlow<Set<PendingSignature>>(emptySet())
+
+    /**
+     * The signatures this phone has sent and the server has not confirmed yet (iOS `pendingSyncSignatureKeys`), by
+     * issue id and the signed row's id, so only those show `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`. Kept while the app
+     * runs, as iOS's set; Firestore keeps the write itself.
+     */
+    val unconfirmed: StateFlow<Set<PendingSignature>> = _unconfirmed.asStateFlow()
+
+    suspend fun sign(session: Session, request: ToolboxSignRequest): ToolboxSignOutcome {
+        when (val answer = gate.gate(SIGN_ACTION, online.value)) {
+            ActionGate.Enabled -> Unit
+            is ActionGate.Disabled -> return ToolboxSignOutcome.Offline(answer.message)
+            ActionGate.RulesUnavailable -> return ToolboxSignOutcome.RulesUnavailable
+        }
+        if (request.signatureImageBase64.isBlank() || request.issueId.isBlank() || request.userId.isBlank()) {
+            return ToolboxSignOutcome.Invalid
+        }
+        val label = engine.healthSafetySignedOfflineLabel() ?: return ToolboxSignOutcome.RulesUnavailable
+        val documentId = engine.healthSafetyDocumentIds(request.jobId, request.isSmallWorks)?.firstOrNull()
+            ?: return ToolboxSignOutcome.RulesUnavailable
+        if ('/' in documentId || session.organizationId.isBlank()) return ToolboxSignOutcome.Invalid
+        val path = siteDocumentPath(session.organizationId, "settings", documentId)
+
+        val signedAt = nowMs()
+        val input = JsonObject(buildMap {
+            put("issueId", JsonPrimitive(request.issueId))
+            put("userId", JsonPrimitive(request.userId))
+            if (request.signatureId.isNotBlank()) put("signatureId", JsonPrimitive(request.signatureId))
+            put("status", JsonPrimitive("signed"))
+            put("readConfirmed", JsonPrimitive(true))
+            put("signatureImageBase64", JsonPrimitive(request.signatureImageBase64))
+            put("signedAt", JsonPrimitive(signedAt))
+        })
+        val write = engine.healthSafetySignatureWriteFields(input) ?: return ToolboxSignOutcome.RulesUnavailable
+
+        // The instants the builder passed through as epoch ms are written as Timestamps (iOS `native(_:)`), and the
+        // array row is unioned onto `signatures` (iOS `FieldValue.arrayUnion`). Plumbing: the fields are the rulebook's.
+        val tokens = LinkedHashMap<String, Any?>()
+        val value = instantsTokenized(write.value, tokens)
+        val row = instantsTokenized(write.arrayRow, tokens)
+        val union = writer.arrayUnion(listOf(FirestoreValues.convert(row, tokens)))
+        tokens[ARRAY_UNION_TOKEN] = union
+
+        val sent = PendingSignature(request.issueId, request.signatureId)
+        val afterConfirmed: (Throwable?) -> Unit = { error ->
+            _unconfirmed.update { it - sent }
+            if (error == null) scope.launch { saveIssueStatuses(session, path, request.jobId) }
+            else scope.launch {
+                // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
+                // worded by the rulebook; otherwise Firestore's own words (iOS `error.localizedDescription`).
+                val words = (writer.outcomeOf(error) as? WriteResult.Refused)?.message ?: error.localizedMessage
+                _lateFailures.emit(ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null }))
+            }
+        }
+        val update = RulebookWrite(
+            JsonObject(mapOf(write.fieldPath.joinToString(".") to value, SIGNATURES_FIELD to JsonPrimitive(ARRAY_UNION_TOKEN))),
+        )
+        // Marked before the write is handed over, so a late answer that comes at once still clears it.
+        _unconfirmed.update { it + sent }
+        val result = writer.update(
+            path = path,
+            write = update,
+            uid = session.uid,
+            trigger = SyncWriteTrigger.USER_ACTION,
+            withMetadata = true,
+            tokens = tokens,
+            onSettledAfterTimeout = afterConfirmed,
+        )
+        if (result != WriteResult.PendingSync) _unconfirmed.update { it - sent }
+        return when (result) {
+            WriteResult.Saved, WriteResult.NothingToWrite -> {
+                scope.launch { saveIssueStatuses(session, path, request.jobId) }
+                ToolboxSignOutcome.Saved
+            }
+            WriteResult.PendingSync -> ToolboxSignOutcome.PendingSync(label)
+            WriteResult.RulesUnavailable -> ToolboxSignOutcome.RulesUnavailable
+            // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
+            WriteResult.NotAllowed -> ToolboxSignOutcome.Invalid
+            is WriteResult.Refused -> ToolboxSignOutcome.Failed(result.message)
+            is WriteResult.Failed -> ToolboxSignOutcome.Failed(result.message)
+        }
+    }
+
+    /**
+     * iOS `recalculateIssueStatuses` then `persist(fields: ["issues"])`, after the signature is on the server: reads the
+     * stored document, asks `healthSafetyIssueStatus` for each issue with the stored signatures, and when an answer
+     * differs from the stored status writes the issues through `healthSafetyDocumentWriteFields`. Nothing when nothing
+     * changed. A failure is not shown (the signature itself is saved; the page reads each issue's status from the
+     * rulebook anyway). Returns whether a write was committed (tests).
+     */
+    internal suspend fun saveIssueStatuses(session: Session, path: String, jobId: String): Boolean = try {
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path) ?: return@transaction false
+            val parsed = engine.parseHealthSafetyDocument(stored, jobId, session.timeZone) ?: noAnswer()
+            val issues = parsed.siteRows("issues")
+            val statuses = engine.healthSafetyIssueStatuses(issues, parsed.siteRows("signatures")) ?: noAnswer()
+            val changed = HashMap<String, String>()
+            issues.forEachIndexed { index, issue ->
+                val id = issue.text("id") ?: return@forEachIndexed
+                if (issue.text("status") != statuses[index]) changed[id] = statuses[index]
+            }
+            if (changed.isEmpty()) return@transaction false
+            val rows = (stored["issues"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: return@transaction false
+            val next = JsonArray(rows.map { row ->
+                val status = row.text("id")?.trim()?.let { changed[it] } ?: return@map row
+                JsonObject(row + (STATUS_FIELD to JsonPrimitive(status)))
+            })
+            val (tokenized, tokens) = StoredRows.tokenized(next) { seconds, nanos -> timestamp(seconds, nanos) }
+            val answer = engine.healthSafetyDocumentWriteFields(stored, JsonObject(mapOf(ISSUES_FIELD to tokenized))) ?: noAnswer()
+            val write = RulebookWrite.fromAnswer(answer) ?: noAnswer()
+            if (write.isEmpty) return@transaction false
+            update(path, write, withMetadata = true, tokens = tokens)
+            true
+        }
+        (result as? TransactionResult.Committed)?.value == true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    /** [row] with each instant field the builder passed through as epoch ms swapped for a token of its Timestamp. */
+    private fun instantsTokenized(row: JsonObject, tokens: MutableMap<String, Any?>): JsonObject = JsonObject(row.mapValues { (key, value) ->
+        val ms = (value as? JsonPrimitive)?.takeIf { key in INSTANT_FIELDS && !it.isString }?.content?.toDoubleOrNull()?.toLong()
+            ?: return@mapValues value
+        val token = "$INSTANT_TOKEN${tokens.size}"
+        tokens[token] = writer.timestamp(ms)
+        JsonPrimitive(token)
+    })
+
+    companion object {
+        /** The rulebook's offline action id for signing a toolbox talk or RAMS (`OFFLINE_ACTIONS`). */
+        const val SIGN_ACTION = "health_safety.sign_toolbox_talk"
+
+        /** The array older builds read (`HEALTH_SAFETY_ARRAY_FIELDS`), where iOS unions the row. */
+        private const val SIGNATURES_FIELD = "signatures"
+        private const val ISSUES_FIELD = "issues"
+        private const val STATUS_FIELD = "status"
+
+        /** The instants `healthSafetySignatureWriteFields` passes through (iOS `healthSafetySignatureUpdate`'s keys). */
+        private val INSTANT_FIELDS = setOf("signedAt", "reminderSentAt")
+
+        private const val INSTANT_TOKEN = "\u0000pp-hs-instant:"
+        private const val ARRAY_UNION_TOKEN = "\u0000pp-hs-signatures-union"
+    }
+}

@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.works
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
@@ -218,5 +220,64 @@ class WorksListContentTest {
         }
         assertEquals(List(PhoneCondition.entries.size) { "active" }, chosen)
         assertEquals(List(PhoneCondition.entries.size) { "p1" }, opened)
+    }
+
+    /** iOS `emptyStateView`: no job at all, and the person may create one: the create prompt. */
+    @Test fun noJobsAtAllInvitesACreate() {
+        show(ready(rows = emptyList(), tabHasJobs = false).copy(counts = mapOf("all" to 0), canCreate = true))
+        rule.onNodeWithTag("projects.empty").assertTextEquals("No projects found")
+        rule.onNodeWithText("Nothing here right now. Tap + to start a project.").assertIsDisplayed()
+        rule.onNodeWithTag("projects.showAll").assertDoesNotExist()
+        rule.onNodeWithTag("projects.retry").assertDoesNotExist()
+    }
+
+    @Test fun noJobsAndNoCreateSaysNothingHere() {
+        show(ready(rows = emptyList(), tabHasJobs = false).copy(counts = mapOf("all" to 0)))
+        rule.onNodeWithTag("projects.empty").assertTextEquals("No projects found")
+        rule.onNodeWithText("Nothing here right now.").assertIsDisplayed()
+    }
+
+    /** iOS `isEmptyDueToStatusFilterOnly`: a status tab is empty while the list has jobs; "Show all projects" picks All. */
+    @Test fun anEmptyStatusTabOffersShowAll() {
+        show(ready(tab = "upcoming", rows = emptyList(), tabHasJobs = false))
+        rule.onNodeWithTag("projects.empty").assertTextEquals("No projects in this filter")
+        rule.onNodeWithText("The current filter hides older or completed jobs. Choose “All” or “Completed” above to see everything.").assertIsDisplayed()
+        rule.onNodeWithTag("projects.showAll").assertIsDisplayed().performClick()
+        assertEquals(listOf("all"), chosen)
+    }
+
+    @Test fun smallWorksSaysSmallWorks() {
+        rule.setContent { WorksListContent(WorksKind.SmallWorks, ready(tab = "active", rows = emptyList(), tabHasJobs = false), onChoose = { chosen += it }) }
+        rule.onNodeWithTag("smallWorks.empty").assertTextEquals("No small works in this filter")
+        rule.onNodeWithTag("smallWorks.showAllSmallWorks").assertIsDisplayed().performClick()
+        assertEquals(listOf("all"), chosen)
+    }
+
+    /** A listener failed and nothing is listed: iOS's load problem, with Retry doing what a pull does. */
+    @Test fun aLoadProblemSaysSoWithRetry() {
+        var pulls = 0
+        rule.setContent {
+            WorksListContent(
+                WorksKind.Projects, ready(rows = emptyList(), tabHasJobs = false).copy(counts = mapOf("all" to 0), offline = true),
+                onChoose = {}, refresh = PageRefresh(false) { pulls++ },
+            )
+        }
+        rule.onNodeWithTag("projects.empty").assertTextEquals("Couldn’t load projects")
+        rule.onNodeWithText("This is a load problem, not deleted jobs. Pull down to retry. Existing jobs stay on the server and on web.").assertIsDisplayed()
+        rule.onNodeWithTag("projects.retry").performClick()
+        assertEquals(1, pulls)
+    }
+
+    /** Launch checklist 6.7: the empty state's words and its button at the largest text, in dark mode and on a small phone. */
+    @Test fun theEmptyStateStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            WorksListContent(WorksKind.Projects, ready(tab = "completed", rows = emptyList(), tabHasJobs = false), onChoose = { chosen += it })
+        }) { condition ->
+            rule.onNodeWithTag("projects.empty").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("projects.empty.message").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("projects.showAll").assertUsable().performClick()
+            if (condition.dark) rule.onNodeWithTag("projects.empty", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "all" }, chosen)
     }
 }

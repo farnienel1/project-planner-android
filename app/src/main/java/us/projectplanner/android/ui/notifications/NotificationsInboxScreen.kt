@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.FamilyTile
@@ -169,13 +172,23 @@ fun NotificationsInboxScreen(
     // (known issue #85), so a pull sends what is waiting (online only) and the rows stay.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }) { row ->
-        // iOS: a tap marks the row read, then opens where it points.
+        // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a
+        // tapped push (`openNotificationDeepLink` → `ContentView.routeNotificationTap`: Home first, then the page).
         viewModel.markRead(row)
-        when (val target = inboxTarget(row.destination)) {
-            is InboxTarget.Open -> nav.open(target.route, *target.args.toList().toTypedArray())
-            is InboxTarget.Tab -> nav.showTab(target.name)
-            null -> Unit
-        }
+        nav.openFromInbox(inboxTarget(row.destination))
+    }
+}
+
+/**
+ * Where a tapped inbox row goes (iOS `NotificationsView.open`): the inbox closes and the row is routed as a tapped push,
+ * Home first, then its page ([Navigator.openPush]), or its tab ([Navigator.showTab]). With no Android page for its kind
+ * ([target] null) the inbox stays, as iOS shows the inbox again (`NotificationDeepLink.open`'s default). Navigation only.
+ */
+internal fun Navigator.openFromInbox(target: InboxTarget?) {
+    when (target) {
+        is InboxTarget.Open -> openPush(Page(target.route, target.args))
+        is InboxTarget.Tab -> showTab(target.name)
+        null -> Unit
     }
 }
 
@@ -188,8 +201,15 @@ internal fun NotificationsInboxContent(
     refresh: PageRefresh? = null,
     onOpen: (InboxRow) -> Unit,
 ) {
-    val format = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.UK).withZone(ZoneId.of(timeZone))
-    PPPage(title = stringResource(R.string.inbox_title), tag = "notifications", onBack = onBack, refresh = refresh) {
+    // iOS `createdAt.formatted(date: .abbreviated, time: .shortened)` in British English ("8 Dec 2026 at 09:00"), in the
+    // organisation's zone (never the phone's). Display only.
+    val format = DateTimeFormatter.ofPattern(INBOX_DATE_PATTERN, Locale.UK).withZone(ZoneId.of(timeZone))
+    // iOS: the inline "Notifications" in the navy bar, the navy band under it and the light sheet over it
+    // (`.navigationBarTitleDisplayMode(.inline)`, `notificationsNavyBand`, `.ppContentSheet()`).
+    PPPage(
+        title = stringResource(R.string.inbox_title), tag = "notifications", onBack = onBack, refresh = refresh,
+        inlineTitle = true, contentSheet = true,
+    ) {
         stateItems(inbox.asPageState(), "notifications") { rows ->
             if (rows.isEmpty()) {
                 item {
@@ -205,7 +225,8 @@ internal fun NotificationsInboxContent(
                     }
                 }
             } else {
-                item { Spacer(Modifier.padding(top = 8.dp)) }
+                // iOS: 18 above the first card inside the sheet, 10 between cards (each card has 5 above and below).
+                item { Spacer(Modifier.height(13.dp)) }
                 rows.forEach { row ->
                     item(key = row.id) { InboxRowCard(row, row.createdAtMs?.let { format.format(Instant.ofEpochMilli(it)) }) { onOpen(row) } }
                 }
@@ -239,7 +260,16 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
                     modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("notificationRow.showLess"),
                 )
             }
-            date?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2) }
+            // iOS `.caption.weight(.medium)`, `.monospacedDigit()`. Ink2, not iOS's tertiary, so it stays readable (4.5:1).
+            date?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Medium,
+                    color = PPInk.Ink2, modifier = Modifier.testTag("notifications.row.${row.id}.date"),
+                )
+            }
         }
     }
 }
+
+/** iOS `.abbreviated` date and `.shortened` time in British English, joined by "at" ("8 Dec 2026 at 09:00"). */
+internal const val INBOX_DATE_PATTERN = "d MMM yyyy 'at' HH:mm"

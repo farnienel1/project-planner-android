@@ -9,4 +9,18 @@
     <string name="works_progress">%1$d%%</string>
     <!-- The search row's filter menu (iOS Menu, line.3.horizontal.decrease.circle); spoken label only. -->
     <string name="works_filter_menu">Filter</string>
+    <!-- The empty list (iOS ProjectsView / SmallWorksView emptyStateView, WorksDashboardListStyle.emptyCreatePrompt). -->
+    <string name="works_none_projects">No projects found</string>
+    <string name="works_none_small_works">No small works found</string>
+    <string name="works_empty_create_project">Nothing here right now. Tap + to start a project.</string>
+    <string name="works_empty_create_small_works">Nothing here right now. Tap + to start a small works job.</string>
+    <string name="works_empty_filter_projects">No projects in this filter</string>
+    <string name="works_empty_filter_small_works">No small works in this filter</string>
+    <string name="works_empty_filter_message">The current filter hides older or completed jobs. Choose “All” or “Completed” above to see everything.</string>
+    <string name="works_show_all_projects">Show all projects</string>
+    <string name="works_show_all_small_works">Show all small works</string>
+    <string name="works_load_failed_projects">Couldn’t load projects</string>
+    <string name="works_load_failed_small_works">Couldn’t load small works</string>
+    <string name="works_load_failed_message">This is a load problem, not deleted jobs. Pull down to retry. Existing jobs stay on the server and on web.</string>
+    <string name="works_retry">Retry</string>
 </resources>

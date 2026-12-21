@@ -144,6 +144,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             ManageUsersScreen(
                 session, shared, vm, onBack = nav::back, onPerson = { nav.open(Routes.PERSON, "id" to it) },
                 onAdd = { nav.open(Routes.ADD_USER) },
+                // iOS `directEditUser`: a notice's name opens Edit user (A55).
+                onEditPerson = { nav.open(Routes.EDIT_USER, "id" to it) },
             )
         }
         Routes.PERSON -> {
@@ -256,6 +258,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.MY_SCHEDULE -> MyScheduleScreen(
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
             onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) },
+            onAddBooking = { day -> nav.open(Routes.BOOK_YOURSELF, "dayKey" to day) },
         )
         Routes.JOB_SCHEDULING -> {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
@@ -279,6 +282,13 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.BOOK_LABOUR -> {
             // Daily Overview's "Book labour" (iOS `BookLabourFlowView(bookDate:)`): the day shown there.
             BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
+        }
+        Routes.BOOK_YOURSELF -> {
+            // My Schedule's "+ Add booking" (iOS `ManagerSelfBookingLocationPickerSheet`): the day shown there.
+            BookLabourScreen(
+                session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back,
+                selfBooking = true,
+            )
         }
         Routes.SCHEDULE_SUBCONTRACTOR -> {
             // A new firm booking from the job's Scheduling page (iOS `ScheduleSubcontractorView`); once something is
@@ -324,7 +334,9 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             nav.open(route, *args.toList().toTypedArray())
         }
         Routes.ORGANISATION_SETTINGS_PAGE -> OrgSection.of(page.arg("section"))?.let { section ->
-            OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
+            OrgSettingsPageScreen(section, session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { next ->
+                nav.open(Routes.ORGANISATION_SETTINGS_PAGE, "section" to next.id)
+            }
         } ?: NotBuiltYet(page)
         Routes.JOB -> {
             val id = page.arg("id").orEmpty()

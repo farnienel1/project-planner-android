@@ -5,14 +5,18 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import us.projectplanner.android.data.AppForegrounds
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackCenter
@@ -28,6 +32,8 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var authClaims: AuthClaimsMarker
     @Inject lateinit var feedback: FeedbackCenter
     @Inject lateinit var pushTokens: PushTokenRegistrar
+    @Inject lateinit var lastSeen: LastSeenHeartbeat
+    @Inject lateinit var foregrounds: AppForegrounds
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -54,11 +60,22 @@ class ProjectPlannerApp : Application() {
                 if (uid != null) pushTokens.reregisterIfAvailable()
             }
         }
-        // ... and each time the app comes back to the foreground (iOS `willEnterForegroundNotification`, parity A81).
+        // Whether the app is on screen now: set by the activity callbacks below (a rotation changes nothing).
+        val startedInForeground = processStartedInForeground()
+        val inForeground = MutableStateFlow(startedInForeground)
+        // RULEBOOK §1's device-owned `lastSeenAt` (parity A79): on launch, sign-in and each return to the app, then every
+        // 15 minutes while it stays open (iOS `recordCurrentUserLastSeenIfDue` and the `LastSeenHeartbeat` loop).
+        lastSeen.start(appScope, auth.user.map { it?.uid }, inForeground, engine.state.map { it is EngineState.Ready })
+        // Each time the app comes back to the foreground (iOS `willEnterForegroundNotification`, parity A81): the queue is
+        // sent and the push token saved again; leaving the app stops the heartbeat above.
         registerActivityLifecycleCallbacks(
             AppForegroundCallbacks(
-                AppForegroundTracker(processStartedInForeground()) {
+                AppForegroundTracker(startedInForeground, onBackground = { inForeground.value = false }) {
+                    inForeground.value = true
                     outboxSync.appForegrounded()
+                    // Parity A79: every live listener that failed is attached again now, not at its next retry (up to
+                    // a minute away); working listeners are untouched (iOS `ReloadOnForeground.swift`).
+                    foregrounds.post()
                     // Parity A15: save this phone's push token again (an Android addition, known issue #166 f): a token
                     // removal queued by an offline sign-out may have landed after the last save. Writes nothing when
                     // the stored list is already right; does nothing signed out.

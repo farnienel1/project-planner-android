@@ -77,6 +77,8 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
 
     override fun arrayRemove(values: List<String>): Any = FieldValue.arrayRemove(*values.toTypedArray())
 
+    override fun arrayUnion(values: List<Any?>): Any = FieldValue.arrayUnion(*values.toTypedArray())
+
     override fun waitForPendingWrites(onComplete: (Throwable?) -> Unit) {
         db.waitForPendingWrites().addOnCompleteListener { done -> onComplete(done.exception) }
     }

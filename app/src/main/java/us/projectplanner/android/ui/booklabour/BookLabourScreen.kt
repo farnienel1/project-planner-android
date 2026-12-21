@@ -74,6 +74,7 @@ import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
 import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.components.Avatar
+import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -107,6 +108,8 @@ data class BookLabourActions(
     val onJob: (String) -> Unit = {},
     val onSlot: (String) -> Unit = {},
     val onCustom: () -> Unit = {},
+    /** Book yourself in: a row of "My projects and small works". */
+    val onManagedJob: (String) -> Unit = {},
 )
 
 @Composable
@@ -116,9 +119,11 @@ fun BookLabourScreen(
     viewModel: BookLabourViewModel,
     dayKey: String,
     onClose: () -> Unit,
+    /** My Schedule's "Book yourself in" (iOS `ManagerSelfBookingLocationPickerSheet`) instead of Book labour. */
+    selfBooking: Boolean = false,
 ) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
-    LaunchedEffect(session, dayKey, visit) { viewModel.open(session, shared, dayKey, visit) }
+    LaunchedEffect(session, dayKey, visit) { viewModel.open(session, shared, dayKey, visit, selfBooking) }
     val shown by viewModel.visit.collectAsStateWithLifecycle()
     val model by viewModel.model.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()
@@ -130,7 +135,7 @@ fun BookLabourScreen(
     }
     val m = model.takeIf { shown == visit }
     if (m == null) {
-        BookLabourContent(BookLabourUi.Loading, BookLabourActions(onBack = onClose))
+        BookLabourContent(BookLabourUi.Loading, BookLabourActions(onBack = onClose), selfBooking)
         return
     }
     val ui by m.ui.collectAsStateWithLifecycle()
@@ -155,7 +160,9 @@ fun BookLabourScreen(
                 onJob = m::pickJob,
                 onSlot = m::pickSlot,
                 onCustom = m::openCustom,
+                onManagedJob = m::pickManagedJob,
             ),
+            selfBooking,
         )
         // The Hours sheet over the screen (iOS `pickCustomManager`).
         sheet?.let { WizardHoursSheetHost(it) }
@@ -206,7 +213,7 @@ internal fun BookLabourAlertHost(alert: BookLabourAlert?, onDone: (Boolean) -> U
 }
 
 @Composable
-internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions) {
+internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, selfBooking: Boolean = false) {
     val state: PageState<BookLabourUi.Ready> = when (ui) {
         is BookLabourUi.Ready -> PageState.Ready(ui, ui.offline)
         BookLabourUi.RulesUnavailable -> PageState.RulesUnavailable
@@ -216,10 +223,11 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions) {
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(
-                title = stringResource(R.string.book_labour_title),
+                title = stringResource(if (selfBooking) R.string.book_yourself_title else R.string.book_labour_title),
                 tag = "bookLabourFlow",
                 onBack = actions.onBack,
-                header = { ready?.let { Band(it) } },
+                // Book yourself in has no unbooked figures (iOS's sheet opens on its title and the day).
+                header = { ready?.takeUnless { selfBooking }?.let { Band(it) } },
             ) {
                 if (ui == BookLabourUi.NotAllowed) {
                     item { StateCard(stringResource(R.string.jobgrid_locked_title), stringResource(R.string.jobgrid_locked), "bookLabourFlow.notAllowed") }
@@ -235,7 +243,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions) {
                 } else stateItems(state, "bookLabourFlow") { r ->
                     when (val step = r.step) {
                         BookLabourStep.People -> peopleItems(r, actions)
-                        BookLabourStep.Destination -> {
+                        BookLabourStep.Destination -> if (r.selfBooking) selfPickerItems(r, actions) else {
                             item { PartyCard(r) }
                             item { BookTo(r, selected = null, actions) }
                             item { OtherNoteText(r) }
@@ -467,6 +475,65 @@ private fun ContinueBar(r: BookLabourUi.Ready, actions: BookLabourActions) {
     }
 }
 
+// MARK: - Book yourself in
+
+/**
+ * Book yourself in's first page (iOS `ManagerSelfBookingLocationPickerSheet`, `MyScheduleView.swift:2296–2373`): the day,
+ * "Company locations" (`enabledScheduleLocations`, only when `canBookOtherLocationsFor` allows), "My projects and small
+ * works" (the bookable jobs `isJobManager` says the viewer manages) and "Jobs" (Projects / Small works, each "N active",
+ * opening the searchable list). The rows and counts are the model's; nothing is decided here.
+ */
+private fun androidx.compose.foundation.lazy.LazyListScope.selfPickerItems(r: BookLabourUi.Ready, actions: BookLabourActions) {
+    item {
+        Text(r.dayLine, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("bookYourself.day"))
+    }
+    item { GroupTitle(stringResource(R.string.book_yourself_company_locations)) }
+    if (r.locations.isNotEmpty()) item { LocationList(r, actions) }
+    item { GroupTitle(stringResource(R.string.book_yourself_my_jobs)) }
+    if (r.managedJobs.isEmpty()) {
+        item { EmptyCard(stringResource(R.string.book_yourself_no_my_jobs), "bookYourself.noMyJobs") }
+    } else item {
+        PPCard(tag = "bookYourself.myJobs") {
+            r.managedJobs.forEachIndexed { i, job ->
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
+                ListRow(
+                    tag = "bookYourself.myJob.${job.id}",
+                    onClick = { actions.onManagedJob(job.id) },
+                    leading = {
+                        if (job.smallWorks) IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp)
+                        else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
+                    },
+                ) {
+                    Text(job.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    job.client?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }
+                }
+            }
+        }
+    }
+    item { GroupTitle(stringResource(R.string.book_yourself_jobs)) }
+    item {
+        PPCard(tag = "bookYourself.jobs") {
+            ListRow(
+                tag = "bookYourself.projects",
+                onClick = { actions.onJobs(false) },
+                leading = { IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp) },
+            ) {
+                Text(stringResource(R.string.book_labour_projects), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(stringResource(R.string.book_yourself_active_count, r.projectsCount), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp), color = PPInk.Line)
+            ListRow(
+                tag = "bookYourself.smallWorks",
+                onClick = { actions.onJobs(true) },
+                leading = { IconTile(Icons.Rounded.Construction, PPInk.Amber, PPInk.AmberTint, size = 32.dp) },
+            ) {
+                Text(stringResource(R.string.book_labour_small_works), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                Text(stringResource(R.string.book_yourself_active_count, r.smallWorksCount), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
+            }
+        }
+    }
+}
+
 // MARK: - Party and Book to
 
 @Composable
@@ -629,7 +696,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
         return
     }
     item { PartyCard(r) }
-    item { BookTo(r, selected = if (smallWorks) BookToColumn.SMALL_WORKS else BookToColumn.PROJECTS, actions) }
+    // Book yourself in reaches the list from its "Jobs" rows (iOS `ManagerSelfBookingJobListView`): no Book to tiles.
+    if (!r.selfBooking) item { BookTo(r, selected = if (smallWorks) BookToColumn.SMALL_WORKS else BookToColumn.PROJECTS, actions) }
     item {
         OutlinedTextField(
             value = r.search,

@@ -79,6 +79,13 @@ interface WriteSink {
     fun arrayRemove(values: List<String>): Any = ArrayRemoveMarker(values)
 
     /**
+     * Firestore's add-these-to-the-array value (`FieldValue.arrayUnion(...)`), for a rulebook builder that says to union a
+     * row onto an array (`healthSafetySignatureWriteFields`' `arrayRow` onto `signatures`, RULEBOOK 1.8.0 §1). [values]
+     * are already in Firestore form. Fakes keep the default marker.
+     */
+    fun arrayUnion(values: List<Any?>): Any = ArrayUnionMarker(values)
+
+    /**
      * Calls [onComplete] once every write this phone has handed to Firestore for the signed-in user has reached the
      * server (Firestore `waitForPendingWrites`), or with the error when it cannot tell. Fakes answer at once.
      */
@@ -87,6 +94,9 @@ interface WriteSink {
 
 /** [WriteSink.arrayRemove]'s default: what a fake sink records in place of `FieldValue.arrayRemove`. */
 data class ArrayRemoveMarker(val values: List<String>)
+
+/** [WriteSink.arrayUnion]'s default: what a fake sink records in place of `FieldValue.arrayUnion`. */
+data class ArrayUnionMarker(val values: List<Any?>)
 
 /** One operation of a [WriteSink.commitBatch], its fields already in Firestore form ([FirestoreWriter.batch] builds them). */
 sealed interface SinkOp {
@@ -258,6 +268,9 @@ class FirestoreWriter(
 ) {
     /** [WriteSink.timestamp]: the SDK Timestamp of [epochMs], for a caller's [tokens]. */
     fun timestamp(epochMs: Long): Any = sink.timestamp(epochMs)
+
+    /** [WriteSink.arrayUnion]: Firestore's array-union value of [values] (already in Firestore form), for a caller's tokens. */
+    fun arrayUnion(values: List<Any?>): Any = sink.arrayUnion(values)
 
     /**
      * Updates the existing document at [path] with [write]. An update never creates a document: Firestore refuses it
@@ -896,11 +909,11 @@ class FirestoreWriter(
         /**
          * The fields [deviceOwnedTransaction] and [deviceOwnedArrayRemove] may write on `users/{uid}`: this device's push
          * token list and its time (RULEBOOK §1's "this device's push token", §13 "Push tokens (P41)": "Written with
-         * `pushTokenUpdatedAt` only when the list changes"). §1's other device-owned field, `lastSeenAt`, is not written
-         * by Android yet, so it is not listed. Not a business rule of Android's own: a copy of §1's exception list until
-         * the rulebook exports it (web proposal P257).
+         * `pushTokenUpdatedAt` only when the list changes"), and §1's other device-owned field, the signed-in user's
+         * `lastSeenAt` ([us.projectplanner.android.data.LastSeenHeartbeat]). Not a business rule of Android's own: a copy
+         * of §1's exception list until the rulebook exports it (web proposal P257).
          */
-        val DEVICE_OWNED_FIELDS: Set<String> = setOf("pushTokens", "pushTokenUpdatedAt")
+        val DEVICE_OWNED_FIELDS: Set<String> = setOf("pushTokens", "pushTokenUpdatedAt", "lastSeenAt")
     }
 }
 

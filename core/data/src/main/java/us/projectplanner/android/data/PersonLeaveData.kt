@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -25,6 +26,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentNote
 import us.projectplanner.android.rulebook.canAdjustAnnualLeave
+import us.projectplanner.android.rulebook.canBookLeaveFor
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -87,6 +89,12 @@ sealed interface PersonLeaveState {
          * (`annualLeaveBalance(...).hasAllowance`), as iOS `canAdjustLeave && summary.hasAllowance`. Null: no form.
          */
         val adjust: LeaveAdjustBasis? = null,
+        /**
+         * Booking or changing this person's leave from the calendar (iOS `bookPanel` / `changePanel`, parity A63): who
+         * the record is filed under and whether `canBookLeaveFor` lets the viewer ([PersonLeaveBookBasis.mayBook]).
+         * Saved by [PersonLeaveBooker]. Null while the page has no person to book for.
+         */
+        val book: PersonLeaveBookBasis? = null,
     ) : PersonLeaveState
 }
 
@@ -165,8 +173,10 @@ internal data class PersonBalanceAccess(
  *
  * The adjustment form (iOS `AnnualLeaveAdjustmentForm`): [PersonLeaveState.Ready.adjust], saved by [AnnualLeaveAdjuster].
  *
- * Not here: the day panel's book / change / approve / remove (writes), and iOS's
- * Swift-only status split and "Upcoming" filter (proposal P20).
+ * Booking and changing the person's leave from the day panel (iOS `bookPanel`, `changePanel`):
+ * [PersonLeaveState.Ready.book], saved by [PersonLeaveBooker]. Not here: removing a day (iOS "Remove this annual leave
+ * day": no `OFFLINE_ACTIONS` id or words, known issue #310, web P411), and iOS's Swift-only status split and "Upcoming"
+ * filter (proposal P20).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PersonLeaveData(
@@ -347,6 +357,7 @@ class PersonLeaveData(
         } ?: return unavailable
 
         val adjust = adjustBasis(team.viewer, account, users.items, balance) ?: return unavailable
+        val book = bookBasis(team.viewer, person, account, users.items, records, nonWorking) ?: return unavailable
 
         val read = listOf(users, operatives, leave)
         return PersonLeaveState.Ready(
@@ -363,6 +374,38 @@ class PersonLeaveData(
             weekendDayKeys = weekend,
             balance = balance,
             adjust = adjust.value,
+            book = book,
+        )
+    }
+
+    /**
+     * What booking for this person needs ([PersonLeaveBookBasis]): their account (`userId`), or for a catalogue row with
+     * no account its id as `operativeId` and `{ id, email }` as the person `canBookLeaveFor` is asked about (iOS
+     * `canBookForPerson`). Null when the engine had no answer.
+     */
+    private suspend fun bookBasis(
+        viewer: JsonObject,
+        person: JsonObject,
+        account: JsonObject?,
+        users: List<JsonObject>,
+        records: List<JsonObject>,
+        nonWorking: List<String>,
+    ): PersonLeaveBookBasis? {
+        val id = person.text("id")?.trim()?.ifEmpty { null } ?: return null
+        val subject = account ?: JsonObject(mapOf("id" to JsonPrimitive(id), "email" to (person["email"] ?: JsonNull)))
+        val may = engine.canBookLeaveFor(viewer, subject, users) ?: return null
+        return PersonLeaveBookBasis(
+            organizationId = session.organizationId,
+            uid = session.uid,
+            timeZone = session.timeZone,
+            viewer = viewer,
+            person = subject,
+            roster = users,
+            userId = if (account != null) id else null,
+            operativeId = if (account == null) id else null,
+            records = records,
+            nonWorkingDayKeys = nonWorking,
+            mayBook = may,
         )
     }
 

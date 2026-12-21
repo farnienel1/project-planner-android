@@ -59,3 +59,32 @@ suspend fun RulebookEngine.jobVisibleToOperatives(job: JsonObject, userIds: List
         RuleCall("visibleJobs", args(JsonArray(listOf(slim)), viewer, JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(jobId))))))
     }).map { (it.valueOrNull() as? JsonArray)?.isNotEmpty() ?: return null }
 }
+
+/**
+ * [job]'s hide list (`hiddenOperativeUserIds`, as stored) without every entry that hides the job from [userId]: the
+ * list a tick on the View page saves so the job shows again for that operative. Each entry is put alone to
+ * `visibleJobs` (the rule that applies the list, ids matched as the rulebook matches them: case and a `user:` prefix
+ * don't matter) with [userId] as an operative-mode viewer who has the job through `deadlineJobIds`; an entry that
+ * leaves the job hidden is the one taken out, every other entry is kept exactly as stored. iOS removes
+ * `user.id` from the set in Swift (exact id, `ProjectVisibilitySettingsView.toggleVisibility`); the rulebook has no
+ * single "hidden from" check yet (known issue #31, proposal P31). Null without an answer.
+ */
+suspend fun RulebookEngine.hideListShowingJobTo(job: JsonObject, userId: String): List<String>? {
+    val jobId = job["id"] ?: return null
+    val stored = when (val list = job["hiddenOperativeUserIds"]) {
+        null, JsonNull -> return emptyList()
+        is JsonArray -> list.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
+        else -> return null
+    }
+    if (stored.isEmpty()) return emptyList()
+    val viewer = JsonObject(mapOf(
+        "role" to JsonObject(mapOf("isOperativeMode" to JsonPrimitive(true))),
+        "ids" to JsonArray(listOf(JsonPrimitive(userId))),
+    ))
+    val context = JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(jobId))))
+    val answers = batchInTrips(stored.map { entry ->
+        val alone = JsonObject(mapOf("id" to jobId, "hiddenOperativeUserIds" to JsonArray(listOf(JsonPrimitive(entry)))))
+        RuleCall("visibleJobs", args(JsonArray(listOf(alone)), viewer, context))
+    })
+    return stored.filterIndexed { i, _ -> (answers[i].valueOrNull() as? JsonArray)?.isNotEmpty() ?: return null }
+}

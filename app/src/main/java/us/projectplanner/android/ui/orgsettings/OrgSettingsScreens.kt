@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,8 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ComplianceData
 import us.projectplanner.android.data.CompliancePage
+import us.projectplanner.android.data.ExcludablePerson
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.OrganisationSettingsData
@@ -114,7 +117,7 @@ enum class OrgSection(val id: String) {
 @HiltViewModel
 class OrgSettingsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
-    saves: OrgSettingsSaves,
+    private val saves: OrgSettingsSaves,
 ) : ViewModel() {
     private val data = MutableStateFlow<OrganisationSettingsData?>(null)
 
@@ -136,10 +139,25 @@ class OrgSettingsViewModel @Inject constructor(
     val editor = OrgSettingsEditController(saves, viewModelScope)
     val edit: StateFlow<OrgEditState> = editor.state
 
+    private val users = MutableStateFlow<Flow<Live>?>(null)
+
+    /** The Warnings page's exclusion list ([OrgSettingsSaves.excludablePeople] over the organisation's users). */
+    val people: StateFlow<AccountLoad<List<ExcludablePerson>>> = users
+        .flatMapLatest { source -> source?.map<Live, Live?> { it } ?: flowOf<Live?>(null) }
+        .map { live ->
+            when (live) {
+                null -> AccountLoad.Loading
+                Live.RulesUnavailable -> AccountLoad.RulesUnavailable
+                is Live.Rows -> saves.excludablePeople(live.items)?.let { AccountLoad.Ready(it) } ?: AccountLoad.RulesUnavailable
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountLoad.Loading)
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         val account = accountData(session, shared, config, viewModelScope)
         data.value = OrganisationSettingsData(shared.engine, account.organizationDocument, session)
+        users.value = shared.organization(session).users
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
         // Clean pages follow the server; a draft keeps its own copy until it is saved or discarded.
@@ -322,12 +340,21 @@ private fun OrgHero(s: OrganisationSettings) {
 }
 
 @Composable
-fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: SessionDataViewModel, viewModel: OrgSettingsViewModel, onBack: () -> Unit) {
+fun OrgSettingsPageScreen(
+    section: OrgSection,
+    session: Session,
+    shared: SessionDataViewModel,
+    viewModel: OrgSettingsViewModel,
+    onBack: () -> Unit,
+    /** Opens another page of the hub (Warnings' "Set up payment runs", iOS `showingPaymentRunsSetUp`). */
+    onOpenSection: (OrgSection) -> Unit = {},
+) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(visit) { viewModel.enter(visit) }
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
+    val people by viewModel.people.collectAsStateWithLifecycle()
     val ready = (settings as? AccountLoad.Ready)?.value
     if (ready != null && editable(section, ready, edit)) {
         val e = viewModel.editor
@@ -336,6 +363,7 @@ fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: Session
             OrgEditActions(
                 company = e::company,
                 companyCountry = e::companyCountry,
+                companyPostcode = e::companyPostcode,
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,
@@ -351,8 +379,17 @@ fun OrgSettingsPageScreen(section: OrgSection, session: Session, shared: Session
                 scheduleHours = e::scheduleHours,
                 cancelScheduled = e::cancelScheduledHours,
                 discard = e::discard,
+                warnings = e::warnings,
+                warningsMode = e::warningsMode,
+                warningsDays = e::warningsDays,
+                includeWeekends = e::includeWeekends,
+                coverDay = e::coverDay,
+                coverTime = e::coverTime,
+                excluded = e::excluded,
             ),
             onBack,
+            people = people,
+            onOpenSection = onOpenSection,
         )
     } else {
         OrgSettingsPageContent(section, settings, onBack, edit.mayEdit)

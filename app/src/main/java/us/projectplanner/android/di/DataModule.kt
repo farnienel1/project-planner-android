@@ -20,6 +20,8 @@ import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthClaimsRefreshes
+import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.listenerReattachTriggers
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
@@ -29,11 +31,15 @@ import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
 import us.projectplanner.android.data.FirestoreOrganizationUsersQuery
 import us.projectplanner.android.data.LeaveRequester
+import us.projectplanner.android.data.LastSeenHeartbeat
+import us.projectplanner.android.data.recordLastSeen
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.ui.home.HomeMetricsStore
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
+import us.projectplanner.android.ui.home.HomeQuickActionStore
+import us.projectplanner.android.ui.home.SharedPreferencesHomeQuickActionStore
 import us.projectplanner.android.ui.warnings.SharedPreferencesWarningsSortStore
 import us.projectplanner.android.ui.warnings.WarningsSortStore
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -83,8 +89,10 @@ import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
+import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
@@ -471,6 +479,18 @@ object DataModule {
     ): MaterialLineEditor = MaterialLineEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
+     * Signing a toolbox talk or RAMS (parity A54): `healthSafetySignatureWriteFields` through the writer, allowed offline
+     * by `offlineAvailability('health_safety.sign_toolbox_talk')`; the issue statuses are saved from the app's scope once
+     * the server has the signature.
+     */
+    @Provides @Singleton
+    fun provideToolboxSigner(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+    ): ToolboxSigner = ToolboxSigner(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /**
      * The wholesaler editor (parity A51): Add, Edit and Delete Wholesaler, online only, through `canManageWholesalers`,
      * `wholesalerFields`, `wholesalerWriteFields` and the writer.
      */
@@ -483,15 +503,30 @@ object DataModule {
     ): WholesalerEditor = WholesalerEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
-     * A manager's leave decisions (parity A62, A63): Approve, Decline and Approve Cancellation through the rulebook
-     * (`leaveDecisionQueue` with the reader's status, `holidayDecisionWriteFields`), online only.
+     * A manager's leave decisions (parity A62, A63): Approve, Decline, Approve Cancellation and Keep Booking through the
+     * rulebook (`leaveDecisionActions`, `holidayDecisionWriteFields`, `holidayCancellationRefusalWriteFields`), online
+     * only; the requester told with `holidayDecisionNotice` through [BookingLeaveNotices].
      */
     @Provides @Singleton
     fun provideLeaveDecider(
         engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
-    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline)
+        notices: BookingLeaveNotices,
+    ): LeaveDecider = LeaveDecider(engine, writer, connectivity.isOnline, notices)
+
+    /**
+     * Booking or changing a Team person's leave from their calendar (parity A63; iOS `bookSelectedDay`,
+     * `saveBookingChange`): `canBookLeaveFor`, `holidayRequestCreateDocument` (approved) and
+     * `holidaySlotChangeWriteFields`, online only as `offlineAvailability('annual_leave.book_for_other')` says.
+     */
+    @Provides @Singleton
+    fun providePersonLeaveBooker(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        connectivity: Connectivity,
+        lateRefusals: LateRefusals,
+    ): PersonLeaveBooker = PersonLeaveBooker(engine, writer, connectivity.isOnline, lateRefused = lateRefusals::refused)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,
@@ -600,6 +635,10 @@ object DataModule {
     @Provides @Singleton
     fun provideHomeMetricsStore(@ApplicationContext context: Context): HomeMetricsStore = SharedPreferencesHomeMetricsStore(context)
 
+    /** A person's Home quick-action order on this phone (iOS `UserDefaults` `homeQuickActionOrder.{uid}`; never Firestore). */
+    @Provides @Singleton
+    fun provideHomeQuickActionStore(@ApplicationContext context: Context): HomeQuickActionStore = SharedPreferencesHomeQuickActionStore(context)
+
     /** Light / Dark / System on this phone (iOS `UserDefaults` `appAppearanceMode`; RULEBOOK §15, device only). */
     @Provides @Singleton
     fun provideAppearancePreference(@ApplicationContext context: Context): AppearancePreference =
@@ -643,7 +682,18 @@ object DataModule {
     fun providePushTapResolver(engine: RulebookEngine, memberships: OrganizationMemberships): PushTapResolver =
         PushTapResolver(engine, memberships)
 
-    /** Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`). */
+    /**
+     * Records the signed-in person's `lastSeenAt` while the app is open (parity A79; started by `ProjectPlannerApp`): a
+     * device-owned write (RULEBOOK §1) through [FirestoreWriter.deviceOwnedTransaction].
+     */
+    @Provides @Singleton
+    fun provideLastSeenHeartbeat(writer: FirestoreWriter): LastSeenHeartbeat =
+        LastSeenHeartbeat({ uid, atMs -> writer.recordLastSeen(uid, atMs) })
+
+    /**
+     * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the
+     * retry timer while changes wait ([us.projectplanner.android.data.offline.OutboxRetryTimer]).
+     */
     @Provides @Singleton
     fun provideOutboxSync(
         connectivity: Connectivity,
@@ -657,6 +707,7 @@ object DataModule {
         engine.state.map { it is EngineState.Ready },
         store.changes,
         replayer,
+        entries = store.entries,
     )
 
     /**
@@ -686,10 +737,17 @@ object DataModule {
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
 
-    /** Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it). */
+    /**
+     * Runs rulebook read plans as live listeners (`OrganizationData`, built per session by the screens that need it).
+     * Failed sources are attached again at once on new claims and on each return to the app (parity A79).
+     */
     @Provides @Singleton
-    fun providePlannedListener(claims: AuthClaimsRefreshes): PlannedListener =
-        FirestorePlannedListener(Firebase.firestore, reattachNow = claims.refreshes)
+    fun providePlannedListener(claims: AuthClaimsRefreshes, foregrounds: AppForegrounds): PlannedListener =
+        FirestorePlannedListener(Firebase.firestore, reattachNow = listenerReattachTriggers(claims, foregrounds))
+
+    /** Said each time the app comes back to the foreground (iOS `willEnterForegroundNotification`). */
+    @Provides @Singleton
+    fun provideAppForegrounds(): AppForegrounds = AppForegrounds()
 
     /** Said each time the ID token was refreshed for newer claims (iOS `.authClaimsDidRefresh`, RULEBOOK §16). */
     @Provides @Singleton

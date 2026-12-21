@@ -17,8 +17,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.MaterialEmailSending
+import us.projectplanner.android.data.MaterialSendInput
 import us.projectplanner.android.data.MaterialSendList
+import us.projectplanner.android.data.MaterialSendRecipient
+import us.projectplanner.android.data.MaterialSendResult
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -241,5 +248,146 @@ class MaterialSendListControllerTest {
         c.closeWhatsApp()
         advanceUntilIdle()
         assertNull(c.whatsApp.value)
+    }
+
+    // MARK: - The email part (Quote / Order, one-off rows)
+
+    /** The email part's stand-in: the answers [MaterialEmailSending] would give, and every press it was handed. */
+    private class FakeEmail(
+        var result: MaterialSendResult = MaterialSendResult.Sent(2, 2),
+        var may: Boolean? = true,
+        var typed: Pair<Int, String>? = 3 to "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact.",
+    ) : MaterialEmailSending {
+        val sent = mutableListOf<MaterialSendInput>()
+        override val connection: StateFlow<Boolean> = MutableStateFlow(true)
+        override suspend fun maySend(session: Session): Boolean? = may
+        override suspend fun offlineAllowed(): Boolean? = false
+        override suspend fun typedRecipients(): Pair<Int, String>? = typed
+        override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult {
+            sent += input
+            return result
+        }
+    }
+
+    private val session = Session(
+        uid = "u1", email = "ada@org.test", organizationId = "org1", organizationName = "TEST Electrical", timeZone = "Europe/London",
+        permissionLevel = "manager", user = JsonObject(mapOf("displayName" to JsonPrimitive("Ada Admin"))), userDocument = JsonObject(emptyMap()),
+    )
+
+    private var oneOffIds = 0
+
+    private fun TestScope.emailController(email: FakeEmail) =
+        MaterialSendListController(engine(), this, sender, email, session, newId = { "o${++oneOffIds}" }).also { it.listReady(list) }
+
+    @Test fun theEmailRulesAreAskedOnOpenAndTryAgainAsksAgain() = runTest {
+        val email = FakeEmail(may = null)
+        val c = emailController(email)
+        advanceUntilIdle()
+        assertTrue(c.email.value.rulesUnavailable)
+        assertNull(c.email.value.maySend)
+        email.may = true
+        c.loadEmailRules()
+        advanceUntilIdle()
+        assertFalse(c.email.value.rulesUnavailable)
+        assertEquals(true, c.email.value.maySend)
+        assertEquals(3, c.email.value.typedMax)
+        assertEquals(false, c.email.value.offlineAllowed)
+    }
+
+    @Test fun aFilledInOneOffCountsWithoutAddAndAddClearsTheFields() = runTest {
+        val c = emailController(FakeEmail())
+        advanceUntilIdle()
+        c.setOneOffEmail("one@other.test")
+        assertTrue("an email without a name is a hint, not a recipient", c.email.value.needsName)
+        assertEquals(0, c.recipientCount())
+        c.setOneOffName("One Off")
+        assertFalse(c.email.value.needsName)
+        assertEquals(1, c.recipientCount())
+        c.addOneOff()
+        assertEquals(listOf(OneOffRecipient("o1", "One Off", "one@other.test")), c.email.value.added)
+        assertEquals("", c.email.value.name)
+        assertEquals("", c.email.value.email)
+        c.removeOneOff("o1")
+        assertTrue(c.email.value.added.isEmpty())
+    }
+
+    @Test fun noMoreOneOffsThanTheRulebooksMaximum() = runTest {
+        val c = emailController(FakeEmail(typed = 1 to "max one"))
+        advanceUntilIdle()
+        c.setOneOffName("A")
+        c.setOneOffEmail("a@x.test")
+        c.addOneOff()
+        c.setOneOffName("B")
+        c.setOneOffEmail("b@x.test")
+        assertNull(c.email.value.pending)
+        c.addOneOff()
+        assertEquals(listOf("a@x.test"), c.email.value.added.map { it.email })
+    }
+
+    @Test fun oneOffsAreWhatsAppRecipientsWithNoMobile() = runTest {
+        val c = emailController(FakeEmail())
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.setOneOffName("One Off")
+        c.setOneOffEmail("one@other.test")
+        c.addOneOff()
+        assertEquals(
+            listOf(MaterialWhatsAppRecipient("c1", "Sam", "TEST-Supplies", "07700 900123"), MaterialWhatsAppRecipient("o1", "One Off", null, "")),
+            c.recipients(list),
+        )
+    }
+
+    @Test fun anOrderHandsTheTickedLinesContactsAndOneOffsToTheSender() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleLine("m2")
+        c.toggleContact("c3")
+        c.setOneOffName("One Off")
+        c.setOneOffEmail("one@other.test")
+        c.setPlainText(true)
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        val input = email.sent.single()
+        assertEquals("order", input.requestType)
+        assertEquals("j1", input.jobId)
+        assertEquals("2026-12-10", input.dayKey)
+        assertEquals(list.jobNumber, input.jobNumber)
+        assertEquals(listOf("m1"), input.lines.map { it["id"]!!.jsonPrimitive.content })
+        assertEquals(
+            listOf(MaterialSendRecipient("Kim", "kim@another.test", "Another Wholesale"), MaterialSendRecipient("One Off", "one@other.test", null)),
+            input.recipients,
+        )
+        assertEquals(listOf("sam@supplies.test", "jo@supplies.test", "kim@another.test"), input.savedContactEmails)
+        assertTrue(input.sendAsPlainText)
+        assertEquals(list.deliveryAt, input.deliveryAt)
+        assertEquals(SendConfirmation(MaterialRequestType.Order, itemCount = 2, recipientCount = 2), c.email.value.sent)
+        assertFalse(c.email.value.sending)
+    }
+
+    @Test fun aSendThatDidNotGoShowsWhyAndStaysOnTheList() = runTest {
+        val email = FakeEmail(result = MaterialSendResult.Unconfirmed)
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.Unconfirmed, c.email.value.error)
+        assertNull(c.email.value.sent)
+        c.dismissSendError()
+        assertNull(c.email.value.error)
+    }
+
+    @Test fun nothingIsSentWithNoLineOrNoRecipient() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        c.toggleContact("c1")
+        c.toggleLine("m1")
+        c.toggleLine("m2")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertTrue(email.sent.isEmpty())
     }
 }

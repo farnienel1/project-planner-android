@@ -1,0 +1,483 @@
+{
+ "about": "Made by running the packed canonical-business.js 1.128.0 with node. Each call: a function, the exact arguments Android passes, the answer.",
+ "rulebook": "1.128.0",
+ "refs": {
+  "now": 1796900000000,
+  "zone": "Europe/London",
+  "delivery": "2026-12-11T08:00:00.000Z",
+  "dayKey": "2026-12-10",
+  "lines": [
+   {
+    "id": "m1",
+    "projectId": "j1",
+    "quantity": 2,
+    "unit": "Length",
+    "orderUnit": "Length",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "quantityText": "2no lengths",
+    "material": "Pipe",
+    "addedBy": "",
+    "addedByUserId": null,
+    "addedAtMs": null,
+    "editedBy": null,
+    "editedByUserId": null,
+    "editedAtMs": null,
+    "dayKey": "2026-12-10",
+    "dateMs": 1796904000000,
+    "status": "draft",
+    "catalogueItemId": null,
+    "brand": "N/A",
+    "productCode": "P1",
+    "category": null,
+    "size": null,
+    "length": null,
+    "lengthUnit": null,
+    "websiteURL": null,
+    "notes": null,
+    "lastSentAtMs": null,
+    "lastSentRequestType": null,
+    "createdAtMs": null,
+    "updatedAtMs": null
+   },
+   {
+    "id": "m2",
+    "projectId": "j1",
+    "quantity": 10,
+    "unit": "Number",
+    "orderUnit": "Each",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "quantityText": "10no",
+    "material": "Back box",
+    "addedBy": "",
+    "addedByUserId": null,
+    "addedAtMs": null,
+    "editedBy": null,
+    "editedByUserId": null,
+    "editedAtMs": null,
+    "dayKey": "2026-12-10",
+    "dateMs": 1796904000000,
+    "status": "ordered",
+    "catalogueItemId": null,
+    "brand": null,
+    "productCode": null,
+    "category": null,
+    "size": null,
+    "length": null,
+    "lengthUnit": null,
+    "websiteURL": null,
+    "notes": "Grey",
+    "lastSentAtMs": null,
+    "lastSentRequestType": null,
+    "createdAtMs": null,
+    "updatedAtMs": null
+   }
+  ],
+  "saved": [
+   "sam@supplies.test",
+   "jo@supplies.test"
+  ]
+ },
+ "calls": [
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {}
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": true,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "function": "taskViewerRole",
+   "args": [
+    {
+     "role": "operative"
+    }
+   ],
+   "answer": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": false,
+    "isOperativeMode": true
+   }
+  },
+  {
+   "function": "canSendMaterialOrders",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": false,
+     "isManager": true,
+     "isOperativeMode": false
+    }
+   ],
+   "answer": true
+  },
+  {
+   "function": "canSendMaterialOrders",
+   "args": [
+    {
+     "isSuperAdmin": false,
+     "isAdmin": false,
+     "isManager": false,
+     "isOperativeMode": true
+    }
+   ],
+   "answer": false
+  },
+  {
+   "function": "MATERIAL_ORDER_SEND_REFUSED_MESSAGE",
+   "args": [],
+   "answer": "Only admins and managers can send quotes and orders."
+  },
+  {
+   "function": "MATERIAL_ORDER_TYPED_RECIPIENTS_MAX",
+   "args": [],
+   "answer": 3
+  },
+  {
+   "function": "MATERIAL_ORDER_TYPED_RECIPIENTS_MESSAGE",
+   "args": [],
+   "answer": "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
+  },
+  {
+   "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+   "args": [],
+   "answer": "Connect to the internet to change this"
+  },
+  {
+   "function": "offlineAvailability",
+   "args": [
+    "materials.send_request"
+   ],
+   "answer": "onlineOnly"
+  },
+  {
+   "function": "materialOrderRecipientCheck",
+   "args": [
+    {
+     "recipients": [
+      "sam@supplies.test",
+      "One@Other.test"
+     ],
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "saved": [
+     "sam@supplies.test"
+    ],
+    "typed": [
+     "one@other.test"
+    ],
+    "self": false
+   }
+  },
+  {
+   "function": "materialOrderRecipientCheck",
+   "args": [
+    {
+     "recipients": [
+      "sam@supplies.test",
+      "a@x.test",
+      "b@x.test",
+      "c@x.test",
+      "d@x.test"
+     ],
+     "savedContactEmails": [
+      "sam@supplies.test",
+      "jo@supplies.test"
+     ],
+     "senderEmail": "ada@org.test"
+    }
+   ],
+   "answer": {
+    "ok": false,
+    "reason": "too_many_typed",
+    "message": "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact.",
+    "typed": [
+     "a@x.test",
+     "b@x.test",
+     "c@x.test",
+     "d@x.test"
+    ]
+   }
+  },
+  {
+   "function": "materialOrderIncludesDeliveryRequired",
+   "args": [
+    "order"
+   ],
+   "answer": true
+  },
+  {
+   "function": "materialOrderIncludesDeliveryRequired",
+   "args": [
+    "quote"
+   ],
+   "answer": false
+  },
+  {
+   "function": "materialSendStatusWriteFields",
+   "args": [
+    "draft",
+    "order"
+   ],
+   "answer": {
+    "status": "ordered",
+    "lastSentRequestType": "Order"
+   }
+  },
+  {
+   "function": "materialSendStatusWriteFields",
+   "args": [
+    "draft",
+    "quote"
+   ],
+   "answer": {
+    "status": "sentForQuote",
+    "lastSentRequestType": "Quote"
+   }
+  },
+  {
+   "function": "materialSendStatusWriteFields",
+   "args": [
+    "ordered",
+    "order"
+   ],
+   "answer": {
+    "status": "ordered",
+    "lastSentRequestType": "Order"
+   }
+  },
+  {
+   "function": "materialSendStatusWriteFields",
+   "args": [
+    "ordered",
+    "quote"
+   ],
+   "answer": {
+    "status": "ordered",
+    "lastSentRequestType": "Quote"
+   }
+  },
+  {
+   "function": "syncWriteAllowed",
+   "args": [
+    "userAction"
+   ],
+   "answer": true
+  },
+  {
+   "function": "writeMetadataFields",
+   "args": [
+    "u1",
+    "android"
+   ],
+   "answer": {
+    "updatedBy": "u1",
+    "updatedFrom": "android"
+   }
+  },
+  {
+   "function": "organizationDayStartMs",
+   "args": [
+    "2026-12-10",
+    "Europe/London"
+   ],
+   "answer": 1796860800000
+  },
+  {
+   "function": "materialSendRecordCreateFields",
+   "args": [
+    {
+     "id": "r1",
+     "projectId": "j1",
+     "requestType": "order",
+     "sentAt": 1796900000000,
+     "sentBy": "Ada Admin",
+     "recipients": [
+      {
+       "name": "Sam",
+       "email": "sam@supplies.test",
+       "wholesalerName": "TEST-Supplies"
+      },
+      {
+       "name": "One Off",
+       "email": "One@Other.test",
+       "wholesalerName": null
+      }
+     ],
+     "lines": [
+      {
+       "materialId": "m1",
+       "name": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "N/A",
+       "productCode": "P1",
+       "lengthDisplay": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "quantityText": "2no lengths"
+      },
+      {
+       "materialId": "m2",
+       "name": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "lengthDisplay": null,
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "quantityText": "10no"
+      }
+     ],
+     "materialsDate": 1796860800000,
+     "deliveryRequiredAt": 1796976000000
+    }
+   ],
+   "answer": {
+    "id": "r1",
+    "projectId": "j1",
+    "requestType": "Order",
+    "sentAt": 1796900000000,
+    "sentBy": "Ada Admin",
+    "recipients": [
+     {
+      "name": "Sam",
+      "email": "sam@supplies.test",
+      "wholesalerName": "TEST-Supplies"
+     },
+     {
+      "name": "One Off",
+      "email": "One@Other.test"
+     }
+    ],
+    "lines": [
+     {
+      "materialId": "m1",
+      "name": "Pipe",
+      "quantity": 2,
+      "unit": "Length",
+      "brand": "N/A",
+      "productCode": "P1",
+      "quantityText": "2no lengths"
+     },
+     {
+      "materialId": "m2",
+      "name": "Back box",
+      "quantity": 10,
+      "unit": "Number",
+      "quantityText": "10no"
+     }
+    ],
+    "materialsDate": 1796860800000,
+    "deliveryRequiredAt": 1796976000000
+   }
+  },
+  {
+   "function": "materialSendRecordCreateFields",
+   "args": [
+    {
+     "id": "r1",
+     "projectId": "j1",
+     "requestType": "quote",
+     "sentAt": 1796900000000,
+     "sentBy": "Ada Admin",
+     "recipients": [
+      {
+       "name": "Sam",
+       "email": "sam@supplies.test",
+       "wholesalerName": "TEST-Supplies"
+      },
+      {
+       "name": "One Off",
+       "email": "One@Other.test",
+       "wholesalerName": null
+      }
+     ],
+     "lines": [
+      {
+       "materialId": "m1",
+       "name": "Pipe",
+       "quantity": 2,
+       "unit": "Length",
+       "brand": "N/A",
+       "productCode": "P1",
+       "lengthDisplay": null,
+       "orderUnit": "Length",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "quantityText": "2no lengths"
+      },
+      {
+       "materialId": "m2",
+       "name": "Back box",
+       "quantity": 10,
+       "unit": "Number",
+       "brand": null,
+       "productCode": null,
+       "lengthDisplay": null,
+       "orderUnit": "Each",
+       "contentAmount": null,
+       "contentMeasure": null,
+       "quantityText": "10no"
+      }
+     ],
+     "materialsDate": 1796860800000
+    }
+   ],
+   "answer": {
+    "id": "r1",
+    "projectId": "j1",
+    "requestType": "Quote",
+    "sentAt": 1796900000000,
+    "sentBy": "Ada Admin",
+    "recipients": [
+     {
+      "name": "Sam",
+      "email": "sam@supplies.test",
+      "wholesalerName": "TEST-Supplies"
+     },
+     {
+      "name": "One Off",
+      "email": "One@Other.test"
+     }
+    ],
+    "lines": [
+     {
+      "materialId": "m1",
+      "name": "Pipe",
+      "quantity": 2,
+      "unit": "Length",
+      "brand": "N/A",
+      "productCode": "P1",
+      "quantityText": "2no lengths"
+     },
+     {
+      "materialId": "m2",
+      "name": "Back box",
+      "quantity": 10,
+      "unit": "Number",
+      "quantityText": "10no"
+     }
+    ],
+    "materialsDate": 1796860800000
+   }
+  }
+ ]
+}

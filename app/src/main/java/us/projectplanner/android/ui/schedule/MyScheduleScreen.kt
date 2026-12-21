@@ -54,6 +54,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -100,6 +106,8 @@ fun MyScheduleScreen(
     dayKey: String? = null,
     onClose: () -> Unit,
     onOpenWarnings: () -> Unit,
+    /** "+ Add booking" in the manager view: "Book yourself in" on the day shown (`YYYY-MM-DD`). */
+    onAddBooking: (String) -> Unit = {},
 ) {
     // This visit of the page (kept across rotation and Warnings above it, new when My Schedule is opened again).
     val visit = rememberSaveable { UUID.randomUUID().toString() }
@@ -124,6 +132,7 @@ fun MyScheduleScreen(
                 onDelete = { b -> viewModel.deleteRow(b.id, labour = b.kind == MyScheduleViewModel.LABOUR) },
                 notice = notice,
                 onNoticeShown = viewModel::noticeShown,
+                onAddBooking = onAddBooking,
             )
         }
         // Edit booking over the page (iOS presents it as a sheet); its own back closes it first.
@@ -147,6 +156,7 @@ internal fun MyScheduleContent(
     onDelete: (ScheduleBookingUi) -> Unit = {},
     notice: BookingEditRouting.Notice? = null,
     onNoticeShown: (Long) -> Unit = {},
+    onAddBooking: (String) -> Unit = {},
 ) {
     var marker by remember { mutableStateOf<ClashMarkerUi?>(null) }
     // "Choose a day" (iOS `showingDayPicker`), kept across rotation.
@@ -192,7 +202,7 @@ internal fun MyScheduleContent(
                 if (ready.holidaysMissing) item(key = "holidaysMissing") {
                     Text(stringResource(R.string.holidays_not_counted), style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("schedule.holidaysMissing"))
                 }
-                if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions) { marker = it }
+                if (ready.operative) operativeWeek(ready) { marker = it } else managerDay(ready, rowActions, onAddBooking) { marker = it }
             }
         }
         BookingEditNotice(notice, onNoticeShown, tag = "schedule.notice", modifier = Modifier.align(Alignment.BottomCenter))
@@ -324,7 +334,7 @@ private val StripGutter = 16.dp
 @Composable
 private fun Dot(colour: Color, tag: String) = Box(Modifier.size(6.dp).clip(CircleShape).background(colour).testTag(tag))
 
-private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onMarker: (ClashMarkerUi) -> Unit) {
+private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions, onAddBooking: (String) -> Unit, onMarker: (ClashMarkerUi) -> Unit) {
     val day = ui.selected ?: return
     if (day.leaveSlot != null) {
         item { SectionTitle(stringResource(R.string.schedule_annual_leave_section)) }
@@ -336,10 +346,58 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
     } else {
         for (b in day.attendance) item(key = "a-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
+    // iOS `dashedAddBookingButton` under the Bookings (`MyScheduleView.swift:1728–1748`, :1907–1908).
+    item(key = "addBooking") { AddBookingButton { onAddBooking(day.dayKey) } }
     if (day.onSite.isNotEmpty()) {
         item { SectionTitle(stringResource(R.string.schedule_projects_section)) }
         for (b in day.onSite) item(key = "o-${b.id}") { BookingRow(b, onMarker, actions, ui.pendingLabel) }
     }
+    // iOS's footnote under the sections (:1938–1943).
+    item(key = "addBookingHint") {
+        Text(
+            stringResource(R.string.schedule_add_booking_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = PPInk.Ink2,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp).testTag("schedule.addBookingHint"),
+        )
+    }
+}
+
+/**
+ * iOS `dashedAddBookingButton`: "+ Add booking" in the brand colour, semibold, full width, 14 above and below, on the card
+ * colour with a dashed brand outline (45 %, 1.2 wide, dashes 5 and 4) at the row card radius.
+ */
+@Composable
+private fun AddBookingButton(onClick: () -> Unit) {
+    val brand = PPColor.Brand
+    val radius = 16.dp
+    Text(
+        stringResource(R.string.schedule_add_booking),
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = brand,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 5.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(radius))
+            .background(PPInk.Card)
+            .drawBehind {
+                val stroke = 1.2.dp.toPx()
+                val inset = stroke / 2
+                drawRoundRect(
+                    color = brand.copy(alpha = 0.45f),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = CornerRadius(radius.toPx()),
+                    style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)),
+                )
+            }
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 14.dp)
+            .testTag("schedule.addBooking"),
+    )
 }
 
 @Composable
