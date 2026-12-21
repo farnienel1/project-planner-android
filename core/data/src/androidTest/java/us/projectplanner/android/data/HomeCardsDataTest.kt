@@ -177,6 +177,31 @@ class HomeCardsDataTest {
         assertNull("got $state", state)
     }
 
+    /**
+     * Hide (iOS `dismissOnboardingChecklist`): the card goes at once on the phone, before the server answers, because the
+     * rulebook reads the phone's time on this copy of the organisation; a refused write brings it back.
+     */
+    @Test fun hideTakesTheCardAwayAtOnceAndARefusalBringsItBack() = runTest(timeout = 120.seconds) {
+        withContext(Dispatchers.Default) {
+            val docs = stored()
+            val listener = Listener(docs)
+            val session = session("ada", docs)
+            val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
+            val data = HomeCardsData(engine, org, listener, session, now)
+            data.teamCounts = flowOf(HomeCardsData.TeamCounts(people = 2, pendingInvites = 0))
+            val shown = withTimeoutOrNull(30_000) { data.state.first(::hasCard) } as HomeCardsState.Ready?
+            assertNotNull("the card shows first", shown)
+            assertEquals("Hide", shown!!.hideLabel)
+            assertEquals("Hide the Getting started card? You can still do every step from Settings.", shown.hideConfirm)
+            data.hideLocally()
+            val hidden = withTimeoutOrNull(30_000) { data.state.first { it is HomeCardsState.Ready && it.gettingStarted == null } }
+            assertNotNull("hidden on the phone while the stored document still has no time", hidden)
+            assertNotNull("the insurance reminder stays", (hidden as HomeCardsState.Ready).insuranceReminder)
+            data.undoHide()
+            assertNotNull("back after a refusal", withTimeoutOrNull(30_000) { data.state.first(::hasCard) })
+        }
+    }
+
     @Test fun anOperativeGetsNoCardsAndNoComplianceRead() = runTest(timeout = 120.seconds) {
         val (state, listener) = cards("ollie")
         state as HomeCardsState.Ready

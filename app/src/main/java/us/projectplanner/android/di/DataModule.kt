@@ -92,6 +92,7 @@ import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
@@ -432,6 +433,11 @@ object DataModule {
     @Provides @Singleton
     fun provideNotificationReadWriter(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NotificationReadWriter =
         NotificationReadWriter(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
+    /** Home's Getting started "Hide" (parity A13): one partial update of the organisation document. */
+    @Provides @Singleton
+    fun provideOnboardingDismisser(engine: RulebookEngine, writer: FirestoreWriter): OnboardingDismisser =
+        OnboardingDismisser(engine, writer)
 
     /** The signed-in person's own account writes (parity A18, A19, A38): profile, billing, notification switches, My list. */
     @Provides @Singleton
