@@ -70,6 +70,10 @@
     <string name="warnings_active_issues">Active issues</string>
     <string name="warnings_need_attention">need attention</string>
     <string name="warnings_empty">No active warnings</string>
+    <!-- Under "Couldn't load the rules — try again" on Warnings: the input or rule that failed (developer words). -->
+    <string name="warnings_failure_detail">Details: %1$s</string>
+    <!-- Over the Warnings list when some checks' rules had no answer: their rows are left out, never guessed. -->
+    <string name="warnings_checks_skipped">Some checks could not run: %1$s. Their warnings are not listed.</string>
     <string name="warnings_empty_detail">High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.</string>
     <string name="warnings_settings">Warning settings</string>
     <string name="warnings_filter_all">All · %1$d</string>

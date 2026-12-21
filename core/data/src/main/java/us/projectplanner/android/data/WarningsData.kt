@@ -125,7 +125,13 @@ internal sealed interface MaterialReads {
 
 sealed interface WarningsState {
     data object Loading : WarningsState
-    data object RulesUnavailable : WarningsState
+
+    /**
+     * An input every check needs could not be read, or a rule every check needs had no answer: "Couldn't load the
+     * rules — try again". [failed] names it in developer words ("organisation document", "warningScopeFor"), for the
+     * page's small "Details" line and the log, so the cause can be found without a device log.
+     */
+    data class RulesUnavailable(val failed: String) : WarningsState
     data class Ready(
         /** Active rows (clashes and qualification rows), sorted by `sortWarningsByDate`. */
         val active: List<WarningRow>,
@@ -137,6 +143,12 @@ sealed interface WarningsState {
         val failedSources: Int,
         /** The stored approval documents, for an un-approve ([ClashApprovals.unapprove]). */
         val decisions: DecisionsState.Ready? = null,
+        /**
+         * The checks that could not run this time (their rule had no answer), in developer words
+         * ([WarningsData.CHECK_QUALIFICATIONS] …): their rows are left out, never guessed, and the page says some checks
+         * could not run. iOS leaves such a family out too (`WarningsComputation.generate`).
+         */
+        val skipped: List<String> = emptyList(),
     ) : WarningsState
 }
 
@@ -314,7 +326,9 @@ class WarningsData(
 
     /**
      * The built list with the material cut-off rows added, asked again each minute ([cutOffTicks]), then sorted with
-     * the others (`sortWarningsByDate`). Rows resolved in `warningResolutions` are left out (`isWarningActive`).
+     * the others (`sortWarningsByDate`). Rows resolved in `warningResolutions` are left out (`isWarningActive`). When
+     * the rule has no answer the other rows stay and the check is named in [WarningsState.Ready.skipped], as iOS
+     * (`WarningsComputation.generate` adds no material rows when `materialCutOffWarningRows` is nil).
      */
     private fun withMaterialRows(built: Built, direction: String): Flow<WarningsState> {
         val state = built.state
@@ -325,9 +339,10 @@ class WarningsData(
             .mapLatest { now -> materialRows(input, decisions, now) }
             .distinctUntilChanged()
             .mapLatest { rows ->
-                rows ?: return@mapLatest WarningsState.RulesUnavailable
+                rows ?: return@mapLatest state.copy(skipped = state.skipped + CHECK_MATERIALS)
                 if (rows.isEmpty()) return@mapLatest state
-                val merged = sorted((state.active + rows).map { it to it }, direction) ?: return@mapLatest WarningsState.RulesUnavailable
+                val merged = sorted((state.active + rows).map { it to it }, direction)
+                    ?: return@mapLatest WarningsState.RulesUnavailable("sortWarningsByDate")
                 state.copy(active = merged)
             }
     }
@@ -343,6 +358,15 @@ class WarningsData(
         }
     }
 
+    /**
+     * The scan. The inputs every check needs (as iOS `WarningInputsReadiness`: the viewer, the organisation document,
+     * the people, both kinds of booking, the jobs) and the approvals are waited for; one that can't be read, or a rule
+     * every check needs with no answer, is "Couldn't load the rules — try again" naming what failed
+     * ([WarningsState.RulesUnavailable.failed]). Each family of rows (qualifications, unverified accounts, operative
+     * clashes, manager clashes, material cut-off) stands on its own, as iOS `WarningsComputation.generate` adds a family
+     * only when its rule answered: a family with no answer is left out and named in [WarningsState.Ready.skipped].
+     * Nothing is ever guessed.
+     */
     private suspend fun build(direction: String, values: List<Any?>): Built {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 8).map { it as Live? }
@@ -350,62 +374,109 @@ class WarningsData(
         val now = values[9] as Long
         val dismissed = values[10] as PlannedRows
         val materialReads = values[11] as MaterialReads
-        val unavailable = Built(WarningsState.RulesUnavailable)
+        fun fail(what: String) = Built(WarningsState.RulesUnavailable(what))
         val loading = Built(WarningsState.Loading)
-        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || decisions is DecisionsState.RulesUnavailable) return unavailable
-        if (materialReads is MaterialReads.RulesUnavailable) return unavailable
-        // The scan waits for every input (iOS `WarningInputsReadiness`), the approvals included. When the approvals
-        // can't be read, no clash is shown as active on a guess: "Couldn't load the rules — try again" until they can.
-        if (decisions is DecisionsState.Failed) return unavailable
+        missingInput(viewer, lists, decisions)?.let { return fail(it) }
         if (viewer !is ViewerState.Ready || decisions !is DecisionsState.Ready) return loading
-        if (materialReads !is MaterialReads.Ready) return loading
+        val approvals: DecisionsState.Ready = decisions
+        if (materialReads is MaterialReads.Loading) return loading
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]
         val labour = rows[4]; val schedule = rows[5]; val jobs = rows[6]
         val orgData = orgDoc.items.firstOrNull()
-            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else loading
+            ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) fail(INPUTS[0]) else loading
         val read = viewer.viewer
         val fromCache = rows.any { it.fromCache }
         val failed = rows.sumOf { it.failedSources }
+        val skipped = ArrayList<String>()
 
         val raw = (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
-        val detection = engine.parseWarningDetection(raw) ?: return unavailable
+        val detection = engine.parseWarningDetection(raw) ?: return fail("parseWarningDetection")
         // The window first (every weekend day counted), then the days that hold bookings (`bookedDayKeys`).
-        val window = clashScanDaysFor(engine, orgData, null, now, zone) ?: return unavailable
-        val first = window.text("startDayKey") ?: return unavailable
-        val last = window.text("endDayKey") ?: return unavailable
-        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
+        val window = clashScanDaysFor(engine, orgData, null, now, zone) ?: return fail("clashScanDays")
+        val first = window.text("startDayKey") ?: return fail("clashScanDays")
+        val last = window.text("endDayKey") ?: return fail("clashScanDays")
+        val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return fail("dayKeyInOrganizationZone")
         // The day before too: an overnight booking runs into the first morning.
-        val dayBefore = engine.addCalendarDayKeys(first, -1) ?: return unavailable
-        val labourRows = (sources.onDays(labour.items, dayBefore, last) ?: return unavailable).filter { engine.bookingOccupiesDay(it["status"]) ?: return unavailable }
-        val scheduleRows = sources.onDays(schedule.items, dayBefore, last) ?: return unavailable
+        val dayBefore = engine.addCalendarDayKeys(first, -1) ?: return fail("addCalendarDayKeys")
+        val labourRows = (sources.onDays(labour.items, dayBefore, last) ?: return fail("bookings days"))
+            .filter { engine.bookingOccupiesDay(it["status"]) ?: return fail("bookingOccupiesDay") }
+        val scheduleRows = sources.onDays(schedule.items, dayBefore, last) ?: return fail("manager bookings days")
         val booked = (labourRows + scheduleRows).mapNotNull { it.text("dayKey") }.distinct().sorted()
-        val scan = clashScanDaysFor(engine, orgData, booked, now, zone) ?: return unavailable
-        val scanDays = (scan["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet() ?: return unavailable
+        val scan = clashScanDaysFor(engine, orgData, booked, now, zone) ?: return fail("clashScanDays")
+        val scanDays = (scan["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet() ?: return fail("clashScanDays")
         // As iOS `warningScanWindow`: the window's own reason, else why the saved number of days could not be used.
         val reason = scan.text("fallbackReason") ?: detection.text("clashLookaheadDaysFallback")
-        val notice = reason?.let { why -> (engine.warningLookaheadFallbackNotice(why) ?: return unavailable).value }
+        val notice = reason?.let { why -> (engine.warningLookaheadFallbackNotice(why) ?: return fail("warningLookaheadFallbackNotice")).value }
 
-        val people = sources.people(users.items, operatives.items, managers.items) ?: return unavailable
-        val scope = engine.warningScopeFor(scopeInputFor(read, users.items, people, jobs.items, managers.items)) ?: return unavailable
+        val people = sources.people(users.items, operatives.items, managers.items) ?: return fail("people")
+        val scope = engine.warningScopeFor(scopeInputFor(read, users.items, people, jobs.items, managers.items)) ?: return fail("warningScopeFor")
         val all = decisions.decisions
         // iOS reads the dismissals once per scan and treats a failed read as none (a refused read hides nothing).
         val dismissedKeys = if (dismissed.failedSources > 0) emptyList() else dismissed.documents.map { it.id }
-        val qualifications = qualificationRows(operatives.items, scope, dismissedKeys, all, now) ?: return unavailable
-        val unverified = unverifiedRows(operatives.items, users.items, scope, all, now) ?: return unavailable
+        val qualifications = qualificationRows(operatives.items, scope, dismissedKeys, all, now) ?: emptyList<NoticeRow>().also { skipped += CHECK_QUALIFICATIONS }
+        val unverified = unverifiedRows(operatives.items, users.items, scope, all, now) ?: emptyList<NoticeRow>().also { skipped += CHECK_UNVERIFIED }
         val notices = qualifications + unverified
-        val materialInput = materialInput(orgData, jobs.items, labour.items, materialReads, scope, today) ?: return unavailable
+        // Tomorrow's material lines could not be read through the rulebook: no material rows, as iOS.
+        val materialInput = (materialReads as? MaterialReads.Ready)?.let { materialInput(orgData, jobs.items, labour.items, it, scope, today) }
+        if (materialInput == null) skipped += CHECK_MATERIALS
+
+        fun ready(active: List<WarningRow>, approved: List<ClashCard>) =
+            Built(WarningsState.Ready(active, approved, notice, fromCache, failed, approvals, skipped.toList()), materialInput, all)
 
         if (detection.flag("detectClashes") == false) {
-            val rows = sorted(notices.map { it to it }, direction) ?: return unavailable
-            return Built(WarningsState.Ready(rows, emptyList(), notice, fromCache, failed, decisions), materialInput, all)
+            val sortedNotices = sorted(notices.map { it to it }, direction) ?: return fail("sortWarningsByDate")
+            return ready(sortedNotices, emptyList())
         }
 
-        val settings = sources.settings(orgData, listOf(today) + scanDays.toList(), now) ?: return unavailable
+        val active = ArrayList<Pair<WarningRow, WarningRow>>()
+        val approved = ArrayList<Pair<ClashCard, ClashCard>>()
+        notices.forEach { active += it to it }
+        val clashes = clashRows(labourRows, scheduleRows, scanDays, today, orgData, now, people, scope, all, users.items, operatives.items, managers.items, jobs.items)
+        if (clashes.operative == null) skipped += CHECK_OPERATIVE_CLASHES
+        if (clashes.manager == null) skipped += CHECK_MANAGER_CLASHES
+        for (family in listOfNotNull(clashes.operative, clashes.manager)) {
+            family.active.forEach { active += it to it }
+            family.approved.forEach { approved += it to it }
+        }
+        val sortedActive = sorted(active, direction) ?: return fail("sortWarningsByDate")
+        val sortedApproved = sorted(approved, direction) ?: return fail("sortWarningsByDate")
+        return ready(sortedActive, sortedApproved)
+    }
+
+    /** One family of clash rows: the active cards and the approved ones. */
+    private class ClashFamily(val active: List<ClashCard>, val approved: List<ClashCard>)
+
+    /** The operative and manager clash families; null: that family's rules had no answer (left out, as iOS). */
+    private class Clashes(val operative: ClashFamily?, val manager: ClashFamily?)
+
+    /**
+     * Booking clashes, each family on its own. Operative clusters: `operativeClashGroups`, hidden once every pair is
+     * approved, dismissed or accepted, approved with `isClashGroupApproved`. Manager / admin clashes: `managerClashGroups`
+     * with `clashManagerIds`, `isWarningActive` and `isClashApproved`. A family with any unanswered rule is null: iOS
+     * adds no rows for a family whose script gave no answer ("No Swift fallback").
+     */
+    private suspend fun clashRows(
+        labourRows: List<JsonObject>,
+        scheduleRows: List<JsonObject>,
+        scanDays: Set<String>,
+        today: String,
+        orgData: JsonObject,
+        now: Long,
+        people: JsonObject,
+        scope: JsonObject,
+        all: JsonObject,
+        users: List<JsonObject>,
+        operatives: List<JsonObject>,
+        managers: List<JsonObject>,
+        jobs: List<JsonObject>,
+    ): Clashes {
+        val none = Clashes(null, null)
+        val settings = sources.settings(orgData, listOf(today) + scanDays.toList(), now) ?: return none
         val state = settings.getValue(today)["payrollPolicyState"]?.takeUnless { it is JsonNull } ?: settings.getValue(today)["payrollPolicy"] ?: JsonNull
         fun policyOn(key: String) = settings[key]?.get("payrollPolicy") ?: settings.getValue(today)["payrollPolicy"] ?: JsonNull
 
-        val managerIds = engine.clashManagerIds(users.items) ?: return unavailable
+        val managerIds = engine.clashManagerIds(users) ?: return none
 
         fun clock(b: JsonObject) = buildMap {
             put("id", b["id"] ?: JsonNull)
@@ -423,71 +494,78 @@ class WarningsData(
             "managerIds" to JsonArray(managerIds.map(::JsonPrimitive)),
             "day" to state,
         ))
-        val operativeGroups = engine.operativeClashGroups(groupInput) ?: return unavailable
-        val managerGroups = engine.managerClashGroups(groupInput) ?: return unavailable
         val hiding = JsonObject(mapOf("resolvedKeys" to (all["resolvedKeys"] ?: JsonArray(emptyList())), "acceptedClashes" to (all["acceptedClashes"] ?: JsonArray(emptyList()))))
         val labourById = labourRows.associateBy { it.text("id") }
         val scheduleById = scheduleRows.associateBy { it.text("id") }
 
-        val active = ArrayList<Pair<WarningRow, WarningRow>>()
-        val approved = ArrayList<Pair<ClashCard, ClashCard>>()
-        notices.forEach { active += it to it }
-        for (group in operativeGroups) {
-            val dayKey = group.text("dayKey") ?: continue
-            if (dayKey !in scanDays) continue
-            val ids = group.strings("bookingIds")
-            val bookings = ids.mapNotNull { labourById[it] }
-            val jobIds = bookings.map { b -> (sources.jobIdOf(b, "bookings") ?: return unavailable).value?.let(::JsonPrimitive) ?: JsonNull }
-            val personIds = listOfNotNull(group.text("personKey")) + bookings.mapNotNull { it.text("operativeId") }
-            if (!(engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(personIds.map(::JsonPrimitive))))) ?: return unavailable)) continue
-            val pairs = (group["pairs"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.mapNotNull { pair ->
-                val a = pair.text("bookingAId") ?: return@mapNotNull null
-                val b = pair.text("bookingBId") ?: return@mapNotNull null
-                ClashPair(a, b, pair.text("clashResolutionKey")?.takeIf { it.isNotEmpty() })
-            }.orEmpty()
-            val card = card(group, "operative", dayKey, group.text("operativeId").orEmpty(), bookings, "bookings", people, users.items, operatives.items, managers.items, jobs.items, ::policyOn)
-                ?.copy(pairs = pairs)
-                ?: return unavailable
-            val isApproved = engine.isClashGroupApproved(group, all) ?: return unavailable
-            val hidden = engine.isClashGroupApproved(group, hiding) ?: return unavailable
-            when {
-                isApproved -> approved += card to card
-                !hidden -> active += card to card
+        suspend fun operativeFamily(): ClashFamily? {
+            val groups = engine.operativeClashGroups(groupInput) ?: return null
+            val active = ArrayList<ClashCard>()
+            val approved = ArrayList<ClashCard>()
+            for (group in groups) {
+                val dayKey = group.text("dayKey") ?: continue
+                if (dayKey !in scanDays) continue
+                val ids = group.strings("bookingIds")
+                val bookings = ids.mapNotNull { labourById[it] }
+                val jobIds = bookings.map { b -> (sources.jobIdOf(b, "bookings") ?: return null).value?.let(::JsonPrimitive) ?: JsonNull }
+                val personIds = listOfNotNull(group.text("personKey")) + bookings.mapNotNull { it.text("operativeId") }
+                if (!(engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(personIds.map(::JsonPrimitive))))) ?: return null)) continue
+                val pairs = (group["pairs"] as? JsonArray)?.mapNotNull { it as? JsonObject }?.mapNotNull { pair ->
+                    val a = pair.text("bookingAId") ?: return@mapNotNull null
+                    val b = pair.text("bookingBId") ?: return@mapNotNull null
+                    ClashPair(a, b, pair.text("clashResolutionKey")?.takeIf { it.isNotEmpty() })
+                }.orEmpty()
+                val card = card(group, "operative", dayKey, group.text("operativeId").orEmpty(), bookings, "bookings", people, users, operatives, managers, jobs, ::policyOn)
+                    ?.copy(pairs = pairs)
+                    ?: return null
+                val isApproved = engine.isClashGroupApproved(group, all) ?: return null
+                val hidden = engine.isClashGroupApproved(group, hiding) ?: return null
+                when {
+                    isApproved -> approved += card
+                    !hidden -> active += card
+                }
             }
+            return ClashFamily(active, approved)
         }
-        for (group in managerGroups) {
-            val dayKey = group.text("dayKey") ?: continue
-            if (dayKey.isNotEmpty() && dayKey !in scanDays) continue
-            val items = (group["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: continue
-            if (items.size < 2) continue
-            val bookings = items.mapNotNull { item ->
-                val id = item.text("bookingId")
-                if (item.text("kind") == "manager") scheduleById[id] else labourById[id]
+
+        suspend fun managerFamily(): ClashFamily? {
+            val groups = engine.managerClashGroups(groupInput) ?: return null
+            val active = ArrayList<ClashCard>()
+            val approved = ArrayList<ClashCard>()
+            for (group in groups) {
+                val dayKey = group.text("dayKey") ?: continue
+                if (dayKey.isNotEmpty() && dayKey !in scanDays) continue
+                val items = (group["items"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: continue
+                if (items.size < 2) continue
+                val bookings = items.mapNotNull { item ->
+                    val id = item.text("bookingId")
+                    if (item.text("kind") == "manager") scheduleById[id] else labourById[id]
+                }
+                val jobIds = items.mapNotNull { item ->
+                    val id = item.text("bookingId")
+                    val manager = item.text("kind") == "manager"
+                    val booking = (if (manager) scheduleById[id] else labourById[id]) ?: return@mapNotNull null
+                    (sources.jobIdOf(booking, if (manager) "managerSiteBookings" else "bookings") ?: return null).value?.let(::JsonPrimitive)
+                }
+                val userId = group.text("userId").orEmpty()
+                if (!(engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(listOf(JsonPrimitive(userId)))))) ?: return null)) continue
+                val own = group.text("resolutionKey")
+                val pair = listOfNotNull(group.text("bookingAId"), group.text("bookingBId"))
+                    .takeIf { it.size == 2 }?.let { (a, b) -> ClashPair(a, b, null) }
+                val card = card(group, "manager", dayKey, userId, bookings, null, people, users, operatives, managers, jobs, ::policyOn)
+                    ?.copy(pairs = listOfNotNull(pair), ownKey = own)
+                    ?: return null
+                val isApproved = engine.isClashApproved(group, all) ?: return null
+                val isActive = engine.isWarningActive(group, all) ?: return null
+                when {
+                    isApproved -> approved += card
+                    isActive -> active += card
+                }
             }
-            val jobIds = items.mapNotNull { item ->
-                val id = item.text("bookingId")
-                val manager = item.text("kind") == "manager"
-                val booking = (if (manager) scheduleById[id] else labourById[id]) ?: return@mapNotNull null
-                (sources.jobIdOf(booking, if (manager) "managerSiteBookings" else "bookings") ?: return unavailable).value?.let(::JsonPrimitive)
-            }
-            val userId = group.text("userId").orEmpty()
-            if (!(engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(listOf(JsonPrimitive(userId)))))) ?: return unavailable)) continue
-            val own = group.text("resolutionKey")
-            val pair = listOfNotNull(group.text("bookingAId"), group.text("bookingBId"))
-                .takeIf { it.size == 2 }?.let { (a, b) -> ClashPair(a, b, null) }
-            val card = card(group, "manager", dayKey, userId, bookings, null, people, users.items, operatives.items, managers.items, jobs.items, ::policyOn)
-                ?.copy(pairs = listOfNotNull(pair), ownKey = own)
-                ?: return unavailable
-            val isApproved = engine.isClashApproved(group, all) ?: return unavailable
-            val isActive = engine.isWarningActive(group, all) ?: return unavailable
-            when {
-                isApproved -> approved += card to card
-                isActive -> active += card to card
-            }
+            return ClashFamily(active, approved)
         }
-        val sortedActive = sorted(active, direction) ?: return unavailable
-        val sortedApproved = sorted(approved, direction) ?: return unavailable
-        return Built(WarningsState.Ready(sortedActive, sortedApproved, notice, fromCache, failed, decisions), materialInput, all)
+
+        return Clashes(operativeFamily(), managerFamily())
     }
 
     /**
@@ -615,9 +693,34 @@ class WarningsData(
         return ClashCard(group.text("resolutionKey").orEmpty(), kind, dayKey, name, rows)
     }
 
-    private companion object {
+    companion object {
         /** A guard on the download list only; the window itself is `clashScanDays`'. */
-        const val MAX_SCAN_DAYS = 400
+        private const val MAX_SCAN_DAYS = 400
+
+        /** The families of rows that can be left out on their own ([WarningsState.Ready.skipped]). */
+        const val CHECK_QUALIFICATIONS = "qualification expiry"
+        const val CHECK_UNVERIFIED = "unverified accounts"
+        const val CHECK_OPERATIVE_CLASHES = "operative clashes"
+        const val CHECK_MANAGER_CLASHES = "manager clashes"
+        const val CHECK_MATERIALS = "material cut-off"
+
+        /** The lists [clashes] reads, in its order, as [WarningsState.RulesUnavailable.failed] names them. */
+        internal val INPUTS = listOf("organisation document", "users", "operatives", "managers", "bookings", "manager bookings", "jobs")
+
+        /**
+         * The input every check needs that could not be read, named for [WarningsState.RulesUnavailable.failed]; null
+         * when none failed (some may still be loading). [lists] are in [INPUTS] order. When the approvals can't be read
+         * no clash is shown as active on a guess, so they fail the page too.
+         */
+        internal fun missingInput(viewer: ViewerState, lists: List<Live?>, decisions: DecisionsState): String? {
+            if (viewer is ViewerState.RulesUnavailable) return "viewer"
+            lists.forEachIndexed { i, live -> if (live is Live.RulesUnavailable) return INPUTS.getOrElse(i) { "input $i" } }
+            return when (decisions) {
+                DecisionsState.RulesUnavailable -> "approvals (warningResolutionRecords)"
+                DecisionsState.Failed -> "approvals (warningResolutions / acceptedBookingClashes read)"
+                else -> null
+            }
+        }
     }
 }
 

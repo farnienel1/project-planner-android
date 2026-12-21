@@ -333,7 +333,7 @@ class HomeOverviewData(
                 scan.clashes(direction).map { state ->
                     when (state) {
                         WarningsState.Loading -> HomeWarningsCount.Scanning
-                        WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
+                        is WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
                         is WarningsState.Ready -> HomeWarningsCount.Count(state.active.size)
                     }
                 },
