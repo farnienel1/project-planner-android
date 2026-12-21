@@ -18,12 +18,17 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,12 +80,16 @@ internal fun onboardingTarget(destination: String, insuranceTitle: String): Home
  * Home's admin cards for one state (tests drive it directly). Loading and "nothing to show" draw nothing, as iOS; no
  * rulebook answer says "Couldn't load the rules — try again". The Getting started card sits at the top of the light sheet
  * and the insurance reminder below it, with [between] (Home's Quick actions, as iOS) drawn between them in every state.
+ * The card's Hide asks first (`ONBOARDING_DISMISS_CONFIRM`) and then calls [onHide]; [hideProblem] is the last Hide's
+ * problem, shown under the items.
  */
 @Composable
 internal fun HomeCardsContent(
     state: HomeCardsState,
     onRetry: () -> Unit,
     onOpen: (HomeCardTarget) -> Unit,
+    hideProblem: HideProblem? = null,
+    onHide: () -> Unit = {},
     between: @Composable () -> Unit = {},
 ) {
     when (state) {
@@ -106,7 +115,14 @@ internal fun HomeCardsContent(
         is HomeCardsState.Ready -> {
             val insuranceTitle = stringResource(R.string.home_insurance_title)
             state.gettingStarted?.let { checklist ->
-                GettingStartedCard(checklist, state.optionalLabel) { destination ->
+                GettingStartedCard(
+                    checklist = checklist,
+                    optionalLabel = state.optionalLabel,
+                    hideLabel = state.hideLabel,
+                    hideConfirm = state.hideConfirm,
+                    hideProblem = hideProblem,
+                    onHide = onHide,
+                ) { destination ->
                     onboardingTarget(destination, insuranceTitle)?.let(onOpen)
                 }
             }
@@ -121,18 +137,40 @@ internal fun HomeCardsContent(
 }
 
 /**
- * iOS `GettingStartedHomeCard`: title, subtitle, progress bar and "3 of 6 done", then the items (green tick and struck
- * through when done, "· Optional"), each opening its screen. "Hide" writes the organisation document, so it is left out.
+ * iOS `GettingStartedHomeCard`: title with Hide, subtitle, progress bar and "3 of 6 done", then the items (green tick and
+ * struck through when done, "· Optional"), each opening its screen, and the last Hide's problem in red. Hide asks first
+ * (iOS `confirmationDialog`: the rulebook's question, a destructive Hide and Cancel).
  */
 @Composable
-private fun GettingStartedCard(checklist: OnboardingChecklist, optionalLabel: String, onItem: (String) -> Unit) {
+private fun GettingStartedCard(
+    checklist: OnboardingChecklist,
+    optionalLabel: String,
+    hideLabel: String,
+    hideConfirm: String,
+    hideProblem: HideProblem?,
+    onHide: () -> Unit,
+    onItem: (String) -> Unit,
+) {
     val shape = RoundedCornerShape(14.dp)
+    var confirmingHide by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(1.dp, PPInk.Line, shape)
             .padding(14.dp).testTag("home.gettingStarted"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(checklist.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("home.gettingStarted.title"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                checklist.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = PPInk.Ink,
+                modifier = Modifier.weight(1f).testTag("home.gettingStarted.title"),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { confirmingHide = true }, modifier = Modifier.testTag("home.gettingStarted.hide")) {
+                Text(hideLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
+            }
+        }
         Text(checklist.subtitle, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         LinearProgressIndicator(
             progress = { checklist.progress.toFloat().coerceIn(0f, 1f) },
@@ -142,6 +180,41 @@ private fun GettingStartedCard(checklist: OnboardingChecklist, optionalLabel: St
         )
         Text(checklist.progressLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("home.gettingStarted.progressLabel"))
         checklist.items.forEach { item -> GettingStartedItem(item, optionalLabel) { onItem(item.destination) } }
+        hideProblem?.let { problem ->
+            Text(
+                stringResource(
+                    when (problem) {
+                        HideProblem.NotHidden -> R.string.home_getting_started_hide_failed
+                        HideProblem.RulesUnavailable -> R.string.engine_failed
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.RedText,
+                modifier = Modifier.testTag("home.gettingStarted.hideError"),
+            )
+        }
+    }
+    if (confirmingHide) {
+        AlertDialog(
+            onDismissRequest = { confirmingHide = false },
+            text = { Text(hideConfirm, modifier = Modifier.testTag("home.gettingStarted.hideConfirm.question")) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingHide = false
+                        onHide()
+                    },
+                    modifier = Modifier.testTag("home.gettingStarted.hideConfirm.hide"),
+                ) {
+                    Text(hideLabel, color = PPInk.RedText, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingHide = false }, modifier = Modifier.testTag("home.gettingStarted.hideConfirm.cancel")) {
+                    Text(stringResource(R.string.home_getting_started_hide_cancel))
+                }
+            },
+        )
     }
 }
 

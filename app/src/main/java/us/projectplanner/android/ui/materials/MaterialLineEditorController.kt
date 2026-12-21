@@ -1,0 +1,482 @@
+package us.projectplanner.android.ui.materials
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.MaterialLineEditing
+import us.projectplanner.android.data.MaterialLineInput
+import us.projectplanner.android.data.MaterialLineSave
+import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.data.MaterialSuggestionPool
+import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.constantText
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+
+/**
+ * What Add material / Edit material holds while the person types (iOS `MaterialsAddWithCatalogueSheet`'s `@State`):
+ * the search text, the matched catalogue item, the item details, the quantity and unit as typed, the day and the notes.
+ */
+data class MaterialLineForm(
+    val dayKey: String,
+    /** The MATERIAL search field (iOS `query`). */
+    val query: String = "",
+    /** The catalogue item matched (iOS `selectedCatalogue`); only a catalogue prediction is ever matched. */
+    val selected: MaterialSuggestion? = null,
+    /** iOS `prefersCustomEntry`: the predictions are hidden after "Use … as custom item" or a past material. */
+    val prefersCustom: Boolean = false,
+    /** iOS `editMatchedLineItemDetails`: the ⚙ on the matched card shows the item details to change on this line. */
+    val editMatched: Boolean = false,
+    val name: String = "",
+    val category: String = "Other",
+    val brand: String = "",
+    val productCode: String = "",
+    val size: String = "",
+    val websiteURL: String = "",
+    val notes: String = "",
+    val quantity: String = "1",
+    val orderUnit: String = "Each",
+    val contentAmount: String = "",
+    val contentMeasure: String? = null,
+) {
+    /** iOS `resolvedName`: the matched item's name, else the item name typed. */
+    val resolvedName: String get() = selected?.name ?: name.trim()
+
+    /**
+     * Save is greyed out without a name or a quantity (iOS `canSave`). Whether the quantity may be saved is the
+     * rulebook's `materialQuantityError`, asked on Save (iOS also greys out a quantity of 0 in Swift; here the rulebook
+     * says why instead).
+     */
+    val canSave: Boolean get() = resolvedName.isNotEmpty() && quantity.isNotBlank()
+
+    /** iOS: the predictions show while nothing is matched, something is typed and no custom entry was chosen. */
+    val showsSuggestions: Boolean get() = selected == null && query.isNotBlank() && !prefersCustom
+
+    /** iOS: ITEM DETAILS shows with nothing matched, or after the matched card's ⚙. */
+    val showsDetails: Boolean get() = selected == null || editMatched
+
+    /**
+     * The line to save, as iOS `save()` resolves its fields: with a matched item its name, category, brand, code and
+     * size (the typed ones instead after ⚙, each falling back to the item's when left blank); with none, what was typed
+     * (category "Other" when blank). Notes as typed; blank texts are left out. Form plumbing only: what is stored is
+     * `materialLineFields`' answer.
+     */
+    fun input(status: String): MaterialLineInput {
+        val item = selected
+        val override = item != null && editMatched
+        val brand = brand.trim()
+        val code = productCode.trim()
+        val size = size.trim()
+        val itemBrand = item?.brand?.ifEmpty { null }
+        return MaterialLineInput(
+            name = resolvedName,
+            dayKey = dayKey,
+            quantity = quantity,
+            orderUnit = orderUnit,
+            contentAmount = contentAmount,
+            contentMeasure = contentMeasure,
+            catalogueItemId = item?.catalogueItemId,
+            brand = if (override) brand.ifEmpty { null } ?: itemBrand else itemBrand ?: brand.ifEmpty { null },
+            productCode = if (override) code.ifEmpty { null } ?: item?.productCode else item?.productCode ?: code.ifEmpty { null },
+            size = if (override) size.ifEmpty { null } ?: item?.size else item?.size ?: size.ifEmpty { null },
+            category = if (item != null && !editMatched) item.category?.trim()?.ifEmpty { null } ?: OTHER
+            else category.trim().ifEmpty { OTHER },
+            websiteURL = websiteURL.trim().ifEmpty { null },
+            notes = notes.ifEmpty { null },
+            status = status,
+        )
+    }
+
+    companion object {
+        /** iOS's category for none ("Other"); the reader's word for it too (`parseMaterialCatalogueDocument`). */
+        const val OTHER = "Other"
+    }
+}
+
+/** A stored line as Edit material opens it: the line as read, and its stored editor. */
+data class MaterialLineOpened(
+    val id: String,
+    val input: MaterialLineInput,
+    val editedBy: String?,
+    val editedByUserId: String?,
+)
+
+/** The sheet (iOS `MaterialsAddWithCatalogueSheet`): Add material, or Edit material for [opened]. */
+data class MaterialLineEditorUi(
+    val opened: MaterialLineOpened?,
+    val form: MaterialLineForm,
+    /** Null: the rulebook gave no units ("Couldn't load the rules — try again" with Try again). */
+    val units: List<UnitOption>?,
+    /** The predictions for the search text, best first. */
+    val suggestions: List<MaterialSuggestion> = emptyList(),
+    /** The predictions had no rulebook answer: "Couldn't load the rules — try again" where they would be. */
+    val suggestionsUnavailable: Boolean = false,
+    /** Offline: the rulebook's `OFFLINE_ONLINE_ONLY_MESSAGE`, and Save is greyed out (iOS `OfflinePolicy.isEnabled`). */
+    val blocked: String? = null,
+    /** A save is on its way: Save is greyed out. */
+    val busy: Boolean = false,
+    /** Saved on this phone, waiting for the server (known issue #128): the sheet stays, Save greyed out. */
+    val serverWait: ServerWaitState? = null,
+) {
+    val unit: UnitOption? get() = units?.firstOrNull { it.unit == form.orderUnit }
+    val saveEnabled: Boolean get() = form.canSave && !busy && serverWait == null && blocked == null && units != null
+}
+
+/** What the materials page tells the person after a write (iOS alerts). */
+sealed interface MaterialLineAlert {
+    /** iOS "Could not save" with the reason. */
+    data class SaveFailed(val message: String) : MaterialLineAlert
+
+    /** iOS "Could Not Delete Material" with the reason. */
+    data class DeleteFailed(val message: String) : MaterialLineAlert
+
+    /** No rulebook answer: "Couldn't load the rules — try again", Try again repeats the action. */
+    data class RulesUnavailable(val retry: () -> Unit) : MaterialLineAlert
+}
+
+/**
+ * Add material, Edit material and a line's Delete (iOS `MaterialsAddWithCatalogueSheet`, `AdminManagerMaterialsView` /
+ * `OperativeMaterialsPanel` `deleteMaterial`). It keeps what is typed and passes it to [MaterialLineEditing]; every
+ * rule (online only, the quantity and content checks, the stored fields) is the rulebook's, asked there. The predictions
+ * are [MaterialSuggestions]' (`materialIdentityKey`, `rankMaterialRecords`), the units the rulebook's
+ * `MATERIAL_ORDER_UNITS` / `MATERIAL_ORDER_UNIT_DETAILS`.
+ *
+ * Unlike iOS, whose sheet closes when the server answers too, a refusal keeps the sheet and what was typed (as iOS),
+ * and a save waiting longer than 15 s stays on the sheet with the waiting note (known issue #128).
+ */
+class MaterialLineEditorController(
+    private val engine: RulebookEngine,
+    private val editing: MaterialLineEditing,
+    private val suggestions: MaterialSuggestions,
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val jobId: String,
+) {
+    private val _editor = MutableStateFlow<MaterialLineEditorUi?>(null)
+    /** Non-null while the sheet is open. */
+    val editor: StateFlow<MaterialLineEditorUi?> = _editor
+
+    private val _alert = MutableStateFlow<MaterialLineAlert?>(null)
+    val alert: StateFlow<MaterialLineAlert?> = _alert
+
+    private val _deleting = MutableStateFlow<String?>(null)
+    /** The line whose delete is on its way. */
+    val deleting: StateFlow<String?> = _deleting
+
+    /** Counts sheets opened and closed, so a late answer is shown only on the sheet that saved (known issue #128). */
+    private var sheet = 0
+
+    /** The predictions' pool as last given ([setPool]); null without a rulebook answer. */
+    private var pool: MaterialSuggestionPool? = MaterialSuggestionPool.Empty
+    private var ranking: Job? = null
+    private var watching: Job? = null
+
+    /** Add (iOS "Add" / "Add material"): 1 Each, nothing in one, on the day shown (iOS `MaterialQuantityDraft.newLine`). */
+    fun openNew(dayKey: String) = open(null, MaterialLineForm(dayKey = dayKey))
+
+    /**
+     * A line's card (iOS `editingMaterial = material`): the sheet filled with the line as stored. A line from the
+     * catalogue is matched to its item once the catalogue is read, with its details open (iOS
+     * `editMatchedLineItemDetails = true`); a line without one is a custom entry (iOS `prefersCustomEntry = true`).
+     */
+    fun openEdit(opened: MaterialLineOpened) {
+        val line = opened.input
+        open(
+            opened,
+            MaterialLineForm(
+                dayKey = line.dayKey,
+                query = line.name,
+                name = line.name,
+                category = line.category.trim().ifEmpty { MaterialLineForm.OTHER },
+                brand = line.brand.orEmpty(),
+                productCode = line.productCode.orEmpty(),
+                size = line.size.orEmpty(),
+                websiteURL = line.websiteURL.orEmpty(),
+                notes = line.notes.orEmpty(),
+                quantity = line.quantity,
+                orderUnit = line.orderUnit,
+                contentAmount = line.contentAmount,
+                contentMeasure = line.contentMeasure,
+                prefersCustom = line.catalogueItemId == null,
+            ),
+        )
+    }
+
+    private fun open(opened: MaterialLineOpened?, form: MaterialLineForm) {
+        sheet++
+        _editor.value = MaterialLineEditorUi(opened, form, units = emptyList(), busy = true)
+        watching?.cancel()
+        watching = scope.launch {
+            val units = materialUnitOptions(engine)
+            val shown = if (opened == null && units != null) fit(form, units) else form
+            _editor.value = MaterialLineEditorUi(opened, match(shown, opened), units = units)
+            rank()
+            // iOS greys Save out offline (`OfflinePolicy.isEnabled(.saveMaterialLine, isOnline:)`); asked again on each change.
+            editing.connection.collect {
+                val blocked = when (val b = editing.blocked()) {
+                    null -> null
+                    is MaterialLineSave.OnlineOnly -> b.message
+                    else -> null
+                }
+                _editor.update { it?.copy(blocked = blocked) }
+            }
+        }
+    }
+
+    /** Try again after the units did not load. */
+    fun retryUnits() {
+        val current = _editor.value ?: return
+        open(current.opened, current.form)
+    }
+
+    /**
+     * The predictions' pool (the catalogue and the job's past lines), given again whenever either changes. Null: no
+     * rulebook answer. An opened catalogue line is matched to its item as soon as the item is there.
+     */
+    fun setPool(pool: MaterialSuggestionPool?) {
+        this.pool = pool
+        _editor.update { ui -> ui?.copy(form = match(ui.form, ui.opened)) }
+        rank()
+    }
+
+    /** iOS edit `onAppear`: a line whose `catalogueItemId` is in the catalogue shows that item matched, details open. */
+    private fun match(form: MaterialLineForm, opened: MaterialLineOpened?): MaterialLineForm {
+        val id = opened?.input?.catalogueItemId ?: return form
+        if (form.selected != null || form.prefersCustom || form.query != opened.input.name) return form
+        val item = pool?.suggestions?.firstOrNull { it.fromCatalogue && it.catalogueItemId == id } ?: return form
+        return form.copy(selected = item, prefersCustom = false, editMatched = true)
+    }
+
+    /** The search text changed (iOS `onChange(of: query)`): a cleared search shows the predictions again. */
+    fun search(text: String) {
+        _editor.update { ui -> ui?.copy(form = ui.form.copy(query = text, prefersCustom = if (text.isBlank()) false else ui.form.prefersCustom)) }
+        rank()
+    }
+
+    private fun rank() {
+        ranking?.cancel()
+        val ui = _editor.value ?: return
+        val query = ui.form.query
+        val current = pool
+        ranking = scope.launch {
+            val ranked = if (current == null) null else suggestions.rank(query, current)
+            _editor.update { it?.copy(suggestions = ranked.orEmpty(), suggestionsUnavailable = ranked == null) }
+        }
+    }
+
+    /**
+     * A prediction tapped (iOS `applySuggestion`): a catalogue item is matched; a past material fills the details as a
+     * custom entry. Either way the name, brand, code, size and category are copied, and the quantity is 1 in the item's
+     * unit with what is in one.
+     */
+    fun pick(suggestion: MaterialSuggestion) = _editor.update { ui ->
+        ui ?: return@update null
+        val form = ui.form.copy(
+            selected = if (suggestion.fromCatalogue) suggestion else null,
+            prefersCustom = !suggestion.fromCatalogue,
+            editMatched = false,
+            query = suggestion.name,
+            name = suggestion.name,
+            brand = suggestion.brand,
+            productCode = suggestion.productCode.orEmpty(),
+            size = suggestion.size.orEmpty(),
+            category = suggestion.category ?: MaterialLineForm.OTHER,
+            quantity = "1",
+            orderUnit = suggestion.orderUnit,
+            contentAmount = suggestion.contentAmount,
+            contentMeasure = suggestion.contentMeasure,
+        )
+        ui.copy(form = ui.units?.let { fit(form, it) } ?: form)
+    }
+
+    /** "Use “…” as custom item" (iOS): nothing matched, the search text becomes the item name. */
+    fun useAsCustom() = _editor.update { ui ->
+        ui ?: return@update null
+        val text = ui.form.query.trim()
+        ui.copy(form = ui.form.copy(selected = null, query = text, name = text, prefersCustom = true))
+    }
+
+    /** The matched card's ✕ (iOS): unmatched, the item's name kept as a custom entry. */
+    fun clearMatch() = _editor.update { ui ->
+        val item = ui?.form?.selected ?: return@update ui
+        ui.copy(form = ui.form.copy(selected = null, query = item.name, name = item.name, prefersCustom = true, editMatched = false))
+    }
+
+    /** The matched card's ⚙ (iOS): shows or hides the item details for this line. */
+    fun toggleDetails() = _editor.update { ui -> ui?.copy(form = ui.form.copy(editMatched = !ui.form.editMatched)) }
+
+    /** A text field changed (item name, category, manufacturer, code, size, website, quantity, what's in one, notes). */
+    fun change(form: MaterialLineForm) = _editor.update { it?.copy(form = form) }
+
+    /** An order unit picked: the measure kept only when the new unit offers it (iOS `fitMeasureToUnit`). */
+    fun selectUnit(unit: String) = _editor.update { ui ->
+        val units = ui?.units ?: return@update ui
+        ui.copy(form = fit(ui.form.copy(orderUnit = unit), units))
+    }
+
+    fun selectMeasure(measure: String) = _editor.update { it?.copy(form = it.form.copy(contentMeasure = measure)) }
+
+    /** DATE NEEDED picked (an organisation day). */
+    fun pickDay(dayKey: String) = _editor.update { it?.copy(form = it.form.copy(dayKey = dayKey)) }
+
+    /** Cancel: closes the sheet, nothing saved. */
+    fun cancel() {
+        if (_editor.value?.busy == true) return
+        close()
+    }
+
+    private fun close() {
+        sheet++
+        watching?.cancel()
+        ranking?.cancel()
+        _editor.value = null
+    }
+
+    /** Save (greyed out while there is no name or quantity, offline, or a save is on its way, as iOS). */
+    fun save() {
+        val ui = _editor.value ?: return
+        if (!ui.saveEnabled) return
+        _editor.value = ui.copy(busy = true)
+        val mine = sheet
+        scope.launch {
+            val opened = ui.opened
+            val result = if (opened == null) editing.create(session, jobId, ui.form.input(DRAFT))
+            else editing.update(
+                session, jobId, opened.id, ui.form.input(opened.input.status), opened.input, opened.editedBy to opened.editedByUserId,
+            )
+            _editor.update { it?.copy(busy = false) }
+            showSave(result, mine)
+        }
+    }
+
+    private suspend fun showSave(result: MaterialLineSave, mine: Int) {
+        Feedback.saved(FeedbackOutcomes.materialLine(result))
+        when (result) {
+            is MaterialLineSave.WaitingForServer -> {
+                _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
+                val late = followServerAnswer(result.confirmation) {
+                    if (sheet == mine) _editor.update { it?.copy(serverWait = ServerWaitState.NOT_CONFIRMED) }
+                }
+                val stillOpen = sheet == mine && _editor.value != null
+                if (stillOpen) {
+                    _editor.update { it?.copy(serverWait = null) }
+                    showSave(late, mine)
+                } else if (late !is MaterialLineSave.Saved && late !is MaterialLineSave.NothingToSave && late !is MaterialLineSave.PendingSync) {
+                    Feedback.saved(FeedbackOutcomes.materialLine(late))
+                    _alert.value = when (late) {
+                        is MaterialLineSave.Invalid -> MaterialLineAlert.SaveFailed(late.message)
+                        is MaterialLineSave.OnlineOnly -> MaterialLineAlert.SaveFailed(late.message)
+                        is MaterialLineSave.Failed -> MaterialLineAlert.SaveFailed(late.message)
+                        else -> MaterialLineAlert.RulesUnavailable(::dismissAlert)
+                    }
+                }
+            }
+            MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync -> if (sheet == mine) close()
+            is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
+            is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
+            is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.SaveFailed(result.message)
+            MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable(::save)
+            MaterialLineSave.NotAllowed -> notAllowed(::save) { MaterialLineAlert.SaveFailed(it) }
+        }
+    }
+
+    /** A line's Delete (iOS context menu, no question first). */
+    fun delete(id: String) {
+        if (_deleting.value != null) return
+        _deleting.value = id
+        scope.launch {
+            val result = editing.delete(session, id)
+            _deleting.value = null
+            Feedback.saved(FeedbackOutcomes.materialLine(result))
+            when (result) {
+                MaterialLineSave.Saved, MaterialLineSave.NothingToSave, MaterialLineSave.PendingSync, is MaterialLineSave.WaitingForServer -> Unit
+                is MaterialLineSave.OnlineOnly -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
+                is MaterialLineSave.Invalid -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
+                is MaterialLineSave.Failed -> _alert.value = MaterialLineAlert.DeleteFailed(result.message)
+                MaterialLineSave.RulesUnavailable -> _alert.value = MaterialLineAlert.RulesUnavailable { delete(id) }
+                MaterialLineSave.NotAllowed -> notAllowed({ delete(id) }) { MaterialLineAlert.DeleteFailed(it) }
+            }
+        }
+    }
+
+    /**
+     * The writer refused the write for this person (`syncWriteAllowed`): the alert says why in the rulebook's words
+     * (`OFFLINE_SYNC_RESULT_DETAIL_PERMISSION`); without an answer, "Couldn't load the rules — try again".
+     */
+    private suspend fun notAllowed(retry: () -> Unit, alert: (String) -> MaterialLineAlert) {
+        val words = engine.constantText(CatalogueEditorController.PERMISSION_MESSAGE)
+        _alert.value = if (words != null) alert(words) else MaterialLineAlert.RulesUnavailable(retry)
+    }
+
+    fun dismissAlert() {
+        _alert.value = null
+    }
+
+    /** Try again on "Couldn't load the rules — try again": closes the alert and repeats the action. */
+    fun retryAlert() {
+        val alert = _alert.value as? MaterialLineAlert.RulesUnavailable ?: return
+        _alert.value = null
+        alert.retry()
+    }
+
+    companion object {
+        /** A new line's status (iOS `MaterialItem(status: .draft)`; `MATERIAL_WORKFLOW_STATUSES`). */
+        const val DRAFT = "draft"
+
+        /**
+         * The measure as iOS `MaterialQuantityDraft.fitMeasureToUnit` keeps it: nothing in one when the unit offers no
+         * measure; the first offered measure when none is picked or the picked one is not offered (iOS shows the first
+         * measure when none is picked, and saves it with an amount).
+         */
+        internal fun fit(form: MaterialLineForm, units: List<UnitOption>): MaterialLineForm {
+            val offered = units.firstOrNull { it.unit == form.orderUnit }?.measures.orEmpty()
+            return when {
+                offered.isEmpty() -> form.copy(contentAmount = "", contentMeasure = null)
+                form.contentMeasure == null || form.contentMeasure !in offered -> form.copy(contentMeasure = offered.first())
+                else -> form
+            }
+        }
+    }
+}
+
+/**
+ * A stored line (`parseMaterialLineDocument`'s row) as Edit material opens it (iOS `onAppear` with `existingMaterial`):
+ * the quantity and what is in one as the reader printed them, the brand as stored (`materialBrandStored`), the rest as
+ * stored or blank.
+ */
+fun materialLineOpened(row: JsonObject): MaterialLineOpened {
+    fun number(name: String) = (row[name] as? JsonPrimitive)?.takeUnless { it.isString || it is JsonNull }?.content.orEmpty()
+    fun stored(name: String) = row.text(name)?.takeIf(String::isNotEmpty)
+    return MaterialLineOpened(
+        id = row.text("id").orEmpty(),
+        input = MaterialLineInput(
+            name = row.text("material").orEmpty(),
+            dayKey = row.text("dayKey").orEmpty(),
+            quantity = number("quantity").ifEmpty { "1" },
+            orderUnit = row.text("orderUnit") ?: "Each",
+            contentAmount = number("contentAmount"),
+            contentMeasure = row.text("contentMeasure"),
+            catalogueItemId = stored("catalogueItemId"),
+            brand = stored("brand"),
+            productCode = stored("productCode"),
+            category = row.text("category").orEmpty(),
+            size = stored("size"),
+            websiteURL = stored("websiteURL"),
+            notes = stored("notes"),
+            status = row.text("status") ?: MaterialLineEditorController.DRAFT,
+        ),
+        editedBy = stored("editedBy"),
+        editedByUserId = stored("editedByUserId"),
+    )
+}

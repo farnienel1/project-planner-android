@@ -1,6 +1,6 @@
 {
  "rulebook": "1.122.2",
- "note": "Produced with node from the packed canonical-business.js: each call is a function, its exact arguments and the rulebook answer (constants have no arguments).",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, its exact arguments and the rulebook answer (constants have no arguments). MATERIAL_CATALOGUE_CSV_LIMIT_TEXT was added with 1.132.0.",
  "refs": {
   "stored": {
    "id": "id1",
@@ -739,6 +739,11 @@
     "N�\n"
    ],
    "answer": "That file is not saved as UTF-8 text. In your spreadsheet choose \"CSV UTF-8\" when you save it."
+  },
+  {
+   "function": "MATERIAL_CATALOGUE_CSV_LIMIT_TEXT",
+   "args": [],
+   "answer": "max 2 MB · 10,000 items"
   }
  ]
 }

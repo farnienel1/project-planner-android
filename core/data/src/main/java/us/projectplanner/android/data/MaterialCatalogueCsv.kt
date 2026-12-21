@@ -7,6 +7,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.materialCatalogueCsvExport
 import us.projectplanner.android.rulebook.materialCatalogueCsvFileError
 import us.projectplanner.android.rulebook.materialCatalogueCsvHeader
+import us.projectplanner.android.rulebook.materialCatalogueCsvLimitText
 import us.projectplanner.android.rulebook.materialCatalogueCsvMaxBytes
 import us.projectplanner.android.rulebook.materialCatalogueCsvTextError
 import us.projectplanner.android.rulebook.materialQuantityWriteFieldsEach
@@ -72,6 +73,9 @@ class MaterialCatalogueCsv(private val engine: RulebookEngine) {
 
     /** The blank template: the header line only (iOS `MaterialCatalogCSV.templateContents`). */
     suspend fun template(): String? = engine.materialCatalogueCsvHeader()?.let { "$it\n" }
+
+    /** The limit line under each upload, `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT` (1.132.0); null with no answer. */
+    suspend fun limitText(): String? = engine.materialCatalogueCsvLimitText()
 
     /**
      * How many bytes of a picked file to read: one more than `MATERIAL_CATALOGUE_CSV_MAX_BYTES`, so a larger file is

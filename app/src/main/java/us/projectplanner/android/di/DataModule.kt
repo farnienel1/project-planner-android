@@ -86,11 +86,13 @@ import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
@@ -432,6 +434,11 @@ object DataModule {
     fun provideNotificationReadWriter(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NotificationReadWriter =
         NotificationReadWriter(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    /** Home's Getting started "Hide" (parity A13): one partial update of the organisation document. */
+    @Provides @Singleton
+    fun provideOnboardingDismisser(engine: RulebookEngine, writer: FirestoreWriter): OnboardingDismisser =
+        OnboardingDismisser(engine, writer)
+
     /** The signed-in person's own account writes (parity A18, A19, A38): profile, billing, notification switches, My list. */
     @Provides @Singleton
     fun provideOwnAccountWriter(
@@ -464,6 +471,18 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * A job's material lines (parity A48): Add material, Edit material and Delete, online only, through
+     * `materialQuantityError`, `materialContentError`, `materialLineFields`, `materialLineWriteFields` and the writer.
+     */
+    @Provides @Singleton
+    fun provideMaterialLineEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): MaterialLineEditor = MaterialLineEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
      * Signing a toolbox talk or RAMS (parity A54): `healthSafetySignatureWriteFields` through the writer, allowed offline

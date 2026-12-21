@@ -2,6 +2,8 @@
 <resources>
     <!-- Your own leave changes on My leave (iOS HolidayView: HolidayRowView's action, HalfDayHolidayBookingEditorSheet). -->
     <string name="leave_request_cancellation">Request cancellation</string>
+    <!-- A self-booker action on their own row (iOS HolidayView: actionTitle "Remove"; rulebook 1.133.0 ownLeaveRowAction remove). -->
+    <string name="leave_remove_own">Remove</string>
     <string name="leave_slot_editor_title">Update booking</string>
     <string name="leave_slot_editor_save">Save</string>
     <string name="leave_slot_editor_duration">Duration</string>

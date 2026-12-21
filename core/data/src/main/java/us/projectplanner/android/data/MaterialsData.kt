@@ -182,6 +182,22 @@ class JobMaterialsData(
         retries.update { it + 1 }
     }
 
+    /**
+     * Every line of the job with its texts, for Add material's "Previously used" predictions (iOS
+     * `MaterialsAddWithCatalogueSheet` reads `loadMaterialItems(projectId:)`, every line of the job). The same listener
+     * and reader as the page; no answer is RulesUnavailable.
+     */
+    val allLines: Flow<ReadState<List<MaterialLine>>> = lines.mapLatest { live ->
+        when (live) {
+            Live.RulesUnavailable -> ReadState.RulesUnavailable
+            is Live.Rows -> {
+                val texts = textsCache?.takeIf { it.first == live.items }?.second
+                    ?: (engine.materialTexts(live.items) ?: return@mapLatest ReadState.RulesUnavailable).also { textsCache = live.items to it }
+                live.ready(live.items.zip(texts) { row, t -> MaterialLine(row, t) })
+            }
+        }
+    }.distinctUntilChanged()
+
     private suspend fun build(viewer: ViewerState, lines: Live, now: Long, weekOffset: Int, dayIndex: Int?): ReadState<JobMaterials> {
         val unavailable = ReadState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lines is Live.RulesUnavailable) return unavailable

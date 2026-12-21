@@ -95,6 +95,31 @@ suspend fun RulebookEngine.bookingIdsForPerson(operativeId: String, people: Json
     (call("bookingIdsForPerson", args(JsonPrimitive(operativeId), people)).valueOrNull() as? JsonArray)
         ?.map { it.asText() ?: return null }
 
+/** `leaveCheckPersonForBooking`'s answer: the person a booking's leave check reads (iOS's tuple of the same fields). */
+data class LeaveCheckPerson(val id: String, val userId: String?, val operativeIds: List<String>, val email: String?)
+
+/**
+ * `leaveCheckPersonForBooking(storedId, { accounts, operatives })` (1.133.0, P76, owner decision 20 Dec): the person a
+ * booking's leave check reads — `bookingIdsForPerson` of [storedId], plus the account an `operatives` row they go by
+ * links to (`linkedUserId`, else `userId`, else `uid`) and every row linked to their account, a link counting only
+ * when no other account has the row's email. [input] is [leaveCheckPersonInput]'s `{ accounts, operatives }`. Null when
+ * the engine had no answer. iOS twin: `CanonicalBusinessEngine.leaveCheckPersonForBooking(_:accounts:operatives:)`
+ * (`Rulebook+BookingLeaveConflicts.swift`).
+ */
+suspend fun RulebookEngine.leaveCheckPersonForBooking(storedId: String, input: JsonObject): LeaveCheckPerson? {
+    val row = call("leaveCheckPersonForBooking", args(JsonPrimitive(storedId), input)).valueOrNull() as? JsonObject ?: return null
+    val ids = when (val raw = row["operativeIds"]) {
+        is JsonArray -> raw.map { it.asText() ?: return null }
+        else -> return null
+    }
+    return LeaveCheckPerson(
+        id = row["id"].asText() ?: return null,
+        userId = row["userId"].asText()?.takeIf { it.isNotEmpty() },
+        operativeIds = ids,
+        email = row["email"].asText()?.takeIf { it.isNotEmpty() },
+    )
+}
+
 /** One `people` entry for [bookingLeaveConflicts] (iOS `BookingLeaveConflictInputs.Person.payload`, web `LeaveConflictPerson`). */
 fun bookingLeavePerson(id: String, userId: String?, operativeIds: List<String>, email: String?): JsonObject {
     val row = LinkedHashMap<String, JsonElement>()

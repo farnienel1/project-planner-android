@@ -134,29 +134,22 @@ class ListTripsTest {
         assertNull(TripEngine(failAt = 250) { text("£1") }.formatMoneyEach(amounts, "GBP"))
     }
 
-    // MARK: - jobVisibleToOperatives
+    // MARK: - jobHiddenFromPeople
 
-    @Test fun jobVisibilityForManyOperativesCrossesATripWithTheSlimJob() = runBlocking<Unit> {
-        val job = JsonObject(mapOf(
-            "id" to text("p1"), "name" to text("High St"),
-            "hiddenOperativeUserIds" to JsonArray(listOf(text("u7"))),
-        ))
-        val ids = (0 until 251).map { "u$it" }
-        // Canned: the job comes back unless the viewer's one id is u7.
-        val engine = TripEngine { c ->
-            val viewer = c.args[1] as JsonObject
-            val id = ((viewer["ids"] as JsonArray)[0] as JsonPrimitive).content
-            JsonArray(if (id == "u7") emptyList() else listOf(c.args[0].let { (it as JsonArray)[0] }))
-        }
-        assertEquals(ids.map { it != "u7" }, engine.jobVisibleToOperatives(job, ids))
+    @Test fun hiddenFromManyPeopleCrossesATripWithTheStoredList() = runBlocking<Unit> {
+        val hidden = JsonArray(listOf(text("u7")))
+        val people = (0 until 251).map { listOf("u$it", "u$it-old") }
+        // Canned: hidden only when the person's first id is u7.
+        val engine = TripEngine { c -> JsonPrimitive(((c.args[1] as JsonArray)[0] as JsonPrimitive).content == "u7") }
+        assertEquals(people.map { it[0] == "u7" }, engine.jobHiddenFromPeople(hidden, people))
         assertEquals(listOf(250, 1), engine.trips.map { it.size })
-        val slim = JsonObject(mapOf("id" to text("p1"), "hiddenOperativeUserIds" to JsonArray(listOf(text("u7")))))
         val last = engine.trips[1].single()
-        assertEquals("visibleJobs", last.function)
-        assertEquals(JsonArray(listOf(slim)), last.args[0])
-        assertEquals(JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(text("p1"))))), last.args[2])
-        assertNull(TripEngine(failAt = 250) { JsonArray(emptyList()) }.jobVisibleToOperatives(job, ids))
-        assertNull(TripEngine { JsonNull }.jobVisibleToOperatives(job, ids))
+        assertEquals("jobHiddenFromPerson", last.function)
+        assertEquals(JsonArray(listOf(hidden, JsonArray(listOf(text("u250"), text("u250-old"))))), last.args)
+        assertEquals(emptyList<Boolean>(), TripEngine { JsonNull }.jobHiddenFromPeople(hidden, emptyList()))
+        assertNull(TripEngine(failAt = 250) { JsonPrimitive(false) }.jobHiddenFromPeople(hidden, people))
+        // Not a true / false answer: no answer.
+        assertNull(TripEngine { text("false") }.jobHiddenFromPeople(hidden, people))
     }
 
     // MARK: - Others moved to trips
