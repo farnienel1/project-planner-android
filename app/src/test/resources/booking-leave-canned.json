@@ -307,7 +307,9 @@
  },
  "managerPerson": {
   "id": "u-2",
-  "operativeIds": [],
+  "operativeIds": [
+   "u-2"
+  ],
   "userId": "u-2",
   "email": "mia@x.test"
  },
@@ -822,7 +824,9 @@
    "people": [
     {
      "id": "u-2",
-     "operativeIds": [],
+     "operativeIds": [
+      "u-2"
+     ],
      "userId": "u-2",
      "email": "mia@x.test"
     }
@@ -2073,6 +2077,79 @@
    ]
   },
   {
+   "function": "leaveCheckPersonForBooking",
+   "args": [
+    "op-1",
+    {
+     "accounts": [
+      {
+       "id": "u-1",
+       "email": "ollie@x.test",
+       "formerIds": [],
+       "aliasIds": []
+      },
+      {
+       "id": "u-2",
+       "email": "mia@x.test",
+       "formerIds": [],
+       "aliasIds": []
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-1",
+       "email": "ollie@x.test"
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "id": "op-1",
+    "userId": "u-1",
+    "operativeIds": [
+     "op-1",
+     "u-1"
+    ],
+    "email": "ollie@x.test"
+   }
+  },
+  {
+   "function": "leaveCheckPersonForBooking",
+   "args": [
+    "u-2",
+    {
+     "accounts": [
+      {
+       "id": "u-1",
+       "email": "ollie@x.test",
+       "formerIds": [],
+       "aliasIds": []
+      },
+      {
+       "id": "u-2",
+       "email": "mia@x.test",
+       "formerIds": [],
+       "aliasIds": []
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-1",
+       "email": "ollie@x.test"
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "id": "u-2",
+    "userId": "u-2",
+    "operativeIds": [
+     "u-2"
+    ],
+    "email": "mia@x.test"
+   }
+  },
+  {
    "function": "bookingLeaveConflicts",
    "args": [
     {
@@ -2607,7 +2684,9 @@
      "people": [
       {
        "id": "u-2",
-       "operativeIds": [],
+       "operativeIds": [
+        "u-2"
+       ],
        "userId": "u-2",
        "email": "mia@x.test"
       }
