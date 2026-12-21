@@ -141,6 +141,73 @@ class HealthSafetyContentTest {
         return rule.onNodeWithTag(tag)
     }
 
+    /** An admin (not in operative mode) who is a signer of four issues: three show until "See all". */
+    private val managerPage = operativePage.copy(
+        operativeMode = false,
+        issues = listOf(
+            operativePage.issues[0].copy(signatureCount = 3, signedCount = 1),
+            operativePage.issues[1].copy(signatureCount = 2, signedCount = 2),
+            operativePage.issues[0].copy(id = "I4", title = "Hot works", mine = mineAwaiting.copy(id = "S4")),
+            operativePage.issues[0].copy(id = "I5", title = "Manual handling", mine = mineAwaiting.copy(id = "S5")),
+            operativePage.issues[2],
+        ),
+        pendingSignatures = 4,
+        signOffSigned = 3,
+        signOffTotal = 5,
+    )
+
+    @Test fun anAdminSignsTalksAssignedToThemFromTracking() {
+        val signing = mutableListOf<String>()
+        val viewing = mutableListOf<String>()
+        rule.setContent {
+            HealthSafetyContent(
+                PageState.Ready(managerPage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {},
+                onSign = { signing += it.id }, onViewSigned = { viewing += it.id },
+            )
+        }
+        rule.onNodeWithText("Tracking (4)").assertIsDisplayed()
+        rule.onNodeWithText("All sent RAMS & talks").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.tracking.hero.percent", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("60%").assertIsDisplayed()
+        rule.onNodeWithText("3/5").assertIsDisplayed()
+        // The operative "N toolbox talks to sign" card is not on the manager tabs (iOS `managerTracking`).
+        rule.onNodeWithTag("healthSafety.toSign").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
+        rule.onNodeWithText("Assigned to me").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I1"))
+        rule.onNodeWithText("1 of 3 operatives signed").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertIsDisplayed().performClick()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I2"))
+        rule.onNodeWithTag("healthSafety.assigned.I2.viewSigned", useUnmergedTree = true).performClick()
+        assertEquals(listOf("I1"), signing)
+        assertEquals(listOf("I2"), viewing)
+        // Three until "See all"; "Not mine" is never in the list.
+        rule.onNodeWithTag("healthSafety.assigned.I5").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.assigned.I3").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
+        rule.onNodeWithTag("healthSafety.assigned.header.trailing", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I5"))
+        rule.onNodeWithTag("healthSafety.assigned.I5").assertIsDisplayed()
+        rule.onNodeWithText("Show less ›").assertExists()
+    }
+
+    @Test fun theAssignedListStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            HealthSafetyContent(PageState.Ready(managerPage), "projects", null, onTab = {}, onBack = {}, onOpenFile = {})
+        }) { _ ->
+            rule.onNodeWithTag("healthSafety.tab.tracking").assertUsable()
+            rule.textOf("healthSafety.tab.tracking").assertTextNotCut()
+            rule.onNodeWithTag("healthSafety.tracking.hero").assertUsable()
+            rule.textOf("healthSafety.tracking.hero.count").assertTextNotCut()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
+            rule.onNodeWithTag("healthSafety.assigned.header.trailing", useUnmergedTree = true).assertUsable()
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I1"))
+            rule.onNodeWithTag("healthSafety.assigned.I1").assertUsable()
+            rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertUsable()
+            rule.textOf("healthSafety.assigned.I1.progress").assertTextNotCut()
+        }
+    }
+
     @Test fun theSignPageNeedsTheDeclarationAndASignature() {
         val submitted = mutableListOf<String>()
         rule.setContent {

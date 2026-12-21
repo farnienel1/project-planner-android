@@ -109,15 +109,27 @@ internal fun ToSignBanner(count: Int) {
 }
 
 /**
- * iOS `operativeToolboxList`'s `HSTalkCard`: the title, "W/C …" (or "Sent …" for RAMS), Signed / Awaiting, the reference
- * and trade, and "Open to sign" / "View signed". The whole card opens the same page (iOS `onOpen`). No "Overdue" (known
+ * iOS `HSTalkCard` for a talk issued to this person: the title, "W/C …" (or "Sent …" for RAMS), Signed / Awaiting, the
+ * reference and trade, and the sign button. The whole card opens the same page (iOS `onOpen`). No "Overdue" (known
  * issue #260).
+ *
+ * The operative Toolbox tab (iOS `operativeToolboxList`) uses the defaults: "Open to sign" / "View signed". The manager
+ * tabs (iOS `assignedTalkCard`, Hub "My toolbox talks" and Tracking "Assigned to me") pass [signLabel] "Sign now",
+ * [showProgress] ("N of M operatives signed") and, once the sign-off tracking page is there, [onDetails].
  */
 @Composable
-internal fun MyTalkCard(issue: HsIssueView, onSign: () -> Unit, onViewSigned: () -> Unit) {
+internal fun MyTalkCard(
+    issue: HsIssueView,
+    onSign: () -> Unit,
+    onViewSigned: () -> Unit,
+    tagPrefix: String = "healthSafety.mine",
+    signLabel: Int = R.string.hs_open_to_sign,
+    showProgress: Boolean = false,
+    onDetails: (() -> Unit)? = null,
+) {
     val signed = issue.mine?.signed == true
     val open = if (signed) onViewSigned else onSign
-    val tag = "healthSafety.mine.${issue.id}"
+    val tag = "$tagPrefix.${issue.id}"
     PPCard(tag = tag, onClick = open) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -144,22 +156,36 @@ internal fun MyTalkCard(issue: HsIssueView, onSign: () -> Unit, onViewSigned: ()
                     trade?.let { SitePill(it, HS.Blue, HS.BlueBg) }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                val tone = if (signed) HS.Blue else HS.Green
-                val toneBg = if (signed) HS.BlueBg else HS.GreenBg
-                Text(
-                    stringResource(if (signed) R.string.hs_view_signed else R.string.hs_open_to_sign),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = PPInk.textFor(tone),
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(toneBg)
-                        .clickable(role = Role.Button, onClick = open)
-                        .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 10.dp)
-                        .testTag(if (signed) "$tag.viewSigned" else "$tag.openToSign"),
+            if (showProgress) SignedProgress(issue.signedCount, issue.signatureCount, "$tag.progress")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                onDetails?.let { details ->
+                    TalkCardButton(stringResource(R.string.hs_details), PPInk.Ink2, PPInk.SlateTint, "$tag.details", details)
+                }
+                TalkCardButton(
+                    stringResource(if (signed) R.string.hs_view_signed else signLabel),
+                    if (signed) HS.Blue else HS.Green,
+                    if (signed) HS.BlueBg else HS.GreenBg,
+                    if (signed) "$tag.viewSigned" else "$tag.openToSign",
+                    open,
                 )
             }
         }
     }
+}
+
+/** iOS `HSPillButton`: a compact pill under the talk card ([tone] text on [toneBg]). */
+@Composable
+internal fun TalkCardButton(label: String, tone: Color, toneBg: Color, tag: String, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = PPInk.textFor(tone),
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(toneBg)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag(tag),
+    )
 }
 
 /** "W/C 7 Dec 2026" for a talk, "Sent 1 Dec 2026" for RAMS (iOS `HSTalkCard.weekCommencing`). */

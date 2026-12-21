@@ -218,7 +218,9 @@ internal fun withUnconfirmed(page: HealthSafetyPage, unconfirmed: Set<PendingSig
 /**
  * The page for one state (tests drive this). Managers get Tracking / RAMS / Other (the iPhone's Hub and Library are not
  * on Android yet), operatives Toolbox / RAMS / Other as on the iPhone (`HSOperativeTab`), with "N toolbox talks to sign"
- * over each operative tab. [tab] null is the first tab. [onSign] / [onViewSigned] open an issue's sign or signed page.
+ * over each operative tab. [tab] null is the first tab. [onSign] / [onViewSigned] open an issue's sign or signed page:
+ * from the operative Toolbox tab, and from Tracking's "Assigned to me" for a manager or admin the talk was issued to
+ * (iOS `managerTracking` / `assignedTalkCard`).
  */
 @Composable
 internal fun HealthSafetyContent(
@@ -235,6 +237,8 @@ internal fun HealthSafetyContent(
     val page = (state as? PageState.Ready)?.value
     val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
+    // iOS `showAllAssignedInTracking`: Tracking's "Assigned to me" shows three until "See all".
+    var showAllAssigned by rememberSaveable { mutableStateOf(false) }
     val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
     PPPage(
         title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
@@ -257,6 +261,7 @@ internal fun HealthSafetyContent(
                         )
                         val count = when (key) {
                             "toolbox" -> page.pendingMine
+                            "tracking" -> page.pendingSignatures
                             "rams" -> page.rams.size
                             "other" -> page.others.size
                             else -> null
@@ -289,6 +294,32 @@ internal fun HealthSafetyContent(
                     }
                 }
                 "tracking" -> {
+                    // iOS `managerTracking`: the sign-off of everything sent, then the talks issued to this person.
+                    item {
+                        SignOffHero(stringResource(R.string.hs_all_sent), ready.signOffSigned, ready.signOffTotal, "healthSafety.tracking.hero")
+                    }
+                    val mine = assignedTalks(ready)
+                    if (mine.isNotEmpty()) {
+                        item {
+                            HsSectionHeader(
+                                stringResource(R.string.hs_assigned_to_me),
+                                tag = "healthSafety.assigned.header",
+                                trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(if (showAllAssigned) R.string.hs_show_less else R.string.hs_see_all) else null,
+                                onTrailing = { showAllAssigned = !showAllAssigned },
+                            )
+                        }
+                        val visible = assignedShown(mine, showAllAssigned)
+                        itemsIndexed(visible, key = { index, issue -> "assigned-$index-${issue.id}" }) { _, issue ->
+                            MyTalkCard(
+                                issue,
+                                onSign = { onSign(issue) },
+                                onViewSigned = { onViewSigned(issue) },
+                                tagPrefix = "healthSafety.assigned",
+                                signLabel = R.string.hs_sign_now,
+                                showProgress = true,
+                            )
+                        }
+                    }
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
                     if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
                     else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue) }
@@ -341,6 +372,15 @@ internal fun HealthSafetyContent(
         }
     }
 }
+
+/** iOS `assignedTalkCard` lists: three talks until "See all". */
+internal const val ASSIGNED_PREVIEW = 3
+
+/** iOS `myAssignedIssueEntries`: the issues this person has a signature row on, newest issued first (the reader's order). */
+internal fun assignedTalks(page: HealthSafetyPage): List<HsIssueView> = page.issues.filter { it.mine != null }
+
+/** The assigned talks a list shows: the first [ASSIGNED_PREVIEW] until "See all" ([showAll]). */
+internal fun assignedShown(mine: List<HsIssueView>, showAll: Boolean): List<HsIssueView> = if (showAll) mine else mine.take(ASSIGNED_PREVIEW)
 
 /** iOS: the category with "_" as spaces, each word capitalised ("site_wide" → "Site Wide"). Display only. */
 private fun categoryText(category: String): String =
