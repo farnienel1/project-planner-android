@@ -70,6 +70,7 @@ class BookLabourModelTest {
             "BOOKING_TIME_SLOTS" to JsonArray(listOf("FULL DAY", "AM", "PM", "CUSTOM HOURS").map(::JsonPrimitive)),
             "offlineAvailability" to JsonPrimitive("onlineOnly"),
             "timesheetChangeDayLabel" to JsonPrimitive("Wed 16 Dec"),
+            "WEEKEND_WEEKDAY_MIX_MESSAGE" to JsonPrimitive(MIX),
             "bookingClashRowText" to JsonObject(mapOf(
                 "lines" to JsonArray(listOf(JsonPrimitive("AM · C1 One"))),
                 "detail" to JsonPrimitive("Already booked · AM · C1 One"),
@@ -117,10 +118,14 @@ class BookLabourModelTest {
         var other: Boolean? = true
         var blocks: (List<BookLabourCandidate>) -> List<MultiPersonBookingBlock>? = { emptyList() }
         var coverage: Boolean? = true
+        /** `allowedTimeSlotsOnDay` over every day (the data layer keeps the slots every day offers). */
+        var offered: List<String>? = listOf("FULL DAY", "AM", "PM", "CUSTOM")
+        var mixed: Boolean? = false
         val inputs = mutableListOf<Triple<BookLabourPlace, ScheduleHoursChoice, Map<String, String>>>()
         override fun state(): Flow<BookLabourState> = state
         override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>) = other
-        override suspend fun slots(snapshot: BookLabourSnapshot) = listOf("FULL DAY", "AM", "PM", "CUSTOM")
+        override suspend fun slots(snapshot: BookLabourSnapshot) = offered
+        override suspend fun daysMixed(snapshot: BookLabourSnapshot) = mixed
         override suspend fun weekendNotes(snapshot: BookLabourSnapshot) = emptyList<String>()
         override suspend fun prefill(snapshot: BookLabourSnapshot) = "07:30" to "16:00"
         override suspend fun covered(snapshot: BookLabourSnapshot) = coverage
@@ -696,9 +701,59 @@ class BookLabourModelTest {
         assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
     }
 
+    /** Review of PR #303: days that mix weekdays and weekend days are refused with the rulebook's words at save. */
+    @Test
+    fun daysThatMixWeekdaysAndWeekendAreRefusedAtSave() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(severalDays())
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(source, saver)
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        source.mixed = true
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.DaysRefused(MIX), h.model.alert.value)
+        assertTrue(saver.saved.isEmpty())
+        assertTrue(source.inputs.isEmpty())
+    }
+
+    /** Review of PR #303: a slot one of the days does not offer (asked again at save) saves nothing. */
+    @Test
+    fun aSlotOneDayDoesNotOfferSavesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(severalDays())
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(source, saver)
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        // The page offered FULL DAY; asked again over every day, one of them offers custom hours only.
+        source.offered = listOf("CUSTOM")
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
+        assertTrue(saver.saved.isEmpty())
+    }
+
+    @Test
+    fun noAnswerOnWhetherTheDaysMixSavesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(severalDays())
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(source, saver)
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        source.mixed = null
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
+        assertTrue(saver.saved.isEmpty())
+    }
+
     private companion object {
         const val DAY = "2026-12-16"
         const val NEXT_DAY = "2026-12-17"
+        const val MIX = "Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."
 
         /**
          * A finished save as `bookingSaveOutcome` words it (1.125.0, P187): every kind but `notSaved` clears the choices

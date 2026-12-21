@@ -199,7 +199,8 @@ internal fun MyScheduleContent(
                     ui is MyScheduleUi.Ready -> {
                         DayNavigator(ui, onShift, onPickDay = { choosingDay = true })
                         MultiDayPills(ui.multiDays, onToggleMultiDay, onClearDays)
-                        WeekStrip(ui, onSelect)
+                        // iOS shows the day strip only while "Book more than one day" is on (`MyScheduleView.swift:1811–1813`).
+                        if (ui.multiDays != null) WeekStrip(ui, onSelect)
                     }
                 }
             },

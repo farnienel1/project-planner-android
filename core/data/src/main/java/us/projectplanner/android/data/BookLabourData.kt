@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookableJobs
+import us.projectplanner.android.rulebook.bookingDaysMixWeekdayAndWeekend
 import us.projectplanner.android.rulebook.bookingBookedByText
 import us.projectplanner.android.rulebook.canBookOtherLocationsFor
 import us.projectplanner.android.rulebook.canScheduleOperatives
@@ -154,10 +155,13 @@ interface BookLabourSource {
     suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>): Boolean?
 
     /**
-     * `allowedTimeSlotsOnDay(dayKey)`: the named slots offered ("FULL DAY", "AM", "PM", "CUSTOM"), on the first day (the
-     * days never mix weekdays and weekend days: My Schedule refuses that with `bookingDaysMixWeekdayAndWeekend`).
+     * The named slots offered ("FULL DAY", "AM", "PM", "CUSTOM"): those `allowedTimeSlotsOnDay` offers on every one of
+     * the days (Book yourself in's several days), in the first day's order. Null: no answer for some day.
      */
     suspend fun slots(snapshot: BookLabourSnapshot): List<String>?
+
+    /** `bookingDaysMixWeekdayAndWeekend(dayKeys)`: the days mix weekdays and weekend days. Null: no answer. */
+    suspend fun daysMixed(snapshot: BookLabourSnapshot): Boolean?
 
     /** `weekendBookingNotes` for the days (empty on weekdays). */
     suspend fun weekendNotes(snapshot: BookLabourSnapshot): List<String>?
@@ -425,7 +429,14 @@ class BookLabourData(
     override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>): Boolean? =
         engine.canBookOtherLocationsFor(snapshot.viewer, userIds)
 
-    override suspend fun slots(snapshot: BookLabourSnapshot): List<String>? = engine.allowedTimeSlotsOnDay(snapshot.dayKey, zone)
+    override suspend fun slots(snapshot: BookLabourSnapshot): List<String>? {
+        // Each day's own answer; a slot is offered only when every day's answer offers it.
+        val perDay = snapshot.dayKeys.map { engine.allowedTimeSlotsOnDay(it, zone) ?: return null }
+        return perDay.first().filter { slot -> perDay.all { slot in it } }
+    }
+
+    override suspend fun daysMixed(snapshot: BookLabourSnapshot): Boolean? =
+        engine.bookingDaysMixWeekdayAndWeekend(snapshot.dayKeys, zone)
 
     /** Under the first day's working-hours state, as Schedule booking asks it for several days. */
     override suspend fun weekendNotes(snapshot: BookLabourSnapshot): List<String>? =
@@ -472,6 +483,8 @@ class BookLabourData(
         if (people.isEmpty()) return null
         // Never a plan on bookings that do not reach the day yet (the screen waits for [covered] first).
         if (covered(snapshot) != true) return null
+        // One request never mixes weekdays and weekend days (RULEBOOK §4.3): no plan unless the rulebook says they do not.
+        if (daysMixed(snapshot) != false) return null
         val jobId = place.job?.text("id")
         // One request per person and day (Book yourself in's several days), each day priced under its own working hours.
         val requests = snapshot.dayKeys.flatMap { day ->

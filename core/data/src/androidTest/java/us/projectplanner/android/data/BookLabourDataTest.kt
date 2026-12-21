@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
+import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -218,5 +219,23 @@ class BookLabourDataTest {
         assertEquals(listOf(day, wednesday), input.requests.map { it.dayKey })
         assertTrue(input.requests.all { it.collection == BookingCollection.MANAGER_SCHEDULE && it.personId == "admin-uid" && it.timeSlot == "FULL DAY" })
         assertEquals(listOf(day, wednesday), input.requests.map { it.summary?.dayKey })
+    }
+
+    /**
+     * Review of PR #303: a weekday and a Saturday together. The slots are those the rulebook offers on every day (the
+     * Saturday's), the days are said to mix, and no plan is made.
+     */
+    @Test fun bookYourselfOnAWeekdayAndASaturdayIsRefused() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val saturday = "2026-12-12"
+        val (data, snap) = ready(session, selfBooking = true, days = listOf(day, saturday))
+        val slots = withContext(Dispatchers.Default) { data.slots(snap) }
+        val saturdaySlots = withContext(Dispatchers.Default) { engine.allowedTimeSlotsOnDay(saturday, zone) }
+        assertEquals(saturdaySlots, slots)
+        assertEquals(true, withContext(Dispatchers.Default) { data.daysMixed(snap) })
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, snap.candidates, BookLabourPlace("office", "Office"), ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)
+        }
+        assertNull(input)
     }
 }

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,11 +26,13 @@ import us.projectplanner.android.rulebook.RulebookEngine
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MultiDayPickerTest {
-    private class Canned(var answers: Boolean = true) : RulebookEngine {
+    /** [gate]: when set, the mix rule answers only once it completes (an engine that answers late). */
+    private class Canned(var answers: Boolean = true, var gate: CompletableDeferred<Unit>? = null) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (!answers || function != "bookingDaysMixWeekdayAndWeekend") return RuleAnswer.NoAnswer(function)
+            gate?.await()
             val days = (args[0] as JsonArray).map { (it as JsonPrimitive).content }
             return RuleAnswer.Value(JsonPrimitive(SATURDAY in days && days.any { it != SATURDAY }))
         }
@@ -70,6 +73,38 @@ class MultiDayPickerTest {
         assertEquals(listOf(MONDAY), picker.picked.value)
         assertEquals(MIX, picker.message.value)
         picker.messageShown()
+        assertNull(picker.message.value)
+    }
+
+    /**
+     * Review of PR #303: after Clear, Monday then Saturday tapped before the rulebook answers. Each alone is fine, but
+     * together they mix a weekday and a weekend day: Saturday must be asked about with Monday and refused.
+     */
+    @Test
+    fun twoQuickTapsAreCheckedTogetherNotEachAlone() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val picker = MultiDayPicker(Canned(gate = gate), ZONE, backgroundScope) {}
+        picker.toggle(TUESDAY)
+        picker.clear()
+        picker.tap(MONDAY)
+        picker.tap(SATURDAY)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), picker.picked.value)
+        assertEquals(MIX, picker.message.value)
+    }
+
+    /** Cleared while the rulebook was answering: the day is asked about again with what is picked now. */
+    @Test
+    fun picksChangedWhileAskingAreAskedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val picker = MultiDayPicker(Canned(gate = gate), ZONE, backgroundScope) {}
+        picker.toggle(SATURDAY)
+        picker.tap(MONDAY)
+        picker.clear()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), picker.picked.value)
         assertNull(picker.message.value)
     }
 

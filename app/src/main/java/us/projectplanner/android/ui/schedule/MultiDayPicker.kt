@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingDaysMixWeekdayAndWeekend
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
@@ -38,19 +40,36 @@ class MultiDayPicker(
     /** "Clear": no day picked; it stays on. */
     fun clear() = _picked.update { if (it == null) null else emptyList() }
 
-    /** A day tile tapped while on: a picked day is unpicked; another is picked unless the rulebook refuses the mix. */
+    /** One tap at a time: each is decided on the days picked when its turn comes, never on an older set. */
+    private val turns = Mutex()
+
+    /**
+     * A day tile tapped while on: a picked day is unpicked; another is picked unless the rulebook refuses the whole new
+     * set. Taps are decided one after another ([turns]), each on the days picked when its turn comes, and a day is added
+     * only if the picks are still the set the rulebook was asked about (else it is asked again about the new set), so two
+     * quick taps can never add a weekday and a weekend day that were each checked alone.
+     */
     fun tap(dayKey: String) {
-        val picked = _picked.value ?: return
-        if (dayKey in picked) {
-            _picked.update { it?.minus(dayKey) }
-            return
-        }
+        if (_picked.value == null) return
         scope.launch {
-            val next = (picked + dayKey).distinct().sorted()
-            when (engine.bookingDaysMixWeekdayAndWeekend(next, timeZone)) {
-                null -> onRulesUnavailable()
-                true -> engine.weekendWeekdayMixMessage()?.let { _message.value = it } ?: onRulesUnavailable()
-                false -> _picked.update { current -> current?.let { (it + dayKey).distinct().sorted() } }
+            turns.withLock {
+                while (true) {
+                    val picked = _picked.value ?: return@withLock
+                    if (dayKey in picked) {
+                        if (_picked.compareAndSet(picked, picked - dayKey)) return@withLock
+                        continue
+                    }
+                    val next = (picked + dayKey).distinct().sorted()
+                    val mixed = engine.bookingDaysMixWeekdayAndWeekend(next, timeZone)
+                    // Toggled off, cleared or changed while the rulebook answered: ask again about the days picked now.
+                    if (_picked.value != picked) continue
+                    when (mixed) {
+                        null -> onRulesUnavailable()
+                        true -> engine.weekendWeekdayMixMessage()?.let { _message.value = it } ?: onRulesUnavailable()
+                        false -> if (!_picked.compareAndSet(picked, next)) continue
+                    }
+                    return@withLock
+                }
             }
         }
     }
