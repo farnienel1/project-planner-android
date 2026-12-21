@@ -330,13 +330,7 @@ class HomeOverviewData(
             val direction = engine.parseWarningsSortDirection(null) ?: return@flatMapLatest flowOf(HomeWarningsCount.Unavailable)
             val scan = WarningsData(engine, sources)
             merge(
-                scan.clashes(direction).map { state ->
-                    when (state) {
-                        WarningsState.Loading -> HomeWarningsCount.Scanning
-                        WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
-                        is WarningsState.Ready -> HomeWarningsCount.Count(state.active.size)
-                    }
-                },
+                scan.clashes(direction).map(::homeWarningsCountOf),
                 scan.scanWindow().transform<List<String>?, HomeWarningsCount> { days -> days?.let(need) },
             )
         }
@@ -445,4 +439,16 @@ class HomeOverviewData(
             fromCache = rows.any { it.fromCache } || taskRows?.fromCache == true || deadlineRows?.fromCache == true,
         ))
     }
+}
+
+/**
+ * Home's warnings count from the Warnings page's scan. When some checks could not run and nothing is active, the count
+ * is unknown ("–"), never "All clear" or 0 on a guess; with rows active, those rows are counted.
+ */
+internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when (state) {
+    WarningsState.Loading -> HomeWarningsCount.Scanning
+    is WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
+    is WarningsState.Ready ->
+        if (state.active.isEmpty() && state.skipped.isNotEmpty()) HomeWarningsCount.Unavailable
+        else HomeWarningsCount.Count(state.active.size)
 }
