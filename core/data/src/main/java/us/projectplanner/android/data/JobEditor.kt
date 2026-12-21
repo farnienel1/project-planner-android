@@ -34,7 +34,7 @@ import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
-import us.projectplanner.android.rulebook.hideListShowingJobTo
+import us.projectplanner.android.rulebook.hiddenOperativeIdsAfterToggle
 import us.projectplanner.android.rulebook.jobCreateDocument
 import us.projectplanner.android.rulebook.jobFormRequiredProgress
 import us.projectplanner.android.rulebook.jobManagerAssignmentsOnRoster
@@ -381,34 +381,27 @@ class JobEditor(
     }
 
     /**
-     * A tick on a job's View page (iOS `ProjectVisibilitySettingsView.toggleVisibility` through
-     * `ProjectStore.updateProject`): [sees] true shows [job] again to the operative [userId], false hides it from them.
+     * A tick on a job's View page (iOS `ProjectDetailView.toggleVisibility` through `ProjectStore.updateProject`):
+     * [sees] true shows [job] again to the operative who goes by [personIds] (own id first), false hides it from them.
      * [job] is the `parseJobDocument` row as the page shows it now (iOS diffs the project it holds when tapped).
      *
-     * - Hiding adds [userId] to the stored hide list, as iOS inserts `user.id`.
-     * - Showing takes out every stored entry that hides the job from them ([hideListShowingJobTo], the rule
-     *   `visibleJobs` applies), so the tick the page then reads from `visibleJobs` is what was asked. iOS removes
-     *   `user.id` exactly, which leaves an entry stored in another case or with `user:` (known issue #31, P31).
+     * - The new hide list is `hiddenOperativeIdsAfterToggle(stored, personIds, hide)` (1.132.0, P31), as iOS and web:
+     *   showing takes out every entry that is the person (any of their ids, without case or `user:`); hiding adds
+     *   their first id unless they are already hidden. Every other entry is kept as stored.
      * - The partial update is `jobSaveFields` with only `hiddenOperativeUserIds` given and `mayChangeManagers` false,
      *   so nothing else on the job is written, with `writeMetadataFields(uid, 'android')` and the server `updatedAt`.
      *
      * Online only, as an edit of the job ([JOB_EDIT_ACTION], `OFFLINE_ACTIONS` `works.edit`, P225).
      */
-    suspend fun setOperativeSees(session: Session, job: JsonObject, collection: String, userId: String, sees: Boolean): JobSaveOutcome {
+    suspend fun setOperativeSees(session: Session, job: JsonObject, collection: String, personIds: List<String>, sees: Boolean): JobSaveOutcome {
         when (val g = gate(creating = false)) {
             ActionGate.Enabled -> Unit
             is ActionGate.Disabled -> return JobSaveOutcome.Offline(g.message)
             ActionGate.RulesUnavailable -> return JobSaveOutcome.RulesUnavailable
         }
         val id = job.text("id") ?: return JobSaveOutcome.RulesUnavailable
-        val list = if (sees) {
-            engine.hideListShowingJobTo(job, userId) ?: return JobSaveOutcome.RulesUnavailable
-        } else {
-            val stored = (job["hiddenOperativeUserIds"] as? JsonArray).orEmpty().map {
-                (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return JobSaveOutcome.RulesUnavailable
-            }
-            stored + userId
-        }
+        val stored = job["hiddenOperativeUserIds"] as? JsonArray ?: JsonArray(emptyList())
+        val list = engine.hiddenOperativeIdsAfterToggle(stored, personIds, hide = !sees) ?: return JobSaveOutcome.RulesUnavailable
         val saveContext = JsonObject(mapOf(
             "collection" to JsonPrimitive(collection),
             "timeZone" to JsonPrimitive(session.timeZone),

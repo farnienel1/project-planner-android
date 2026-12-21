@@ -4,6 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,16 +120,36 @@ fun JobMaterialsScreen(
     // here and are kept (known issue #85), so a pull sends what is waiting (online only, as the other lists, Q145) and
     // then reads the held lines again through the rulebook. A pull that sends nothing keeps the page as it is.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    JobMaterialsContent(
-        ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
-        refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
-    )
+    val controller by viewModel.controller.collectAsState()
+    val c = controller ?: return
+    val editor by c.editor.collectAsState()
+    val alert by c.alert.collectAsState()
+    val open = editor
+    if (open != null) {
+        // iOS presents Add material / Edit material as a sheet over the page; here a page over it, as the catalogue editor.
+        BackHandler(onBack = c::cancel)
+        MaterialLineEditorContent(
+            open, onCancel = c::cancel, onSave = c::save, onSearch = c::search, onPick = c::pick, onUseCustom = c::useAsCustom,
+            onClearMatch = c::clearMatch, onToggleDetails = c::toggleDetails, onChange = c::change, onUnit = c::selectUnit,
+            onMeasure = c::selectMeasure, onDay = c::pickDay, onRetryUnits = c::retryUnits,
+        )
+    } else {
+        JobMaterialsContent(
+            ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
+            refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
+            onAdd = c::openNew, onEdit = c::openEdit, onDelete = c::delete,
+        )
+    }
+    alert?.let { MaterialLineAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
 /**
- * The page for one state, with no live data (tests). Read only: Add, edit, delete and the Quote / Order emails come with
- * the write layer. [onSend] opens the selected day's Send list (iOS `AdminManagerMaterialsView` paper plane: staff
- * outside operative mode, greyed out on a day with no lines); today it offers "Send via WhatsApp" only.
+ * The page for one state, with no live data (tests). [onSend] opens the selected day's Send list (iOS
+ * `AdminManagerMaterialsView` paper plane: staff outside operative mode, greyed out on a day with no lines); today it
+ * offers "Send via WhatsApp" only. [onAdd] is iOS's "Add" on the day's header (both panels) and "Add material" on an
+ * empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its long-press Delete, outside
+ * operative mode only (iOS `AdminManagerMaterialsView` passes `canManage: true`; in operative mode iOS lets a person
+ * change their own lines, decided in Swift: P340, known issue #240). Null leaves each out (tests).
  */
 @Composable
 internal fun JobMaterialsContent(
@@ -133,6 +161,9 @@ internal fun JobMaterialsContent(
     onSend: (String) -> Unit = {},
     /** iOS `.refreshable`: pull to refresh on the whole page; null (tests) leaves the page without it. */
     refresh: PageRefresh? = null,
+    onAdd: ((String) -> Unit)? = null,
+    onEdit: ((MaterialLineOpened) -> Unit)? = null,
+    onDelete: ((String) -> Unit)? = null,
 ) {
     val ready = (ui as? PageState.Ready)?.value
     PPPage(
@@ -173,6 +204,8 @@ internal fun JobMaterialsContent(
                         )
                     }
                     val day = m.days.firstOrNull { it.selected }?.dayKey
+                    // iOS "Add" (AdminManagerMaterialsView.swift:133–140, MaterialsProjectListUI.swift:263–270), both panels.
+                    if (onAdd != null && day != null) AddLineButton { onAdd(day) }
                     if (!m.operativeMode && day != null) {
                         val enabled = m.lines.isNotEmpty()
                         Box(
@@ -206,12 +239,34 @@ internal fun JobMaterialsContent(
                                 Text(stringResource(R.string.materials_empty_admin_title, m.selectedMedium), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                                 Spacer(Modifier.height(6.dp))
                                 Text(stringResource(R.string.materials_empty_admin_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                                val day = m.days.firstOrNull { it.selected }?.dayKey
+                                if (onAdd != null && day != null) {
+                                    // iOS "Add material" (`Label("Add material", systemImage: "plus")`, `.ppProminentCapsule()`, :207–212).
+                                    Spacer(Modifier.height(18.dp))
+                                    Button(
+                                        onClick = { onAdd(day) },
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
+                                        modifier = Modifier.testTag("materials.addMaterial"),
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.materials_add_material), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             } else {
-                items(m.lines, key = { it.id }) { line -> MaterialLineCard(line) }
+                items(m.lines, key = { it.id }) { line ->
+                    val opened = line.opened
+                    MaterialLineCard(
+                        line,
+                        onEdit = if (!m.operativeMode && onEdit != null && opened != null) { { onEdit(opened) } } else null,
+                        onDelete = if (!m.operativeMode && onDelete != null) { { onDelete(line.id) } } else null,
+                    )
+                }
             }
         }
     }
@@ -270,38 +325,69 @@ private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     ) { Icon(icon, contentDescription = null, tint = Color.White) }
 }
 
+/**
+ * iOS `MaterialsLineCard`: a tap opens Edit material ([onEdit]) and a long press offers Delete ([onDelete], iOS
+ * `.contextMenu`, no question first). Without them the card is read only.
+ */
 @Composable
-private fun MaterialLineCard(line: MaterialLineUi) {
-    PPCard(tag = "materials.line.${line.id}") {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134): name and brand line,
-                // `Spacer(minLength: 8)`, the quantity badge, sharing the width as `HStack` does ([IosHStack]). With
-                // SwiftUI's default spacing nothing is added beside a `Spacer` (its own 8 is the gap), so the stack's
-                // spacing here is 0, not 8: the gap is 8 at least, not 24.
-                IosHStack(spacing = 0.dp, verticalAlignment = Alignment.Top) {
-                    Column {
-                        Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                        subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
+private fun MaterialLineCard(line: MaterialLineUi, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+    var menu by remember { mutableStateOf(false) }
+    val deleteLabel = stringResource(R.string.materials_delete)
+    Box {
+        PPCard(
+            modifier = when {
+                onDelete != null -> Modifier.combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = deleteLabel,
+                    onLongClick = { menu = true },
+                    onClick = onEdit ?: {},
+                )
+                onEdit != null -> Modifier.clickable(role = Role.Button, onClick = onEdit)
+                else -> Modifier
+            },
+            tag = "materials.line.${line.id}",
+        ) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+                IconTile(Icons.Rounded.Inventory2, PPFamily.Trade)
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f)) {
+                    // iOS `HStack(alignment: .top)` (MaterialsProjectListUI.swift:120–134): name and brand line,
+                    // `Spacer(minLength: 8)`, the quantity badge, sharing the width as `HStack` does ([IosHStack]). With
+                    // SwiftUI's default spacing nothing is added beside a `Spacer` (its own 8 is the gap), so the stack's
+                    // spacing here is 0, not 8: the gap is 8 at least, not 24.
+                    IosHStack(spacing = 0.dp, verticalAlignment = Alignment.Top) {
+                        Column {
+                            Text(line.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                            subtitle(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("materials.line.${line.id}.subtitle")) }
+                        }
+                        Spacer(Modifier.iosSpacer().widthIn(min = 8.dp))
+                        Text(
+                            line.quantity,
+                            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
+                            modifier = Modifier.clip(CircleShape).background(MaterialsTheme.PrimaryTint).padding(horizontal = 8.dp, vertical = 5.dp).testTag("materials.line.${line.id}.quantity"),
+                        )
                     }
-                    Spacer(Modifier.iosSpacer().widthIn(min = 8.dp))
-                    Text(
-                        line.quantity,
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                        modifier = Modifier.clip(CircleShape).background(MaterialsTheme.PrimaryTint).padding(horizontal = 8.dp, vertical = 5.dp).testTag("materials.line.${line.id}.quantity"),
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    // iOS `HStack(spacing: 6)` (MaterialsProjectListUI.swift:135–141): the status pill and the meta, sharing the width.
+                    IosHStack(spacing = 6.dp) {
+                        StatusPill(line.status, "materials.line.${line.id}.status")
+                        val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
+                        else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
+                        // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
+                        Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                // iOS `HStack(spacing: 6)` (MaterialsProjectListUI.swift:135–141): the status pill and the meta, sharing the width.
-                IosHStack(spacing = 6.dp) {
-                    StatusPill(line.status, "materials.line.${line.id}.status")
-                    val meta = if (line.status == "draft") stringResource(R.string.materials_not_yet_sent)
-                    else listOfNotNull(line.who.ifEmpty { null }, line.sent?.let { sentText(it) }).joinToString(" · ")
-                    // iOS `MaterialsLineCard` meta (MaterialsProjectListUI.swift:135–138): one line, then "…".
-                    Text(meta, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("materials.line.${line.id}.meta"))
-                }
+            }
+        }
+        if (onDelete != null) {
+            // iOS `.contextMenu { Button(role: .destructive) { … } label: { Label("Delete", systemImage: "trash") } }`.
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(deleteLabel, color = PPInk.RedText) },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
+                    onClick = { menu = false; onDelete() },
+                    modifier = Modifier.testTag("materials.line.${line.id}.delete"),
+                )
             }
         }
     }

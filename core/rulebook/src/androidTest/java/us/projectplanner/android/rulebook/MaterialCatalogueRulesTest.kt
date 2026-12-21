@@ -71,6 +71,8 @@ class MaterialCatalogueRulesTest {
         val header = engine.materialCatalogueCsvHeader()!!
         assertTrue(header.startsWith("Catalogue ID,Name,Category,Manufacturer/Brand,Product Code,Order unit,"))
         assertEquals(2_097_152L, engine.materialCatalogueCsvMaxBytes())
+        // 1.132.0 (row 3): the line under each upload, as iOS shows it.
+        assertEquals("max 2 MB · 10,000 items", engine.materialCatalogueCsvLimitText())
         assertEquals(
             "Choose a .csv file. Excel (.xlsx) and Numbers files cannot be read — save as CSV first.",
             engine.materialCatalogueCsvFileError("catalogue.xlsx", 5)!!.value,

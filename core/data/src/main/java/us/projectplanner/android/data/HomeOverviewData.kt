@@ -338,29 +338,39 @@ class HomeOverviewData(
         .distinctUntilChanged()
 
     /**
-     * Home's "Today's overview" figures, the Heads up / On track pill, the Warnings chip and the admin's ⚙ sheet
+     * Home's "Today's overview" figures, the Heads up / On track pill, the admin's ⚙ sheet and the chips
      * ([HomeFiguresBuilder]). Separate from [state], so Up next never waits for the tasks, the leave or the scan.
      */
-    val figures: Flow<HomeFiguresState> = combine(
+    private val header: Flow<HomeHeader> = combine(
         listOf<Flow<Any?>>(
             org.viewer, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, taskSource, org.jobs,
             org.leave, holidays, chosenMetrics.onStart { emit(HomeStoredChoice.Loading) }.distinctUntilChanged(), warnings, sources.midnight, attempts,
         ),
     ) { it.toList() }
-        .mapLatest { buildFigures(it) }
+        .mapLatest { buildHeader(it) }
         .distinctUntilChanged()
+        .shareIn(scope, sharing, 1)
 
-    private suspend fun buildFigures(values: List<Any?>): HomeFiguresState {
+    val figures: Flow<HomeFiguresState> = header.map { it.figures }.distinctUntilChanged()
+
+    /**
+     * The Warnings and Tasks chips, each on its own (iOS `homeSecondaryStatusRow` draws both whatever the figures do):
+     * shown while the figures load or when they had no answer, with "–" where a chip has no number.
+     */
+    val chips: Flow<HomeChips> = header.map { it.chips }.distinctUntilChanged()
+
+    private suspend fun buildHeader(values: List<Any?>): HomeHeader {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 9).map { it as Live? }
         val years = values[9] as BankHolidayYears
         val chosen = values[10] as HomeStoredChoice
         val warningCount = values[11] as HomeWarningsCount
         val now = values[12] as Long
-        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return HomeFiguresState.RulesUnavailable
-        if (viewer !is ViewerState.Ready) return HomeFiguresState.Loading
-        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return HomeFiguresState.Loading
-        return figuresBuilder.build(HomeFiguresInputs(
+        val early = (viewer as? ViewerState.Ready)?.let { figuresBuilder.chips(it.viewer, warningCount) } ?: HomeChips()
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return HomeHeader(HomeFiguresState.RulesUnavailable, early)
+        if (viewer !is ViewerState.Ready) return HomeHeader(HomeFiguresState.Loading, early)
+        val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return HomeHeader(HomeFiguresState.Loading, early)
+        return figuresBuilder.header(HomeFiguresInputs(
             viewer = viewer.viewer,
             users = rows[0].items,
             operatives = rows[1].items,

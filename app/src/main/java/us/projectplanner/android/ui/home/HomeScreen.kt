@@ -94,11 +94,13 @@ fun HomeScreen(
     val unread by bell.unread.collectAsStateWithLifecycle()
     LaunchedEffect(session) { extras.open(session, shared) }
     val cards by extras.cards.collectAsStateWithLifecycle()
+    val hideProblem by extras.hideProblem.collectAsStateWithLifecycle()
     val avatar by extras.avatar.collectAsStateWithLifecycle()
     LaunchedEffect(session) { home.open(session, shared) }
     val homeState by home.state.collectAsStateWithLifecycle()
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
     val figures by home.figures.collectAsStateWithLifecycle()
+    val chips by home.chips.collectAsStateWithLifecycle()
     val draft by home.draft.collectAsStateWithLifecycle()
     LaunchedEffect(session) { quick.open(session) }
     val quickState by quick.state.collectAsStateWithLifecycle()
@@ -171,7 +173,7 @@ fun HomeScreen(
                 )
                 // iOS `homeSecondaryStatusRow`: the Warnings and Tasks chips, 18 below.
                 HomeStatusChips(
-                    figures,
+                    chips,
                     onWarnings = { nav.open(Routes.WARNINGS) },
                     onTasks = { nav.open(Routes.TASKS) },
                     modifier = Modifier.padding(top = 18.dp),
@@ -189,7 +191,7 @@ fun HomeScreen(
             ) {
                 // Admins: Getting started and the insurance reminder (iOS `GettingStartedHomeCard`, `OrgComplianceHomeReminderCard`).
                 // iOS order: Getting started, then Quick actions (RULEBOOK §38, P207), then the insurance reminder.
-                HomeCardsContent(cards, onRetry = extras::retry, onOpen = openTarget) {
+                HomeCardsContent(cards, onRetry = extras::retry, onOpen = openTarget, hideProblem = hideProblem, onHide = extras::hide) {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         HomeQuickActionsHeader(
                             customising = customising,

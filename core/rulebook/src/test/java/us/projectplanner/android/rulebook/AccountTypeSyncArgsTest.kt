@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * `accountTypeSyncState` gets one object `{ person, organizationId, members, membership? }`, as iOS
+ * `accountTypeSyncState` gets one object `{ person, organizationId, members?, membership? }`, as iOS
  * `CanonicalBusinessEngine.accountTypeSyncState(person:organizationId:members:membershipRole:)` builds it, and its
  * answer is read as given.
  */
@@ -33,6 +33,12 @@ class AccountTypeSyncArgsTest {
         assertEquals(JsonObject(mapOf("role" to JsonPrimitive("operative"))), input["membership"])
         assertEquals(JsonObject(emptyMap()), input["members"])
         assertNull((accountTypeSyncArgs(person, "org-a", emptyMap()).single() as JsonObject)["membership"])
+    }
+
+    @Test fun noMembersMapLeavesMembersOut() {
+        // 1.132.0 row 5: the organisation stores no `members` map, so the input has none (iOS passes nil).
+        val input = accountTypeSyncArgs(person, "org-a", null).single() as JsonObject
+        assertEquals(setOf("person", "organizationId"), input.keys)
     }
 
     @Test fun theAnswerIsReadAsGiven() {
