@@ -115,7 +115,7 @@ class AccountTypeSyncNoticeBuilderTest {
     @Test fun eachPersonCarriesTheFoldsSameEmailIds() = runTest {
         // 1.132.0 row 5 (P165, known issue #107 (1)): the rule finds `members` under a same-email id; iOS passes
         // `AppUser.sameEmailUserIds` from its folded roster.
-        val folded = listOf(ada, JsonObject(mia + ("sameEmailUserIds" to JsonArray(listOf(s("mia-old")))))), ollie)
+        val folded = listOf(ada, JsonObject(mia + ("sameEmailUserIds" to JsonArray(listOf(s("mia-old"))))), ollie)
         val engine = SyncCanned(emptySet(), folded = folded)
         AccountTypeSyncNoticeBuilder(engine, "org-a").notice(ready(), read, roster)
         val asked = engine.calls.filter { it.function == "accountTypeSyncState" }.map { it.args[0].jsonObject["person"]!!.jsonObject }
