@@ -226,12 +226,20 @@ internal fun WarningsContent(
 @Composable
 private fun WarningsFailureDetail(detail: String) {
     Text(
-        stringResource(R.string.warnings_failure_detail, detail),
+        stringResource(R.string.warnings_failure_detail, failureDetailWords(detail)),
         style = MaterialTheme.typography.bodySmall,
         color = PPInk.Ink2,
         modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp).testTag("warnings.rulesUnavailable.detail"),
     )
 }
+
+/**
+ * [detail] with each developer name split into its words ("acceptedBookingClashes" → "accepted booking clashes"), so
+ * the line wraps between words at the largest text on a small phone instead of splitting a name mid-word (CI, 21 Dec:
+ * "acceptedBookingClash|es" at LargeTextSmallScreen). Display only: the device log keeps the names as written.
+ */
+internal fun failureDetailWords(detail: String): String =
+    detail.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ").lowercase()
 
 /** "Some checks could not run: material cut-off. Their warnings are not listed." Over the list, never a guess. */
 @Composable
