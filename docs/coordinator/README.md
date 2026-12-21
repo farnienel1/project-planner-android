@@ -8,7 +8,7 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 | `REVIEW_BRIEF.md` | The brief every independent reviewer is given (read only; High / Medium / Low; ✅ justified?). |
 | `TIDY_FOLLOWUPS.md` | Low findings from reviews, still to do in one docs / tidy PR. |
 | `autoland.sh N REVIEWED_SHA [extra checks]` | Merges only while PR N's head is the reviewed commit (or a main merge it pushed on it); a new commit stops it for a re-review. Waits until every check on the head has completed; build-and-test, release-build and the extra checks must pass, and any conclusion but success / skipped / neutral stops it. If main has moved and a conflict appears, it runs `mergemain.sh` and waits again. Then it marks the PR ready and squash-merges it. It stops on any failed check. Run it only for a PR that has been reviewed. |
-| `mergemain.sh N` | Merges main into PR N's branch. It pushes only when the conflicts are docs rows, and it resolves duplicate rows with `dedup.py`. On a code conflict it stops and says so. |
+| `mergemain.sh N [BASE_SHA]` | Merges main into PR N's branch (onto BASE_SHA when given, and pushes only if the branch is still at it; the push is a fast-forward). It resolves duplicate checklist / known-issue rows with `dedup.py`. On any conflict it stops and says so. |
 | `dedup.py` | Keeps one copy of each checklist or known-issue row after a merge. |
 
 ## Setup in a new chat
