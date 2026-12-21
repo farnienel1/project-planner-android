@@ -1,8 +1,12 @@
 # Project Planner Android
 
-The rules live in the file below. This file only imports it, so there is still one rulebook.
+The rules live in `AGENTS.md`, imported below, so there is still one rulebook. The standing brief imported after it adds how to work, never a rule.
 
 @AGENTS.md
+
+The standing brief for every chat (goal, definition of done, how to work, when to ask the owner):
+
+@docs/MASTER_PROMPT.md
 
 Read `docs/RULEBOOK.md` (a mirror of web's rulebook — never edit it here) before changing bookings, warnings, invoicing, labour, organisation context, dates, people, invites, notifications, or billing.
 

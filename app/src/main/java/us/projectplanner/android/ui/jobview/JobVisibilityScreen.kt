@@ -126,7 +126,7 @@ class JobVisibilityViewModel @Inject constructor(private val editor: JobEditor) 
         _error.value = null
         viewModelScope.launch {
             val outcome = try {
-                editor.setOperativeSees(who, row, collection, person.id, sees = !person.canSee)
+                editor.setOperativeSees(who, row, collection, person.ids, sees = !person.canSee)
             } finally {
                 _pending.update { it - person.id }
             }
