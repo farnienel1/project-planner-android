@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 // The materials "Send via WhatsApp" message (parity A49, RULEBOOK §28; web `lib/canonical/materialWhatsApp.ts`,
 // `materialDelivery.ts`). iOS: `MaterialWhatsAppRulebook` (`Core/MaterialWhatsAppRulebook.swift`) and
@@ -128,3 +129,29 @@ suspend fun RulebookEngine.materialWhatsAppRows(input: MaterialWhatsAppInput): L
  */
 suspend fun RulebookEngine.defaultMaterialDeliveryRequiredAt(referenceIso: String, timeZone: String): String? =
     call("defaultMaterialDeliveryRequiredAt", args(JsonPrimitive(referenceIso), JsonPrimitive(timeZone))).valueOrNull().asText()
+
+// MARK: - The required delivery editor (iOS `MaterialRequiredDeliveryEditor`, RULEBOOK §28, web `materialDelivery.ts`)
+
+/**
+ * `materialDeliveryInstant(dayKey, clockMinutes, timeZone)`: the moment [clockMinutes] after midnight of [dayKey] in the
+ * organisation's zone, as an ISO-8601 UTC instant. Null without an answer. iOS:
+ * `CanonicalBusinessEngine.materialDeliveryInstant(dayKey:clockMinutes:timeZone:)` (the editor's day and time bindings).
+ */
+suspend fun RulebookEngine.materialDeliveryInstant(dayKey: String, clockMinutes: Int, timeZone: String): String? =
+    call("materialDeliveryInstant", args(JsonPrimitive(dayKey), JsonPrimitive(clockMinutes), JsonPrimitive(timeZone))).valueOrNull().asText()
+
+/**
+ * `clockMinutesFromDeliveryInstant(new Date(atIso), timeZone)`: the delivery's time of day in the organisation's zone,
+ * in minutes after midnight. Null without an answer. iOS: `CanonicalBusinessEngine.clockMinutesFromDeliveryInstant(_:timeZone:)`.
+ */
+suspend fun RulebookEngine.clockMinutesFromDeliveryInstant(atIso: String, timeZone: String): Int? =
+    (callWithDates("clockMinutesFromDeliveryInstant", args(JsonPrimitive(atIso), JsonPrimitive(timeZone)), listOf(0)).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.intOrNull
+
+/**
+ * `formatMaterialDeliveryRequired(new Date(atIso), timeZone)`: "Monday 14 December at 08:00". Null without an answer or
+ * when blank. iOS: `CanonicalBusinessEngine.formatMaterialDeliveryRequired(_:timeZone:)` (the editor's line under the pickers).
+ */
+suspend fun RulebookEngine.formatMaterialDeliveryRequired(atIso: String, timeZone: String): String? =
+    callWithDates("formatMaterialDeliveryRequired", args(JsonPrimitive(atIso), JsonPrimitive(timeZone)), listOf(0)).valueOrNull().asText()
+        ?.trim()?.takeIf { it.isNotEmpty() }

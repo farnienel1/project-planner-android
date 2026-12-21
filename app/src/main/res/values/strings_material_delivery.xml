@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The materials Send list's required delivery editor (parity A49): iOS MaterialRequiredDeliveryEditor words. -->
+<resources>
+    <string name="materials_delivery_title">What day and time is the material delivery required</string>
+    <string name="materials_delivery_note">Used on orders only. Quotes ask the wholesaler to confirm availability and time.</string>
+    <string name="materials_delivery_day">Day</string>
+    <string name="materials_delivery_time">Time</string>
+    <string name="materials_delivery_change">%1$s, %2$s. Change</string>
+    <string name="materials_delivery_ok">OK</string>
+    <string name="materials_delivery_cancel">Cancel</string>
+</resources>
