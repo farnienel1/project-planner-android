@@ -27,7 +27,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import java.time.Instant
 
 /**
- * Delete user (parity A55, A56) against rulebook answers produced by running the packed `canonical-business.js` 1.132.0
+ * Delete user (parity A55, A56) against rulebook answers produced by running the packed `canonical-business.js` 1.133.0 (unchanged for delete since 1.59.0)
  * with node (`user-delete-canned.json`: `taskViewerRole`, `userDeleteRefusal`, `USER_DELETE_REFUSAL_MESSAGES`,
  * `lineManagerChangeBlock`, `invitationListConstraints`, `formerPersonRecordNeeded`, `formerPersonRecordFields`,
  * `userDeleteWrites`, `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). Nothing here decides what is deleted: the tests check that

@@ -130,6 +130,8 @@ class UserDeleter(
         val ids = deleteReadPersonIds(userId, stored)
         val emailRaw = loaded.person.text("email").orEmpty().trim()
         val emailValues = emailQueryValues(listOf(emailRaw, stored.text("email").orEmpty()))
+        // Rows by email only: iOS also reads rows linked by id and keeps them with Swift `PersonRosterRows.belongs`, which
+        // has no rulebook export (known issue #380, P480).
         val operativeRows = when (val r = rowsOnEmail(org, OPERATIVES, emailValues)) {
             is ServerRead.Found -> r.value
             is ServerRead.Failed -> return failed(r)

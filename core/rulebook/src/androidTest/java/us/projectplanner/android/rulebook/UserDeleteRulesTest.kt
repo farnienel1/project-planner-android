@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Delete user wrappers (UserDeleteRules.kt, parity A55, A56; RULEBOOK §11) against the real packed rulebook 1.132.0.
+ * Delete user wrappers (UserDeleteRules.kt, parity A55, A56; RULEBOOK §11) against the real packed rulebook 1.133.0.
  * Expected values are node's answers for the same inputs.
  */
 @RunWith(AndroidJUnit4::class)
