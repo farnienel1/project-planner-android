@@ -17,4 +17,4 @@ ${COMMIT_TRAILERS:?set COMMIT_TRAILERS to the commit trailer lines first}"; echo
 fi
 code=$(git diff --name-only HEAD^1 HEAD | grep -v '^docs/' | tr '\n' ' ')
 bash scripts/check-write-path.sh >/dev/null; bash scripts/check-rulebook-mirror.sh >/dev/null; bash scripts/check-no-rulebook-bypass.sh >/dev/null
-git push -q --force-with-lease=refs/heads/$b:$at origin HEAD:refs/heads/$b; echo "#$n pushed $(git rev-parse --short HEAD); code files changed by main merge: ${code:-none}"
+rm -f "$T/pushed-$n"; git push -q --force-with-lease=refs/heads/$b:$at origin HEAD:refs/heads/$b; git rev-parse HEAD > "$T/pushed-$n"; echo "#$n pushed $(git rev-parse --short HEAD); code files changed by main merge: ${code:-none}"

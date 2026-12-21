@@ -15,12 +15,12 @@ for round in 1 2 3 4 5; do
   for i in $(seq 1 240); do
     [ "$(gh api $R/pulls/$n --jq .head.sha)" = "$s" ] || { echo "#$n head moved while waiting: needs a person (re-review the new commits)"; exit 2; }
     j=$(gh api "$R/commits/$s/check-runs?per_page=100")
-    bad=$(echo "$j" | jq -r '[.check_runs|group_by(.name)[]|max_by(.started_at)|select(.status=="completed" and (.conclusion|IN("success","skipped","neutral")|not))|"\(.name)=\(.conclusion)"]|join(" ")')
+    bad=$(echo "$j" | jq -r '[.check_runs|group_by(.name)[]|max_by(.started_at // "9999")|select(.status=="completed" and (.conclusion|IN("success","skipped","neutral")|not))|"\(.name)=\(.conclusion)"]|join(" ")')
     [ -n "$bad" ] && { echo "#$n FAILED on ${s:0:7}: $bad"; exit 1; }
     running=$(echo "$j" | jq -r '[.check_runs[]|select(.status!="completed")]|length')
     ok=1; [ "$running" = 0 ] || ok=
     for c in $need; do
-      r=$(echo "$j" | jq -r --arg c "$c" '[.check_runs[]|select(.name==$c)]|max_by(.started_at)|.conclusion//"pending"')
+      r=$(echo "$j" | jq -r --arg c "$c" '[.check_runs[]|select(.name==$c)]|max_by(.started_at // "9999")|.conclusion//"pending"')
       case "$r" in success) ;; pending|null) ok= ;; *) echo "#$n required check $c ended $r on ${s:0:7}"; exit 1 ;; esac; done
     [ -n "$ok" ] && break; sleep 30
   done
@@ -30,13 +30,9 @@ for round in 1 2 3 4 5; do
   if [ "$st" = dirty ]; then
     echo "#$n dirty on round $round; merging main"
     (cd /home/user/project-planner-android && git fetch -q origin main && $S/mergemain.sh $n $s) || { echo "#$n mergemain needs a person"; exit 2; }
-    allowed=$(gh api $R/pulls/$n --jq .head.sha)
-    # mergemain.sh pushes a merge commit whose first parent is $s, sometimes with one docs dedup commit on top of it
-    isMergeOnS() { [ "$(gh api $R/commits/$1 --jq '[.parents|length, .parents[0].sha]|join(" ")')" = "2 $s" ]; }
-    if ! isMergeOnS "$allowed"; then
-      p=$(gh api $R/commits/$allowed --jq 'if (.parents|length)==1 then .parents[0].sha else "" end')
-      [ -n "$p" ] && isMergeOnS "$p" || { echo "#$n new head ${allowed:0:7} is not a main merge on ${s:0:7}: needs a person"; exit 2; }
-    fi
+    # only the exact commit mergemain.sh pushed (a main merge onto $s) may be merged without a new review
+    allowed=$(cat "$T/pushed-$n" 2>/dev/null); rm -f "$T/pushed-$n"
+    [[ "$allowed" =~ ^[0-9a-f]{40}$ ]] || { echo "#$n mergemain pushed nothing: needs a person"; exit 2; }
     sleep 20; continue
   fi
   t=$(gh api $R/pulls/$n --jq .title)
