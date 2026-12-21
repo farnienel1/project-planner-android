@@ -19,7 +19,7 @@ You are taking over the Android launch push for Project Planner. You are the coo
 1. Read `CLAUDE.md`, `AGENTS.md` and the first 15 lines of `docs/HANDOVER.md`.
 2. If PR #274 (branch `master-prompt`) is not merged yet, read its files from that branch: `docs/MASTER_PROMPT.md`, `docs/coordinator/README.md` and `docs/coordinator/STATUS.md` (`git fetch origin master-prompt && git show FETCH_HEAD:<path>`).
 3. Have #274's `docs/coordinator/` files reviewed quickly as docs, then merge #274 once it is green.
-4. Copy the kit into your scratchpad as `docs/coordinator/README.md` says. Queue every PR in `STATUS.md`'s table with `autoland.sh`, #295 before #296. Watch the logs with a Monitor.
+4. Read `STATUS.md`'s "21 Dec — read this first" note and `docs/coordinator/WEB_PROMPTS_STATUS.md`. Only #274 and #290 are open; fix #290's red CI at its root. Copy the kit into your scratchpad as `docs/coordinator/README.md` says, and use `autoland.sh` for PRs you open.
 5. Fix every failure at its root, at most one re-run per failed job, and never weaken or skip a test.
 6. Start builders from `STATUS.md`'s "Next work" with `docs/coordinator/BUILDER_BRIEF.md`, then their own area, P numbers and known-issue numbers. Review every PR with `docs/coordinator/REVIEW_BRIEF.md`.
 7. Keep `docs/coordinator/STATUS.md` up to date in your own PRs, and the top note of `docs/HANDOVER.md` too.

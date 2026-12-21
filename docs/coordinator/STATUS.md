@@ -11,6 +11,18 @@
 - Work autonomously with few questions.
 - Send a push notification only for an owner action, a milestone or a date risk.
 
+## 21 Dec, 00:45 — read this first
+
+- **Main is green** at 2877e08c (Sync rulebook 1.132.0): all 9 checks passed.
+- **Open PRs:** #274 (this handover: review it as docs, then merge) and **#290** (Material lines editor, A48): CI red,
+  see its row below. #290 was missed in the 20 Dec 23:06 note; it is not merged.
+- **Web:** the owner pasted one combined prompt for P330, P370, P380, P381, P410, P411 into the web chat on 21 Dec.
+  Status of every web prompt: `docs/coordinator/WEB_PROMPTS_STATUS.md`. When the owner types
+  `rulebook <version> merged`, sync it first.
+- **Owner's own tasks** (Play Console 2–10 by 23 Dec, real phone ~26 Dec, upload 27 Dec): release guide
+  `docs/release/RELEASE_GUIDE.md`. Ask the owner which are done before relying on any.
+- Then the "First jobs for the new chat" below, then "Next work".
+
 ## Merged on 20 Dec
 
 #248, #268, #269, #270, #271, #272, #273, #277, #278, #280, #281, #284, #285, #288, #289, #291, #294, #295, #296, #299, #293, #297, #282, #292, #279, #275, #286, #283, #298, #287, #276, #300.
