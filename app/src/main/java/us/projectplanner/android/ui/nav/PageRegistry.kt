@@ -258,7 +258,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.MY_SCHEDULE -> MyScheduleScreen(
             session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
             onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) },
-            onAddBooking = { day -> nav.open(Routes.BOOK_YOURSELF, "dayKey" to day) },
+            onAddBooking = { days -> nav.open(Routes.BOOK_YOURSELF, "dayKey" to days.first(), "days" to days.joinToString(",")) },
         )
         Routes.JOB_SCHEDULING -> {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
@@ -284,10 +284,13 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             BookLabourScreen(session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back)
         }
         Routes.BOOK_YOURSELF -> {
-            // My Schedule's "+ Add booking" (iOS `ManagerSelfBookingLocationPickerSheet`): the day shown there.
+            // My Schedule's "+ Add booking" (iOS `ManagerSelfBookingLocationPickerSheet`): the day shown there, or the days
+            // picked with "Book more than one day" (iOS `daysToBook`).
+            val dayKey = page.arg("dayKey").orEmpty()
             BookLabourScreen(
-                session, shared, hiltViewModel(key = page.encode()), dayKey = page.arg("dayKey").orEmpty(), onClose = nav::back,
+                session, shared, hiltViewModel(key = page.encode()), dayKey = dayKey, onClose = nav::back,
                 selfBooking = true,
+                dayKeys = page.arg("days")?.split(",")?.filter(String::isNotBlank)?.takeIf { it.isNotEmpty() } ?: listOf(dayKey),
             )
         }
         Routes.SCHEDULE_SUBCONTRACTOR -> {

@@ -11,12 +11,11 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingAlreadyBookedLabel
 import us.projectplanner.android.rulebook.bookingConflictsHeading
-import us.projectplanner.android.rulebook.bookingIdsForPerson
 import us.projectplanner.android.rulebook.bookingLeaveConflicts
 import us.projectplanner.android.rulebook.bookingLeavePerson
+import us.projectplanner.android.rulebook.leaveCheckPersonForBooking
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
-import us.projectplanner.android.rulebook.resolveBookingPerson
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
@@ -67,9 +66,9 @@ sealed interface LeaveCheck {
  * `leaveCheckPersonForBookingId`.
  *
  * Inputs only. The booking's person is read with its document reader (`parseBookingDocument.operativeId`,
- * `parseManagerSiteBookingDocument.userId`); a labour booking's person is resolved by the rulebook
- * (`resolveBookingPerson`, `bookingIdsForPerson`, as web's `leaveCheckPersonForBookingId`), a manager's is their users
- * row (iOS `BookingLeaveConflictInputs.person(user:)`). The leave records go in as the reader returned them, with the
+ * `parseManagerSiteBookingDocument.userId`) and resolved by the rulebook's `leaveCheckPersonForBooking` (1.133.0, P76;
+ * web `leaveCheckPersonForBookingId`, iOS `BookingLeaveConflictInputs.person(operativeId:…)` / `person(user:…)`), with a
+ * manager's own users id and email kept. The leave records go in as the reader returned them, with the
  * roster, the day's working hours and the slot and times the booking will have; `bookingLeaveConflicts` decides every
  * row. The roster is the `rosterPeople` rows (iOS `RulebookPeople.roster`, web `rulebookRoster`). Subcontractor
  * bookings are not checked (iOS runs no leave gate on a firm's booking).
@@ -137,17 +136,20 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
         return when (booking.collection) {
             BookingCollection.LABOUR -> {
                 val stored = engine.parseBookings(docs, timeZone)?.firstOrNull()?.text("operativeId") ?: return null
-                // Inputs as iOS `bookingPersonInput(operatives:users:)`: the accounts and the Operatives rows.
-                val input = bookingPersonInputFromRoster(roster, people.operatives)
-                val resolved = engine.resolveBookingPerson(stored, input) ?: return null
-                val ids = engine.bookingIdsForPerson(stored, input) ?: return null
-                bookingLeavePerson(stored, resolved.text("accountId"), ids, resolved.text("email"))
+                // 1.133.0 (P76): the person is `leaveCheckPersonForBooking` (iOS `BookingLeaveConflictInputs.person
+                // (operativeId:…)` lays the same answer over its Swift-built person): a row linked to an account counts
+                // as that person, so leave filed under either finds the booking.
+                val ruled = engine.leaveCheckPersonForBooking(stored, leaveCheckPersonInput(roster, people.operatives)) ?: return null
+                bookingLeavePerson(stored, ruled.userId, ruled.operativeIds, ruled.email)
             }
             BookingCollection.MANAGER_SCHEDULE -> {
                 val userId = engine.parseManagerSiteBookings(docs, timeZone)?.firstOrNull()?.text("userId") ?: return null
-                // iOS: the users row with that id gives the email; else the id alone.
+                // iOS `BookingLeaveConflictInputs.person(user:…)` (1.133.0, P76, review of #370): the users row's id and
+                // email, with `leaveCheckPersonForBooking`'s ids laid over (rows linked to this account) and its
+                // account when it names one.
                 val user = people.users.firstOrNull { it.text("id") == userId }
-                bookingLeavePerson(userId, userId, emptyList(), user?.text("email"))
+                val ruled = engine.leaveCheckPersonForBooking(userId, leaveCheckPersonInput(roster, people.operatives)) ?: return null
+                bookingLeavePerson(userId, ruled.userId ?: userId, ruled.operativeIds, user?.text("email") ?: ruled.email)
             }
             else -> null
         }

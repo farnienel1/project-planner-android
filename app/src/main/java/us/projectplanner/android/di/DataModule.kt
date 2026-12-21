@@ -86,15 +86,19 @@ import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.JobEditor
 import us.projectplanner.android.data.MaterialCatalogueUpload
 import us.projectplanner.android.data.MaterialCatalogueEditor
+import us.projectplanner.android.data.MaterialLineEditor
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.data.LeaveDecider
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.TaskEditor
 import us.projectplanner.android.data.NotificationReadWriter
+import us.projectplanner.android.data.OnboardingDismisser
 import us.projectplanner.android.data.ToolboxSigner
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserEditor
+import us.projectplanner.android.data.FirestoreUserDeleteReads
+import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
@@ -432,6 +436,11 @@ object DataModule {
     fun provideNotificationReadWriter(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NotificationReadWriter =
         NotificationReadWriter(engine, writer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
+    /** Home's Getting started "Hide" (parity A13): one partial update of the organisation document. */
+    @Provides @Singleton
+    fun provideOnboardingDismisser(engine: RulebookEngine, writer: FirestoreWriter): OnboardingDismisser =
+        OnboardingDismisser(engine, writer)
+
     /** The signed-in person's own account writes (parity A18, A19, A38): profile, billing, notification switches, My list. */
     @Provides @Singleton
     fun provideOwnAccountWriter(
@@ -464,6 +473,18 @@ object DataModule {
         reader: DocumentReader,
         connectivity: Connectivity,
     ): MaterialCatalogueEditor = MaterialCatalogueEditor(engine, writer, reader, connectivity.isOnline)
+
+    /**
+     * A job's material lines (parity A48): Add material, Edit material and Delete, online only, through
+     * `materialQuantityError`, `materialContentError`, `materialLineFields`, `materialLineWriteFields` and the writer.
+     */
+    @Provides @Singleton
+    fun provideMaterialLineEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        connectivity: Connectivity,
+    ): MaterialLineEditor = MaterialLineEditor(engine, writer, reader, connectivity.isOnline)
 
     /**
      * Signing a toolbox talk or RAMS (parity A54): `healthSafetySignatureWriteFields` through the writer, allowed offline
@@ -527,6 +548,19 @@ object DataModule {
         listener: PlannedListener,
         connectivity: Connectivity,
     ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
+
+    /**
+     * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS
+     * `UserStore.deleteUser` makes, `formerPersonRecordNeeded` / `formerPersonRecordFields`, then `userDeleteWrites` step
+     * by step, and the person's jobs through [UserEditor] (`jobManagerRemovalWrites`). Online only.
+     */
+    @Provides @Singleton
+    fun provideUserDeleter(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        editor: UserEditor,
+        connectivity: Connectivity,
+    ): UserDeleter = UserDeleter(engine, writer, FirestoreUserDeleteReads(Firebase.firestore), editor, connectivity.isOnline)
 
     /**
      * The Add user writes (parity A57): the invitation, the placeholder (`invitePlaceholderUserCreateFields`, 1.128.0

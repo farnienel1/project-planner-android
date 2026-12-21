@@ -9,12 +9,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.flag
-import us.projectplanner.android.rulebook.jobVisibleToOperatives
+import us.projectplanner.android.rulebook.jobHiddenFromPeople
 import us.projectplanner.android.rulebook.listedRosterUsers
+import us.projectplanner.android.rulebook.personIdSets
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.userRosterSegments
 
@@ -26,8 +28,10 @@ data class VisibilityPerson(
     val email: String,
     /** `userRosterSegment`: `active`, `inactive` or `pending`. */
     val segment: String,
-    /** The job is not hidden from them (`visibleJobs` applying `hiddenOperativeUserIds`). */
+    /** The job is not hidden from them (`jobHiddenFromPerson`, 1.132.0 P31). */
     val canSee: Boolean,
+    /** Every id they go by, own id first (`personIdSet` over the roster): what a tick passes to `hiddenOperativeIdsAfterToggle`. */
+    val ids: List<String> = listOf(id),
 )
 
 /** A job's View page. */
@@ -47,7 +51,8 @@ data class JobVisibilityPage(
  * A job's "View" page (iOS `ProjectVisibilitySettingsView`): the organisation's operative-mode accounts
  * (`parseUserDocument`'s `permissions.operativeMode`, as iOS `permissions.operativeMode`) that `listedRosterUsers`
  * lists, each with its `userRosterSegment` for the All / Active / Inactive / Pending filter and whether the job's
- * hide list leaves the job visible to them (`visibleJobs`, [jobVisibleToOperatives]).
+ * hide list hides the job from any id they go by (`personIdSet`, then `jobHiddenFromPerson`, 1.132.0 P31, as iOS
+ * `ProjectDetailView.isHidden` and web `ProjectVisibilityPage`).
  *
  * A tick is saved by [JobEditor.setOperativeSees]. Left out: the search field (iOS filters names in Swift).
  * `listedRosterUsers` gets no claimed emails (Android doesn't read `userEmails` yet; known issue #31).
@@ -100,7 +105,9 @@ class JobVisibilityData(
         val listed = engine.listedRosterUsers(operatives, claimedEmails = null) ?: return no
         val segments = engine.userRosterSegments(listed) ?: return no
         val ids = listed.map { it.text("id").orEmpty() }
-        val visible = engine.jobVisibleToOperatives(job, ids) ?: return no
+        // iOS `personIds(user)`: the id, then the same-email and former ids; here the rulebook's `personIdSet` over the whole roster.
+        val personIds = engine.personIdSets(listed, users.items) ?: return no
+        val hidden = engine.jobHiddenFromPeople(job["hiddenOperativeUserIds"] as? JsonArray ?: JsonArray(emptyList()), personIds) ?: return no
         val people = listed.mapIndexed { i, row ->
             val email = row.text("email").orEmpty()
             VisibilityPerson(
@@ -108,7 +115,8 @@ class JobVisibilityData(
                 name = row.text("displayName")?.trim()?.takeIf { it.isNotEmpty() } ?: email,
                 email = email,
                 segment = segments[i],
-                canSee = visible[i],
+                canSee = !hidden[i],
+                ids = personIds[i],
             )
         }.sortedBy { it.name } // Display order only, as iOS sorts by name.
         return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people, row = job), offline)

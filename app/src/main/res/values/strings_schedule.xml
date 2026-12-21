@@ -70,6 +70,10 @@
     <string name="warnings_active_issues">Active issues</string>
     <string name="warnings_need_attention">need attention</string>
     <string name="warnings_empty">No active warnings</string>
+    <!-- Under "Couldn't load the rules — try again" on Warnings: the input or rule that failed (developer words). -->
+    <string name="warnings_failure_detail">Details: %1$s</string>
+    <!-- Over the Warnings list when some checks' rules had no answer: their rows are left out, never guessed. -->
+    <string name="warnings_checks_skipped">Some checks could not run: %1$s. Their warnings are not listed.</string>
     <string name="warnings_empty_detail">High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.</string>
     <string name="warnings_settings">Warning settings</string>
     <string name="warnings_filter_all">All · %1$d</string>
@@ -79,6 +83,8 @@
     <string name="warnings_clash_title">Booking clash</string>
     <string name="warnings_clash_lede">%1$s is booked in %2$d places on %3$s. Approve if it\'s intentional and it\'ll be noted on the weekly report.</string>
     <string name="warnings_booking_row">%1$s–%2$s · %3$s</string>
+    <!-- iOS BookingClashWarningCard footer: opens Daily Overview on the clash day. -->
+    <string name="warnings_open_daily_overview">Open daily overview</string>
     <string name="warnings_approved_section">Approved clashes</string>
     <string name="warnings_approved_caption">Noted on the weekly report. Un-approve to list a clash as a warning again.</string>
     <string name="warnings_approved_row">%1$s · %2$s</string>
@@ -129,4 +135,10 @@
     <!-- iOS MyScheduleView dashedAddBookingButton and the footnote under the day's sections -->
     <string name="schedule_add_booking">+ Add booking</string>
     <string name="schedule_add_booking_hint">Tap + Add booking to choose company locations, projects, or small works.</string>
+    <!-- iOS MyScheduleView managerNavyHeader: the multi-day pills, and the "Choose days" alert (weekendMixMessage) -->
+    <string name="schedule_book_more_days">Book more than one day</string>
+    <string name="schedule_booking_days">Booking %1$d days</string>
+    <string name="schedule_clear_days">Clear</string>
+    <string name="schedule_choose_days">Choose days</string>
+    <string name="schedule_ok">OK</string>
 </resources>

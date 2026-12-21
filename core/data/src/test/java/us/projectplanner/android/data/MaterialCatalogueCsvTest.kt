@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.EngineState
@@ -64,6 +65,12 @@ class MaterialCatalogueCsvTest {
         assertTrue(template.startsWith("Catalogue ID,Name,Category,"))
         assertTrue(template.endsWith("\n"))
         assertEquals(1, template.count { it == '\n' })
+    }
+
+    @Test fun theLimitLineIsTheRulebooks() = runTest {
+        // `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT` (1.132.0, row 3), as iOS `materialCatalogueCsvLimitText`; no answer is null.
+        assertEquals("max 2 MB · 10,000 items", csv().limitText())
+        assertNull(csv(silent = setOf("MATERIAL_CATALOGUE_CSV_LIMIT_TEXT")).limitText())
     }
 
     @Test fun oneByteMoreThanTheLimitIsRead() = runTest {

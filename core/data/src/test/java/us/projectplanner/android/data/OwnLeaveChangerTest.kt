@@ -20,7 +20,9 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
 
 /**
  * Your own leave changes with a stand-in engine. The canned answers are the 1.125.0 pack's for these inputs (node run of
@@ -32,11 +34,13 @@ class OwnLeaveChangerTest {
 
     private var refusal: String? = null
     private var availability = "onlineOnly"
+    /** `offlineAvailability('annual_leave.remove_own')`: `allowedOffline` in the 1.133.0 pack. */
+    private var removeAvailability = "allowedOffline"
     /** What `leaveSlotIncreaseCheck` was given. */
     private val checked = mutableListOf<JsonObject>()
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
-        "offlineAvailability" to { _ -> JsonPrimitive(availability) },
+        "offlineAvailability" to { a -> JsonPrimitive(if (text(a[0]) == "annual_leave.remove_own") removeAvailability else availability) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "holidayCancellationRequestWriteFields" to { a ->
             val i = a[0].jsonObject
@@ -51,6 +55,20 @@ class OwnLeaveChangerTest {
             val i = a[0].jsonObject
             if (text(i["newTimeSlot"]) == text(i["storedTimeSlot"])) JsonNull
             else JsonObject(mapOf("set" to JsonObject(mapOf("timeSlot" to i["newTimeSlot"]!!)), "withWriteMetadata" to JsonPrimitive(true)))
+        },
+        // The 1.133.0 pack's words (P300).
+        "OWN_LEAVE_REMOVE_COPY" to { _ ->
+            JsonObject(mapOf(
+                "confirmTitle" to JsonPrimitive("Remove this booking?"), "confirmLabel" to JsonPrimitive("Remove"),
+                "keepLabel" to JsonPrimitive("Keep it"), "removed" to JsonPrimitive("Annual leave removed."),
+            ))
+        },
+        "ownLeaveRemoveOutcomeText" to { a ->
+            JsonPrimitive(when (text(a[0])) {
+                "removed" -> "Annual leave removed."
+                "pendingSync" -> "Pending sync"
+                else -> "That annual leave could not be removed. Check the connection and try again."
+            })
         },
         "leaveSlotIncreaseCheck" to { a ->
             checked += a[0].jsonObject
@@ -215,5 +233,64 @@ class OwnLeaveChangerTest {
         assertEquals(LeaveChangeResult.RulesUnavailable, changer().requestCancellation(basis(), noId))
         assertEquals(LeaveChangeResult.RulesUnavailable, changer().changeSlot(basis(), JsonObject(record + ("id" to JsonPrimitive("a/b"))), "PM"))
         assertTrue(sink.written.isEmpty())
+    }
+
+    // MARK: - Remove (1.133.0, P300; iOS `HolidayView.removeOwnLeave` → `deleteHolidayBooking`)
+
+    @Test fun removingYourOwnLeaveIsABareDeleteAndTellsNobody() = runTest {
+        assertEquals(LeaveChangeResult.Saved(pendingSync = false), changer().removeOwn(basis(), record))
+        assertEquals(listOf(listOf<SinkOp>(SinkOp.DeleteDoc("organizations/o1/holidayBookings/H1"))), sink.batches)
+        assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun offlineTheRemovalIsHeldAsPendingSync() = runTest {
+        online.value = false
+        sink.answerAtOnce = null
+        val r = changer()
+        val remove = async { r.removeOwn(basis(), record) }
+        advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
+        testScheduler.runCurrent()
+        assertEquals(LeaveChangeResult.Saved(pendingSync = true), remove.await())
+        assertEquals(1, sink.batches.size)
+        // The server refuses it later: the app's "Change not saved".
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals(1, lateRefusals)
+    }
+
+    @Test fun wereTheRulebookToMakeRemovalOnlineOnlyNothingIsWrittenOffline() = runTest {
+        online.value = false
+        removeAvailability = "onlineOnly"
+        assertEquals(LeaveChangeResult.OnlineOnly("Connect to the internet to change this"), changer().removeOwn(basis(), record))
+        assertTrue(sink.batches.isEmpty())
+    }
+
+    @Test fun aRefusedRemovalSaysWhy() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val result = changer().removeOwn(basis(), record)
+        assertTrue("$result", result is LeaveChangeResult.Failed)
+    }
+
+    @Test fun aRecordWithoutAnIdIsNeverRemoved() = runTest {
+        assertEquals(LeaveChangeResult.RulesUnavailable, changer().removeOwn(basis(), JsonObject(record - "id")))
+        assertTrue(sink.batches.isEmpty())
+    }
+
+    @Test fun theRemovalSpeaksInTheRulebooksWords() = runTest {
+        val r = changer()
+        assertEquals(OwnLeaveRemoveCopy("Remove this booking?", "Remove", "Keep it", "Annual leave removed."), r.removeCopy())
+        assertEquals("Annual leave removed.", r.removeOutcomeText(LeaveChangeResult.Saved(pendingSync = false)))
+        assertEquals("Pending sync", r.removeOutcomeText(LeaveChangeResult.Saved(pendingSync = true)))
+        assertEquals(
+            "That annual leave could not be removed. Check the connection and try again.",
+            r.removeOutcomeText(LeaveChangeResult.Failed("refused: permission-denied")),
+        )
+        assertEquals(null, r.removeOutcomeText(LeaveChangeResult.OnlineOnly("Connect to the internet to change this")))
+        assertEquals(null, r.removeOutcomeText(LeaveChangeResult.RulesUnavailable))
+        val noAnswer = OwnLeaveChanger(
+            CannedEngine(rules - "ownLeaveRemoveOutcomeText"), FirestoreWriter(engine, sink, PendingWrites()), online, notices, backgroundScope,
+        )
+        assertEquals(null, noAnswer.removeOutcomeText(LeaveChangeResult.Saved(pendingSync = false)))
     }
 }

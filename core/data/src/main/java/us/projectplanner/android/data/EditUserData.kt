@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -34,6 +35,7 @@ import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveValueMax
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -116,6 +118,13 @@ sealed interface EditUserState {
         val onlineOnlyMessage: String,
         val pendingSyncLabel: String,
         val offline: Boolean,
+        /** The organisation's `creatorUserId` (`userDeleteRefusal`'s `creatorUserId`), null when it names none. */
+        val creatorUserId: String? = null,
+        /**
+         * iOS Edit user's "Delete user" button: the viewer may edit the person (`editUserAccess(...).canEdit`), the person
+         * is not the Super Admin (`isSuperAdminAccount`), and `userDeleteRefusal` is null (`canDeleteUser`).
+         */
+        val canDelete: Boolean = false,
     ) : EditUserState
 }
 
@@ -213,7 +222,11 @@ class EditUserData(
         var outOfSync: String? = null
         var repair: String? = null
         if (viewerIsAdmin && members != null) {
-            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person), session.organizationId, members) ?: return unavailable
+            // 1.132.0 row 5: the person's same-email ids from the rulebook's fold (iOS `AppUser.sameEmailUserIds`), and no
+            // `members` when the organisation stores none.
+            val folded = engine.rosterPeople(roster)?.people ?: return unavailable
+            val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)[id] ?: JsonArray(emptyList())
+            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person, sameEmail), session.organizationId, members.roles) ?: return unavailable
             if (!state.inSync) {
                 outOfSync = engine.accountTypeOutOfSyncMessage() ?: return unavailable
                 repair = state.repair
@@ -251,6 +264,16 @@ class EditUserData(
             SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
         }
 
+        val canDelete = if (access.canEdit && !superAdmin) {
+            val actorRole = engine.taskViewerRole(session.userDocument) ?: return unavailable
+            val targetRole = engine.taskViewerRole(stored) ?: return unavailable
+            val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
+            val refusal = UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
+            refusal.value == null
+        } else {
+            false
+        }
+
         return EditUserState.Ready(
             summary = summary,
             stored = stored,
@@ -283,6 +306,8 @@ class EditUserData(
             onlineOnlyMessage = engine.textConstant("OFFLINE_ONLINE_ONLY_MESSAGE") ?: return unavailable,
             pendingSyncLabel = engine.textConstant("OFFLINE_PENDING_SYNC_LABEL") ?: return unavailable,
             offline = summary.offline,
+            creatorUserId = creatorUserId,
+            canDelete = canDelete,
         )
     }
 

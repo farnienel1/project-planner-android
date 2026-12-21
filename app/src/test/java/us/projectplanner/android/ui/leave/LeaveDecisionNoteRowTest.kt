@@ -6,8 +6,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Parity A61: My leave's "Note: …" (the rulebook's `parseHolidayDecisionNote` answer, passed in) on a record row, for
- * any status: Kotlin adds no status check (iOS hides it on a pending request in Swift; known issue #96, P159).
+ * Parity A61: My leave's decision note (the rulebook's `leaveDecisionNoteText` answer, "Manager note: …", passed in) on a
+ * record row, for any status, as iOS since 1.133.0 (P159): Kotlin adds no status check.
  */
 class LeaveDecisionNoteRowTest {
     private fun record(status: String, cancellation: Boolean = false) = JsonObject(buildMap {

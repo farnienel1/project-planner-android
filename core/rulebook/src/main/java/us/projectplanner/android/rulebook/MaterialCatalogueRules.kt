@@ -66,6 +66,12 @@ suspend fun RulebookEngine.materialCatalogueItemWriteFields(before: JsonObject?,
 /** `MATERIAL_CATALOGUE_CSV_HEADER`: the blank template's only line. iOS: `CanonicalBusinessEngine.materialCatalogueCsvHeader`. */
 suspend fun RulebookEngine.materialCatalogueCsvHeader(): String? = constant("MATERIAL_CATALOGUE_CSV_HEADER").valueOrNull().asText()
 
+/**
+ * `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT` (1.132.0, row 3): the size and row limit shown under each upload ("max 2 MB ·
+ * 10,000 items"). Null with no answer. iOS: `CanonicalBusinessEngine.materialCatalogueCsvLimitText`.
+ */
+suspend fun RulebookEngine.materialCatalogueCsvLimitText(): String? = constant("MATERIAL_CATALOGUE_CSV_LIMIT_TEXT").valueOrNull().asText()
+
 /** `MATERIAL_CATALOGUE_CSV_MAX_BYTES` (2 MB): how much of a picked file is read before `materialCatalogueCsvFileError` decides. */
 suspend fun RulebookEngine.materialCatalogueCsvMaxBytes(): Long? =
     (constant("MATERIAL_CATALOGUE_CSV_MAX_BYTES").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull

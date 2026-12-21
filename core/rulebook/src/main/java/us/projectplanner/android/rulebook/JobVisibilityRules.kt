@@ -5,9 +5,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
-// A job's "View" page, read only: which operatives the job is hidden from (RULEBOOK §17, §21; 1.33.0 the operatives'
-// hide list `hiddenOperativeUserIds`). iOS: `ProjectVisibilitySettingsView` (`ProjectDetailView.swift`) through
+// A job's "View" page: which operatives the job is hidden from, and the list a tick saves (RULEBOOK §17, §21; 1.33.0 the
+// operatives' hide list `hiddenOperativeUserIds`; 1.132.0 `jobHiddenFromPerson`, `hiddenOperativeIdsAfterToggle`).
+// iOS: `ProjectVisibilitySettingsView` (`ProjectDetailView.swift`) through
 // `GhostRulebook.listed` (`CanonicalBusinessEngine.listedRosterRowIds` → `listedRosterUsers`) and `GhostRulebook.segment`
 // (`CanonicalBusinessEngine.rosterSegmentForRow` → `rosterSegment`). Kotlin only passes inputs and returns answers.
 
@@ -38,53 +40,26 @@ suspend fun RulebookEngine.userRosterSegments(profiles: List<JsonObject>): List<
 }
 
 /**
- * Whether each operative account in [userIds] may see [job] when they are on it, through `visibleJobs` (the rule that
- * applies `hiddenOperativeUserIds`, ids matched as the rulebook matches them): the viewer is an operative-mode viewer
- * with that one id, and the job is theirs through `deadlineJobIds`, so only the hide list decides. iOS ticks
- * `!project.hiddenOperativeUserIds.contains(user.id)` in Swift; the rulebook exports no single "hidden from" check yet
- * (known issue #31, proposal P31), so Android asks the rule that hides the job. Only `id` and
- * `hiddenOperativeUserIds` are passed: the operative branch of `visibleJobs` reads nothing else.
+ * `jobHiddenFromPerson(hiddenOperativeUserIds, personIds)` (1.132.0, P31) for many people, in trips of
+ * [READ_EACH_PER_TRIP]: whether [hidden] (the job's `hiddenOperativeUserIds`, as stored) hides the job from each person,
+ * given every id that person goes by ([people], own id first). Ids are matched as `visibleJobs` matches them (no case,
+ * no `user:` prefix). True: hidden. iOS: `CanonicalBusinessEngine.jobHiddenFromPerson` (`ProjectDetailView.isHidden`),
+ * one person at a time. Null when any had no answer.
  */
-suspend fun RulebookEngine.jobVisibleToOperatives(job: JsonObject, userIds: List<String>): List<Boolean>? {
-    if (userIds.isEmpty()) return emptyList()
-    val jobId = job["id"] ?: return null
-    // Only what the operative branch reads, so each of the many calls carries little.
-    val slim = JsonObject(job.filterKeys { it == "id" || it == "hiddenOperativeUserIds" })
-    // In trips of READ_EACH_PER_TRIP (known issue #125): one call per operative, each carrying only the slim job.
-    return batchInTrips(userIds.map { id ->
-        val viewer = JsonObject(mapOf(
-            "role" to JsonObject(mapOf("isOperativeMode" to JsonPrimitive(true))),
-            "ids" to JsonArray(listOf(JsonPrimitive(id))),
-        ))
-        RuleCall("visibleJobs", args(JsonArray(listOf(slim)), viewer, JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(jobId))))))
-    }).map { (it.valueOrNull() as? JsonArray)?.isNotEmpty() ?: return null }
+suspend fun RulebookEngine.jobHiddenFromPeople(hidden: JsonArray, people: List<List<String>>): List<Boolean>? {
+    if (people.isEmpty()) return emptyList()
+    return batchInTrips(people.map { ids -> RuleCall("jobHiddenFromPerson", args(hidden, JsonArray(ids.map(::JsonPrimitive)))) })
+        .map { (it.valueOrNull() as? JsonPrimitive)?.takeUnless { p -> p.isString }?.booleanOrNull ?: return null }
 }
 
 /**
- * [job]'s hide list (`hiddenOperativeUserIds`, as stored) without every entry that hides the job from [userId]: the
- * list a tick on the View page saves so the job shows again for that operative. Each entry is put alone to
- * `visibleJobs` (the rule that applies the list, ids matched as the rulebook matches them: case and a `user:` prefix
- * don't matter) with [userId] as an operative-mode viewer who has the job through `deadlineJobIds`; an entry that
- * leaves the job hidden is the one taken out, every other entry is kept exactly as stored. iOS removes
- * `user.id` from the set in Swift (exact id, `ProjectVisibilitySettingsView.toggleVisibility`); the rulebook has no
- * single "hidden from" check yet (known issue #31, proposal P31). Null without an answer.
+ * `hiddenOperativeIdsAfterToggle(hiddenOperativeUserIds, personIds, hide)` (1.132.0, P31): the hide list a tick on a
+ * job's View page saves. [hide] false takes out every entry that is the person (any of [personIds], matched as
+ * `visibleJobs` matches them); true adds their first id, unless they are already hidden. Every other entry is kept as
+ * stored. iOS: `CanonicalBusinessEngine.hiddenOperativeIdsAfterToggle` (`ProjectDetailView.toggleVisibility`). Null
+ * without an answer.
  */
-suspend fun RulebookEngine.hideListShowingJobTo(job: JsonObject, userId: String): List<String>? {
-    val jobId = job["id"] ?: return null
-    val stored = when (val list = job["hiddenOperativeUserIds"]) {
-        null, JsonNull -> return emptyList()
-        is JsonArray -> list.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
-        else -> return null
-    }
-    if (stored.isEmpty()) return emptyList()
-    val viewer = JsonObject(mapOf(
-        "role" to JsonObject(mapOf("isOperativeMode" to JsonPrimitive(true))),
-        "ids" to JsonArray(listOf(JsonPrimitive(userId))),
-    ))
-    val context = JsonObject(mapOf("deadlineJobIds" to JsonArray(listOf(jobId))))
-    val answers = batchInTrips(stored.map { entry ->
-        val alone = JsonObject(mapOf("id" to jobId, "hiddenOperativeUserIds" to JsonArray(listOf(JsonPrimitive(entry)))))
-        RuleCall("visibleJobs", args(JsonArray(listOf(alone)), viewer, context))
-    })
-    return stored.filterIndexed { i, _ -> (answers[i].valueOrNull() as? JsonArray)?.isNotEmpty() ?: return null }
+suspend fun RulebookEngine.hiddenOperativeIdsAfterToggle(hidden: JsonArray, personIds: List<String>, hide: Boolean): List<String>? {
+    val answer = call("hiddenOperativeIdsAfterToggle", args(hidden, JsonArray(personIds.map(::JsonPrimitive)), JsonPrimitive(hide))).valueOrNull()
+    return (answer as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null }
 }

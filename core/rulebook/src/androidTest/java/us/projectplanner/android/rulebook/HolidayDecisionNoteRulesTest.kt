@@ -28,4 +28,12 @@ class HolidayDecisionNoteRulesTest {
         // Only text is a note.
         assertEquals(Answered<String>(null), engine.parseHolidayDecisionNote(JsonPrimitive(42)))
     }
+
+    /** 1.133.0 (P159): every app shows the note as `leaveDecisionNoteText` words it (iOS `leaveDecisionNoteText(_:)`). */
+    @Test fun theNoteIsShownInTheRulebooksWords() = runTest {
+        assertEquals("Manager note", engine.leaveDecisionNoteLabel())
+        assertEquals("Manager note: Crew covered", engine.leaveDecisionNoteText("  Crew covered "))
+        assertEquals("", engine.leaveDecisionNoteText("   "))
+        assertEquals("", engine.leaveDecisionNoteText(null))
+    }
 }

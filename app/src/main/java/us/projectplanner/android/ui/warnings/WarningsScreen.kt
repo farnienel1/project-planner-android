@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -114,6 +115,8 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         actions = WarningsContentActions(
             onApprove = viewModel::approve,
             onUnapprove = viewModel::unapprove,
+            // iOS `BookingClashWarningCard` footer "Open daily overview": Daily Overview on the clash's day.
+            onOpenDay = { dayKey -> nav.open(Routes.DAILY_OVERVIEW, "dayKey" to dayKey) },
         ),
         message = message,
         onMessageShown = viewModel::messageShown,
@@ -127,6 +130,8 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
 internal data class WarningsContentActions(
     val onApprove: (String) -> Unit = {},
     val onUnapprove: (String) -> Unit = {},
+    /** A clash card's "Open daily overview", with the clash's organisation day (`YYYY-MM-DD`). */
+    val onOpenDay: (String) -> Unit = {},
 )
 
 @Composable
@@ -144,7 +149,7 @@ internal fun WarningsContent(
 ) {
     val state: PageState<WarningsUi.Ready> = when (ui) {
         is WarningsUi.Ready -> PageState.Ready(ui, ui.offline)
-        WarningsUi.RulesUnavailable -> PageState.RulesUnavailable
+        is WarningsUi.RulesUnavailable -> PageState.RulesUnavailable
         else -> PageState.Loading
     }
     val ready = ui as? WarningsUi.Ready
@@ -167,11 +172,14 @@ internal fun WarningsContent(
             if (ui == WarningsUi.Loading) {
                 item { WarningsLoading() }
             } else stateItems(state, "warnings") { r ->
+                // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
+                if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
                 if (r.active.isEmpty()) {
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
                     // then the approved clashes. Android also keeps its note that it lists no unbooked or leave rows
                     // yet, so the page never claims there are none (known issue #108).
-                    item { WarningsEmpty() }
+                    // With checks that could not run, "No active warnings" would be a guess: only the note above.
+                    if (r.skipped.isEmpty()) item { WarningsEmpty() }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
@@ -205,16 +213,48 @@ internal fun WarningsContent(
                 for (row in rows) {
                     when (row) {
                         is ClashCard -> item(key = "a-${row.key}") {
-                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) })
+                            ClashCardView(row, r, onApprove = { actions.onApprove(row.key) }, onOpenDay = { actions.onOpenDay(row.dayKey) })
                         }
                         is NoticeRow -> item(key = "n-${row.key}") { NoticeRowView(row) }
                     }
                 }
                 if (filter == FILTER_ALL || filter == FILTER_CLASHES) approvedItems(r, actions)
             }
+            // Under "Couldn't load the rules — try again": which input or rule failed, in developer words.
+            (ui as? WarningsUi.RulesUnavailable)?.detail?.let { detail -> item { WarningsFailureDetail(detail) } }
         }
         WarningsMessageHost(message, onMessageShown, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** The small secondary line under "Couldn't load the rules — try again": "Details: organisation document". */
+@Composable
+private fun WarningsFailureDetail(detail: String) {
+    Text(
+        stringResource(R.string.warnings_failure_detail, failureDetailWords(detail)),
+        style = MaterialTheme.typography.bodySmall,
+        color = PPInk.Ink2,
+        modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp).testTag("warnings.rulesUnavailable.detail"),
+    )
+}
+
+/**
+ * [detail] with each developer name split into its words ("acceptedBookingClashes" → "accepted booking clashes"), so
+ * the line wraps between words at the largest text on a small phone instead of splitting a name mid-word (CI, 21 Dec:
+ * "acceptedBookingClash|es" at LargeTextSmallScreen). Display only: the device log keeps the names as written.
+ */
+internal fun failureDetailWords(detail: String): String =
+    detail.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ").lowercase()
+
+/** "Some checks could not run: material cut-off. Their warnings are not listed." Over the list, never a guess. */
+@Composable
+private fun WarningsSkippedNote(skipped: List<String>) {
+    Text(
+        stringResource(R.string.warnings_checks_skipped, skipped.joinToString()),
+        style = MaterialTheme.typography.bodySmall,
+        color = PPInk.AmberText,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.skipped"),
+    )
 }
 
 /** iOS `approvedClashesSection`: the title, its caption and one row per approved clash with Un-approve. */
@@ -347,7 +387,7 @@ private fun GateReason(gate: ActionGate, tag: String) {
 
 /** iOS clash card: title, lede, one line per booking, then Approve. */
 @Composable
-private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit) {
+private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit = {}) {
     StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -388,6 +428,18 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Text(stringResource(R.string.warnings_approve), fontWeight = FontWeight.SemiBold)
                 }
                 GateReason(r.approveGate, "warnings.clash.${card.key}.approve.offline")
+            }
+            // iOS `BookingClashWarningCard.footer`: "Open daily overview" on the clash's day (the sheet iOS opens is a
+            // page here), under a hairline. Not for a clash with no day (iOS `occurrenceDate` nil opens nothing).
+            // iOS's "Dismiss" beside it waits for its notice (P63).
+            if (card.dayKey.isNotEmpty()) {
+                RowDivider(start = 0.dp)
+                TextButton(
+                    onClick = onOpenDay,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("warnings.clash.${card.key}.openDailyOverview"),
+                ) {
+                    Text(stringResource(R.string.warnings_open_daily_overview), fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

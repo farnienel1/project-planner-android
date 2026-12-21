@@ -19,14 +19,16 @@ import kotlinx.serialization.json.booleanOrNull
 data class AccountTypeSyncState(val inSync: Boolean, val level: String?, val membersRole: String?, val repair: String?)
 
 /**
- * The single argument of `accountTypeSyncState`: `{ person, organizationId, members, membership? }`, as iOS builds it.
- * [membershipRole] adds `membership: { role }` only when given (iOS Manage Users passes none). Nothing is decided here.
+ * The single argument of `accountTypeSyncState`: `{ person, organizationId, members?, membership? }`, as iOS builds it.
+ * [members] null leaves `members` out: the organisation stores no `members` map (1.132.0 row 5: the rule then flags
+ * nobody; iOS passes nil). [membershipRole] adds `membership: { role }` only when given (iOS Manage Users passes none).
+ * Nothing is decided here.
  */
-internal fun accountTypeSyncArgs(person: JsonObject, organizationId: String, members: Map<String, String>, membershipRole: String? = null): JsonArray {
+internal fun accountTypeSyncArgs(person: JsonObject, organizationId: String, members: Map<String, String>?, membershipRole: String? = null): JsonArray {
     val input = buildMap<String, JsonElement> {
         put("person", person)
         put("organizationId", JsonPrimitive(organizationId))
-        put("members", JsonObject(members.mapValues { JsonPrimitive(it.value) }))
+        if (members != null) put("members", JsonObject(members.mapValues { JsonPrimitive(it.value) }))
         if (membershipRole != null) put("membership", JsonObject(mapOf("role" to JsonPrimitive(membershipRole))))
     }
     return JsonArray(listOf(JsonObject(input)))
@@ -41,15 +43,16 @@ internal fun accountTypeSyncStateOf(answer: JsonElement?): AccountTypeSyncState?
 }
 
 /**
- * `accountTypeSyncState({ person, organizationId, members, membership? })`: whether the user type on the users
- * document matches `members.{uid}` (and the membership, when given). [person] is the users document as the rule reads
- * it (iOS `AppUser.accountTypeSubject`); [members] the open organisation's `members` map. Null when the script did not
- * answer. iOS: `CanonicalBusinessEngine.accountTypeSyncState`.
+ * `accountTypeSyncState({ person, organizationId, members?, membership? })`: whether the user type on the users
+ * document matches `members.{uid}`, or the entry of one of the person's `sameEmailUserIds` (1.132.0), and the
+ * membership, when given. [person] is the users document as the rule reads it (iOS `AppUser.accountTypeSubject` with
+ * `sameEmailUserIds`); [members] the open organisation's `members` map, null when it stores none. Null when the script
+ * did not answer. iOS: `CanonicalBusinessEngine.accountTypeSyncState`.
  */
 suspend fun RulebookEngine.accountTypeSyncState(
     person: JsonObject,
     organizationId: String,
-    members: Map<String, String>,
+    members: Map<String, String>?,
     membershipRole: String? = null,
 ): AccountTypeSyncState? =
     accountTypeSyncStateOf(call("accountTypeSyncState", accountTypeSyncArgs(person, organizationId, members, membershipRole)).valueOrNull())
@@ -58,7 +61,7 @@ suspend fun RulebookEngine.accountTypeSyncState(
  * [accountTypeSyncState] for many people against one `members` map, in order, in trips of [READ_EACH_PER_TRIP]
  * ([batchInTrips]; iOS asks once per person). Null when any had no answer.
  */
-suspend fun RulebookEngine.accountTypeSyncStates(persons: List<JsonObject>, organizationId: String, members: Map<String, String>): List<AccountTypeSyncState>? {
+suspend fun RulebookEngine.accountTypeSyncStates(persons: List<JsonObject>, organizationId: String, members: Map<String, String>?): List<AccountTypeSyncState>? {
     if (persons.isEmpty()) return emptyList()
     return batchInTrips(persons.map { RuleCall("accountTypeSyncState", accountTypeSyncArgs(it, organizationId, members)) })
         .map { accountTypeSyncStateOf(it.valueOrNull()) ?: return null }

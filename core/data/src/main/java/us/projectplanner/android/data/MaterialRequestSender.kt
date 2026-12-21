@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -188,8 +189,10 @@ class MaterialRequestSender(
         val request = draft.copy(requestId = synchronized(retryIds) { retryIds.getOrPut(signature) { recordId } })
 
         // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
-        // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message.
-        return withContext(NonCancellable) { when (val answer = transport.send(request)) {
+        // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
+        // nothing can cancel it, the transport has its own limit ([SEND_LIMIT_MS]): past it the press is "not
+        // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
+        return withContext(NonCancellable) { when (val answer = withTimeoutOrNull(SEND_LIMIT_MS) { transport.send(request) } ?: MaterialEmailAnswer.Unconfirmed) {
             is MaterialEmailAnswer.Sent -> {
                 synchronized(retryIds) { retryIds.remove(signature) }
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
@@ -287,6 +290,13 @@ class MaterialRequestSender(
     companion object {
         /** RULEBOOK §2 action id (iOS `UnlistedOfflineAction.sendMaterialRequest`): not in `OFFLINE_ACTIONS`, so online only. */
         const val ACTION = "materials.send_request"
+
+        /**
+         * The longest one press waits for the transport: the sign-in and App Check tokens and the 20 s call
+         * ([MaterialRequestEmailPayload.TIMEOUT_MS], iOS `requestTimeout`) each have their own limit inside it; this is the
+         * backstop for the whole, as the send cannot be cancelled. Plumbing, not a rule.
+         */
+        const val SEND_LIMIT_MS = 3L * MaterialRequestEmailPayload.TIMEOUT_MS
         private const val LAST_SENT_AT = "lastSentAt"
         private const val LAST_SENT_AT_TOKEN = "__material_last_sent_at__"
         /** The record's instants (iOS `materialSendRecordPayload` turns the same three into Timestamps). */

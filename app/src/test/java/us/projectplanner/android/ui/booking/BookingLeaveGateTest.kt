@@ -38,7 +38,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * against canned rulebook answers. `booking-leave-canned.json` was produced by running the packed
  * `canonical-business.js` 1.122.2 with node: each entry of `calls` is a function, the exact arguments Android must pass
  * and the rulebook's answer. The fake engine answers only a call whose arguments match exactly, so these tests also check
- * the inputs Android builds (the person resolved by `resolveBookingPerson` / `bookingIdsForPerson`, the leave as the
+ * the inputs Android builds (the person resolved by `leaveCheckPersonForBooking`, 1.133.0 P76, the leave as the
  * reader gave it, the roster, the day's working hours and the slot and times after the save). Nothing here works a
  * clash out. The real engine is tested on the emulator (`BookingLeaveRulesTest`, `BookingLeaveCheckTest`).
  *
@@ -193,7 +193,7 @@ class BookingLeaveGateTest {
     }
 
     @Test fun noRulebookAnswerSavesNothing() = runTest {
-        for (silent in listOf("bookingLeaveConflicts", "rosterPeople", "resolveBookingPerson", "bookingIdsForPerson", "BOOKING_CONFLICTS_HEADING", "BOOKING_ALREADY_BOOKED_LABEL", "timesheetChangeDayLabel", "parseBookingDocument")) {
+        for (silent in listOf("bookingLeaveConflicts", "rosterPeople", "leaveCheckPersonForBooking", "BOOKING_CONFLICTS_HEADING", "BOOKING_ALREADY_BOOKED_LABEL", "timesheetChangeDayLabel", "parseBookingDocument")) {
             val gate = BookingLeaveGate()
             val out = runGate(gate, Canned(silent = setOf(silent)), labour, save("08:00", "11:00"))
             assertEquals(silent, 0, out.saved)

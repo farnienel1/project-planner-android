@@ -151,7 +151,7 @@ class HomeOverviewContentTest {
                         onRefresh = { refreshes++ }, onBell = { bells++ }, onAvatar = { avatars++ },
                     )
                     HomeOverviewTitle(ready(), modifier = Modifier.padding(top = 16.dp), figures = HomeFiguresContentTest.adminFigures, onCustomise = {})
-                    HomeStatusChips(HomeFiguresContentTest.adminFigures, onWarnings = {}, onTasks = {}, modifier = Modifier.padding(top = 18.dp))
+                    HomeStatusChips(HomeFiguresContentTest.adminChips, onWarnings = {}, onTasks = {}, modifier = Modifier.padding(top = 18.dp))
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     HomeSheetSections(ready(), onRetry = { retries++ }, onOpenSchedule = { schedule++ }, onOpenSiteMap = { map++ })

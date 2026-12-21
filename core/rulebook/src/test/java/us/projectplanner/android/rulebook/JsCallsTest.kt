@@ -56,6 +56,9 @@ class JsCallsTest {
         refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, sortWith = true) }
         refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, mapKeys = listOf("emailClaims")) }
         refused { RuleCall("f", list, constant = true, mapKeys = listOf("emailClaims"), sortWith = true) }
+        refused { RuleCall("formatMaterialDeliveryRequired", list, sortWith = true, dateArgs = listOf(0)) }
+        refused { RuleCall("formatMaterialDeliveryRequired", list, mapKeys = listOf("emailClaims"), dateArgs = listOf(0)) }
+        refused { RuleCall("SUBSCRIPTION_LAPSED_MESSAGE", list, constant = true, dateArgs = listOf(0)) }
         // One way each, or none, is fine.
         RuleCall("compareInboxNotificationsByCreatedAt", list, sortWith = true)
         RuleCall("linkedRosterRowFor", list, mapKeys = listOf("emailClaims"))
@@ -73,6 +76,19 @@ class JsCallsTest {
         assertTrue("null and arrays are left alone", code.contains("if(v&&typeof v==='object'&&!Array.isArray(v))"))
         assertTrue(code.contains("var r=f.apply(null,a);"))
         assertTrue("own exports only", code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"linkedRosterRowFor\")"))
+    }
+
+    @Test fun dateArgsTurnTheNamedInstantsIntoDatesLikeIos() {
+        // iOS `CanonicalBusinessEngine.formatMaterialDeliveryRequired`: `new Date(<iso>)` in the script, nil when it is not
+        // an instant. Only the named argument changes; the zone stays a string.
+        val args = JsonArray(listOf(JsonPrimitive("2026-12-11T08:00:00.000Z"), JsonPrimitive("Europe/London")))
+        val code = JsCalls.batch(listOf(RuleCall("formatMaterialDeliveryRequired", args, dateArgs = listOf(0))))
+        assertTrue(code.contains("var a=[\"2026-12-11T08:00:00.000Z\",\"Europe/London\"];var d=[0];"))
+        assertTrue(code.contains("if(typeof s!=='string')return {threw:'not an instant'}"))
+        assertTrue(code.contains("var t=new Date(s);if(isNaN(t.getTime()))return {threw:'not an instant'};a[d[n]]=t;"))
+        assertTrue(code.contains("var r=f.apply(null,a);"))
+        assertTrue("own exports only", code.contains("hasOwnProperty.call(ProjectPlannerCanonical,\"formatMaterialDeliveryRequired\")"))
+        assertTrue(!JsCalls.batch(calls.take(1)).contains("new Date("))
     }
 
     @Test fun aCallWithoutMapKeysIsBuiltAsBefore() {

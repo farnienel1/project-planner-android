@@ -74,6 +74,22 @@ class HomeCardsContractTest {
         assertEquals(false, engine.onboardingCardVisible(checklist, viewerIsAdmin = true, organization = org))
     }
 
+    /** Hide: who hid it is the script's field, and a card with the time set (as the phone sets it at once) is hidden. */
+    @Test fun hideWritesTheScriptsFieldsAndHidesTheCard() = runTest {
+        assertEquals(buildJsonObject { put("onboardingDismissedBy", "ada") }, engine.onboardingDismissWriteFields("ada"))
+        assertNull("no id, no write", engine.onboardingDismissWriteFields("  "))
+        assertEquals("onboardingDismissedAt", engine.textConstant("ONBOARDING_DISMISSED_AT_FIELD"))
+        assertEquals("Hide", engine.onboardingText("ONBOARDING_DISMISS_LABEL"))
+        assertEquals(
+            "Hide the Getting started card? You can still do every step from Settings.",
+            engine.onboardingText("ONBOARDING_DISMISS_CONFIRM"),
+        )
+        // The phone's own time in milliseconds, as iOS puts it on the organisation until the server answers.
+        val org = buildJsonObject { put("name", "Acme Build"); put("onboardingDismissedAt", 1_765_188_000_000L) }
+        val checklist = engine.onboardingChecklist(org, people = 3, pendingInvites = 0, jobs = 0, complianceDocuments = 0)!!
+        assertEquals(false, engine.onboardingCardVisible(checklist, viewerIsAdmin = true, organization = org))
+    }
+
     @Test fun complianceCountsAndTheReminderAreTheScripts() = runTest {
         assertEquals("organizations/orgA/orgCompliance/documents", engine.orgComplianceDocumentPath("orgA"))
         assertEquals(true, engine.canManageOrganizationCompliance(buildJsonObject { put("role", "admin") }))
