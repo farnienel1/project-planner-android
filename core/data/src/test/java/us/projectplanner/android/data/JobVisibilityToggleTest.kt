@@ -23,11 +23,11 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
- * A tick on a job's View page (parity A41; iOS `ProjectVisibilitySettingsView.toggleVisibility`): [JobEditor.setOperativeSees]
+ * A tick on a job's View page (parity A41; iOS `ProjectDetailView.toggleVisibility`): [JobEditor.setOperativeSees]
  * against canned rulebook answers (`job-visibility-canned.json`). The fake engine answers only a call whose arguments
- * match exactly, so a change in what Android passes fails here. Nothing here decides who is hidden: hiding adds the
- * operative's id (as iOS), showing keeps only the entries `visibleJobs` says leave the job visible to them, and the
- * write is `jobSaveFields` with only `hiddenOperativeUserIds` plus `writeMetadataFields(uid, 'android')`.
+ * match exactly, so a change in what Android passes fails here. Nothing here decides who is hidden: the new list is
+ * `hiddenOperativeIdsAfterToggle(stored, personIds, hide)` (1.132.0, P31, as iOS and web), and the write is
+ * `jobSaveFields` with only `hiddenOperativeUserIds` plus `writeMetadataFields(uid, 'android')`.
  */
 class JobVisibilityToggleTest {
     private val canned: List<JsonObject> =
@@ -83,7 +83,7 @@ class JobVisibilityToggleTest {
     @Test fun unTickingHidesTheJobByAddingTheirId() = runTest {
         val engine = Canned(canned)
         val sink = FakeSink()
-        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", "u1", sees = false)
+        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", listOf("u1"), sees = false)
         assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
         val (path, fields) = sink.written.single()
         assertEquals("organizations/org1/projects/job1", path)
@@ -102,32 +102,41 @@ class JobVisibilityToggleTest {
     @Test fun tickingShowsTheJobByTakingOutEveryEntryThatHidesIt() = runTest {
         val engine = Canned(canned)
         val sink = FakeSink()
-        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", "ollie", sees = true)
+        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", listOf("ollie"), sees = true)
         assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
         val (_, fields) = sink.written.single()
         assertEquals(listOf("u9"), fields["hiddenOperativeUserIds"])
         assertEquals(setOf("hiddenOperativeUserIds", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
     }
 
+    /** Every id the person goes by is passed (1.132.0, P31): an entry under their other id is taken out too. */
+    @Test fun tickingPassesEveryIdThePersonGoesBy() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", listOf("ollie-new", "Ollie"), sees = true)
+        assertEquals(engine.missed.toString(), JobSaveOutcome.Saved, outcome)
+        assertEquals(listOf("u9"), sink.written.single().second["hiddenOperativeUserIds"])
+    }
+
     @Test fun offlineATickIsOnlineOnly() = runTest {
         val sink = FakeSink()
-        val outcome = editor(Canned(canned), sink, online = false).setOperativeSees(session, job, "projects", "u1", sees = false)
+        val outcome = editor(Canned(canned), sink, online = false).setOperativeSees(session, job, "projects", listOf("u1"), sees = false)
         assertEquals(JobSaveOutcome.Offline("Connect to the internet to change this"), outcome)
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun noRulebookAnswerWritesNothing() = runTest {
         val sink = FakeSink()
-        val outcome = editor(Canned(emptyList()), sink).setOperativeSees(session, job, "projects", "ollie", sees = true)
+        val outcome = editor(Canned(emptyList()), sink).setOperativeSees(session, job, "projects", listOf("ollie"), sees = true)
         assertEquals(JobSaveOutcome.RulesUnavailable, outcome)
         assertTrue(sink.written.isEmpty())
     }
 
-    /** No answer for the match (only the gate and the write are canned): nothing is guessed or written. */
+    /** No answer for the new list (only the gate and the write are canned): nothing is guessed or written. */
     @Test fun noMatchAnswerWritesNothing() = runTest {
-        val engine = Canned(canned.filter { it["function"]!!.jsonPrimitive.content != "visibleJobs" })
+        val engine = Canned(canned.filter { it["function"]!!.jsonPrimitive.content != "hiddenOperativeIdsAfterToggle" })
         val sink = FakeSink()
-        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", "ollie", sees = true)
+        val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", listOf("ollie"), sees = true)
         assertEquals(JobSaveOutcome.RulesUnavailable, outcome)
         assertTrue(sink.written.isEmpty())
     }
