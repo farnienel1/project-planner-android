@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -26,7 +28,9 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.healthSafetyDocumentIds
 import us.projectplanner.android.rulebook.healthSafetyDocumentWriteFields
 import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
+import us.projectplanner.android.rulebook.healthSafetySignatureRemovalWrites
 import us.projectplanner.android.rulebook.healthSafetySignatureWriteFields
+import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.text
@@ -46,6 +50,21 @@ data class ToolboxSignRequest(
     /** The signature drawn on the pad, as base64 PNG (iOS `signatureImageData.base64EncodedString()`). */
     val signatureImageBase64: String,
 )
+
+/** What removing an issued talk or RAMS came to (iOS `removeIssue`'s saved / not saved). */
+sealed interface IssueRemoveOutcome {
+    /** The issue and its signatures are gone from the job's H&S document. */
+    data object Saved : IssueRemoveOutcome
+
+    /** The stored document no longer has the issue (removed elsewhere): nothing written. */
+    data object NothingToRemove : IssueRemoveOutcome
+
+    /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
+    data object RulesUnavailable : IssueRemoveOutcome
+
+    /** The server refused it, or it could not run (offline: a transaction is never held); [message] is the reason. */
+    data class Failed(val message: String) : IssueRemoveOutcome
+}
 
 /** A signature sent from this phone: the issue and the signed row's id ([ToolboxSignRequest.signatureId]). */
 data class PendingSignature(val issueId: String, val signatureId: String)
@@ -235,6 +254,58 @@ class ToolboxSigner(
         throw e
     } catch (e: Exception) {
         false
+    }
+
+    /**
+     * iOS `ProjectHealthSafetyViewModel.removeIssue` (the tracking page's "Remove", and a scheduled talk's Cancel) →
+     * `persist(removedIds: ["issues": [issueId]], signatureRemovals: [(issueId, nil)])` → `saveHealthSafetyData`: one
+     * transaction on the job's shared H&S document (`healthSafetyDocumentIds`, first id) that reads it, writes `issues`
+     * without the issue through `healthSafetyDocumentWriteFields` with `removedIds` (so removing the last issue writes the
+     * empty list, RULEBOOK 1.9.0), deletes its `signatureRecords` entries and writes the `signatures` array without its
+     * rows (`healthSafetySignatureRemovalWrites`), with `writeMetadataFields(uid, 'android')`. Every other row and every
+     * other signature is written back exactly as read ([StoredRows]). Which stored row is the issue is
+     * `normalizeDocumentId` on both ids. iOS also writes the other issues' recalculated statuses in the same save; Android
+     * leaves them as stored (the page reads each status from the rulebook, and signing saves them). Runs to the end once
+     * started ([NonCancellable]): leaving the page never cuts it half way.
+     */
+    suspend fun removeIssue(session: Session, jobId: String, isSmallWorks: Boolean, issueId: String): IssueRemoveOutcome = withContext(NonCancellable) {
+        if (issueId.isBlank() || session.organizationId.isBlank()) return@withContext IssueRemoveOutcome.NothingToRemove
+        val documentId = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.firstOrNull()
+            ?: return@withContext IssueRemoveOutcome.RulesUnavailable
+        if ('/' in documentId) return@withContext IssueRemoveOutcome.NothingToRemove
+        val path = siteDocumentPath(session.organizationId, "settings", documentId)
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path) ?: return@transaction false
+            val rows = (stored[ISSUES_FIELD] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+            val keys = engine.normalizeDocumentIds(rows.map { it.text("id").orEmpty() } + issueId) ?: noAnswer()
+            val target = keys.last()
+            val kept = rows.filterIndexed { index, _ -> keys[index] != target }
+            if (target.isEmpty() || kept.size == rows.size) return@transaction false
+            val removal = engine.healthSafetySignatureRemovalWrites(stored, listOf(issueId to null)) ?: noAnswer()
+            // One tokenizing pass over both lists, so their stored Timestamps never share a token.
+            val (tokenized, tokens) = StoredRows.tokenized(
+                JsonObject(mapOf(ISSUES_FIELD to JsonArray(kept), SIGNATURES_FIELD to (removal.signatures ?: JsonArray(emptyList())))),
+            ) { seconds, nanos -> timestamp(seconds, nanos) }
+            tokenized as JsonObject
+            val removedIds = JsonObject(mapOf(ISSUES_FIELD to JsonArray(listOf(JsonPrimitive(issueId)))))
+            val answer = engine.healthSafetyDocumentWriteFields(stored, JsonObject(mapOf(ISSUES_FIELD to tokenized[ISSUES_FIELD]!!)), removedIds)
+                ?: noAnswer()
+            val issuesWrite = RulebookWrite.fromAnswer(answer) ?: noAnswer()
+            val set = issuesWrite.set.toMutableMap()
+            // iOS: the array without the removed rows, unless the builder already wrote `signatures`.
+            if (removal.signatures != null && SIGNATURES_FIELD !in set) set[SIGNATURES_FIELD] = tokenized[SIGNATURES_FIELD]!!
+            val write = RulebookWrite(JsonObject(set), issuesWrite.remove + removal.removeFieldPaths.map { it.joinToString(".") })
+            if (write.isEmpty) return@transaction false
+            update(path, write, withMetadata = true, tokens = tokens)
+            true
+        }
+        when (result) {
+            is TransactionResult.Committed -> if (result.value) IssueRemoveOutcome.Saved else IssueRemoveOutcome.NothingToRemove
+            TransactionResult.RulesUnavailable -> IssueRemoveOutcome.RulesUnavailable
+            // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
+            TransactionResult.NotAllowed -> IssueRemoveOutcome.Failed("")
+            is TransactionResult.Failed -> IssueRemoveOutcome.Failed(result.message)
+        }
     }
 
     /** [row] with each instant field the builder passed through as epoch ms swapped for a token of its Timestamp. */

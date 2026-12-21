@@ -54,6 +54,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.HealthSafetyData
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.PendingSignature
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
@@ -114,6 +115,27 @@ class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigne
             Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
             if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
         }
+    }
+
+    /** The last removal the page still has to word (an alert); null when there is nothing to say. */
+    private val _removeOutcome = MutableStateFlow<IssueRemoveOutcome?>(null)
+    val removeOutcome: StateFlow<IssueRemoveOutcome?> = _removeOutcome
+
+    /**
+     * iOS `HSTrackIssueView`'s Remove → `removeIssue`: [issue] and its signatures leave the job's H&S document
+     * ([ToolboxSigner.removeIssue], which runs to the end once started). The page has already closed (iOS dismisses on
+     * Remove); the outcome plays its feedback and, when it was not saved, is shown in the page's alert.
+     */
+    fun removeIssue(session: Session, jobId: String, kind: String, issue: HsIssueView) {
+        viewModelScope.launch {
+            val outcome = signer.removeIssue(session, jobId, kind == "smallWorks", issue.id)
+            Feedback.saved(FeedbackOutcomes.issueRemove(outcome))
+            if (outcome is IssueRemoveOutcome.RulesUnavailable || outcome is IssueRemoveOutcome.Failed) _removeOutcome.value = outcome
+        }
+    }
+
+    fun dismissRemoveOutcome() {
+        _removeOutcome.value = null
     }
 
     /** The signatures this phone has sent and the server has not confirmed ([ToolboxSigner.unconfirmed]). */
@@ -192,7 +214,14 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             onTrack = { trackingId = it.id },
         )
         page?.issues?.firstOrNull { it.id == trackingId }?.let { issue ->
-            TrackIssueDialog(issue, onClose = { trackingId = null })
+            TrackIssueDialog(
+                issue,
+                onClose = { trackingId = null },
+                onRemove = {
+                    trackingId = null
+                    viewModel.removeIssue(session, jobId, kind, issue)
+                },
+            )
         }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
             SignTalkDialog(
@@ -215,6 +244,8 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
     reporting?.let { FileReportDialog(it, session, reports, onClose = { reporting = null }) }
     outcome?.let { SignOutcomeAlert(it, onClose = viewModel::dismissSignOutcome) }
+    val removeOutcome by viewModel.removeOutcome.collectAsStateWithLifecycle()
+    removeOutcome?.let { RemoveOutcomeAlert(it, onClose = viewModel::dismissRemoveOutcome) }
 }
 
 /**

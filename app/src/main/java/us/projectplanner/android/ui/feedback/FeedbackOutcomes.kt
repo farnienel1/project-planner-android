@@ -13,6 +13,7 @@ import us.projectplanner.android.data.PasswordChangeResult
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
+import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.data.WholesalerSave
 
@@ -106,6 +107,13 @@ object FeedbackOutcomes {
         is ToolboxSignOutcome.PendingSync -> offline
         is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
         is ToolboxSignOutcome.LateFailed -> refused
+    }
+
+    /** Removing an issued toolbox talk or RAMS (parity A54): iOS `Feedback.saved(removed)` after `removeIssue`. */
+    fun issueRemove(result: IssueRemoveOutcome): SaveFeedback? = when (result) {
+        IssueRemoveOutcome.Saved -> saved
+        IssueRemoveOutcome.NothingToRemove -> null
+        IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
     }
 
     /** The task writes (parity A42): iOS `ProjectTaskStore` saves play `Feedback.saved(true / false)`. */

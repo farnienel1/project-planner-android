@@ -103,13 +103,52 @@ suspend fun RulebookEngine.healthSafetySignatureWriteFields(input: JsonObject): 
 }
 
 /**
- * `healthSafetyDocumentWriteFields(stored, next)` → `{ set, remove }`: a partial update of a job's H&S document that
- * keeps the stored rows' other fields and file links and writes an issue's status in its stored word
- * (`HS_ISSUE_STATUS_STORED`). [stored] is the document as read (null when missing). Null without an answer. iOS:
- * `CanonicalBusinessEngine.healthSafetyDocumentWriteFields`.
+ * `healthSafetyDocumentWriteFields(stored, next, { removedIds })` → `{ set, remove }`: a partial update of a job's H&S
+ * document that keeps the stored rows' other fields and file links and writes an issue's status in its stored word
+ * (`HS_ISSUE_STATUS_STORED`). [stored] is the document as read (null when missing). [removedIds] (RULEBOOK 1.9.0) names,
+ * per list, the row ids the person deliberately removed (`{ "issues": ["I1"] }`), so removing the last row still writes
+ * the empty list; null sends no options. Null without an answer. iOS: `CanonicalBusinessEngine
+ * .healthSafetyDocumentWriteFields(stored:next:removedIds:)`.
  */
-suspend fun RulebookEngine.healthSafetyDocumentWriteFields(stored: JsonObject?, next: JsonObject): JsonElement? =
-    call("healthSafetyDocumentWriteFields", args(stored ?: JsonNull, next)).valueOrNull()
+suspend fun RulebookEngine.healthSafetyDocumentWriteFields(stored: JsonObject?, next: JsonObject, removedIds: JsonObject? = null): JsonElement? =
+    call(
+        "healthSafetyDocumentWriteFields",
+        if (removedIds == null) args(stored ?: JsonNull, next) else args(stored ?: JsonNull, next, JsonObject(mapOf("removedIds" to removedIds))),
+    ).valueOrNull()
+
+/**
+ * `healthSafetySignatureRemovalWrites`'s answer (RULEBOOK 1.9.0): the `signatureRecords.{key}` field paths to delete
+ * ([removeFieldPaths], each `["signatureRecords", key]` with the key as stored) and the `signatures` array without the
+ * removed rows ([signatures]; null: no array row matched, do not write it). Both empty / null: nothing matched.
+ */
+data class HealthSafetySignatureRemoval(val removeFieldPaths: List<List<String>>, val signatures: JsonArray?)
+
+/**
+ * `healthSafetySignatureRemovalWrites(stored, removals)`: removing an issue ([removals] `issueId` to null) or one
+ * recipient (`issueId` to `userId`) removes the matching signatures. The rulebook's null ("nothing matches") is an empty
+ * [HealthSafetySignatureRemoval]; null only without an answer. iOS: `CanonicalBusinessEngine
+ * .healthSafetySignatureRemovalWrites(stored:removals:)` (`FirebaseBackend.saveHealthSafetyData`).
+ */
+suspend fun RulebookEngine.healthSafetySignatureRemovalWrites(stored: JsonObject?, removals: List<Pair<String, String?>>): HealthSafetySignatureRemoval? {
+    val list = JsonArray(removals.map { (issueId, userId) ->
+        JsonObject(buildMap {
+            put("issueId", JsonPrimitive(issueId))
+            if (userId != null) put("userId", JsonPrimitive(userId))
+        })
+    })
+    val answer = call("healthSafetySignatureRemovalWrites", args(stored ?: JsonNull, list)).valueOrNull() ?: return null
+    if (answer is JsonNull) return HealthSafetySignatureRemoval(emptyList(), null)
+    val obj = answer as? JsonObject ?: return null
+    val paths = (obj["removeFieldPaths"] as? JsonArray)?.map { path ->
+        (path as? JsonArray)?.map { it.textOrNull() ?: return null } ?: return null
+    } ?: return null
+    val signatures = when (val rows = obj["signatures"]) {
+        null, is JsonNull -> null
+        is JsonArray -> rows
+        else -> return null
+    }
+    return HealthSafetySignatureRemoval(paths, signatures)
+}
 
 /** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`: "Signed — will sync when online". iOS: `ProjectHealthSafetyViewModel.pendingSyncLabel`. */
 suspend fun RulebookEngine.healthSafetySignedOfflineLabel(): String? =

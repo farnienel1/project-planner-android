@@ -59,4 +59,30 @@ class HealthSafetySignatureRulesTest {
         val same = engine.healthSafetyDocumentWriteFields(stored, stored) as JsonObject
         assertEquals(null, (same["set"] as? JsonObject)?.get("issues") as? JsonArray)
     }
+
+    @Test fun removingTheLastIssueWritesTheEmptyListOnlyWhenNamed() = runTest {
+        val stored = objOf("""{"issues":[{"id":"I1","title":"Ladders","status":"awaiting"}]}""")
+        val next = objOf("""{"issues":[]}""")
+        // An empty list without a deliberate removal is an empty or failed load: not written.
+        val unnamed = engine.healthSafetyDocumentWriteFields(stored, next) as JsonObject
+        assertEquals(null, (unnamed["set"] as? JsonObject)?.get("issues"))
+        val named = engine.healthSafetyDocumentWriteFields(stored, next, objOf("""{"issues":["I1"]}""")) as JsonObject
+        assertEquals(JsonArray(emptyList()), named["set"]!!.jsonObject["issues"])
+    }
+
+    @Test fun removingAnIssueRemovesItsSignaturesOnly() = runTest {
+        val stored = objOf(
+            """{"signatures":[{"issueId":"I1","userId":"u1","status":"signed"},{"issueId":"I2","userId":"u2","status":"pending"}],
+               "signatureRecords":{"i1__u1":{"issueId":"I1","userId":"u1","status":"signed"},"i2__u2":{"issueId":"I2","userId":"u2"}}}""",
+        )
+        val removal = engine.healthSafetySignatureRemovalWrites(stored, listOf("I1" to null))!!
+        assertEquals(listOf(listOf("signatureRecords", "i1__u1")), removal.removeFieldPaths)
+        assertEquals(objOf("""{"x":[{"issueId":"I2","userId":"u2","status":"pending"}]}""")["x"], removal.signatures)
+    }
+
+    @Test fun nothingToRemoveIsAnEmptyAnswer() = runTest {
+        val removal = engine.healthSafetySignatureRemovalWrites(objOf("""{"signatures":[]}"""), listOf("I9" to null))!!
+        assertEquals(emptyList<List<String>>(), removal.removeFieldPaths)
+        assertNull(removal.signatures)
+    }
 }
