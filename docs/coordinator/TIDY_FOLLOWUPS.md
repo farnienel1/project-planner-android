@@ -1,0 +1,24 @@
+# Doc tidy-ups for one follow-up PR (from reviews, 20 Dec)
+- A17 row: Switch organisation now opens the page (SettingsScreen.kt:273), not "coming later".
+- A21 row: eye toggle and Unsaved changes alert are built; note the "Couldn't load the rules" wording and Firebase error text differences.
+- A19/A21/A22/A25 rows: missing full stops ("…on Back Bar title").
+- Known issue #140 item 6: add Data health to the system-bar pages.
+- Known issue #220: inbox time is always UK 24-hour; iOS follows the phone's 12/24-hour setting.
+- PeopleViewModels.kt ~415: noticePersonOf sits between nameOf and its doc comment.
+- A55 row: iOS opens Edit user as a sheet, Android as a page.
+- #280 PR body: safeExternalUrl matches iOS (ProfilePhotoAvatar.swift:77), so it isn't a difference.
+- Known issue #150: "photo shown; camera / upload left off".
+- A58 row: iOS retries and caches the photo, keyed on profilePhotoUpdatedAt; not copied.
+- PeopleDataTest: rebuild ollie from the original record plus profilePhotoURL.
+- Write a web prompt file for P350–P352.
+- #290 Low: materialLineOpened blank category → Save writes "Other" (compare against OTHER); MaterialLineCard long-press outside PPCard clip (add onLongClick to PPCard). PR body: gate is "outside operative mode".
+- A49 material emails: follow-up builder (sendEmail material_request template).
+- A27 leftovers: multi-day self booking, calendar export.
+- A27 row: '🟡 read only:' → '🟡 partly built' (#286 Low)
+- #287 Low: BookingToast operativeMode fixed at start (role change not picked up); icon CalendarMonth vs iOS calendar.badge.plus (EditCalendar or KI #280); comment "waits" behind app lock is wrong (toast lost, as iOS).
+- #288 Low: leave tile has no spoken label (TalkBack reads "AL, button").
+- #285 Low: apostrophe inside CDATA not flagged.
+- #291 Low: P380(c) duplicates copied empty-state line; loading lacks weak-signal note; blank company name hidden (iOS 'Organisation'). #293 Low: Task tile hidden until viewer loads; role preview. #294 Low: KI #53 reversal needs owner OK (timings).
+- #295 Low: PR body 'same as iOS' — also writes on sign-in and adds updatedBy/updatedFrom; lastAttemptAtMs shared across accounts (clear on uid change).
+- #292 Low: late refusal lost if H&S page closed (SharedFlow no replay) — consider replay/inbox; double sign before confirm clears mark early.
+- #298 Low: bank holiday refusal is screen-only (leaveRequestCheck allows 26 Dec) → web proposal for a day-bookable rule; KI #310 add: iOS saveBookingChange gates only ghosts (iOS proposal).
