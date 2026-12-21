@@ -57,6 +57,9 @@
     <string name="hs_pending">Pending</string>
     <string name="hs_signed_on">Signed %1$s</string>
     <string name="hs_open">Open</string>
+    <string name="hs_remove">Remove</string>
+    <string name="hs_change_failed">Your change was not saved. %1$s Try again.</string>
+    <string name="hs_change_not_saved">Your change was not saved. Try again.</string>
     <!-- Hub (iOS managerHub, HSStatTile). -->
     <string name="hs_manager_access">Manager access</string>
     <string name="hs_manager_access_message">Add, edit, issue &amp; track all H&amp;S records</string>

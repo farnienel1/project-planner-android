@@ -19,6 +19,7 @@ import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -252,6 +253,18 @@ class HealthSafetyContentTest {
         rule.onAllNodesWithText("Pending").assertCountEquals(2)
     }
 
+    @Test fun removeIsInTheBar() {
+        var removed = 0
+        rule.setContent { TrackIssueContent(tracked, onClose = {}, onRemove = { removed++ }) }
+        rule.onNodeWithTag("hsTrackIssue.remove").assertIsDisplayed().performClick()
+        assertEquals(1, removed)
+    }
+
+    @Test fun aRemovalThatWasNotSavedIsSaid() {
+        rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("permission-denied"), onClose = {}) }
+        rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
+    }
+
     @Test fun noSignaturesYet() {
         rule.setContent { TrackIssueContent(tracked.copy(signers = tracked.signers.map { it.copy(signed = false, signedText = null) }, signedCount = 0), onClose = {}) }
         rule.onNodeWithText("No signatures yet.").assertExists()
@@ -259,6 +272,8 @@ class HealthSafetyContentTest {
 
     @Test fun theTrackingPageStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = { TrackIssueContent(tracked, onClose = {}) }) { _ ->
+            rule.onNodeWithTag("hsTrackIssue.remove").assertUsable()
+            rule.textOf("hsTrackIssue.remove").assertTextNotCut()
             rule.onNodeWithTag("hsTrackIssue.hero").assertUsable()
             rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.signedList"))
             rule.onNodeWithTag("hsTrackIssue.signedList").assertUsable()

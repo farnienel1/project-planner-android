@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.CatalogueSave
@@ -152,6 +153,13 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Invalid))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.Failed("x")))
         assertEquals(refused, FeedbackOutcomes.toolboxSign(ToolboxSignOutcome.LateFailed(null)))
+    }
+
+    @Test fun issueRemovals() {
+        assertEquals(savedHaptic, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Saved))
+        assertNull(FeedbackOutcomes.issueRemove(IssueRemoveOutcome.NothingToRemove))
+        assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.RulesUnavailable))
+        assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Failed("x")))
     }
 
     @Test fun otherSaves() {

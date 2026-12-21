@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +33,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -43,21 +47,34 @@ import java.util.Locale
 
 /**
  * iOS `HSTrackIssueView`: the hero with the talk's title and its signed / total, "Signed" (each with "Signed {day}") or
- * "No signatures yet.", then "Awaiting" with a Pending badge on each. iOS's three actions (View signed toolbox talk, Send
- * to further operatives, Remind pending) are not on Android yet (known issue #371).
+ * "No signatures yet.", then "Awaiting" with a Pending badge on each, and **Remove** in the bar ([onRemove]: iOS removes at
+ * once, with no question, and closes the page). iOS's three actions (View signed toolbox talk, Send to further operatives,
+ * Remind pending) are not on Android yet (known issue #371).
  */
 @Composable
-internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit) {
+internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        TrackIssueContent(issue, onClose)
+        TrackIssueContent(issue, onClose, onRemove)
     }
 }
 
 /** The tracking page's content (tests drive this). */
 @Composable
-internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit) {
+internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit, onRemove: () -> Unit = {}) {
     val (signed, awaiting) = signerGroups(issue)
-    PPPage(title = stringResource(R.string.hs_track_title), tag = "hsTrackIssue", onBack = onClose, inlineTitle = true, plainBar = true) {
+    PPPage(
+        title = stringResource(R.string.hs_track_title),
+        tag = "hsTrackIssue",
+        onBack = onClose,
+        inlineTitle = true,
+        plainBar = true,
+        actions = {
+            // iOS `ToolbarItem(placement: .navigationBarTrailing) { Button("Remove", role: .destructive) }`.
+            TextButton(onClick = onRemove, modifier = Modifier.testTag("hsTrackIssue.remove")) {
+                Text(stringResource(R.string.hs_remove), fontWeight = FontWeight.SemiBold, color = RemoveRed)
+            }
+        },
+    ) {
         item { SignOffHero(issue.title.ifBlank { stringResource(R.string.hs_rams) }, signed.size, issue.signers.size, "hsTrackIssue.hero") }
         item {
             HsSectionHeader(
@@ -129,6 +146,29 @@ private fun SignerRow(signer: HsSignerView, tag: String) {
         }
     }
 }
+
+/**
+ * iOS's alert for a removal that was not saved (`vm.errorMessage`: "Your change was not saved. {reason} Try again."), or
+ * "Couldn't load the rules — try again". Saved and nothing-to-remove show nothing.
+ */
+@Composable
+internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit) {
+    val message = when (outcome) {
+        IssueRemoveOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
+        is IssueRemoveOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
+            ?: stringResource(R.string.hs_change_not_saved)
+        IssueRemoveOutcome.Saved, IssueRemoveOutcome.NothingToRemove -> return
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.hs_title)) },
+        text = { Text(message, modifier = Modifier.testTag("healthSafety.removeOutcome")) },
+        confirmButton = { TextButton(onClick = onClose, modifier = Modifier.testTag("healthSafety.removeOutcome.ok")) { Text(stringResource(android.R.string.ok)) } },
+    )
+}
+
+/** iOS's destructive red on the navy bar (`.destructive`), lightened so it reads at 4.5:1 on navy in both modes. */
+private val RemoveRed = Color(0xFFFF8A80)
 
 /** iOS `HSOperativeRow.initials`: the first letter of the first two words, upper case. Display only. */
 internal fun initials(name: String): String =
