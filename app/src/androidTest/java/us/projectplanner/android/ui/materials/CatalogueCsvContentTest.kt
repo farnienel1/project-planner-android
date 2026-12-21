@@ -42,12 +42,13 @@ class CatalogueCsvContentTest {
         ready: Boolean = true,
         busy: Boolean = false,
         manage: CatalogueManage = CatalogueManage.Allowed(null),
+        limit: CsvLimit = CsvLimit.Text(LIMIT),
         upload: CatalogueUploadRunner.Run? = null,
         alert: CsvAlert? = null,
         replaceShown: Boolean = true,
     ) = rule.setContent {
         CatalogueCsvContent(
-            catalogueReady = ready, busy = busy, manage = manage, upload = upload, alert = alert,
+            catalogueReady = ready, busy = busy, manage = manage, limit = limit, upload = upload, alert = alert,
             onBack = { taps += "back" },
             onDownload = { downloads += it }, onConfirmDownload = { confirmed += it },
             onUpload = { taps += "upload" }, onReplace = { taps += "replace" }, onConfirmReplace = { taps += "confirmReplace" },
@@ -88,6 +89,30 @@ class CatalogueCsvContentTest {
         // The downloads write nothing to Firestore: still there.
         rule.onNodeWithTag("catalogueCsv.page").performScrollToNode(hasTestTag("catalogueCsv.template"))
         rule.onNodeWithTag("catalogueCsv.template").assertIsEnabled()
+    }
+
+    /** iOS `csvDropZone` shows `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT` under each upload; the words are the rulebook's. */
+    @Test fun theRulebooksLimitIsUnderEachUpload() {
+        show()
+        scrollTo("catalogueCsv.upload")
+        rule.onNodeWithTag("catalogueCsv.upload.limit", useUnmergedTree = true).assertTextEquals(LIMIT)
+        scrollTo("catalogueCsv.replace")
+        rule.onNodeWithTag("catalogueCsv.replace.limit", useUnmergedTree = true).assertTextEquals(LIMIT)
+    }
+
+    @Test fun withoutTheLimitTheRulesTryAgain() {
+        show(limit = CsvLimit.RulesUnavailable)
+        rule.onNodeWithTag("catalogueCsv.upload.limit", useUnmergedTree = true).assertDoesNotExist()
+        scrollTo("catalogueCsv.limit.retry")
+        rule.onNodeWithTag("catalogueCsv.limit.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("catalogueCsv.limit.retry").performClick()
+        assertEquals(listOf("retryManage"), taps)
+    }
+
+    @Test fun whileTheLimitLoadsNothingIsGuessed() {
+        show(limit = CsvLimit.Loading)
+        rule.onNodeWithTag("catalogueCsv.upload.limit", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("catalogueCsv.limit.rulesUnavailable").assertDoesNotExist()
     }
 
     @Test fun replaceIsHiddenWhileItsSwitchIsOff() {
@@ -257,3 +282,6 @@ class CatalogueCsvContentTest {
         assertEquals(listOf("retry"), taps)
     }
 }
+
+/** The packed 1.132.0 `MATERIAL_CATALOGUE_CSV_LIMIT_TEXT`. */
+private const val LIMIT = "max 2 MB · 10,000 items"

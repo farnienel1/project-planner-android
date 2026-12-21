@@ -11,7 +11,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -115,23 +114,29 @@ class ComplianceAndJobViewContractTest {
         // Claimed elsewhere: the pending leftover whose email nobody here claims is dropped.
         assertEquals(listOf("u1", "u2", "u4"), engine.listedRosterUsers(people, listOf("a@example.test"))!!.map { it.text("id") })
 
-        val job = obj("id" to "p1", "collection" to "projects", "hiddenOperativeUserIds" to listOf("U2", "user:u3"))
-        // The rulebook matches ids as `visibleJobs` does: case and the `user:` prefix don't matter.
-        assertEquals(listOf(true, false, false), engine.jobVisibleToOperatives(job, listOf("u1", "u2", "u3")))
-        assertEquals(listOf(true), engine.jobVisibleToOperatives(obj("id" to "p1", "collection" to "projects"), listOf("u1")))
-        assertFalse(engine.jobVisibleToOperatives(job, listOf("u2"))!!.single())
+        // `jobHiddenFromPerson` (1.132.0, P31) matches ids as `visibleJobs` does: case and the `user:` prefix don't matter.
+        val hidden = strings("U2", "user:u3")
+        assertEquals(listOf(false, true, true), engine.jobHiddenFromPeople(hidden, listOf(listOf("u1"), listOf("u2"), listOf("u3"))))
+        // Any id the person goes by counts; no ids is never hidden. Checked in node (1.132.0).
+        assertEquals(listOf(true, false, false), engine.jobHiddenFromPeople(strings("old-u1"), listOf(listOf("u1", "OLD-U1"), emptyList(), listOf("u1"))))
+        assertEquals(listOf(false), engine.jobHiddenFromPeople(strings(), listOf(listOf("u1"))))
+        assertEquals(emptyList<Boolean>(), engine.jobHiddenFromPeople(hidden, emptyList()))
     }
 
-    /** A View page tick: every entry that hides the job from that operative goes, the others stay as stored. */
+    /** A View page tick (`hiddenOperativeIdsAfterToggle`, 1.132.0 P31). Every expected list checked in node (1.132.0). */
     @Test fun aTickTakesOutEveryEntryThatHidesTheJobFromThatOperative() = runTest {
-        // Entries are kept exactly as given (no trimming here): the job reaches the wrapper as `parseJobDocument` read it.
-        val job = obj("id" to "p1", "collection" to "projects", "hiddenOperativeUserIds" to listOf("U2", "user:u2", "u3", " Ollie "))
-        assertEquals(listOf("u3", " Ollie "), engine.hideListShowingJobTo(job, "u2"))
-        assertEquals(listOf("U2", "user:u2", " Ollie "), engine.hideListShowingJobTo(job, "u3"))
-        assertEquals(listOf("U2", "user:u2", "u3"), engine.hideListShowingJobTo(job, "ollie"))
-        assertEquals(emptyList<String>(), engine.hideListShowingJobTo(obj("id" to "p1", "collection" to "projects"), "u2"))
-        // What is saved leaves the job visible to them, by the same rule that hides it.
-        val saved = obj("id" to "p1", "collection" to "projects", "hiddenOperativeUserIds" to listOf("u3", "Ollie"))
-        assertEquals(listOf(true, false), engine.jobVisibleToOperatives(saved, listOf("u2", "u3")))
+        // Entries are kept exactly as stored (no trimming): the list reaches the wrapper as `parseJobDocument` read it.
+        val stored = strings("U2", "user:u2", "u3", " Ollie ")
+        assertEquals(listOf("u3", " Ollie "), engine.hiddenOperativeIdsAfterToggle(stored, listOf("u2"), hide = false))
+        assertEquals(listOf("U2", "user:u2", " Ollie "), engine.hiddenOperativeIdsAfterToggle(stored, listOf("u3"), hide = false))
+        assertEquals(listOf("U2", "user:u2", "u3"), engine.hiddenOperativeIdsAfterToggle(stored, listOf("ollie"), hide = false))
+        // Every id the person goes by is taken out.
+        assertEquals(listOf("u3"), engine.hiddenOperativeIdsAfterToggle(strings("u1", "u1-old", "u3"), listOf("u1", "u1-old"), hide = false))
+        // Hiding adds the first id, unless already hidden under any of them.
+        assertEquals(listOf("U2", "user:u2", "u3", " Ollie ", "u9"), engine.hiddenOperativeIdsAfterToggle(stored, listOf("u9", "u9-old"), hide = true))
+        assertEquals(listOf("U2", "user:u2", "u3", " Ollie "), engine.hiddenOperativeIdsAfterToggle(stored, listOf("u2"), hide = true))
+        assertEquals(listOf("u1"), engine.hiddenOperativeIdsAfterToggle(strings(), listOf("u1"), hide = true))
     }
+
+    private fun strings(vararg values: String) = JsonArray(values.map(::JsonPrimitive))
 }

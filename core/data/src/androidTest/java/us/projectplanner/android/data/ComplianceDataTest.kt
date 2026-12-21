@@ -220,6 +220,8 @@ class ComplianceDataTest {
         assertEquals(listOf("inactive", "active", "pending"), page.people.map { it.segment })
         // `hiddenOperativeUserIds` holds "OLLIE": the rulebook matches it to ollie.
         assertEquals(listOf(true, false, true), page.people.map { it.canSee })
+        // Every id each goes by (`personIdSet`), what `jobHiddenFromPerson` and a tick get (1.132.0, P31).
+        assertEquals(listOf(listOf("olga"), listOf("ollie"), listOf("pip")), page.people.map { it.ids })
     }
 
     @Test fun aJobThatIsNotThereIsNotFound() = runTest(timeout = 120.seconds) {

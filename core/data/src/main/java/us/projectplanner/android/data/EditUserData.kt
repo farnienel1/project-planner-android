@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -34,6 +35,7 @@ import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.permissionToggleRows
 import us.projectplanner.android.rulebook.resolveSensitiveProfile
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveValueMax
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -213,7 +215,11 @@ class EditUserData(
         var outOfSync: String? = null
         var repair: String? = null
         if (viewerIsAdmin && members != null) {
-            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person), session.organizationId, members) ?: return unavailable
+            // 1.132.0 row 5: the person's same-email ids from the rulebook's fold (iOS `AppUser.sameEmailUserIds`), and no
+            // `members` when the organisation stores none.
+            val folded = engine.rosterPeople(roster)?.people ?: return unavailable
+            val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)[id] ?: JsonArray(emptyList())
+            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person, sameEmail), session.organizationId, members.roles) ?: return unavailable
             if (!state.inSync) {
                 outOfSync = engine.accountTypeOutOfSyncMessage() ?: return unavailable
                 repair = state.repair
