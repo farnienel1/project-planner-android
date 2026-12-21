@@ -1,0 +1,399 @@
+{
+  "rulebook": "1.131.0",
+  "note": "Produced by running the packed canonical-business.js with node: each call is a function, the exact arguments Android passes and the rulebook answer. Used by MaterialLineEditorTest.",
+  "refs": {
+    "createWrite": {
+      "set": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 2,
+        "orderUnit": "Drum",
+        "contentAmount": 50,
+        "contentMeasure": "m",
+        "unit": "Drum",
+        "length": "50",
+        "sizeOrLength": "50",
+        "lengthUnit": "M",
+        "material": "Cable 2.5mm",
+        "name": "Cable 2.5mm",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": "cat1",
+        "productCode": "CB25",
+        "category": "Electrical",
+        "addedBy": "Site Lead",
+        "addedByUserId": "u1"
+      },
+      "remove": []
+    },
+    "editWrite": {
+      "set": {
+        "notes": "Level 3 plant room",
+        "editedBy": "Site Lead",
+        "editedByUserId": "u1"
+      },
+      "remove": []
+    }
+  },
+  "calls": [
+    {
+      "function": "offlineAvailability",
+      "args": [
+        "materials.save_line"
+      ],
+      "answer": "onlineOnly"
+    },
+    {
+      "function": "offlineAvailability",
+      "args": [
+        "materials.delete_line"
+      ],
+      "answer": "onlineOnly"
+    },
+    {
+      "function": "OFFLINE_ONLINE_ONLY_MESSAGE",
+      "args": [],
+      "answer": "Connect to the internet to change this"
+    },
+    {
+      "function": "EDIT_OF_MISSING_DOCUMENT_MESSAGE",
+      "args": [],
+      "answer": "This was deleted on another device."
+    },
+    {
+      "function": "syncWriteAllowed",
+      "args": [
+        "userAction"
+      ],
+      "answer": true
+    },
+    {
+      "function": "writeMetadataFields",
+      "args": [
+        "u1",
+        "android"
+      ],
+      "answer": {
+        "updatedBy": "u1",
+        "updatedFrom": "android"
+      }
+    },
+    {
+      "function": "rosterPersonName",
+      "args": [
+        {
+          "permissions": {
+            "adminAccess": true
+          },
+          "firstName": " Site ",
+          "surname": "Lead"
+        }
+      ],
+      "answer": "Site Lead"
+    },
+    {
+      "function": "materialQuantityError",
+      "args": [
+        2,
+        "Drum"
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialQuantityError",
+      "args": [
+        0,
+        "Each"
+      ],
+      "answer": "Enter a quantity above 0."
+    },
+    {
+      "function": "materialContentError",
+      "args": [
+        "50",
+        "m",
+        "Drum"
+      ],
+      "answer": null
+    },
+    {
+      "function": "materialLineFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "material": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "addedBy": "Site Lead",
+          "addedByUserId": "u1"
+        },
+        "Europe/London"
+      ],
+      "answer": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 2,
+        "orderUnit": "Drum",
+        "contentAmount": 50,
+        "contentMeasure": "m",
+        "unit": "Drum",
+        "length": "50",
+        "sizeOrLength": "50",
+        "lengthUnit": "M",
+        "material": "Cable 2.5mm",
+        "name": "Cable 2.5mm",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": "cat1",
+        "brand": null,
+        "productCode": "CB25",
+        "category": "Electrical",
+        "size": null,
+        "websiteURL": null,
+        "notes": null,
+        "addedBy": "Site Lead",
+        "addedByUserId": "u1"
+      }
+    },
+    {
+      "function": "materialLineWriteFields",
+      "args": [
+        null,
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "unit": "Drum",
+          "length": "50",
+          "sizeOrLength": "50",
+          "lengthUnit": "M",
+          "material": "Cable 2.5mm",
+          "name": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "addedBy": "Site Lead",
+          "addedByUserId": "u1"
+        }
+      ],
+      "answer": {
+        "set": {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "unit": "Drum",
+          "length": "50",
+          "sizeOrLength": "50",
+          "lengthUnit": "M",
+          "material": "Cable 2.5mm",
+          "name": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "productCode": "CB25",
+          "category": "Electrical",
+          "addedBy": "Site Lead",
+          "addedByUserId": "u1"
+        },
+        "remove": []
+      }
+    },
+    {
+      "function": "materialLineFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "material": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "editedBy": null,
+          "editedByUserId": null
+        },
+        "Europe/London"
+      ],
+      "answer": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 2,
+        "orderUnit": "Drum",
+        "contentAmount": 50,
+        "contentMeasure": "m",
+        "unit": "Drum",
+        "length": "50",
+        "sizeOrLength": "50",
+        "lengthUnit": "M",
+        "material": "Cable 2.5mm",
+        "name": "Cable 2.5mm",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": "cat1",
+        "brand": null,
+        "productCode": "CB25",
+        "category": "Electrical",
+        "size": null,
+        "websiteURL": null,
+        "notes": null,
+        "editedBy": null,
+        "editedByUserId": null
+      }
+    },
+    {
+      "function": "materialLineFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "material": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": "Level 3 plant room",
+          "editedBy": "Site Lead",
+          "editedByUserId": "u1"
+        },
+        "Europe/London"
+      ],
+      "answer": {
+        "id": "line1",
+        "projectId": "job1",
+        "quantity": 2,
+        "orderUnit": "Drum",
+        "contentAmount": 50,
+        "contentMeasure": "m",
+        "unit": "Drum",
+        "length": "50",
+        "sizeOrLength": "50",
+        "lengthUnit": "M",
+        "material": "Cable 2.5mm",
+        "name": "Cable 2.5mm",
+        "dayKey": "2026-12-21",
+        "date": 1797811200000,
+        "status": "draft",
+        "catalogueItemId": "cat1",
+        "brand": null,
+        "productCode": "CB25",
+        "category": "Electrical",
+        "size": null,
+        "websiteURL": null,
+        "notes": "Level 3 plant room",
+        "editedBy": "Site Lead",
+        "editedByUserId": "u1"
+      }
+    },
+    {
+      "function": "materialLineWriteFields",
+      "args": [
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "unit": "Drum",
+          "length": "50",
+          "sizeOrLength": "50",
+          "lengthUnit": "M",
+          "material": "Cable 2.5mm",
+          "name": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": null,
+          "editedBy": null,
+          "editedByUserId": null
+        },
+        {
+          "id": "line1",
+          "projectId": "job1",
+          "quantity": 2,
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "unit": "Drum",
+          "length": "50",
+          "sizeOrLength": "50",
+          "lengthUnit": "M",
+          "material": "Cable 2.5mm",
+          "name": "Cable 2.5mm",
+          "dayKey": "2026-12-21",
+          "date": 1797811200000,
+          "status": "draft",
+          "catalogueItemId": "cat1",
+          "brand": null,
+          "productCode": "CB25",
+          "category": "Electrical",
+          "size": null,
+          "websiteURL": null,
+          "notes": "Level 3 plant room",
+          "editedBy": "Site Lead",
+          "editedByUserId": "u1"
+        }
+      ],
+      "answer": {
+        "set": {
+          "notes": "Level 3 plant room",
+          "editedBy": "Site Lead",
+          "editedByUserId": "u1"
+        },
+        "remove": []
+      }
+    }
+  ]
+}

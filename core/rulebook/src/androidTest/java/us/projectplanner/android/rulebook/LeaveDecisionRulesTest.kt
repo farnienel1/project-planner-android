@@ -102,13 +102,27 @@ class LeaveDecisionRulesTest {
     /** P272: what the person's own row offers. */
     @Test fun theOwnRowActionIsTheRulebooks() = runTest {
         val approved = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved"}""")
-        assertEquals(OwnLeaveRowAction.REQUEST_CANCELLATION, engine.ownLeaveRowAction(approved, selfBooks = false))
-        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("c"), selfBooks = false))
-        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("p"), selfBooks = false))
-        assertEquals(OwnLeaveRowAction.REMOVE, engine.ownLeaveRowAction(record("p"), selfBooks = true))
+        val today = "2026-12-21"
+        assertEquals(OwnLeaveRowAction.REQUEST_CANCELLATION, engine.ownLeaveRowAction(approved, selfBooks = false, todayDayKey = today))
+        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("c"), selfBooks = false, todayDayKey = today))
+        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("p"), selfBooks = false, todayDayKey = today))
+        assertEquals(OwnLeaveRowAction.REMOVE, engine.ownLeaveRowAction(record("p"), selfBooks = true, todayDayKey = today))
+        // 1.133.0 (P300): a self-booker gets Remove only on leave that is not rejected and has not ended before today.
+        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("r"), selfBooks = true, todayDayKey = today))
+        assertEquals(OwnLeaveRowAction.NONE, engine.ownLeaveRowAction(record("p"), selfBooks = true, todayDayKey = "2026-12-22"))
         assertEquals(true, engine.holidayCancellationRequested(record("c")))
         assertEquals(false, engine.holidayCancellationRequested(approved))
         assertEquals(true, engine.holidayCancellationRequested(objOf("""{"cancellationRequestedByUserId":"u1"}""")))
+    }
+
+    /** 1.133.0 (P300): removing your own leave in the rulebook's words (iOS `Rulebook+OwnLeave.swift`). */
+    @Test fun removingYourOwnLeaveUsesTheRulebooksWords() = runTest {
+        assertEquals(OwnLeaveRemoveCopy("Remove this booking?", "Remove", "Keep it", "Annual leave removed."), engine.ownLeaveRemoveCopy())
+        assertEquals("Annual leave removed.", engine.ownLeaveRemoveOutcomeText(OwnLeaveRemoveOutcome.REMOVED))
+        assertEquals(engine.pendingSyncMessage(), engine.ownLeaveRemoveOutcomeText(OwnLeaveRemoveOutcome.PENDING_SYNC))
+        assertEquals(engine.ownLeaveRemoveFailedMessage(), engine.ownLeaveRemoveOutcomeText(OwnLeaveRemoveOutcome.FAILED))
+        assertEquals("That annual leave could not be removed. Check the connection and try again.", engine.ownLeaveRemoveFailedMessage())
+        assertEquals(OfflineAvailability.ALLOWED_OFFLINE, engine.offlineAvailability(OwnLeaveChangeAction.REMOVE_OWN))
     }
 
     /** P275: Keep Booking clears both request fields with write metadata; a decision stamps `approvedAt`. */

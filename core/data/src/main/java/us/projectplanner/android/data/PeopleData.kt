@@ -297,17 +297,26 @@ class PeopleData(
             .onStart { emit(RosterPayProfiles.Loading) }
             .distinctUntilChanged()
 
-    /** What the two async notices wait for; [organization] the organisation document, null when none or not read. */
-    private data class Notices(val members: MembersRead, val pay: RosterPayProfiles, val stored: List<StoredDocument>, val organization: JsonObject?)
+    /**
+     * What the two async notices wait for; [organization] the organisation document, null when none or not read;
+     * [roster] the organisation's users (`rosterPeople`'s input for the same-email ids of the user type notice).
+     */
+    private data class Notices(
+        val members: MembersRead,
+        val pay: RosterPayProfiles,
+        val stored: List<StoredDocument>,
+        val organization: JsonObject?,
+        val roster: List<JsonObject>,
+    )
 
     // Starts with both notices loading, so the lists never wait for the organisation document or the pay profiles.
-    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument) { m, p, docs, live ->
-        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull())
-    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null)) }
+    private val notices: Flow<Notices> = combine(members, rosterPay, storedDocuments, organizationDocument, org.users) { m, p, docs, live, users ->
+        Notices(m, p, docs, (live as Live.Rows).items.firstOrNull(), (users as? Live.Rows)?.items.orEmpty())
+    }.onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, emptyList(), null, emptyList())) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
         .mapLatest { (state, n) ->
-            if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSyncNotice.notice(state, n.members), payRate = payRate(state, n)) else state
+            if (state is PeopleState.Ready) state.copy(accountTypeSync = accountTypeSyncNotice.notice(state, n.members, n.roster), payRate = payRate(state, n)) else state
         }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)

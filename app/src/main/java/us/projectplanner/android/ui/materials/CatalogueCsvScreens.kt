@@ -146,6 +146,7 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
     val c = viewModel.controller
     val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
     val manage by viewModel.manage.collectAsStateWithLifecycle()
+    val limit by viewModel.limit.collectAsStateWithLifecycle()
     val alert by c.alert.collectAsState()
     val busy by c.busy.collectAsState()
     val run by c.upload.collectAsState()
@@ -159,6 +160,7 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
         catalogueReady = catalogue != null,
         busy = busy,
         manage = manage,
+        limit = limit,
         // The app's one upload, shown only on its own organisation's page.
         upload = run?.takeIf { it.organizationId == session.organizationId },
         alert = alert,
@@ -198,6 +200,7 @@ internal fun CatalogueCsvContent(
     catalogueReady: Boolean,
     busy: Boolean,
     manage: CatalogueManage,
+    limit: CsvLimit,
     upload: CatalogueUploadRunner.Run?,
     alert: CsvAlert?,
     onBack: () -> Unit,
@@ -223,6 +226,7 @@ internal fun CatalogueCsvContent(
     val idle = !busy && !running
     val allowed = manage as? CatalogueManage.Allowed
     val uploadEnabled = idle && allowed != null && allowed.blocked == null
+    val limitText = (limit as? CsvLimit.Text)?.value
     PPPage(plainBar = true, title = stringResource(R.string.catalogue_csv_title), tag = "catalogueCsv", onBack = onBack, inlineTitle = true) {
         item { InfoBanner() }
         item { Step(stringResource(R.string.catalogue_csv_step_download)) }
@@ -255,6 +259,7 @@ internal fun CatalogueCsvContent(
                         detail = stringResource(R.string.catalogue_csv_upload_detail),
                         icon = Icons.Rounded.UploadFile,
                         accent = MaterialsTheme.Primary,
+                        limit = limitText,
                         enabled = uploadEnabled,
                         tag = "catalogueCsv.upload",
                         onClick = onUpload,
@@ -267,11 +272,13 @@ internal fun CatalogueCsvContent(
                         detail = stringResource(R.string.catalogue_csv_replace_detail),
                         icon = Icons.Rounded.Autorenew,
                         accent = PPInk.Amber,
+                        limit = limitText,
                         enabled = uploadEnabled,
                         tag = "catalogueCsv.replace",
                         onClick = onReplace,
                     )
                 }
+                if (limit == CsvLimit.RulesUnavailable) item { RulesRetry("catalogueCsv.limit", onRetryManage) }
                 allowed?.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "catalogueCsv.offline") } } }
             }
         }
@@ -339,13 +346,17 @@ private fun DownloadCard(title: String, detail: String, primary: Boolean, enable
     }
 }
 
-/** iOS `csvDropZone`: an icon, the title, "Drop CSV or tap to browse" in the accent colour, the detail. */
+/**
+ * iOS `csvDropZone`: an icon, the title, "Drop CSV or tap to browse" in the accent colour, the detail, then [limit]
+ * (`MATERIAL_CATALOGUE_CSV_LIMIT_TEXT`, 10 pt; none while it is loading or without an answer).
+ */
 @Composable
 private fun UploadZone(
     title: String,
     detail: String,
     icon: ImageVector,
     accent: Color,
+    limit: String?,
     enabled: Boolean,
     tag: String,
     onClick: () -> Unit,
@@ -363,6 +374,9 @@ private fun UploadZone(
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center)
         Text(stringResource(R.string.catalogue_csv_browse), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (enabled) PPInk.textFor(accent) else PPInk.Ink3) // ink3-ok: disabled control
         Text(detail, fontSize = 11.sp, color = if (enabled) PPInk.Ink2 else PPInk.Ink3, textAlign = TextAlign.Center) // ink3-ok: disabled control
+        if (limit != null) {
+            Text(limit, fontSize = 10.sp, color = if (enabled) PPInk.Ink2 else PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.limit")) // ink3-ok: disabled control
+        }
     }
 }
 

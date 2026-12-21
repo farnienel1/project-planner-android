@@ -44,8 +44,26 @@ class AccountTypeSyncInputTest {
                 "employmentType" to JsonPrimitive("paye"),
                 "id" to JsonPrimitive("U1"),
                 "organizationId" to JsonPrimitive("org-a"),
+                "sameEmailUserIds" to JsonArray(emptyList()),
             )),
             AccountTypeSyncInput.subject(reader()),
+        )
+    }
+
+    @Test fun theSameEmailIdsGoOnTheSubject() {
+        // 1.132.0 row 5 (P165): the rule reads the `members` entry under one of these when the person's id has none.
+        val ids = JsonArray(listOf(JsonPrimitive("U1-old")))
+        assertEquals(ids, AccountTypeSyncInput.subject(reader(), ids)["sameEmailUserIds"])
+    }
+
+    @Test fun theSameEmailIdsAreTheFoldsByPerson() {
+        val folded = listOf(
+            JsonObject(mapOf("id" to JsonPrimitive("U1"), "sameEmailUserIds" to JsonArray(listOf(JsonPrimitive("U1-old"))))),
+            JsonObject(mapOf("id" to JsonPrimitive("U2"))),
+        )
+        assertEquals(
+            mapOf("U1" to JsonArray(listOf(JsonPrimitive("U1-old"))), "U2" to JsonArray(emptyList())),
+            AccountTypeSyncInput.sameEmailIds(folded),
         )
     }
 
@@ -72,6 +90,7 @@ class AccountTypeSyncInputTest {
                 "permissions" to JsonObject(emptyMap()),
                 "isSuperAdmin" to JsonPrimitive(false),
                 "id" to JsonPrimitive("U2"),
+                "sameEmailUserIds" to JsonArray(emptyList()),
             )),
             subject,
         )
@@ -93,11 +112,15 @@ class AccountTypeSyncInputTest {
                 "U4" to JsonPrimitive(true),
             )),
         ))
-        assertEquals(mapOf("U1" to "admin", "U2" to "manager"), AccountTypeSyncInput.members(org))
+        assertEquals(AccountTypeSyncInput.Members(mapOf("U1" to "admin", "U2" to "manager")), AccountTypeSyncInput.members(org))
     }
 
-    @Test fun noMembersFieldIsAnEmptyMapAndNoDocumentIsNone() {
-        assertEquals(emptyMap<String, String>(), AccountTypeSyncInput.members(JsonObject(mapOf("name" to JsonPrimitive("Test Org")))))
+    @Test fun noMembersMapIsAbsentAndNoDocumentIsNone() {
+        // 1.132.0 row 5: no `members` map is passed as absent (the rule then flags nobody), as iOS passes nil; before
+        // this an empty map was passed, which listed every admin.
+        assertEquals(AccountTypeSyncInput.Members(null), AccountTypeSyncInput.members(JsonObject(mapOf("name" to JsonPrimitive("Test Org")))))
+        assertEquals(AccountTypeSyncInput.Members(null), AccountTypeSyncInput.members(JsonObject(mapOf("members" to JsonArray(emptyList())))))
+        assertEquals(AccountTypeSyncInput.Members(emptyMap()), AccountTypeSyncInput.members(JsonObject(mapOf("members" to JsonObject(emptyMap())))))
         assertNull(AccountTypeSyncInput.members(null))
     }
 }

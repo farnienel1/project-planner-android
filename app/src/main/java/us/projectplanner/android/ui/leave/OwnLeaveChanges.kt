@@ -52,6 +52,7 @@ import us.projectplanner.android.data.LeaveChangeResult
 import us.projectplanner.android.data.LeaveRequestBasis
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.feedback.Feedback
@@ -59,17 +60,25 @@ import us.projectplanner.android.ui.feedback.FeedbackEvent
 
 /*
  * Your own leave changes on My leave (web P57, rulebook 1.124.0): "Request cancellation" on an approved record and the
- * slot editor a half day opens (iOS `HolidayView.requestCancellation`, `HalfDayHolidayBookingEditorSheet`). Every
- * decision is [OwnLeaveChanger]'s, which asks the rulebook; this file holds the sheet, the alert and the toast.
+ * slot editor a half day opens (iOS `HolidayView.requestCancellation`, `HalfDayHolidayBookingEditorSheet`), and a
+ * self-booker's "Remove" after "Remove this booking?" (rulebook 1.133.0, P300; iOS `HolidayView.removeOwnLeave`,
+ * `OwnLeaveRemoveConfirmation`). Every decision is [OwnLeaveChanger]'s, which asks the rulebook; this file holds the
+ * sheet, the alerts and the toast.
  */
 
 /** The slot editor (iOS `HalfDayHolidayBookingEditorSheet`): the record it changes and the slot picked in it. */
 data class SlotEditorUi(val recordId: String, val slot: String)
 
+/** "Remove this booking?" for one record: the rulebook's words (`OWN_LEAVE_REMOVE_COPY`) and the row's dates. */
+data class RemoveConfirmUi(val recordId: String, val dates: String, val copy: OwnLeaveRemoveCopy)
+
 /** What a change said, shown once. */
 sealed interface LeaveChangeMessage {
     /** iOS `successMessage = "Leave updated."` after a slot change. */
     data object Updated : LeaveChangeMessage
+
+    /** iOS `successMessage` after a removal: `ownLeaveRemoveOutcomeText`'s words, in the same toast. */
+    data class Removal(val text: String) : LeaveChangeMessage
 
     /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
     data class Error(val text: String?) : LeaveChangeMessage
@@ -80,6 +89,8 @@ data class LeaveChangesUi(
     val editor: SlotEditorUi? = null,
     val busy: Boolean = false,
     val message: LeaveChangeMessage? = null,
+    /** "Remove this booking?" is open (iOS `pendingOwnRemoval`). */
+    val confirmRemove: RemoveConfirmUi? = null,
 )
 
 /** What the changes' controls call. */
@@ -89,6 +100,10 @@ internal data class LeaveChangeActions(
     val onSave: () -> Unit = {},
     val onCloseEditor: () -> Unit = {},
     val onMessageShown: () -> Unit = {},
+    /** A row's "Remove" (the record id and the row's dates): opens "Remove this booking?". */
+    val onRemove: (String, String) -> Unit = { _, _ -> },
+    val onConfirmRemove: () -> Unit = {},
+    val onKeep: () -> Unit = {},
 )
 
 /**
@@ -104,8 +119,9 @@ class OwnLeaveChanges(
     private val editor = MutableStateFlow<SlotEditorUi?>(null)
     private val busy = MutableStateFlow(false)
     private val message = MutableStateFlow<LeaveChangeMessage?>(null)
+    private val removal = MutableStateFlow<RemoveConfirmUi?>(null)
 
-    val ui: StateFlow<LeaveChangesUi> = combine(editor, busy, message, ::LeaveChangesUi)
+    val ui: StateFlow<LeaveChangesUi> = combine(editor, busy, message, removal, ::LeaveChangesUi)
         .stateIn(scope, SharingStarted.Eagerly, LeaveChangesUi())
 
     /** A half day tapped: its record's editor opens on the stored slot (iOS `halfDayBookingEditor = b`). */
@@ -135,6 +151,53 @@ class OwnLeaveChanges(
     /** "Request cancellation" on [recordId] (iOS `requestCancellation(for:)`): no toast, as iOS; an error alerts. */
     fun requestCancellation(recordId: String) {
         start(recordId, fromEditor = false) { basis, record -> changer.requestCancellation(basis, record) }
+    }
+
+    /**
+     * A row's "Remove" (offered only where `ownLeaveRowAction` answered `remove`): "Remove this booking?" in the
+     * rulebook's words. Without them nothing is asked and the error alert says the rules could not be loaded.
+     */
+    fun askRemove(recordId: String, dates: String) {
+        if (busy.value || record(recordId) == null) return
+        scope.launch {
+            val copy = changer.removeCopy()
+            if (copy == null) message.value = LeaveChangeMessage.Error(null) else removal.value = RemoveConfirmUi(recordId, dates, copy)
+        }
+    }
+
+    /** "Keep it": nothing is written. */
+    fun keep() {
+        removal.value = null
+    }
+
+    /**
+     * "Remove" in the alert (iOS `removeOwnLeave`): the removal, then `ownLeaveRemoveOutcomeText`'s words in the toast —
+     * "Annual leave removed." only once the server confirmed it. Offline and online only (should the rulebook say so):
+     * the error alert with `OFFLINE_ONLINE_ONLY_MESSAGE`, as iOS.
+     */
+    fun confirmRemove() {
+        val open = removal.value ?: return
+        removal.value = null
+        if (busy.value) return
+        val basis = ready()?.request
+        val record = record(open.recordId)
+        if (basis == null || record == null) {
+            message.value = LeaveChangeMessage.Error(null)
+            return
+        }
+        busy.value = true
+        scope.launch {
+            val (result, text) = try {
+                withContext(NonCancellable) {
+                    val result = changer.removeOwn(basis, record)
+                    result to changer.removeOutcomeText(result)
+                }
+            } finally {
+                busy.value = false
+            }
+            Feedback.play(removalFeedbackFor(result))
+            message.value = text?.let { LeaveChangeMessage.Removal(it) } ?: errorFor(result)
+        }
     }
 
     private fun record(id: String): JsonObject? = ready()?.mine?.firstOrNull { it.record.text("id") == id }?.record
@@ -193,6 +256,16 @@ class OwnLeaveChanges(
             LeaveChangeResult.NothingToChange -> null
             else -> FeedbackEvent.ACTION_REFUSED
         }
+
+        /**
+         * iOS `Feedback.play(result, success: .leaveRemoved)` after a removal (owner decision 5): removed →
+         * `LEAVE_REMOVED`, Pending sync → `SAVED_OFFLINE`, not removed → `ACTION_REFUSED`.
+         */
+        internal fun removalFeedbackFor(result: LeaveChangeResult): FeedbackEvent? = when (result) {
+            is LeaveChangeResult.Saved -> if (result.pendingSync) FeedbackEvent.SAVED_OFFLINE else FeedbackEvent.LEAVE_REMOVED
+            LeaveChangeResult.NothingToChange -> null
+            else -> FeedbackEvent.ACTION_REFUSED
+        }
     }
 }
 
@@ -203,8 +276,10 @@ internal val EDITOR_SLOTS = listOf(HolidayTimeSlot.FULL_DAY, HolidayTimeSlot.AM,
 @Composable
 internal fun OwnLeaveChangeOverlays(ui: LeaveChangesUi, actions: LeaveChangeActions, modifier: Modifier = Modifier) {
     ui.editor?.let { SlotEditorSheet(it, ui.busy, actions) }
+    ui.confirmRemove?.let { RemoveConfirmation(it, actions) }
     when (val message = ui.message) {
-        LeaveChangeMessage.Updated -> UpdatedToast(actions.onMessageShown, modifier)
+        LeaveChangeMessage.Updated -> UpdatedToast(stringResource(R.string.leave_slot_updated), actions.onMessageShown, modifier)
+        is LeaveChangeMessage.Removal -> UpdatedToast(message.text, actions.onMessageShown, modifier)
         is LeaveChangeMessage.Error -> AlertDialog(
             onDismissRequest = actions.onMessageShown,
             title = { Text(stringResource(R.string.leave_book_error_title)) },
@@ -279,11 +354,43 @@ private fun SlotEditorSheet(editor: SlotEditorUi, busy: Boolean, actions: LeaveC
     }
 }
 
+/**
+ * iOS `OwnLeaveRemoveConfirmation`: "Remove this booking?" with the row's dates, Remove (destructive) and Keep it, all
+ * in the rulebook's words (`OWN_LEAVE_REMOVE_COPY`).
+ */
+@Composable
+private fun RemoveConfirmation(confirm: RemoveConfirmUi, actions: LeaveChangeActions) {
+    AlertDialog(
+        onDismissRequest = actions.onKeep,
+        title = { Text(confirm.copy.confirmTitle, modifier = Modifier.testTag("leave.removeOwn.title")) },
+        text = { Text(confirm.dates, modifier = Modifier.testTag("leave.removeOwn.dates")) },
+        confirmButton = {
+            TextButton(onClick = actions.onConfirmRemove, modifier = Modifier.testTag("leave.removeOwn.confirm")) {
+                Text(confirm.copy.confirmLabel, color = PPInk.RedText, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = actions.onKeep, modifier = Modifier.testTag("leave.removeOwn.keep")) { Text(confirm.copy.keepLabel) }
+        },
+        modifier = Modifier.testTag("leave.removeOwn"),
+    )
+}
+
 /** "Request cancellation" under an approved record (iOS `HolidayRowView`'s bordered caption button). */
 @Composable
-internal fun RequestCancellationButton(enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun RequestCancellationButton(enabled: Boolean, tag: String, onClick: () -> Unit) =
+    OwnLeaveRowButton(stringResource(R.string.leave_request_cancellation), enabled, tag, onClick)
+
+/** A self-booker's "Remove" under their record (iOS `HolidayRowView` with `actionTitle: "Remove"`, the same button). */
+@Composable
+internal fun RemoveOwnLeaveButton(enabled: Boolean, tag: String, onClick: () -> Unit) =
+    OwnLeaveRowButton(stringResource(R.string.leave_remove_own), enabled, tag, onClick)
+
+/** iOS `HolidayRowView`'s bordered caption action button. */
+@Composable
+private fun OwnLeaveRowButton(label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     Text(
-        stringResource(R.string.leave_request_cancellation),
+        label,
         style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.textFor(LeavePalette.Blue),
         modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).background(LeavePalette.Blue.copy(alpha = 0.12f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -291,15 +398,15 @@ internal fun RequestCancellationButton(enabled: Boolean, tag: String, onClick: (
     )
 }
 
-/** iOS's toast ("Leave updated."), as Book time off's, gone after 2.2 s. */
+/** iOS's toast ("Leave updated.", or a removal's words), as Book time off's, gone after 2.2 s. */
 @Composable
-private fun UpdatedToast(onShown: () -> Unit, modifier: Modifier) {
-    LaunchedEffect(Unit) {
+private fun UpdatedToast(text: String, onShown: () -> Unit, modifier: Modifier) {
+    LaunchedEffect(text) {
         delay(2_200L)
         onShown()
     }
     Text(
-        stringResource(R.string.leave_slot_updated),
+        text,
         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Card,
         modifier = modifier.navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 12.dp).fillMaxWidth()
             .clip(RoundedCornerShape(16.dp)).background(LeavePalette.Ink).padding(14.dp).testTag("leave.change.toast"),

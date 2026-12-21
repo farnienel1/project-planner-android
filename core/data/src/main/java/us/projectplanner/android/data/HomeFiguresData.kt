@@ -32,7 +32,7 @@ sealed interface HomeWarningsCount {
     /** The scan is running: the chip says "Scanning…", a warnings figure shows "–". */
     data object Scanning : HomeWarningsCount
 
-    /** The scan had no answer from the rulebook: the chip is left out, a warnings figure shows "–". */
+    /** The scan had no answer from the rulebook: the chip and a warnings figure show "–". */
     data object Unavailable : HomeWarningsCount
 
     /** The active warnings the Warnings page lists. */
@@ -64,18 +64,31 @@ sealed interface HomeFiguresState {
         val figures: List<HomeOverviewPill>,
         /** `homeTodayStatus`: "Heads up" or "On track". */
         val status: String,
-        /** `homeWarningsStatusLabel`: "Scanning…", "All clear" or "N active". Null: no Warnings chip. */
-        val warningsChip: String?,
         /** The ⚙ sheet's metrics; null when the viewer is not an admin (`isAdminOutsideOperativeMode`). */
         val customise: HomeCustomise?,
         val fromCache: Boolean,
-        /** `homePendingTasks`' label: the Tasks chip's "5 pending" (P208). */
-        val tasksChip: String? = null,
         /** `homeTaskLimitBanner`: the admins' task-limit banner (P209); null when there is none. */
         val taskLimit: HomeTaskLimitBanner? = null,
     ) : HomeFiguresState
 
 }
+
+/**
+ * Home's Warnings and Tasks chips (iOS `homeSecondaryStatusRow`, HomeView.swift:887–913), drawn whether or not the
+ * figures loaded. A chip with no number shows "–" (as iOS `WarningsDisplayPhase.homeMetricValue`) and still opens its
+ * page.
+ */
+data class HomeChips(
+    /** `canViewStaffWarnings` answered yes: the Warnings chip is drawn. */
+    val showWarnings: Boolean = false,
+    /** `homeWarningsStatusLabel`: "Scanning…", "All clear" or "N active". Null: the scan had no answer ("–"). */
+    val warnings: String? = null,
+    /** `homePendingTasks`' label, "5 pending" (P208). Null: not read yet, or no answer ("–"). */
+    val tasks: String? = null,
+)
+
+/** The figures and the chips built from one read of the inputs. */
+data class HomeHeader(val figures: HomeFiguresState, val chips: HomeChips)
 
 /**
  * What this phone stored for an admin's chosen figures, under the rulebook's key (`homeOverviewMetricsStorageKey`).
@@ -126,55 +139,87 @@ class HomeFiguresInputs(
  */
 class HomeFiguresBuilder(private val engine: RulebookEngine, private val session: Session) {
 
-    suspend fun build(inputs: HomeFiguresInputs): HomeFiguresState {
+    suspend fun build(inputs: HomeFiguresInputs): HomeFiguresState = header(inputs).figures
+
+    /**
+     * The figures and the chips from one read of the inputs. Each chip stands on its own (iOS `homeSecondaryStatusRow`
+     * draws both whatever the figures do): a chip whose number had no answer shows "–" and still opens its page, while
+     * the figures keep "Couldn't load the rules — try again" for their own missing answers.
+     */
+    suspend fun header(inputs: HomeFiguresInputs): HomeHeader {
+        val role = inputs.viewer.viewer["role"] as? JsonObject
+        val email = inputs.viewer.email ?: session.email
+        val emailJson = email?.let(::JsonPrimitive) ?: JsonNull
+        val visible = visibleTasks(inputs, emailJson)
+        val roster = engine.rosterPeople(inputs.users)?.people
+        // P208: "Open Tasks (My Tasks)" and the Tasks chip are `homePendingTasks` (iOS `assignedTasksCount`).
+        val pending = if (role != null && roster != null && visible != null) pendingTasks(inputs, role, roster, visible, emailJson) else null
+        val chips = chips(inputs.viewer, inputs.warnings).copy(tasks = pending?.label)
+        return HomeHeader(figures(inputs, role, emailJson, visible, roster, pending), chips)
+    }
+
+    /**
+     * The chips before the lists are read: the Warnings chip for people who may open Warnings (`canViewStaffWarnings`)
+     * with `homeWarningsStatusLabel`'s words, and the Tasks chip with no number yet ("–").
+     */
+    suspend fun chips(viewer: ReadViewer, warnings: HomeWarningsCount): HomeChips {
+        val role = viewer.viewer["role"] as? JsonObject ?: return HomeChips()
+        if (warnings is HomeWarningsCount.NotStaff || engine.canViewStaffWarnings(role) != true) return HomeChips()
+        val words = when (warnings) {
+            is HomeWarningsCount.Count -> engine.homeWarningsStatusLabel(warnings.active)
+            HomeWarningsCount.Scanning -> engine.homeWarningsStatusLabel(null)
+            else -> null
+        }
+        return HomeChips(showWarnings = true, warnings = words)
+    }
+
+    private suspend fun figures(
+        inputs: HomeFiguresInputs,
+        role: JsonObject?,
+        emailJson: kotlinx.serialization.json.JsonElement,
+        visible: List<JsonObject>?,
+        roster: List<JsonObject>?,
+        pending: us.projectplanner.android.rulebook.HomePendingTasks?,
+    ): HomeFiguresState {
         val no = HomeFiguresState.RulesUnavailable
-        val who = inputs.viewer.viewer
-        val role = who["role"] as? JsonObject ?: return no
-        val operative = operativeMode(who)
+        if (role == null) return no
+        val operative = operativeMode(inputs.viewer.viewer)
         val admin = engine.isAdminOutsideOperativeMode(session.userDocument) ?: return no
-        val staff = engine.canViewStaffWarnings(role) ?: return no
         val chosen = when (val stored = inputs.chosen) {
             is HomeStoredChoice.Loaded -> stored.ids
             HomeStoredChoice.Loading -> if (admin) return HomeFiguresState.Loading else null
             HomeStoredChoice.Unavailable -> if (admin) return no else null
         }
-        val email = inputs.viewer.email ?: session.email
-        val emailJson = email?.let(::JsonPrimitive) ?: JsonNull
-        // The tasks the viewer may see, as the Tasks page asks (`TasksData`; iOS `taskStore.tasks`).
-        val levelViewer = JsonObject(session.userDocument + mapOf("id" to JsonPrimitive(session.uid), "email" to emailJson))
-        val visible = engine.visibleTasksForViewer(JsonObject(mapOf(
-            "viewer" to levelViewer,
-            "tasks" to JsonArray(inputs.tasks),
-            "jobs" to JsonArray(inputs.jobs),
-            "roster" to JsonArray(inputs.users),
-            "operatives" to JsonArray(operativeRows(inputs)),
-            "managers" to JsonArray(managerRows(inputs)),
-        ))) ?: return no
-        val roster = engine.rosterPeople(inputs.users)?.people ?: return no
+        if (visible == null || roster == null || pending == null) return no
         val metrics = metrics(inputs, roster, visible, emailJson) ?: return no
         val count = (inputs.warnings as? HomeWarningsCount.Count)?.active
-        // P208: "Open Tasks (My Tasks)" and the Tasks chip are `homePendingTasks` (iOS `assignedTasksCount`).
-        val pending = pendingTasks(inputs, role, roster, visible, emailJson) ?: return no
         val pills = engine.homeOverviewPills(
             operative, admin, chosen, metrics, count, assignedTasksCount = pending.count,
         ) ?: return no
         val status = engine.homeTodayStatus(pills) ?: return no
-        val chip = when {
-            !staff || inputs.warnings is HomeWarningsCount.Unavailable || inputs.warnings is HomeWarningsCount.NotStaff -> null
-            else -> engine.homeWarningsStatusLabel(count) ?: return no
-        }
         val customise = if (admin) customise(chosen, metrics, count) ?: return no else null
         // P209: the admins' banner over every task of the organisation (the rulebook decides who sees it).
         val limit = engine.homeTaskLimitBanner(session.userDocument, inputs.jobs, inputs.tasks) ?: return no
         return HomeFiguresState.Ready(
             figures = pills,
             status = status,
-            warningsChip = chip,
             customise = customise,
             fromCache = inputs.fromCache,
-            tasksChip = pending.label,
             taskLimit = limit.value,
         )
+    }
+
+    /** The tasks the viewer may see, as the Tasks page asks (`TasksData`; iOS `taskStore.tasks`). Null: no answer. */
+    private suspend fun visibleTasks(inputs: HomeFiguresInputs, emailJson: kotlinx.serialization.json.JsonElement): List<JsonObject>? {
+        val levelViewer = JsonObject(session.userDocument + mapOf("id" to JsonPrimitive(session.uid), "email" to emailJson))
+        return engine.visibleTasksForViewer(JsonObject(mapOf(
+            "viewer" to levelViewer,
+            "tasks" to JsonArray(inputs.tasks),
+            "jobs" to JsonArray(inputs.jobs),
+            "roster" to JsonArray(inputs.users),
+            "operatives" to JsonArray(operativeRows(inputs)),
+            "managers" to JsonArray(managerRows(inputs)),
+        )))
     }
 
     private fun operativeRows(inputs: HomeFiguresInputs) = inputs.operatives.map { row ->
