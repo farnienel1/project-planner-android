@@ -38,7 +38,9 @@ import us.projectplanner.android.ui.components.PageState
  * The Add user wizard's page (parity A57) against canned rulebook answers. `add-user-ui-canned.json` was produced by
  * running the packed `canonical-business.js` with node (1.124.0; the 1.128.0 entries — `addUserDefaultLineManagers`,
  * `addUserLeaveDays`, `inviteDetailsError`, `staffTradeComplete`, `STAFF_TRADE_TYPES` — with 1.128.0) for exactly the calls
- * these tests make (the fake engine answers only a call whose arguments match). The tests check that the page shows what the rulebook answers and hands
+ * these tests make (the fake engine answers only a call whose arguments match). Every entry was re-run against 1.132.0
+ * with node: only an admin's two operative `addUserDefaultLineManagers` answers changed (`[]` to `["a1"]`), and the ghost
+ * form's first `ghostCreateError` call with that pick was added. The tests check that the page shows what the rulebook answers and hands
  * the adder what was typed; the writes themselves are `UserAdderTest`'s.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -139,8 +141,9 @@ class AddUserControllerTest {
         val ui = s.ui()
         assertTrue(ui.operativeOnly)
         assertEquals("operative", ui.form.level)
-        // `addUserDefaultLineManagers` (1.128.0, P231): only a manager starts as the line manager; an admin starts with none.
-        assertEquals(emptyList<String>(), ui.form.lineManagerIds)
+        // `addUserDefaultLineManagers` (1.132.0, owner decisions 20 Dec): an admin adding an operative starts as its line manager,
+        // as a manager does (1.128.0 gave an admin none).
+        assertEquals(listOf("a1"), ui.form.lineManagerIds)
         s.controller.selectLevel("admin")
         runCurrent()
         assertEquals("operative", s.ui().form.level)
@@ -261,6 +264,8 @@ class AddUserControllerTest {
         assertTrue(ui.ghostMode)
         assertFalse(ui.invitesOn)
         assertEquals("operative", ui.form.level)
+        // `addUserDefaultLineManagers` (1.132.0): a ghost added by an admin starts with the admin as its line manager.
+        assertEquals(listOf("a1"), ui.form.lineManagerIds)
         s.controller.setGhost(false)
         runCurrent()
         assertTrue(s.ui().ghostMode)
