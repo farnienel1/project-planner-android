@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -35,6 +36,9 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * `material-catalogue-canned.json`, produced with node from the packed `canonical-business.js`); the writes are a fake
  * [MaterialLineEditing] answering each outcome, so these tests check only what the sheet shows, what it hands over and
  * when it closes. The writes themselves are `MaterialLineEditorTest`'s.
+ *
+ * The controller runs on `backgroundScope` (its connection watch never ends), and `advanceUntilIdle()` does not run
+ * background-only work, so each test uses `UnconfinedTestDispatcher`, as `WholesalerEditorControllerTest` does.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MaterialLineEditorControllerTest {
@@ -95,7 +99,7 @@ class MaterialLineEditorControllerTest {
         orderUnit = "Drum", contentAmount = "50", contentMeasure = "m", catalogueItemId = "cat1",
     )
 
-    @Test fun anAddStartsAsOneEachOnTheDayShownAndSavesADraft() = runTest {
+    @Test fun anAddStartsAsOneEachOnTheDayShownAndSavesADraft() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
         val c = controller(editing)
         c.openNew("2026-12-21")
@@ -117,7 +121,7 @@ class MaterialLineEditorControllerTest {
         assertNull("a saved line closes the sheet", c.editor.value)
     }
 
-    @Test fun aRefusedSaveKeepsTheSheetAndSaysWhy() = runTest {
+    @Test fun aRefusedSaveKeepsTheSheetAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += MaterialLineSave.Invalid("Enter a quantity above 0.") }
         val c = controller(editing)
         c.openNew("2026-12-21")
@@ -129,7 +133,7 @@ class MaterialLineEditorControllerTest {
         assertEquals("Glue", c.editor.value!!.form.name)
     }
 
-    @Test fun offlineSaveIsGreyedOutWithTheRulebooksWords() = runTest {
+    @Test fun offlineSaveIsGreyedOutWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing(online = false))
         c.openNew("2026-12-21")
         advanceUntilIdle()
@@ -138,7 +142,7 @@ class MaterialLineEditorControllerTest {
         assertFalse(c.editor.value!!.saveEnabled)
     }
 
-    @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest {
+    @Test fun withoutTheUnitsTheSheetSaysTheRulesDidNotLoad() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing(), engine(setOf("MATERIAL_ORDER_UNITS")))
         c.openNew("2026-12-21")
         advanceUntilIdle()
@@ -147,7 +151,7 @@ class MaterialLineEditorControllerTest {
         assertFalse(c.editor.value!!.saveEnabled)
     }
 
-    @Test fun aPickedCatalogueItemIsMatchedAndFitsItsUnit() = runTest {
+    @Test fun aPickedCatalogueItemIsMatchedAndFitsItsUnit() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing())
         c.openNew("2026-12-21")
         advanceUntilIdle()
@@ -170,7 +174,7 @@ class MaterialLineEditorControllerTest {
         assertEquals("Cable 2.5mm", c.editor.value!!.form.name)
     }
 
-    @Test fun anEditHandsOverTheLineAsOpenedAndKeepsItsStatus() = runTest {
+    @Test fun anEditHandsOverTheLineAsOpenedAndKeepsItsStatus() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
         val c = controller(editing)
         val stored = MaterialLineInput(name = "Glue", dayKey = "2026-12-21", quantity = "3", status = "ordered")
@@ -189,7 +193,7 @@ class MaterialLineEditorControllerTest {
         assertEquals("Ann" to "u9", editor)
     }
 
-    @Test fun anOpenedCatalogueLineIsMatchedOnceTheCatalogueIsRead() = runTest {
+    @Test fun anOpenedCatalogueLineIsMatchedOnceTheCatalogueIsRead() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing())
         val stored = MaterialLineInput(name = "Cable 2.5mm", dayKey = "2026-12-21", orderUnit = "Drum", catalogueItemId = "cat1")
         c.openEdit(MaterialLineOpened("line1", stored, null, null))
@@ -201,7 +205,7 @@ class MaterialLineEditorControllerTest {
         assertTrue("its details open, as iOS", c.editor.value!!.form.editMatched)
     }
 
-    @Test fun aDeleteRefusedForThisPersonSaysSoInTheRulebooksWords() = runTest {
+    @Test fun aDeleteRefusedForThisPersonSaysSoInTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += MaterialLineSave.NotAllowed }
         val c = controller(editing)
         c.delete("line1")
@@ -212,7 +216,7 @@ class MaterialLineEditorControllerTest {
         assertNull(c.deleting.value)
     }
 
-    @Test fun aDeleteWithoutTheRulesOffersTryAgain() = runTest {
+    @Test fun aDeleteWithoutTheRulesOffersTryAgain() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply {
             answers += MaterialLineSave.RulesUnavailable
             answers += MaterialLineSave.Saved
