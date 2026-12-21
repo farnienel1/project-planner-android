@@ -149,10 +149,26 @@ class PeopleDataTest {
         )
     }
 
-    @Test fun noMembersMapComparesWithAnEmptyOne() = runTest(timeout = 120.seconds) {
-        // As iOS: a document with no `members` is an empty map, so an admin with no entry is out of sync.
-        val notice = syncNotice("ada", withMembers(null)) as AccountTypeSyncNotice.Shown
-        assertEquals(listOf("ada"), notice.people.map { it.text("id") })
+    @Test fun noMembersMapFlagsNobody() = runTest(timeout = 120.seconds) {
+        // 1.132.0 row 5: a document with no `members` map is passed as no map, and the rule flags nobody (iOS passes nil,
+        // web shows nothing). Before 1.132.0 Android and iOS passed an empty map and listed Ada.
+        assertEquals(AccountTypeSyncNotice.Hidden, syncNotice("ada", withMembers(null)))
+    }
+
+    @Test fun aSameEmailDocumentsMembersEntryIsRead() = runTest(timeout = 120.seconds) {
+        // 1.132.0 row 5 (P165, known issue #107 (1)): Mia has a second, older users document on her email; the fold keeps
+        // "mia", but `members` has only "mia-old", still admin. Her `sameEmailUserIds` (`rosterPeople`) find it.
+        val users = stored().getValue("users").map {
+            if (it.id != "mia") it
+            else doc(
+                "mia", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "email" to "mia@example.test",
+                "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true, "operatives" to true),
+            )
+        } + doc("mia-old", "organizationId" to "orgA", "role" to "manager", "firstName" to "Mia", "surname" to "Manager", "email" to "mia@example.test", "passwordSet" to false, "isActive" to false, "permissions" to mapOf("manager" to true))
+        val docs = withMembers(mapOf("ada" to "admin", "mia-old" to "admin", "ollie" to "operative", "gus" to "operative")) + ("users" to users)
+        val notice = syncNotice("ada", docs)
+        assertTrue("got $notice", notice is AccountTypeSyncNotice.Shown)
+        assertEquals(listOf("mia"), (notice as AccountTypeSyncNotice.Shown).people.map { it.text("id") })
     }
 
     @Test fun noOrganisationDocumentOrANonAdminViewerShowsNothing() = runTest(timeout = 120.seconds) {
