@@ -192,7 +192,9 @@ class HealthSafetyContentTest {
         rule.onNodeWithTag("healthSafety.assigned.header.trailing", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.I5"))
         rule.onNodeWithTag("healthSafety.assigned.I5").assertIsDisplayed()
-        rule.onNodeWithText("Show less ›").assertExists()
+        // The list is lazy: with five cards open the header can be scrolled out of the composition, so go back to it.
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
+        rule.onNodeWithText("Show less ›").assertIsDisplayed()
     }
 
     @Test fun theAssignedListStaysUsableUnderEachCondition() {
@@ -201,6 +203,9 @@ class HealthSafetyContentTest {
         }) { _ ->
             rule.onNodeWithTag("healthSafety.tab.tracking").assertUsable()
             rule.textOf("healthSafety.tab.tracking").assertTextNotCut()
+            // The page's bar is the list's first item; at the largest text on a small phone it can fill the screen, so the
+            // hero below it is not composed until the list is scrolled to it.
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.tracking.hero"))
             rule.onNodeWithTag("healthSafety.tracking.hero").assertUsable()
             rule.textOf("healthSafety.tracking.hero.count").assertTextNotCut()
             rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
@@ -320,6 +325,8 @@ class HealthSafetyContentTest {
         }) { _ ->
             rule.onNodeWithTag("healthSafety.tab.hub").assertUsable()
             rule.textOf("healthSafety.tab.hub").assertTextNotCut()
+            // The page's bar is the list's first item and can fill a small phone at the largest text: scroll to the card.
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.access"))
             rule.onNodeWithTag("healthSafety.hub.access").assertUsable()
             rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
             rule.onNodeWithTag("healthSafety.hub.stat.awaiting").assertUsable()
