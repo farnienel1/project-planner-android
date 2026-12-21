@@ -143,6 +143,8 @@ class HomeQuickActionsContentTest {
         show(HomeQuickActionsState.Loading)
         rule.onNodeWithTag("home.quickActions").assertDoesNotExist()
         rule.onNodeWithTag("home.quickActions.header").assertIsDisplayed()
+        // Never a blank space under the heading while the rulebook answers.
+        rule.onNodeWithTag("home.quickActions.loading").assertIsDisplayed()
     }
 
     @Test fun noAnswerSaysCouldntLoadTheRulesAndTriesAgain() {

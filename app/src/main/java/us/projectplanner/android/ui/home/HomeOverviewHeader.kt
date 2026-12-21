@@ -40,7 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
-import us.projectplanner.android.data.HomeFiguresState
+import us.projectplanner.android.data.HomeChips
 import us.projectplanner.android.rulebook.HomeOverviewPill
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.theme.PPFont
@@ -158,19 +158,20 @@ internal fun HomeFiguresUnavailable(onRetry: () -> Unit, modifier: Modifier = Mo
 }
 
 /**
- * iOS `homeSecondaryStatusRow`: the Warnings chip (only for people who may open Warnings, `canViewStaffWarnings`; the
- * rulebook's words, `homeWarningsStatusLabel`) and the Tasks chip ("N pending", `homePendingTasks`, P208), side by side,
- * 8 apart, 18 below the figures.
+ * iOS `homeSecondaryStatusRow` (HomeView.swift:887–913): the Warnings chip (only for people who may open Warnings,
+ * `canViewStaffWarnings`; the rulebook's words, `homeWarningsStatusLabel`) and the Tasks chip ("N pending",
+ * `homePendingTasks`, P208), side by side, 8 apart, 18 below the figures. As iOS, each chip is drawn whatever the
+ * figures do; a chip with no number shows "–" and still opens its page.
  */
 @Composable
-internal fun HomeStatusChips(figures: HomeFiguresState, onWarnings: () -> Unit, onTasks: () -> Unit, modifier: Modifier = Modifier) {
-    val ready = figures as? HomeFiguresState.Ready ?: return
+internal fun HomeStatusChips(chips: HomeChips, onWarnings: () -> Unit, onTasks: () -> Unit, modifier: Modifier = Modifier) {
+    val none = stringResource(R.string.home_figure_no_value)
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("home.chips"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ready.warningsChip?.let { words ->
+        if (chips.showWarnings) {
             HomeChip(
                 icon = { FamilyTile(Icons.Rounded.Warning, PPFamily.Alert, size = 30.dp) },
                 title = stringResource(R.string.home_chip_warnings),
-                words = words,
+                words = chips.warnings ?: none,
                 hint = stringResource(R.string.home_chip_warnings_a11y),
                 tag = "home.warnings",
                 onClick = onWarnings,
@@ -180,7 +181,7 @@ internal fun HomeStatusChips(figures: HomeFiguresState, onWarnings: () -> Unit, 
         HomeChip(
             icon = { FamilyTile(Icons.Rounded.Checklist, PPFamily.Plan, size = 30.dp) },
             title = stringResource(R.string.home_chip_tasks),
-            words = ready.tasksChip,
+            words = chips.tasks ?: none,
             hint = stringResource(R.string.home_chip_tasks_a11y),
             tag = "home.tasks",
             onClick = onTasks,

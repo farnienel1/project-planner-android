@@ -100,6 +100,7 @@ fun HomeScreen(
     val homeState by home.state.collectAsStateWithLifecycle()
     val dayLabel by home.dayLabel.collectAsStateWithLifecycle()
     val figures by home.figures.collectAsStateWithLifecycle()
+    val chips by home.chips.collectAsStateWithLifecycle()
     val draft by home.draft.collectAsStateWithLifecycle()
     LaunchedEffect(session) { quick.open(session) }
     val quickState by quick.state.collectAsStateWithLifecycle()
@@ -172,7 +173,7 @@ fun HomeScreen(
                 )
                 // iOS `homeSecondaryStatusRow`: the Warnings and Tasks chips, 18 below.
                 HomeStatusChips(
-                    figures,
+                    chips,
                     onWarnings = { nav.open(Routes.WARNINGS) },
                     onTasks = { nav.open(Routes.TASKS) },
                     modifier = Modifier.padding(top = 18.dp),
