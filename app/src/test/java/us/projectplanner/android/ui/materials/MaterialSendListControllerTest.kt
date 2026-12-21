@@ -71,7 +71,14 @@ class MaterialSendListControllerTest {
         }
     }
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent)
+    /**
+     * The required delivery editor's answers (`material-delivery-canned.json`, the packed rulebook 1.132.0 run with node):
+     * the list's default read back, then a day and a time picked.
+     */
+    private val deliveryCalls = Json.parseToJsonElement(javaClass.getResource("/material-delivery-canned.json")!!.readText())
+        .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
+
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls, silent)
 
     private fun TestScope.controller(engine: RulebookEngine = engine()) = MaterialSendListController(engine, this, sender).also { it.listReady(list) }
 
@@ -276,8 +283,9 @@ class MaterialSendListControllerTest {
 
     private var oneOffIds = 0
 
-    private fun TestScope.emailController(email: FakeEmail) =
-        MaterialSendListController(engine(), this, sender, email, session, newId = { "o${++oneOffIds}" }).also { it.listReady(list) }
+    private fun TestScope.emailController(email: FakeEmail, orderShown: Boolean = ORDER_EMAILS_SHOWN, engine: RulebookEngine = engine()) =
+        MaterialSendListController(engine, this, sender, email, session, newId = { "o${++oneOffIds}" }, orderShown = orderShown)
+            .also { it.listReady(list) }
 
     @Test fun theEmailRulesAreAskedOnOpenAndTryAgainAsksAgain() = runTest {
         val email = FakeEmail(may = null)
@@ -339,7 +347,8 @@ class MaterialSendListControllerTest {
 
     @Test fun anOrderHandsTheTickedLinesContactsAndOneOffsToTheSender() = runTest {
         val email = FakeEmail()
-        val c = emailController(email)
+        // Order is hidden for launch; this is the press once web P400 / P401 land and it is turned on.
+        val c = emailController(email, orderShown = true)
         advanceUntilIdle()
         c.toggleLine("m2")
         c.toggleContact("c3")
@@ -389,5 +398,95 @@ class MaterialSendListControllerTest {
         c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
         advanceUntilIdle()
         assertTrue(email.sent.isEmpty())
+    }
+
+    @Test fun anOrderIsRefusedWhileOrderIsHidden() = runTest {
+        // Owner, 20 Dec 2026: Quote only until web P400 / P401. Not only the button: the controller refuses an Order too.
+        val email = FakeEmail()
+        val c = emailController(email, orderShown = false)
+        advanceUntilIdle()
+        assertFalse(c.email.value.orderShown)
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertTrue(email.sent.isEmpty())
+        assertFalse(c.email.value.sending)
+        assertNull(c.email.value.sent)
+        // A Quote still goes.
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals("quote", email.sent.single().requestType)
+    }
+
+    // MARK: - The required delivery editor (iOS `MaterialRequiredDeliveryEditor`)
+
+    @Test fun theDeliveryStartsOnTheListsDefaultReadByTheRulebook() = runTest {
+        val c = emailController(FakeEmail())
+        advanceUntilIdle()
+        assertEquals(
+            DeliveryUi("2026-12-11T08:00:00.000Z", "2026-12-11", 480, "11 Dec 2026", "08:00", "Friday 11 December at 08:00"),
+            c.delivery.value,
+        )
+        assertTrue(c.delivery.value.ready)
+        // A later snapshot of the list does not put the default back over a picked delivery.
+        c.setDeliveryDay("2026-12-14")
+        advanceUntilIdle()
+        c.listReady(list)
+        advanceUntilIdle()
+        assertEquals("2026-12-14T08:00:00.000Z", c.delivery.value.at)
+    }
+
+    @Test fun aPickedDayKeepsTheTimeAndAPickedTimeKeepsTheDay() = runTest {
+        val c = emailController(FakeEmail())
+        advanceUntilIdle()
+        c.setDeliveryDay("2026-12-14")
+        advanceUntilIdle()
+        assertEquals(
+            DeliveryUi("2026-12-14T08:00:00.000Z", "2026-12-14", 480, "14 Dec 2026", "08:00", "Monday 14 December at 08:00"),
+            c.delivery.value,
+        )
+        c.setDeliveryTime(13 * 60 + 45)
+        advanceUntilIdle()
+        assertEquals(
+            DeliveryUi("2026-12-14T13:45:00.000Z", "2026-12-14", 825, "14 Dec 2026", "13:45", "Monday 14 December at 13:45"),
+            c.delivery.value,
+        )
+    }
+
+    @Test fun anOrderCarriesThePickedDelivery() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email, orderShown = true)
+        advanceUntilIdle()
+        c.setDeliveryDay("2026-12-14")
+        advanceUntilIdle()
+        c.setDeliveryTime(13 * 60 + 45)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals("2026-12-14T13:45:00.000Z", email.sent.single().deliveryAt)
+        assertEquals("2026-12-14T13:45:00.000Z", c.deliveryAt(list))
+    }
+
+    @Test fun noRulebookAnswerKeepsTheDeliveryAndSaysSo() = runTest {
+        val silent = engine(setOf("materialDeliveryInstant"))
+        val c = emailController(FakeEmail(), engine = silent)
+        advanceUntilIdle()
+        val before = c.delivery.value
+        assertTrue(before.ready)
+        c.setDeliveryDay("2026-12-14")
+        advanceUntilIdle()
+        // "Couldn't load the rules — try again"; the delivery is not guessed and stays the last one the rulebook gave.
+        assertEquals(before.copy(failed = true), c.delivery.value)
+        c.retryDelivery()
+        advanceUntilIdle()
+        assertEquals(before, c.delivery.value)
+
+        // No reading of the default: the default is still the delivery a send uses, with the failure shown.
+        val unread = emailController(FakeEmail(), engine = engine(setOf("formatMaterialDeliveryRequired")))
+        advanceUntilIdle()
+        assertTrue(unread.delivery.value.failed)
+        assertFalse(unread.delivery.value.ready)
+        assertEquals(list.deliveryAt, unread.deliveryAt(list))
     }
 }

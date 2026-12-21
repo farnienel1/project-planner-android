@@ -24,6 +24,20 @@ private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.ma
 suspend fun RulebookEngine.annualLeaveReportYearMonths(input: JsonObject): JsonObject? =
     call("annualLeaveReportYearMonths", args(input)).valueOrNull() as? JsonObject
 
+/**
+ * `leaveReportFirstDayKey({ employmentStartDayKey, records, todayDayKey })` (1.133.0, P29 pt 3, web's rule moved to
+ * `lib/canonical/leaveReport.ts`): the report's earliest day, the earlier of the person's start date and their oldest
+ * leave record's `startDayKey`, else [todayDayKey]. [recordStartDayKeys] are the person's records' first days
+ * (`leaveRecordsForAccount`). iOS twin: `CanonicalBusinessEngine.leaveReportFirstDayKey(employmentStartDayKey:
+ * recordStartDayKeys:todayDayKey:)` (`Rulebook+OwnLeave.swift`). Null without an answer.
+ */
+suspend fun RulebookEngine.leaveReportFirstDayKey(employmentStartDayKey: String?, recordStartDayKeys: List<String>, todayDayKey: String): String? =
+    (call("leaveReportFirstDayKey", args(JsonObject(mapOf(
+        "employmentStartDayKey" to (employmentStartDayKey?.let(::JsonPrimitive) ?: JsonNull),
+        "records" to JsonArray(recordStartDayKeys.map { JsonObject(mapOf("startDayKey" to JsonPrimitive(it))) }),
+        "todayDayKey" to JsonPrimitive(todayDayKey),
+    )))).valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content
+
 /** `leaveReportYears({ firstDayKey, todayDayKey, startMonth })`: the leave years the report offers, newest first. */
 suspend fun RulebookEngine.leaveReportYears(firstDayKey: String?, todayDayKey: String, startMonth: JsonElement): List<JsonObject>? =
     call("leaveReportYears", args(JsonObject(mapOf(
