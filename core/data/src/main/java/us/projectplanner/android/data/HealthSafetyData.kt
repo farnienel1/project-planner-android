@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.mergeHealthSafetyRowCopies
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
 import us.projectplanner.android.rulebook.safeExternalUrls
+import us.projectplanner.android.rulebook.staffTradeLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationDateTextEach
 
@@ -65,6 +66,22 @@ data class HsIssueView(
      */
     val signatureCount: Int = 0,
     val signedCount: Int = 0,
+    /** Every signer of the issue, for the sign-off tracking page (iOS `HSTrackIssueView`'s Signed and Awaiting lists). */
+    val signers: List<HsSignerView> = emptyList(),
+)
+
+/**
+ * One signer on the sign-off tracking page (iOS `HSOperativeRow` in `HSTrackIssueView`). [name] is `rosterPersonName`
+ * of the organisation's users document with that id, else its email, else the stored id (iOS `fullName`, `email`,
+ * `signature.userId`). [trade] is `staffTradeLabel` of that document ("" when the person is not on the roster).
+ * [signedText] is `variationDateText(signedAtMs)` in the organisation zone (the day only, known issue #260 (4)).
+ */
+data class HsSignerView(
+    val userId: String,
+    val name: String,
+    val trade: String,
+    val signed: Boolean,
+    val signedText: String?,
 )
 
 /**
@@ -147,14 +164,18 @@ class HealthSafetyData(
             }
         }
 
-    val page: Flow<SiteState<HealthSafetyPage>> = combine(org.viewer, org.jobs, docs) { viewer, jobs, docs -> Triple(viewer, jobs, docs) }
-        .mapLatest { (viewer, jobs, docs) -> build(viewer, jobs, docs) }
+    val page: Flow<SiteState<HealthSafetyPage>> = combine(org.viewer, org.jobs, org.users, docs) { viewer, jobs, users, docs -> Inputs(viewer, jobs, users, docs) }
+        .mapLatest { build(it.viewer, it.jobs, it.users, it.docs) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(viewer: ViewerState, jobs: Live?, docs: Docs): SiteState<HealthSafetyPage> {
-        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || docs is Docs.NoAnswer) return SiteState.RulesUnavailable
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return SiteState.Loading
+    private data class Inputs(val viewer: ViewerState, val jobs: Live?, val users: Live?, val docs: Docs)
+
+    private suspend fun build(viewer: ViewerState, jobs: Live?, users: Live?, docs: Docs): SiteState<HealthSafetyPage> {
+        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || users is Live.RulesUnavailable || docs is Docs.NoAnswer) {
+            return SiteState.RulesUnavailable
+        }
+        if (viewer !is ViewerState.Ready || jobs !is Live.Rows || users !is Live.Rows) return SiteState.Loading
         docs as Docs.Rows
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return SiteState.RulesUnavailable
         val operativeMode = role.flag("isOperativeMode") ?: return SiteState.RulesUnavailable
@@ -191,6 +212,8 @@ class HealthSafetyData(
         val signedOfflineLabel = engine.healthSafetySignedOfflineLabel() ?: return SiteState.RulesUnavailable
         val signerName = engine.rosterPersonName(session.user) ?: return SiteState.RulesUnavailable
         val counts = HsSignatureCounts.perIssue(issues.map { it.text("id").orEmpty() }, signatures)
+        val signerViews = signers(signatures, users.items) ?: return SiteState.RulesUnavailable
+        val signersByIssue = signatures.indices.groupBy({ signatures[it].text("issueId").orEmpty() }, { signerViews[it] })
         val issueViews = issues.mapIndexed { index, issue ->
             val ramsId = issue.text("ramsDocumentId")
             val rams = ramsId?.let { ramsById[it] }
@@ -229,6 +252,7 @@ class HealthSafetyData(
                 },
                 signatureCount = counts[index].total,
                 signedCount = counts[index].signed,
+                signers = signersByIssue[issue.text("id").orEmpty()].orEmpty(),
             )
         }
         val ramsViews = ramsRows.mapIndexed { index, row ->
@@ -284,6 +308,37 @@ class HealthSafetyData(
         return issues.map { issue ->
             val issueId = issue.text("id").orEmpty()
             signatures.indices.firstOrNull { signatures[it].text("issueId") == issueId && signerKeys[it] in mine }?.let { signatures[it] }
+        }
+    }
+
+    /**
+     * Each signature row as the tracking page shows it (iOS `HSTrackIssueView`): the signer found on the organisation's
+     * roster by id (`normalizeDocumentId` both sides; iOS compares the stored ids), named and traded by the rulebook,
+     * and the signed day in the organisation zone. Null when the engine had no answer.
+     */
+    private suspend fun signers(signatures: List<JsonObject>, roster: List<JsonObject>): List<HsSignerView>? {
+        if (signatures.isEmpty()) return emptyList()
+        val userIds = signatures.map { it.text("userId").orEmpty() }
+        val keys = engine.normalizeDocumentIds(userIds + roster.map { it.text("id").orEmpty() }) ?: return null
+        val rosterByKey = HashMap<String, Int>()
+        keys.drop(userIds.size).forEachIndexed { index, key -> if (key.isNotEmpty()) rosterByKey.putIfAbsent(key, index) }
+        val people = keys.take(userIds.size).map { key -> rosterByKey[key]?.let { roster[it] } }
+        val known = people.filterNotNull().distinct()
+        val trades = engine.staffTradeLabels(known) ?: return null
+        val tradeOf = known.indices.associate { known[it] to trades[it] }
+        val names = HashMap<JsonObject, String>()
+        for (person in known) names[person] = engine.rosterPersonName(person) ?: return null
+        val signedTexts = engine.variationDateTextEach(signatures.map { it.siteNumber("signedAtMs") }, session.timeZone) ?: return null
+        return signatures.mapIndexed { index, row ->
+            val person = people[index]
+            val signed = row.text("status") == HsSignatureCounts.SIGNED
+            HsSignerView(
+                userId = userIds[index],
+                name = person?.let { names[it]?.trim()?.ifEmpty { null } ?: it.text("email")?.trim()?.ifEmpty { null } } ?: userIds[index],
+                trade = person?.let { tradeOf[it] }.orEmpty(),
+                signed = signed,
+                signedText = if (signed) signedTexts[index].ifEmpty { null } else null,
+            )
         }
     }
 

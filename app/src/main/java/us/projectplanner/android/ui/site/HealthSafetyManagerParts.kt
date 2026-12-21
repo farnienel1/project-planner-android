@@ -36,9 +36,12 @@ import us.projectplanner.android.ui.components.PPInk
  * the rulebook reader's rows (`parseHealthSafetyDocument`), never worked out from anything else.
  */
 
-/** iOS `HSSectionHeader(title:trailing:trailingAction:)`: a section title with an optional blue action on the right. */
+/**
+ * iOS `HSSectionHeader(title:trailing:trailingAction:)`: a section title with an optional blue action on the right
+ * ([trailing]), or a plain count ([detail], iOS's trailing with no action: the tracking page's "Signed 3").
+ */
 @Composable
-internal fun HsSectionHeader(title: String, tag: String, trailing: String? = null, onTrailing: () -> Unit = {}) {
+internal fun HsSectionHeader(title: String, tag: String, trailing: String? = null, onTrailing: () -> Unit = {}, detail: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -50,6 +53,10 @@ internal fun HsSectionHeader(title: String, tag: String, trailing: String? = nul
             color = PPInk.Ink,
             modifier = Modifier.weight(1f),
         )
+        detail?.let {
+            Spacer(Modifier.width(8.dp))
+            Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
+        }
         trailing?.let {
             Spacer(Modifier.width(8.dp))
             Text(

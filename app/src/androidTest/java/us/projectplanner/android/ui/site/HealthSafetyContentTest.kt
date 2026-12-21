@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
+import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -205,6 +206,58 @@ class HealthSafetyContentTest {
             rule.onNodeWithTag("healthSafety.assigned.I1").assertUsable()
             rule.onNodeWithTag("healthSafety.assigned.I1.openToSign", useUnmergedTree = true).assertUsable()
             rule.textOf("healthSafety.assigned.I1.progress").assertTextNotCut()
+        }
+    }
+
+    private val tracked = page.issues.first().copy(
+        status = "awaiting",
+        signatureCount = 3,
+        signedCount = 1,
+        signers = listOf(
+            HsSignerView("u1", "Sam Site", "Electrician", signed = true, signedText = "1 Dec 2026"),
+            HsSignerView("u2", "Jo Bloggs", "Plumber", signed = false, signedText = null),
+            HsSignerView("u3", "Ana Lee", "—", signed = false, signedText = null),
+        ),
+    )
+
+    @Test fun anIssuedTalkOpensItsSignOffTracking() {
+        val opened = mutableListOf<String>()
+        rule.setContent {
+            HealthSafetyContent(PageState.Ready(page.copy(issues = listOf(tracked))), "projects", "tracking", onTab = {}, onBack = {}, onOpenFile = {}, onTrack = { opened += it.id })
+        }
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.issue.I1"))
+        rule.onNodeWithText("1 of 3 operatives signed").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.issue.I1.open", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("healthSafety.issue.I1").performClick()
+        assertEquals(listOf("I1", "I1"), opened)
+    }
+
+    @Test fun theTrackingPageListsSignedAndAwaiting() {
+        rule.setContent { TrackIssueContent(tracked, onClose = {}) }
+        rule.onNodeWithText("Sign-off tracking").assertExists()
+        rule.onNodeWithText("Ladders").assertExists()
+        rule.onNodeWithText("33%").assertExists()
+        rule.onNodeWithText("Sam Site").assertExists()
+        rule.onNodeWithText("Signed 1 Dec 2026").assertExists()
+        rule.onNodeWithTag("hsTrackIssue.awaiting.detail", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Jo Bloggs").assertExists()
+        rule.onNodeWithText("Plumber").assertExists()
+        rule.onAllNodesWithText("Pending").assertCountEquals(2)
+    }
+
+    @Test fun noSignaturesYet() {
+        rule.setContent { TrackIssueContent(tracked.copy(signers = tracked.signers.map { it.copy(signed = false, signedText = null) }, signedCount = 0), onClose = {}) }
+        rule.onNodeWithText("No signatures yet.").assertExists()
+    }
+
+    @Test fun theTrackingPageStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { TrackIssueContent(tracked, onClose = {}) }) { _ ->
+            rule.onNodeWithTag("hsTrackIssue.hero").assertUsable()
+            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.signedList"))
+            rule.onNodeWithTag("hsTrackIssue.signedList").assertUsable()
+            rule.textOf("hsTrackIssue.signedList.0.detail").assertTextNotCut()
+            rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag("hsTrackIssue.awaitingList"))
+            rule.onNodeWithTag("hsTrackIssue.awaitingList.0.pending", useUnmergedTree = true).assertUsable()
         }
     }
 

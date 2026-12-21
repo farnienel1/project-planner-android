@@ -50,6 +50,12 @@
     <string name="hs_signed_of_total">%1$d/%2$d</string>
     <string name="hs_signed_word">signed</string>
     <string name="hs_operatives_signed">%1$d of %2$d operatives signed</string>
+    <!-- Sign-off tracking (iOS HSTrackIssueView, HSOperativeRow, HSTalkCard "Open"). -->
+    <string name="hs_track_title">Sign-off tracking</string>
+    <string name="hs_no_signatures">No signatures yet.</string>
+    <string name="hs_pending">Pending</string>
+    <string name="hs_signed_on">Signed %1$s</string>
+    <string name="hs_open">Open</string>
     <string name="hs_sign_title">Sign Toolbox Talk</string>
     <string name="hs_sign_off">Sign-off</string>
     <string name="hs_custom_talk">Custom uploaded talk</string>
