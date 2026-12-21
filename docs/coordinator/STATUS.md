@@ -11,7 +11,19 @@
 - Work autonomously with few questions.
 - Send a push notification only for an owner action, a milestone or a date risk.
 
-## 21 Dec, 00:45 — read this first
+## 21 Dec, morning — new coordinator chat (latest; read this first)
+
+- **#274** (this PR): docs review done. Its two Medium findings are fixed in `autoland.sh`: it now takes the reviewed
+  commit and stops if the head changes without a re-review, and it waits for every check and stops on any conclusion
+  but success / skipped / neutral (cancelled and timed out included). The Lows are fixed too (CLAUDE.md wording, one
+  HANDOVER rule across MASTER_PROMPT / BUILDER_BRIEF / pending-doc-rows, mergemain comment, BUILDER_BRIEF link).
+- **#290** (A48): root cause of the red build-and-test found. The controller runs on `backgroundScope`, and
+  `advanceUntilIdle()` does not run background-only work, so the sheet stayed in its loading state and 8 of 9 tests
+  failed. The tests now use `UnconfinedTestDispatcher`, as every other `backgroundScope` controller test does; no
+  assertion changed. Main merged in (known-issue rows from both sides kept; both DI providers kept in `DataModule`).
+  Head d367151. Merge when green.
+
+## 21 Dec, 00:45 — the note the previous chat left
 
 - **Main is green** at 2877e08c (Sync rulebook 1.132.0): all 9 checks passed.
 - **Open PRs:** #274 (this handover: review it as docs, then merge) and **#290** (Material lines editor, A48): CI red,

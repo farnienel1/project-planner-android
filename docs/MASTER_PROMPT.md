@@ -52,7 +52,8 @@ Anything less is 🟡, with what is missing written in the row.
 4. Test, open a draft PR (the template's every heading, the 4-factor table), get the review, fix, go green.
 5. **Merge your own PR once it is green and reviewed** (owner, 20 Dec 2026: "merge everything that's ready and green").
    A rulebook sync PR merges the same way once green.
-6. Update the checklist row, the known issues and the top of `docs/HANDOVER.md` in the same PR. Then the next row,
+6. Update the checklist row and the known issues in the same PR; the top of `docs/HANDOVER.md` too, unless a coordinator
+   runs the builders (then only the coordinator edits it). Then the next row,
    unless `docs/HANDOVER.md` says to stop (AGENTS.md hard rule 6).
 
 Run several screens at once only when they touch different files. Each one still gets its own branch, PR and review.

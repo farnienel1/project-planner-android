@@ -1,6 +1,6 @@
 # Project Planner Android
 
-The rules live in the file below. This file only imports it, so there is still one rulebook.
+The rules live in `AGENTS.md`, imported below, so there is still one rulebook. The standing brief imported after it adds how to work, never a rule.
 
 @AGENTS.md
 

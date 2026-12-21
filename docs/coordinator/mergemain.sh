@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: mergemain.sh PR  -> merges origin/main into the PR branch; pushes only if conflicts are docs-only (union) and no duplicate rows
+# usage: mergemain.sh PR  -> merges origin/main into the PR branch; stops on any conflict (resolve it by hand); dedups rows main and the PR both added; pushes the merge
 set -e
 n=$1; R=repos/farnienel1/project-planner-android; S="$(cd "$(dirname "$0")" && pwd)"; T="${COORD_TMP:-/tmp/coord}"; mkdir -p "$T"
 cd /home/user/project-planner-android; git fetch -q origin

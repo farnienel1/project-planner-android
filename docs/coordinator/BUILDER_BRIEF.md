@@ -1,4 +1,4 @@
-MISSION: the owner wants Android at full iPhone parity, submitted to Google Play by 27 Dec 2026. You are one of several builders working in parallel, each on a separate area. Work fast, but never drop quality: a screen only counts as done when it meets docs/MASTER_PROMPT.md's definition of done (in PR #274, branch master-prompt; read it with `git show origin/master-prompt:docs/MASTER_PROMPT.md`).
+MISSION: the owner wants Android at full iPhone parity, submitted to Google Play by 27 Dec 2026. You are one of several builders working in parallel, each on a separate area. Work fast, but never drop quality: a screen only counts as done when it meets docs/MASTER_PROMPT.md's definition of done (`docs/MASTER_PROMPT.md` on main).
 
 COMMON RULES (read fully):
 - Repo https://github.com/farnienel1/project-planner-android, main checkout /home/user/project-planner-android. Read AGENTS.md and CLAUDE.md. docs/HANDOVER.md is huge: read only its first 15 lines.
