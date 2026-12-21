@@ -310,6 +310,8 @@ class HealthSafetyContentTest {
         }) { _ ->
             rule.onNodeWithTag("healthSafety.tab.hub").assertUsable()
             rule.textOf("healthSafety.tab.hub").assertTextNotCut()
+            // The page's bar is the list's first item and can fill a small phone at the largest text: scroll to the card.
+            rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.access"))
             rule.onNodeWithTag("healthSafety.hub.access").assertUsable()
             rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.stats"))
             rule.onNodeWithTag("healthSafety.hub.stat.awaiting").assertUsable()
