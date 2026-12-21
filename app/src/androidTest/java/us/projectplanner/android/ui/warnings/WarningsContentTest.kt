@@ -52,9 +52,11 @@ class WarningsContentTest {
     private val sorts = mutableListOf<String>()
     private val approved = mutableListOf<String>()
     private val unapproved = mutableListOf<String>()
+    private val openedDays = mutableListOf<String>()
     private val actions = WarningsContentActions(
         onApprove = { approved += it },
         onUnapprove = { unapproved += it },
+        onOpenDay = { openedDays += it },
     )
     private fun show(ui: WarningsUi, message: WarningsMessage? = null) =
         rule.setContent { WarningsContent(ui, onClose = {}, onSort = { sorts += it }, actions = actions, message = message) }
@@ -62,6 +64,18 @@ class WarningsContentTest {
     // The rulebook's own words for Sam's qualification (`qualificationExpiryRows`, run with node).
     private val qualification = NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago")
     private val offline = ActionGate.Disabled("Connect to the internet to change this")
+
+    @Test fun aClashCardOpensDailyOverviewOnItsDay() {
+        // iOS `BookingClashWarningCard.footer` "Open daily overview" (`warning.occurrenceDate`).
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").performScrollTo().assertTextEquals("Open daily overview").performClick()
+        assertEquals(listOf("2026-12-08"), openedDays)
+    }
+
+    @Test fun aClashWithNoDayHasNoDailyOverviewButton() {
+        show(WarningsUi.Ready(listOf(clash.copy(key = "m1", kind = "manager", dayKey = "")), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.clash.m1.openDailyOverview").assertDoesNotExist()
+    }
 
     @Test fun aClashCardListsItsBookings() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
@@ -318,6 +332,8 @@ class WarningsContentTest {
             if (condition.dark) rule.onNode(hasText("C2 Two") and hasAnyAncestor(hasTestTag("warnings.clash.b1|b2")), useUnmergedTree = true).assertStandsOutInDark()
             scrollTo("warnings.clash.b1|b2.approve")
             rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertUsable().performClick()
+            scrollTo("warnings.clash.b1|b2.openDailyOverview")
+            rule.onNodeWithTag("warnings.clash.b1|b2.openDailyOverview").assertUsable().assertTextNotCut().performClick()
             listOf("warnings.notice.${material.key}", "warnings.notice.${qualification.key}").forEach { row ->
                 scrollTo(row)
                 rule.onNodeWithTag(row).assertUsable()

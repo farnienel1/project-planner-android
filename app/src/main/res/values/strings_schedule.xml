@@ -70,6 +70,8 @@
     <string name="warnings_active_issues">Active issues</string>
     <string name="warnings_need_attention">need attention</string>
     <string name="warnings_empty">No active warnings</string>
+    <!-- iOS BookingClashWarningCard footer: opens Daily Overview on the clash day. -->
+    <string name="warnings_open_daily_overview">Open daily overview</string>
     <string name="warnings_empty_detail">High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.</string>
     <string name="warnings_settings">Warning settings</string>
     <string name="warnings_filter_all">All · %1$d</string>
