@@ -34,6 +34,7 @@ class OwnLeaveChangesPresentTest {
     /** A row offers "Request cancellation" only when `ownLeaveRowAction` says so (P272): Kotlin never decides who may ask. */
     @Test fun noRowOffersCancellationUnlessTheRulebookSays() {
         assertFalse(LeaveRow("H1", null, "21 Dec 2026", "AM", "approved", 0.5).canRequestCancellation)
+        assertFalse(LeaveRow("H1", null, "21 Dec 2026", "AM", "approved", 0.5).canRemove)
     }
 
     @Test fun anOutcomesAlertCarriesTheRulebooksOrTheServersWords() {
@@ -50,5 +51,13 @@ class OwnLeaveChangesPresentTest {
         assertEquals(FeedbackEvent.ACTION_REFUSED, OwnLeaveChanges.feedbackFor(LeaveChangeResult.Refused("No")))
         assertEquals(FeedbackEvent.ACTION_REFUSED, OwnLeaveChanges.feedbackFor(LeaveChangeResult.OnlineOnly("Offline")))
         assertEquals(FeedbackEvent.ACTION_REFUSED, OwnLeaveChanges.feedbackFor(LeaveChangeResult.RulesUnavailable))
+    }
+
+    /** iOS `Feedback.play(result, success: .leaveRemoved)` after removing your own leave (1.133.0, P300). */
+    @Test fun aRemovalPlaysAsTheIPhones() {
+        assertEquals(FeedbackEvent.LEAVE_REMOVED, OwnLeaveChanges.removalFeedbackFor(LeaveChangeResult.Saved(pendingSync = false)))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, OwnLeaveChanges.removalFeedbackFor(LeaveChangeResult.Saved(pendingSync = true)))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, OwnLeaveChanges.removalFeedbackFor(LeaveChangeResult.Failed("refused: permission-denied")))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, OwnLeaveChanges.removalFeedbackFor(LeaveChangeResult.OnlineOnly("Offline")))
     }
 }

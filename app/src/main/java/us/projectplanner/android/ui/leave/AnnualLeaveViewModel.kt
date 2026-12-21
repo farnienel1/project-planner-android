@@ -140,9 +140,15 @@ data class LeaveRow(
     /**
      * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action): the rulebook's
      * `ownLeaveRowAction` answered `requestCancellation` (1.131.0, P272; [us.projectplanner.android.data.LeaveRecordRow.action]).
-     * Kotlin never decides who may ask to cancel. A self-booker's `remove` shows nothing yet (known issue #203).
+     * Kotlin never decides who may ask to cancel.
      */
     val canRequestCancellation: Boolean = false,
+    /**
+     * "Remove" is offered under this row: `ownLeaveRowAction` answered `remove` (1.133.0, P300: a self-booker's leave
+     * that is not rejected and has not ended before the organisation's today). Not on a request still queued on this
+     * phone's outbox: a delete of the stored document could not take it back (known issue #382).
+     */
+    val canRemove: Boolean = false,
     /**
      * The manager's decision note as `parseHolidayDecisionNote` gives it, shown as "Note: …" on My leave (iOS
      * `HolidayRowView`), whatever the status: iOS's Swift-only "not pending" check is not copied (known issue #96, P159).
@@ -412,11 +418,12 @@ class AnnualLeaveViewModel @Inject constructor(
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
                 ui.copy(
-                    // "Request cancellation" only where `ownLeaveRowAction` offers it (P272).
+                    // "Request cancellation" and "Remove" only where `ownLeaveRowAction` offers them (P272, P300).
                     mine = ui.mine.zip(ready.mine) { row, record ->
                         row.copy(
                             pendingSync = marks.labelFor(row.id, queued = record.pendingSync),
                             canRequestCancellation = record.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
+                            canRemove = record.action == OwnLeaveRowAction.REMOVE && !record.pendingSync,
                         )
                     },
                     days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },

@@ -1,0 +1,166 @@
+package us.projectplanner.android.ui.materials
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.MaterialLineInput
+import us.projectplanner.android.data.MaterialSuggestion
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+
+/**
+ * Add material / Edit material (parity A48), words as iOS `MaterialsAddWithCatalogueSheet.swift`: the MATERIAL search
+ * with its predictions, the matched card, ITEM DETAILS, QUANTITY with the unit and what is in one, DATE NEEDED and
+ * NOTES; Save greyed out without a name or offline; the alerts. The units are the rulebook's 1.131.0
+ * `MATERIAL_ORDER_UNIT_DETAILS` as the controller reads them.
+ */
+@RunWith(AndroidJUnit4::class)
+class MaterialLineEditContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val offline = "Connect to the internet to change this"
+    private val units = listOf(
+        UnitOption("Each", "Each", "Single items such as sockets or fittings.", listOf("m", "mm")),
+        UnitOption("Drum", "Drum", "Cable on a drum. Add the metres on one drum (50 m).", listOf("m")),
+        UnitOption("Metre", "Metre", "Cut to length. The quantity is the metres (12.5 m).", emptyList()),
+    )
+    private val cable = MaterialSuggestion(
+        id = "cat:cat1", fromCatalogue = true, name = "Twin & Earth 2.5mm", brand = "Prysmian", brandText = "Prysmian",
+        productCode = "TE25", unitLabel = "Drum", content = "50 m", size = "2.5mm", sizeText = "2.5mm", category = "Electrical",
+        orderUnit = "Drum", contentAmount = "50", contentMeasure = "m", catalogueItemId = "cat1",
+    )
+
+    private fun newSheet(form: MaterialLineForm = MaterialLineForm(dayKey = "2026-12-21"), blocked: String? = null, suggestions: List<MaterialSuggestion> = emptyList()) =
+        MaterialLineEditorUi(opened = null, form = form, units = units, suggestions = suggestions, blocked = blocked)
+
+    private val noop: (String) -> Unit = {}
+
+    @Test fun aNewLineWithoutANameCannotBeSaved() {
+        val searched = mutableListOf<String>()
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(), onCancel = {}, onSave = {}, onSearch = { searched += it }, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithText("Add material").assertIsDisplayed()
+        rule.onNodeWithTag("materialLine.save").assertIsNotEnabled()
+        rule.onNodeWithTag("materialLine.cancel").assertIsEnabled()
+        rule.onNodeWithTag("materialLine.search").performTextInput("2.5")
+        assertEquals("2.5", searched.last())
+    }
+
+    @Test fun predictionsOfferTheItemsAndACustomEntry() {
+        val picked = mutableListOf<MaterialSuggestion>()
+        var custom = 0
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(MaterialLineForm(dayKey = "2026-12-21", query = "twin"), suggestions = listOf(cable)),
+                onCancel = {}, onSave = {}, onSearch = noop, onPick = { picked += it }, onUseCustom = { custom++ }, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithTag("materialLine.suggestions.count").assertTextEquals("1 matches")
+        rule.onNodeWithTag("materialLine.suggestion.cat:cat1").performClick()
+        assertEquals(listOf(cable), picked)
+        rule.onNodeWithTag("materialLine.useCustom").performClick()
+        assertEquals(1, custom)
+    }
+
+    @Test fun aMatchedItemShowsItsCardAndSaves() {
+        var saves = 0
+        var cleared = 0
+        val form = MaterialLineForm(dayKey = "2026-12-21", query = cable.name, selected = cable, name = cable.name, orderUnit = "Drum", contentAmount = "50", contentMeasure = "m")
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(form), onCancel = {}, onSave = { saves++ }, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = { cleared++ },
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithTag("materialLine.matched.name").assertTextEquals("Twin & Earth 2.5mm")
+        rule.onNodeWithTag("materialLine.itemName").assertDoesNotExist()
+        rule.onNodeWithTag("materialLine.save").assertIsEnabled().performClick()
+        assertEquals(1, saves)
+        rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.unitHint"))
+        rule.onNodeWithTag("materialLine.unitHint").assertTextEquals("Cable on a drum. Add the metres on one drum (50 m).")
+    }
+
+    @Test fun offlineSaveIsGreyedOutWithTheRulebooksWords() {
+        rule.setContent {
+            MaterialLineEditorContent(
+                newSheet(MaterialLineForm(dayKey = "2026-12-21", name = "Glue", prefersCustom = true), blocked = offline),
+                onCancel = {}, onSave = {}, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithTag("materialLine.offline").assertTextEquals(offline)
+        rule.onNodeWithTag("materialLine.save").assertIsNotEnabled()
+    }
+
+    @Test fun anEditIsTitledEditMaterial() {
+        val opened = MaterialLineOpened("line1", MaterialLineInput(name = "Glue", dayKey = "2026-12-21"), null, null)
+        rule.setContent {
+            MaterialLineEditorContent(
+                MaterialLineEditorUi(opened, MaterialLineForm(dayKey = "2026-12-21", query = "Glue", name = "Glue", prefersCustom = true), units = units),
+                onCancel = {}, onSave = {}, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithText("Edit material").assertIsDisplayed()
+        rule.onNodeWithTag("materialLine.save").assertIsEnabled()
+    }
+
+    @Test fun aRefusedSaveSaysWhyAndWithoutTheRulesOffersTryAgain() {
+        var retries = 0
+        var alert: MaterialLineAlert by mutableStateOf(MaterialLineAlert.SaveFailed("Enter a quantity above 0."))
+        rule.setContent { MaterialLineAlertDialog(alert, onDismiss = {}, onRetry = { retries++ }) }
+        rule.onNodeWithTag("materialLine.alert.title").assertTextEquals("Could not save")
+        rule.onNodeWithTag("materialLine.alert.message").assertTextEquals("Enter a quantity above 0.")
+        rule.runOnIdle { alert = MaterialLineAlert.RulesUnavailable {} }
+        rule.onNodeWithTag("materialLine.alert.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("materialLine.alert.retry").performClick()
+        assertEquals(1, retries)
+    }
+
+    /** The largest text, dark mode and a small phone: the title, Save and every field can be reached and are drawn whole. */
+    @Test fun theSheetIsUsableUnderEachCondition() {
+        val form = MaterialLineForm(dayKey = "2026-12-21", query = "twin", name = "Twin & Earth 2.5mm", category = "Electrical", notes = "for Level 3 plant room")
+        rule.showUnderEachCondition(
+            content = {
+                MaterialLineEditorContent(
+                    newSheet(form, suggestions = listOf(cable)), onCancel = {}, onSave = {}, onSearch = noop, onPick = {}, onUseCustom = {},
+                    onClearMatch = {}, onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+                )
+            },
+        ) {
+            rule.onNodeWithTag("materialLine.save").assertUsable()
+            for (tag in listOf("materialLine.search", "materialLine.suggestion.cat:cat1") + listOf("materialLine.itemName", "materialLine.category", "materialLine.quantity", "materialLine.unit", "materialLine.date", "materialLine.notes")) {
+                rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.suggestion.cat:cat1"))
+            rule.textOf("materialLine.suggestion.cat:cat1").assertTextNotCut()
+            rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.date"))
+            rule.textOf("materialLine.date").assertTextNotCut()
+        }
+    }
+}

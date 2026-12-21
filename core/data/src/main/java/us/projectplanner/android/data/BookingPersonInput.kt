@@ -43,3 +43,23 @@ private fun personIdAndEmail(row: JsonObject) = JsonObject(mapOf(
     "id" to (row["id"] ?: JsonNull),
     "email" to (row.text("emailKey")?.let(::JsonPrimitive) ?: row["email"] ?: JsonNull),
 ))
+
+/**
+ * The input of `leaveCheckPersonForBooking` (1.133.0, P76): the accounts as [bookingPersonInputFromRoster] gives them,
+ * and each `operatives` row (`parseOperativeDocument`) with its id, email and stored account link (`linkedUserId`),
+ * as iOS `BookingLeaveConflictInputs.leaveCheckInputs` passes `{ id, email, linkedUserId }`. Values only: the rule
+ * decides whether a link counts.
+ */
+internal fun leaveCheckPersonInput(roster: List<JsonObject>, operatives: List<JsonObject>): JsonObject {
+    val base = bookingPersonInputFromRoster(roster, emptyList())
+    return JsonObject(mapOf(
+        "accounts" to (base["accounts"] ?: JsonArray(emptyList())),
+        "operatives" to JsonArray(operatives.map { row ->
+            JsonObject(buildMap {
+                put("id", row["id"] ?: JsonNull)
+                put("email", row.text("emailKey")?.let(::JsonPrimitive) ?: row["email"] ?: JsonNull)
+                row.text("linkedUserId")?.trim()?.takeIf { it.isNotEmpty() }?.let { put("linkedUserId", JsonPrimitive(it)) }
+            })
+        }),
+    ))
+}

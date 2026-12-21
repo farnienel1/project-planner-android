@@ -254,7 +254,8 @@ class AddUserController(
 
     /**
      * iOS `onAppear`: the organisation's leave year, the level's toggles and the starting line managers
-     * (`addUserDefaultLineManagers`, 1.128.0 P231: a manager adding an operative, a ghost included, starts with themself).
+     * (`addUserDefaultLineManagers`, 1.128.0 P231, 1.132.0: a manager or an admin adding an operative, a ghost included,
+     * starts with themself).
      */
     private suspend fun seed(c: AddUserContext): Boolean {
         val f = form.value
