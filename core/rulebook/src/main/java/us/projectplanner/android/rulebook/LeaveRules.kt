@@ -48,8 +48,8 @@ suspend fun RulebookEngine.leaveDaysInRange(record: JsonObject, startDayKey: Str
 /**
  * `parseHolidayDecisionNote(value)`: the manager's decision note as the rulebook reads it (trimmed text), or
  * `Answered(null)` when there is none; null when the script did not answer. iOS:
- * `CanonicalBusinessEngine.parseHolidayDecisionNote` (`Rulebook+AnnualLeave.swift`), shown as "Note: …" on
- * `HolidayRowView`.
+ * `CanonicalBusinessEngine.parseHolidayDecisionNote` (`Rulebook+AnnualLeave.swift`), worded by `leaveDecisionNoteText`
+ * ("Manager note: …", 1.133.0 P159) on `HolidayRowView`.
  */
 suspend fun RulebookEngine.parseHolidayDecisionNote(value: JsonElement?): Answered<String>? =
     when (val answer = call("parseHolidayDecisionNote", args(value ?: JsonNull)).valueOrNull()) {

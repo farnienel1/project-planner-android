@@ -150,8 +150,8 @@ data class LeaveRow(
      */
     val canRemove: Boolean = false,
     /**
-     * The manager's decision note as `parseHolidayDecisionNote` gives it, shown as "Note: …" on My leave (iOS
-     * `HolidayRowView`), whatever the status: iOS's Swift-only "not pending" check is not copied (known issue #96, P159).
+     * The manager's decision note in the rulebook's words, `leaveDecisionNoteText(parseHolidayDecisionNote(…))`
+     * ("Manager note: …", 1.133.0 P159), shown as given on My leave (iOS `HolidayRowView`) whatever the status.
      * Null when there is none.
      */
     val note: String? = null,
