@@ -81,8 +81,9 @@ class HomeQuickActionsLoadingTest {
     }
 
     private class Store : HomeQuickActionStore {
-        override fun order(uid: String): List<String>? = null
-        override fun setOrder(uid: String, ids: List<String>) = Unit
+        val saved = mutableListOf<List<String>>()
+        override fun order(uid: String): List<String>? = saved.lastOrNull()
+        override fun setOrder(uid: String, ids: List<String>) { saved += ids }
         override fun hintShown(uid: String) = true
         override fun markHintShown(uid: String) = Unit
     }
@@ -142,5 +143,23 @@ class HomeQuickActionsLoadingTest {
         val noWords = HomeQuickActionsViewModel(Engine(silent = setOf("HOME_QUICK_ACTION_TILES")), Listener(MutableSharedFlow()), Store())
         noWords.open(session)
         assertTrue(noWords.state.value is HomeQuickActionsState.RulesUnavailable)
+    }
+
+    @Test fun customiseAndSavingWaitForTheOrganisationDocument() {
+        // Review of #309: an order saved before the creator is known would drop the creator's own tiles.
+        val organization = MutableSharedFlow<PlannedRows>(extraBufferCapacity = 4)
+        val store = Store()
+        val model = HomeQuickActionsViewModel(Engine(), Listener(organization), store)
+        model.open(session)
+        model.toggleCustomise()
+        assertEquals(false, model.customising.value)
+        model.remove("staff-tasks")
+        assertTrue(store.saved.isEmpty())
+        val doc = StoredDocument("org1", JsonObject(mapOf("creatorUserId" to JsonPrimitive("u1"))))
+        organization.tryEmit(PlannedRows(listOf(doc), fromCache = false, failedSources = 0))
+        model.toggleCustomise()
+        assertEquals(true, model.customising.value)
+        model.remove("staff-billing")
+        assertEquals(listOf(listOf("staff-tasks")), store.saved)
     }
 }

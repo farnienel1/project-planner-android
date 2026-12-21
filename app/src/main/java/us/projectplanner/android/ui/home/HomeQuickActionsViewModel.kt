@@ -86,6 +86,12 @@ class HomeQuickActionsViewModel @Inject constructor(
 
     private var session: Session? = null
     private var user: JsonObject? = null
+
+    /**
+     * The organisation document has answered (its creator is known). Until then the grid is drawn without the
+     * creator's tiles, so Customise stays off and nothing is saved: a saved order must never drop tiles the person has.
+     */
+    @Volatile private var creatorKnown = false
     private var asking: Job? = null
 
     fun open(session: Session) {
@@ -101,6 +107,7 @@ class HomeQuickActionsViewModel @Inject constructor(
 
     private fun listen(session: Session) {
         asking?.cancel()
+        creatorKnown = false
         _state.value = HomeQuickActionsState.Loading
         asking = viewModelScope.launch {
             listener.listenOrganization(session.organizationId)
@@ -111,6 +118,11 @@ class HomeQuickActionsViewModel @Inject constructor(
                 .onStart { emit(Creator.Waiting) }
                 .distinctUntilChanged()
                 .collectLatest { creator ->
+                    creatorKnown = creator is Creator.Known
+                    if (!creatorKnown) {
+                        _customising.value = false
+                        _adding.value = false
+                    }
                     val superAdmin = engine.isOrganizationSuperAdmin(
                         viewerId = session.uid,
                         viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
@@ -138,6 +150,7 @@ class HomeQuickActionsViewModel @Inject constructor(
     /** Customise / Done (iOS `home.done2`). The first Customise on this phone shows the hint. */
     fun toggleCustomise() {
         val uid = session?.uid ?: return
+        if (!creatorKnown) return
         if (_customising.value) {
             _customising.value = false
             _adding.value = false
@@ -182,6 +195,7 @@ class HomeQuickActionsViewModel @Inject constructor(
      * and asks the rulebook again.
      */
     private fun save(change: (List<String>) -> List<String>) {
+        if (!creatorKnown) return
         val session = session ?: return
         val ready = _state.value as? HomeQuickActionsState.Ready ?: return
         val shown = ready.tiles.map { it.id }
