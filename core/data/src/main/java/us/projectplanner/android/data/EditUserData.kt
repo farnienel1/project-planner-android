@@ -116,6 +116,13 @@ sealed interface EditUserState {
         val onlineOnlyMessage: String,
         val pendingSyncLabel: String,
         val offline: Boolean,
+        /** The organisation's `creatorUserId` (`userDeleteRefusal`'s `creatorUserId`), null when it names none. */
+        val creatorUserId: String? = null,
+        /**
+         * iOS Edit user's "Delete user" button: the viewer may edit the person (`editUserAccess(...).canEdit`), the person
+         * is not the Super Admin (`isSuperAdminAccount`), and `userDeleteRefusal` is null (`canDeleteUser`).
+         */
+        val canDelete: Boolean = false,
     ) : EditUserState
 }
 
@@ -251,6 +258,16 @@ class EditUserData(
             SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
         }
 
+        val canDelete = if (access.canEdit && !superAdmin) {
+            val actorRole = engine.taskViewerRole(session.userDocument) ?: return unavailable
+            val targetRole = engine.taskViewerRole(stored) ?: return unavailable
+            val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
+            val refusal = UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
+            refusal.value == null
+        } else {
+            false
+        }
+
         return EditUserState.Ready(
             summary = summary,
             stored = stored,
@@ -283,6 +300,8 @@ class EditUserData(
             onlineOnlyMessage = engine.textConstant("OFFLINE_ONLINE_ONLY_MESSAGE") ?: return unavailable,
             pendingSyncLabel = engine.textConstant("OFFLINE_PENDING_SYNC_LABEL") ?: return unavailable,
             offline = summary.offline,
+            creatorUserId = creatorUserId,
+            canDelete = canDelete,
         )
     }
 

@@ -1,0 +1,281 @@
+package us.projectplanner.android.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.FakeSink
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.rulebook.EditUserSections
+import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.StoredDocument
+import java.time.Instant
+
+/**
+ * Delete user (parity A55, A56) against rulebook answers produced by running the packed `canonical-business.js` 1.132.0
+ * with node (`user-delete-canned.json`: `taskViewerRole`, `userDeleteRefusal`, `USER_DELETE_REFUSAL_MESSAGES`,
+ * `lineManagerChangeBlock`, `invitationListConstraints`, `formerPersonRecordNeeded`, `formerPersonRecordFields`,
+ * `userDeleteWrites`, `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). Nothing here decides what is deleted: the tests check that
+ * the deleter reads what iOS reads, hands the plan its input, and sends the plan's steps in order (bookings with their
+ * tombstones in a transaction), drops an `optional` write the security rules refuse, and writes nothing when a rule
+ * refuses or a read fails. The real engine is tested on the emulator (`UserDeleteRulesTest`).
+ */
+class UserDeleterTest {
+    private val canned: JsonObject = Json.parseToJsonElement(javaClass.getResource("/user-delete-canned.json")!!.readText()).jsonObject
+
+    private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+    private val admin = json("""{"id":"a1","email":"a@x.test","firstName":"Ada","surname":"Admin","organizationId":"org1","role":"admin","permissions":{"adminAccess":true,"manager":true}}""")
+    private val operative = json("""{"id":"o1","email":"o1@x.test","firstName":"Olly","surname":"Operative","organizationId":"org1","role":"operative","permissions":{"operativeMode":true}}""")
+
+    private val session = Session(
+        uid = "a1", email = "a@x.test", organizationId = "org1", organizationName = "Org", timeZone = "Europe/London",
+        permissionLevel = "admin", user = admin, userDocument = admin,
+    )
+
+    /** The server as the delete reads it: documents by path and query answers by collection (and field). */
+    private class Reads(
+        val documents: Map<String, JsonObject?> = emptyMap(),
+        val rows: Map<String, List<StoredDocument>> = emptyMap(),
+        val failing: Set<String> = emptySet(),
+    ) : UserDeleteReads {
+        val asked = mutableListOf<String>()
+        override suspend fun document(path: String): ServerRead<JsonObject?> {
+            asked += path
+            if (path in failing) return ServerRead.Failed("unavailable", "offline")
+            return ServerRead.Found(documents[path])
+        }
+        override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
+            val key = collectionPath + (inField?.let { ":$it" } ?: "")
+            asked += "$key ${equals.joinToString { "${it.first}=${it.second}" }}${inValues}"
+            if (key in failing) return ServerRead.Failed("unavailable", "offline")
+            return ServerRead.Found(rows[key].orEmpty())
+        }
+    }
+
+    private class Setup(val engine: CannedEngine, val sink: FakeSink, val reads: Reads, val deleter: UserDeleter, val jobs: MutableList<JsonObject>)
+
+    private fun setup(
+        refusal: JsonElement = JsonNull,
+        blocked: Boolean = false,
+        reads: Reads = defaultReads(),
+        recordNeeded: Boolean = true,
+    ): Setup {
+        val c = canned
+        val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
+            "taskViewerRole" to { args -> if (args[0].jsonObject["id"]?.jsonPrimitive?.content == "a1") c["taskViewerRoleAdmin"]!! else c["taskViewerRoleOperative"]!! },
+            "userDeleteRefusal" to { _ -> refusal },
+            "USER_DELETE_REFUSAL_MESSAGES" to { _ -> c["USER_DELETE_REFUSAL_MESSAGES"]!! },
+            "lineManagerChangeBlock" to { _ ->
+                if (blocked) json("""{"blocked":true,"reports":[{"name":"Olly Operative"}],"message":"This person is a line manager."}""") else c["lineManagerChangeBlock"]!!
+            },
+            "invitationListConstraints" to { _ -> c["invitationListConstraints"]!! },
+            "invitationReadErrorIsSkippable" to { args -> JsonPrimitive(args[0] == JsonPrimitive("permission-denied")) },
+            "formerPersonRecordNeeded" to { _ -> JsonPrimitive(recordNeeded) },
+            "formerPersonRecordFields" to { args ->
+                if (args[0].jsonObject["person"]!!.jsonObject["id"]!!.jsonPrimitive.content == "o1") c["formerPersonUser"]!! else c["formerPersonRow"]!!
+            },
+            "userDeleteWrites" to { _ -> c["userDeleteWrites"]!! },
+            "FORMER_PERSON_RECORD_SKIPPED_MESSAGE" to { _ -> c["FORMER_PERSON_RECORD_SKIPPED_MESSAGE"]!! },
+            "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+            "writeMetadataFields" to { _ -> json("""{"updatedBy":"a1","updatedFrom":"android"}""") },
+            "editOfMissingDocumentIsRefused" to { _ -> JsonPrimitive(false) },
+        ))
+        val sink = FakeSink()
+        val jobs = mutableListOf<JsonObject>()
+        val deleter = UserDeleter(
+            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reads,
+            jobsRecorder(jobs),
+            MutableStateFlow(true), now = { Instant.parse("2026-12-21T10:00:00Z") },
+        )
+        return Setup(engine, sink, reads, deleter, jobs)
+    }
+
+    private fun jobsRecorder(into: MutableList<JsonObject>) = object : ManagedJobsRemoval {
+        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave {
+            into += change
+            return UserEditSave.NothingToSave
+        }
+    }
+
+    private fun doc(id: String, data: String) = StoredDocument(id, json(data))
+
+    private fun defaultReads() = Reads(
+        documents = mapOf("users/o1" to JsonObject(operative - "id")),
+        rows = mapOf(
+            "organizations/org1/operatives:email" to listOf(doc("r1", """{"email":"o1@x.test","firstName":"Olly","surname":"Operative"}""")),
+            "organizations/org1/bookings:operativeId" to listOf(doc("b1", """{"operativeId":"o1","date":{"seconds":1766570400,"nanoseconds":0}}""")),
+            "invitations" to listOf(doc("inv1", """{"email":"o1@x.test","organizationId":"org1"}""")),
+        ),
+    )
+
+    private fun loaded(): EditUserState.Ready {
+        val summary = PersonState.Ready(operative, "Operative", "", "active", "—", "", ProfilePay.Hidden, emptyList(), false, 0, false)
+        return EditUserState.Ready(
+            summary = summary, stored = operative, person = operative, roster = listOf(admin, operative), storedRoster = listOf(admin, operative),
+            members = json("""{"a1":"admin","o1":"operative"}"""), level = "operative", isSelf = false, viewerIsAdmin = true,
+            ghost = false, superAdmin = false, canEdit = true,
+            sections = EditUserSections(true, true, true, true, true, true, true),
+            canChangeLineManager = true, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
+            selectedLineManagerIds = emptyList(), hasNoLineManager = false,
+            lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
+            outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("t", "d", "n", on = true),
+            sensitive = SensitiveFields.HeldByAdmin("Held"), active = true, lineManagerLockedMessage = "", adminLockedMessage = "",
+            nameRefusedMessage = "", onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "Pending sync", offline = false,
+            creatorUserId = "a1", canDelete = true,
+        )
+    }
+
+    private fun FakeSink.paths(): List<List<String>> = batches.map { batch -> batch.map { it.path } }
+
+    @Test
+    fun sendsThePlanStepByStepAccountFirstBookingsInATransaction() = runTest {
+        val s = setup()
+        val result = s.deleter.delete(session, loaded())
+        assertEquals(UserDeleteResult.Deleted(null), result)
+        // The account batch first, exactly the plan's writes, with no write metadata (none on web or iOS).
+        val account = s.sink.batches.first()
+        assertEquals(
+            listOf("users/o1", "users/o1/private/taxIds", "users/o1/orgMemberships/org1", "organizations/org1/userEmails/o1@x.test",
+                "organizations/org1/memberNames/o1", "organizations/org1/memberLineManagers/o1", "organizations/org1", "organizations/org1/deletedPeople/o1"),
+            account.map { it.path },
+        )
+        val members = account.filterIsInstance<SinkOp.UpdateDoc>().single()
+        assertEquals(mapOf("members.o1" to "DELETE"), members.fields)
+        val record = account.filterIsInstance<SinkOp.SetDoc>().single()
+        assertEquals("SERVER_TIME", record.fields["deletedAt"])
+        assertFalse("updatedBy" in record.fields)
+        // The booking and its tombstone in one transaction.
+        val booking = s.sink.committed.single()
+        assertEquals(listOf("organizations/org1/bookings/b1", "organizations/org1/deletedBookings/b1"), booking.map { it.first })
+        assertEquals(null, booking[0].second)
+        assertEquals("SERVER_TIME", booking[1].second!!["deletedAt"])
+        // Then the row with its record, then the invitation.
+        assertEquals(listOf("organizations/org1/operatives/r1", "organizations/org1/deletedPeople/r1"), s.sink.paths()[1])
+        assertEquals(listOf("invitations/inv1"), s.sink.paths()[2])
+        // Off their jobs (`delete`), best effort.
+        assertEquals("delete", s.jobs.single()["kind"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun theInputHasWhatIosPasses() = runTest {
+        val inputs = mutableListOf<JsonObject>()
+        val s = setup()
+        val engine = CannedEngine(s.engine.answers + ("userDeleteWrites" to { args: JsonArray -> inputs += args[0].jsonObject; canned["userDeleteWrites"]!! }))
+        val deleter = UserDeleter(engine, FirestoreWriter(engine, FakeSink(), PendingWrites(), waitMillis = 1_000), defaultReads(), jobsRecorder(mutableListOf()), MutableStateFlow(true), now = { Instant.parse("2026-12-21T10:00:00Z") })
+        deleter.delete(session, loaded())
+        val input = inputs.single()
+        assertEquals("org1", input["orgId"]!!.jsonPrimitive.content)
+        assertEquals("android", input["platform"]!!.jsonPrimitive.content)
+        assertEquals("a1", input["actorUserId"]!!.jsonPrimitive.content)
+        assertEquals("Europe/London", input["tz"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-21T10:00:00Z", input["nowIso"]!!.jsonPrimitive.content)
+        assertEquals(true, input["listedInMembers"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals(false, input["actorManagesOperatives"]!!.jsonPrimitive.content.toBoolean())
+        val booking = input["bookings"]!!.jsonArray.single().jsonObject
+        assertEquals("b1", booking["id"]!!.jsonPrimitive.content)
+        assertEquals("1766570400000", booking["dateMs"]!!.jsonPrimitive.content)
+        val row = input["operativeRows"]!!.jsonArray.single().jsonObject
+        assertEquals(json("""{"id":"r1","email":"o1@x.test","userId":""}"""), row)
+        assertEquals("inv1", input["invitations"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.content)
+        assertTrue((input["formerRows"] as JsonObject).containsKey("operatives/r1"))
+        assertEquals(canned["formerPersonUser"], input["formerPerson"])
+        assertEquals("o1", input["user"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aRefusedOptionalRecordIsDroppedAndTold() = runTest {
+        val s = setup()
+        var first = true
+        s.sink.onUpdate = { path ->
+            if (path == "users/o1") s.sink.answerAtOnce = Result.success(Unit)
+            if (path == "organizations/org1/deletedPeople/o1" && first) {
+                first = false
+                s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            }
+        }
+        val result = s.deleter.delete(session, loaded())
+        assertEquals(UserDeleteResult.Deleted(canned["FORMER_PERSON_RECORD_SKIPPED_MESSAGE"]!!.jsonPrimitive.content), result)
+        // The account batch again, without its three optional writes.
+        assertEquals(
+            listOf("users/o1", "users/o1/private/taxIds", "users/o1/orgMemberships/org1", "organizations/org1/userEmails/o1@x.test", "organizations/org1"),
+            s.sink.paths()[1],
+        )
+    }
+
+    @Test
+    fun aRefusedAccountStepStopsTheDelete() = runTest {
+        val s = setup()
+        s.sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+        val result = s.deleter.delete(session, loaded())
+        assertTrue(result is UserDeleteResult.Failed)
+        assertEquals(1, s.sink.batches.size)
+        assertTrue(s.sink.committed.isEmpty())
+        assertTrue(s.jobs.isEmpty())
+    }
+
+    @Test
+    fun aRuleRefusalWritesNothing() = runTest {
+        val s = setup(refusal = JsonPrimitive("self"))
+        assertEquals(UserDeleteResult.Refused("You cannot delete your own account here."), s.deleter.delete(session, loaded()))
+        assertTrue(s.sink.batches.isEmpty())
+        assertTrue(s.reads.asked.isEmpty())
+    }
+
+    @Test
+    fun aLineManagerWithReportsIsNotDeleted() = runTest {
+        val s = setup(blocked = true)
+        val result = s.deleter.delete(session, loaded())
+        assertEquals(UserDeleteResult.Refused("This person is a line manager.\n\n• Olly Operative"), result)
+        assertTrue(s.sink.batches.isEmpty())
+    }
+
+    @Test
+    fun aFailedReadStopsBeforeAnyWrite() = runTest {
+        val s = setup(reads = Reads(documents = mapOf("users/o1" to JsonObject(operative - "id")), failing = setOf("organizations/org1/bookings:operativeId")))
+        assertTrue(s.deleter.delete(session, loaded()) is UserDeleteResult.Failed)
+        assertTrue(s.sink.batches.isEmpty())
+    }
+
+    @Test
+    fun aRefusedInvitationQueryIsSkipped() = runTest {
+        val s = setup()
+        val reads = defaultReads()
+        val refused = object : UserDeleteReads by reads {
+            override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> =
+                if (collectionPath == "invitations") ServerRead.Failed("permission-denied", "refused") else reads.query(collectionPath, equals, inField, inValues, limit)
+        }
+        val deleter = UserDeleter(s.engine, FirestoreWriter(s.engine, s.sink, PendingWrites(), waitMillis = 1_000), refused, jobsRecorder(mutableListOf()), MutableStateFlow(true))
+        assertTrue(deleter.delete(session, loaded()) is UserDeleteResult.Deleted)
+    }
+
+    @Test
+    fun offlineWritesNothing() = runTest {
+        val s = setup()
+        val deleter = UserDeleter(s.engine, FirestoreWriter(s.engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(mutableListOf()), MutableStateFlow(false))
+        assertEquals(UserDeleteResult.Offline, deleter.delete(session, loaded()))
+        assertTrue(s.sink.batches.isEmpty())
+    }
+
+    @Test
+    fun readIdsAndSpellingsAreIosOnes() {
+        assertEquals(listOf("o1", "old1"), UserDeleter.deleteReadPersonIds("o1", json("""{"formerUserIds":["old1","o1",""],"sameEmailUserIds":["s1"]}""")))
+        assertEquals(listOf("Ab", "AB", "ab"), UserDeleter.idSpellings(listOf("Ab")))
+        assertEquals(listOf("O1@X.test", "o1@x.test"), UserDeleter.emailQueryValues(listOf(" O1@X.test ", "o1@x.test", "")))
+    }
+}

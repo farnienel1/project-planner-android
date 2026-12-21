@@ -45,7 +45,7 @@ class EditUserContentTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
     private val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative","email":"o1@x.test","mobileNumber":"07700 900123","passwordSet":true}""")
 
-    private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true) = EditUserState.Ready(
+    private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true, canDelete: Boolean = false) = EditUserState.Ready(
         summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
         stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
         level = "operative", isSelf = false, viewerIsAdmin = viewerIsAdmin, ghost = false, superAdmin = false, canEdit = canEdit,
@@ -65,13 +65,17 @@ class EditUserContentTest {
         lineManagerLockedMessage = "Only an admin can change the line manager once the person has been added.",
         adminLockedMessage = "Admins have every permission.", nameRefusedMessage = "Only an admin can change this name.",
         onlineOnlyMessage = "You're offline. This needs an internet connection.", pendingSyncLabel = "Pending sync", offline = false,
+        canDelete = canDelete,
     )
 
-    private fun ui(loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null) = EditUserUi(
+    private fun ui(
+        loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
+        confirmDelete: Boolean = false, deleteNotice: String? = null,
+    ) = EditUserUi(
         loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
         selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
         hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
-        confirmDeactivate = false, zone = "Europe/London",
+        confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete, deleteNotice = deleteNotice,
     )
 
     private class Recorder : EditUserActions by NoEditUserActions {
@@ -82,6 +86,10 @@ class EditUserContentTest {
         override fun askDeactivate() { calls += "deactivate" }
         override fun setLineManagers(ids: List<String>, none: Boolean) { calls += "lineManagers $ids $none" }
         override fun chooseKind(kind: String) { calls += "kind $kind" }
+        override fun askDelete() { calls += "askDelete" }
+        override fun confirmDelete() { calls += "confirmDelete" }
+        override fun cancelDelete() { calls += "cancelDelete" }
+        override fun closeDeleteNotice() { calls += "closeNotice" }
     }
 
     @Test fun theEditPageShowsEachSectionAndPassesTaps() {
@@ -163,6 +171,66 @@ class EditUserContentTest {
                 rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
                 rule.textOf("editUser.detail.email").assertStandsOutInDark()
             }
+        }
+    }
+
+    /** iOS Edit user's "Delete user" row and its "Delete user?" alert (parity A56). */
+    @Test fun deleteUserAsksFirstAndPassesTheAnswer() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true))), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.delete"))
+        rule.onNodeWithTag("editUser.delete").assertUsable().performClick()
+        assertEquals(listOf("askDelete"), actions.calls)
+    }
+
+    @Test fun theDeleteRowIsHiddenWhenTheRulebookRefuses() {
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = false))), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.delete").assertDoesNotExist()
+    }
+
+    @Test fun theDeleteRowIsGreyedOutOffline() {
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), online = false)), NoEditUserActions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.delete"))
+        rule.onNodeWithTag("editUser.delete").assertIsNotEnabled()
+    }
+
+    @Test fun theDeleteDialogUsesTheIPhoneWords() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true)), actions, onCancel = {}) }
+        rule.onNodeWithText("Delete user?").assertUsable()
+        rule.onNodeWithText("Are you sure you want to permanently delete Olly Operative? This cannot be undone.").assertUsable()
+        rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
+        rule.onNodeWithTag("editUser.deleteConfirm").assertUsable().performClick()
+        assertEquals(listOf("confirmDelete"), actions.calls)
+    }
+
+    @Test fun theSkippedRecordNoticeClosesWithOk() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), deleteNotice = "The former person record was skipped.")), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.deleteNotice").assertUsable()
+        rule.onNodeWithTag("editUser.deleteNoticeOk").assertUsable().performClick()
+        assertEquals(listOf("closeNotice"), actions.calls)
+    }
+
+    /** Launch checklist 6.7 for the delete row and alert. */
+    @Test fun deleteUserStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(loaded(canDelete = true))), NoEditUserActions, onCancel = {})
+        }) { condition ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.delete"))
+            rule.onNodeWithTag("editUser.delete").assertUsable()
+            if (condition.dark) rule.textOf("editUser.delete").assertStandsOutInDark()
+        }
+    }
+
+    /** Launch checklist 6.7 for the "Delete user?" alert. */
+    @Test fun theDeleteDialogStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true)), NoEditUserActions, onCancel = {})
+        }) { _ ->
+            rule.onNodeWithTag("editUser.deleteMessage").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("editUser.deleteConfirm").assertUsable()
+            rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
         }
     }
 }

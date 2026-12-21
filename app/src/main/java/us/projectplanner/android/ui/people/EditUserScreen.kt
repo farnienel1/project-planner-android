@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventAvailable
@@ -88,7 +89,7 @@ import us.projectplanner.android.ui.settings.RemotePhoto
 // Edit user (parity A56, A60): iOS `EditUserView` (ManageUsersView.swift), its Change user type sheet and
 // `LineManagersMultiSelectSheet`. Words exactly as iOS; every rule (rows, locks, line manager requirement, writes) is
 // the rulebook's. Left off for now, as known issue #150 lists: photo, name / email / mobile edits, pay edits, the trade
-// picker, the allowance figures, password and invitation emails, Change Super Admin, Give app access, Delete user.
+// picker, the allowance figures, password and invitation emails, Change Super Admin, Give app access.
 
 @Composable
 fun EditUserScreen(session: Session, shared: SessionDataViewModel, viewModel: EditUserViewModel, id: String, onBack: () -> Unit) {
@@ -201,7 +202,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType
     val activeAction = loaded.sections.activeAction
-    if (changeType || activeAction) {
+    if (changeType || activeAction || ui.showsDelete) {
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
         if (changeType) item {
             ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
@@ -213,6 +214,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
                 stringResource(R.string.edit_user_deactivate_subtitle),
                 enabled = ui.online && !ui.saving, chevron = false, tag = "$tag.activeAction", titleColour = PPInk.AmberText,
                 onClick = { if (loaded.active) actions.askDeactivate() else actions.setActiveNow(true) },
+            )
+        }
+        // iOS `ManageUserAccountActionButton` "Delete user" (trash on the red chip, red title, no chevron), disabled offline.
+        if (ui.showsDelete) item {
+            ActionButton(
+                Icons.Rounded.Delete, PPInk.RedText, PPInk.RedTint,
+                stringResource(R.string.edit_user_delete),
+                stringResource(R.string.edit_user_delete_subtitle),
+                enabled = ui.online && !ui.saving && !ui.deleting, chevron = false, tag = "$tag.delete", titleColour = PPInk.RedText,
+                onClick = actions::askDelete,
             )
         }
     }
@@ -454,6 +465,29 @@ private fun EditUserDialogs(ui: EditUserUi, actions: EditUserActions, tag: Strin
                 }
             },
             dismissButton = { TextButton(onClick = actions::cancelDeactivate) { Text(stringResource(R.string.edit_user_cancel)) } },
+        )
+    }
+    if (ui.confirmDelete) {
+        // iOS `EditUserDialogModifier` "Delete user?" (`deleteUserAlertMessage`, its sentence for every person).
+        AlertDialog(
+            onDismissRequest = actions::cancelDelete,
+            title = { Text(stringResource(R.string.edit_user_delete_title)) },
+            text = { Text(stringResource(R.string.edit_user_delete_message, nameOf(ui.loaded.summary.person)), modifier = Modifier.testTag("$tag.deleteMessage")) },
+            confirmButton = {
+                TextButton(onClick = actions::confirmDelete, enabled = ui.online && !ui.deleting, modifier = Modifier.testTag("$tag.deleteConfirm")) {
+                    Text(stringResource(R.string.edit_user_delete_confirm), color = PPInk.RedText)
+                }
+            },
+            dismissButton = { TextButton(onClick = actions::cancelDelete, modifier = Modifier.testTag("$tag.deleteCancel")) { Text(stringResource(R.string.edit_user_cancel)) } },
+            modifier = Modifier.testTag("$tag.deleteDialog"),
+        )
+    }
+    ui.deleteNotice?.let { notice ->
+        // iOS Manage users' notice after a delete (`userStore.deleteNotice`): `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`.
+        AlertDialog(
+            onDismissRequest = actions::closeDeleteNotice,
+            text = { Text(notice, modifier = Modifier.testTag("$tag.deleteNotice")) },
+            confirmButton = { TextButton(onClick = actions::closeDeleteNotice, modifier = Modifier.testTag("$tag.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) } },
         )
     }
     ui.typeSheet?.let { ChangeUserTypeSheet(it, nameOf(ui.loaded.summary.person), actions) }

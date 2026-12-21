@@ -24,6 +24,8 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserEdit
+import us.projectplanner.android.data.UserDeleteResult
+import us.projectplanner.android.data.UserDeleting
 import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.rulebook.Answered
@@ -304,5 +306,86 @@ class EditUserControllerTest {
 
     private companion object {
         val ALL = EditUserSections(true, true, true, true, true, true, true)
+    }
+
+    private class FakeDeleting(var answer: UserDeleteResult = UserDeleteResult.Deleted()) : UserDeleting {
+        val deleted = mutableListOf<String>()
+        override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+            deleted += loaded.stored["id"].toString()
+            return answer
+        }
+    }
+
+    private fun TestScope.startDeleting(deleting: FakeDeleting, canDelete: Boolean = true): Run {
+        val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = canDelete))
+        val editing = FakeEditing()
+        val rules = FakeRules()
+        val controller = EditUserController(backgroundScope, session, editing, rules, states, deleting)
+        runCurrent()
+        return Run(controller, editing, rules, states)
+    }
+
+    @Test
+    fun deleteAsksFirstThenDeletesAndCloses() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        assertTrue(run.ui.showsDelete)
+        run.controller.askDelete()
+        runCurrent()
+        assertTrue(run.ui.confirmDelete)
+        assertTrue(deleting.deleted.isEmpty())
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals(1, deleting.deleted.size)
+        assertFalse(run.ui.confirmDelete)
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test
+    fun deleteCancelWritesNothing() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting)
+        run.controller.askDelete()
+        runCurrent()
+        run.controller.cancelDelete()
+        runCurrent()
+        assertFalse(run.ui.confirmDelete)
+        assertTrue(deleting.deleted.isEmpty())
+    }
+
+    @Test
+    fun aRefusedDeleteKeepsThePageOpenWithItsWords() = runTest {
+        val run = startDeleting(FakeDeleting(UserDeleteResult.Refused("Only the super admin can delete an admin.")))
+        run.controller.askDelete()
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals("Only the super admin can delete an admin.", run.ui.blockingMessage)
+        assertFalse(run.controller.closed.value)
+    }
+
+    @Test
+    fun aRecordNoticeIsShownBeforeThePageCloses() = runTest {
+        val run = startDeleting(FakeDeleting(UserDeleteResult.Deleted("NOTICE")))
+        run.controller.askDelete()
+        run.controller.confirmDelete()
+        runCurrent()
+        assertEquals("NOTICE", run.ui.deleteNotice)
+        assertFalse(run.controller.closed.value)
+        run.controller.closeDeleteNotice()
+        runCurrent()
+        assertTrue(run.controller.closed.value)
+    }
+
+    @Test
+    fun noDeleteWhereTheRulebookRefusesOrThePageCannotDelete() = runTest {
+        val deleting = FakeDeleting()
+        val run = startDeleting(deleting, canDelete = false)
+        assertFalse(run.ui.showsDelete)
+        run.controller.askDelete()
+        run.controller.confirmDelete()
+        runCurrent()
+        assertTrue(deleting.deleted.isEmpty())
+        val without = start(ready().copy(canDelete = true))
+        assertFalse(without.ui.showsDelete)
     }
 }
