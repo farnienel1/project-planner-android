@@ -1,0 +1,135 @@
+package us.projectplanner.android.ui.site
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import us.projectplanner.android.R
+import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.ui.components.PPCard
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPPage
+import java.util.Locale
+
+/*
+ * Sign-off tracking for one issued talk or RAMS (parity A54). iOS: `ProjectHealthSafetyView.swift` `HSTrackIssueView`
+ * (:2816) with `HSSignOffHero`, `HSOperativeRow` and `HSRowGroup` (`HSComponents.swift`). The rows are the rulebook
+ * reader's signatures of the issue ([HsIssueView.signers]); names and trades are the rulebook's.
+ */
+
+/**
+ * iOS `HSTrackIssueView`: the hero with the talk's title and its signed / total, "Signed" (each with "Signed {day}") or
+ * "No signatures yet.", then "Awaiting" with a Pending badge on each. iOS's three actions (View signed toolbox talk, Send
+ * to further operatives, Remind pending) are not on Android yet (known issue #371).
+ */
+@Composable
+internal fun TrackIssueDialog(issue: HsIssueView, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        TrackIssueContent(issue, onClose)
+    }
+}
+
+/** The tracking page's content (tests drive this). */
+@Composable
+internal fun TrackIssueContent(issue: HsIssueView, onClose: () -> Unit) {
+    val (signed, awaiting) = signerGroups(issue)
+    PPPage(title = stringResource(R.string.hs_track_title), tag = "hsTrackIssue", onBack = onClose, inlineTitle = true, plainBar = true) {
+        item { SignOffHero(issue.title.ifBlank { stringResource(R.string.hs_rams) }, signed.size, issue.signers.size, "hsTrackIssue.hero") }
+        item {
+            HsSectionHeader(
+                stringResource(R.string.hs_status_signed),
+                tag = "hsTrackIssue.signed",
+                detail = signed.size.takeIf { it > 0 }?.toString(),
+            )
+        }
+        if (signed.isEmpty()) {
+            item {
+                PPCard(tag = "hsTrackIssue.noSignatures") {
+                    Text(
+                        stringResource(R.string.hs_no_signatures),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PPInk.Ink2,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        } else {
+            item { SignerGroup(signed, "hsTrackIssue.signedList") }
+        }
+        if (awaiting.isNotEmpty()) {
+            item { HsSectionHeader(stringResource(R.string.hs_status_awaiting), tag = "hsTrackIssue.awaiting", detail = awaiting.size.toString()) }
+            item { SignerGroup(awaiting, "hsTrackIssue.awaitingList") }
+        }
+    }
+}
+
+/** iOS `HSTrackIssueView.signed` / `pending`: the issue's signers split by the reader's status, in the reader's order. */
+internal fun signerGroups(issue: HsIssueView): Pair<List<HsSignerView>, List<HsSignerView>> = issue.signers.partition { it.signed }
+
+/** iOS `HSRowGroup` of `HSOperativeRow`s: one card, the rows divided by a hairline. */
+@Composable
+private fun SignerGroup(signers: List<HsSignerView>, tag: String) {
+    PPCard(tag = tag) {
+        signers.forEachIndexed { index, signer ->
+            SignerRow(signer, "$tag.$index")
+            if (index < signers.size - 1) {
+                Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(1.dp).background(PPInk.SlateTint))
+            }
+        }
+    }
+}
+
+/**
+ * iOS `HSOperativeRow`: initials, the name, "Signed {day}" (signed) or the trade (awaiting), and a green tick or a
+ * Pending badge.
+ */
+@Composable
+private fun SignerRow(signer: HsSignerView, tag: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(PPInk.SlateTint), contentAlignment = Alignment.Center) {
+            Text(initials(signer.name), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(signer.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+            val detail = if (signer.signed) signer.signedText?.let { stringResource(R.string.hs_signed_on, it) } else null
+            (detail ?: signer.trade).takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        if (signer.signed) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.hs_status_signed), tint = HS.Green, modifier = Modifier.size(22.dp))
+        } else {
+            SitePill(stringResource(R.string.hs_pending), HS.Amber, HS.AmberBg, tag = "$tag.pending")
+        }
+    }
+}
+
+/** iOS `HSOperativeRow.initials`: the first letter of the first two words, upper case. Display only. */
+internal fun initials(name: String): String =
+    name.split(' ').filter { it.isNotEmpty() }.take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase(Locale.UK)

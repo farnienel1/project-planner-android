@@ -15,8 +15,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -138,6 +139,11 @@ class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigne
 /** iOS `HS` tokens used here (`HSTheme.swift`), light and dark (Settings → Appearance). */
 internal object HS {
     val Teal: Color get() = ppDynamic(Color(0xFF0FAE9E), Color(0xFF2BD3C1))
+    /**
+     * iOS `HSPillButton(tone: .teal)`'s label on its pale tint ("Open" on Tracking): the light teal darkened to 4.5:1 on
+     * [PPInk.GreenTint]; dark mode is iOS's own dark teal.
+     */
+    val TealText: Color get() = ppDynamic(Color(0xFF0B7A70), Color(0xFF2BD3C1))
     /** A filled teal button behind white text (iOS `HSFilledButton(tone: .teal)`), darkened to 4.5:1 for its label. */
     val TealButton: Color get() = Color(0xFF0B7A70)
     val Green: Color get() = ppDynamic(Color(0xFF12A46A), Color(0xFF2ED18D))
@@ -171,6 +177,8 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     // the live page's newest copy is shown.
     var signingId by rememberSaveable { mutableStateOf<String?>(null) }
     var viewingSignedId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The issue whose sign-off tracking page is open (iOS `selectedIssueToTrack`), by id.
+    var trackingId by rememberSaveable { mutableStateOf<String?>(null) }
     val outcome by viewModel.signOutcome.collectAsStateWithLifecycle()
     val unconfirmed by viewModel.unconfirmed.collectAsStateWithLifecycle()
     val page = (state as? SiteState.Ready)?.value?.let { ready -> withUnconfirmed(ready, unconfirmed) }
@@ -179,7 +187,11 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it },
             onSign = { signingId = it.id },
             onViewSigned = { viewingSignedId = it.id },
+            onTrack = { trackingId = it.id },
         )
+        page?.issues?.firstOrNull { it.id == trackingId }?.let { issue ->
+            TrackIssueDialog(issue, onClose = { trackingId = null })
+        }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
             SignTalkDialog(
                 issue = issue,
@@ -233,6 +245,7 @@ internal fun HealthSafetyContent(
     onReportFile: (FileReportTarget) -> Unit = {},
     onSign: (HsIssueView) -> Unit = {},
     onViewSigned: (HsIssueView) -> Unit = {},
+    onTrack: (HsIssueView) -> Unit = {},
 ) {
     val page = (state as? PageState.Ready)?.value
     val tabs = if (page?.operativeMode == false) listOf("tracking", "rams", "other") else listOf("toolbox", "rams", "other")
@@ -317,12 +330,13 @@ internal fun HealthSafetyContent(
                                 tagPrefix = "healthSafety.assigned",
                                 signLabel = R.string.hs_sign_now,
                                 showProgress = true,
+                                onDetails = { onTrack(issue) },
                             )
                         }
                     }
                     item { SectionTitle(stringResource(R.string.hs_issued_talks), rounded = false) }
                     if (ready.issues.isEmpty()) item { Empty(stringResource(R.string.hs_nothing_sent), stringResource(R.string.hs_nothing_sent_message), "healthSafety.tracking.empty") }
-                    else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue) }
+                    else itemsIndexed(ready.issues, key = { index, issue -> "$index-${issue.id}" }) { _, issue -> IssueCard(issue, onOpen = { onTrack(issue) }) }
                 }
                 "rams" -> {
                     item { SectionTitle(stringResource(R.string.hs_rams), rounded = false) }
@@ -396,27 +410,50 @@ private fun Empty(title: String, message: String, tag: String) {
     }
 }
 
+/**
+ * iOS `managerTracking`'s `HSTalkCard`: the status icon, title, "W/C …" (or "Sent …" for RAMS), the rulebook's status,
+ * the reference and trade, "N of M operatives signed" and "Open". The whole card opens the sign-off tracking page
+ * ([onOpen], iOS `selectedIssueToTrack`). No "Overdue" (known issue #260 (2)).
+ */
 @Composable
-private fun IssueCard(issue: HsIssueView) {
+private fun IssueCard(issue: HsIssueView, onOpen: () -> Unit) {
     val (label, colour, tint) = when (issue.status) {
         "complete" -> Triple(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg)
         "scheduled" -> Triple(stringResource(R.string.hs_status_scheduled), HS.Violet, HS.VioletBg)
         else -> Triple(stringResource(R.string.hs_status_awaiting), HS.Amber, HS.AmberBg)
     }
-    PPCard(tag = "healthSafety.issue.${issue.id}") {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            IconTile(if (issue.rams) Icons.Rounded.Description else Icons.AutoMirrored.Rounded.Send, HS.Teal, PPInk.GreenTint, size = 42.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
-                val meta = listOfNotNull(issue.reference?.takeIf { it.isNotEmpty() }, issue.trade?.takeIf { it.isNotEmpty() }).joinToString(" · ")
-                if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                val week = issue.weekText?.let { stringResource(R.string.hs_week, it) }
-                    ?: issue.sentText?.let { stringResource(R.string.hs_sent, it) }
-                week?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+    val icon = when (issue.status) {
+        "complete" -> Icons.Rounded.Verified
+        "scheduled" -> Icons.Rounded.EventRepeat
+        else -> Icons.Rounded.Description
+    }
+    val tag = "healthSafety.issue.${issue.id}"
+    PPCard(tag = tag, onClick = onOpen) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                IconTile(icon, colour, tint, size = 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
+                    val week = issue.weekText?.let { stringResource(R.string.hs_week, it) }
+                        ?: issue.sentText?.let { stringResource(R.string.hs_sent, it) }
+                    week?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1) }
+                }
+                Spacer(Modifier.width(6.dp))
+                StatusPill(label, colour, tint, Modifier.testTag("$tag.status"))
             }
-            Spacer(Modifier.width(6.dp))
-            StatusPill(label, colour, tint, Modifier.testTag("healthSafety.issue.${issue.id}.status"))
+            val reference = issue.reference?.takeIf { it.isNotEmpty() }
+            val trade = issue.trade?.takeIf { it.isNotEmpty() }
+            if (reference != null || trade != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    reference?.let { SiteChip(it) }
+                    trade?.let { SitePill(it, HS.Blue, HS.BlueBg) }
+                }
+            }
+            SignedProgress(issue.signedCount, issue.signatureCount, "$tag.progress")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TalkCardButton(stringResource(R.string.hs_open), HS.TealText, PPInk.GreenTint, "$tag.open", onOpen)
+            }
         }
     }
 }
