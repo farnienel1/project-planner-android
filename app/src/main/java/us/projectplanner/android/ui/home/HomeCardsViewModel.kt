@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.HomeCardsData
 import us.projectplanner.android.data.HomeCardsState
 import us.projectplanner.android.data.OnboardingDismisser
@@ -76,7 +78,11 @@ class HomeCardsViewModel @Inject constructor(private val dismisser: OnboardingDi
         val session = session ?: return
         _hideProblem.value = null
         viewModelScope.launch {
-            when (dismisser.dismiss(session.organizationId, session.uid, onSending = cards::hideLocally)) {
+            // A send already under way finishes even if Home is left (as every other send in the app).
+            val outcome = withContext(NonCancellable) {
+                dismisser.dismiss(session.organizationId, session.uid, onSending = cards::hideLocally)
+            }
+            when (outcome) {
                 OnboardingDismisser.Outcome.Saved -> Feedback.saved(true)
                 OnboardingDismisser.Outcome.Failed -> {
                     cards.undoHide()
