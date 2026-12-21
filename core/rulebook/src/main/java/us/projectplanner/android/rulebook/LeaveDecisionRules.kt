@@ -42,8 +42,8 @@ object HolidayDecisionStatus {
 }
 
 // Rulebook 1.131.0 (Android P272, P274, P275; web `lib/canonical/leaveDecisions.ts`; RULEBOOK §9 "Who decides", §13).
-// iOS twins: none yet (iOS hand-off v1.131.0). iOS still decides these in Swift: `HolidayView.leaveRowAction(for:)`,
-// `isCancellationRequest`, `HolidayStore.refuseCancellation`, `NotificationService.notifyHolidayRequestDecisionToUser`
+// iOS twins: `ownLeaveRowAction`, `OWN_LEAVE_REMOVE_COPY` and `ownLeaveRemoveOutcomeText` are wrapped in
+// `Rulebook+OwnLeave.swift` (iOS 1.133.0). iOS still decides these in Swift: `isCancellationRequest`, `HolidayStore.refuseCancellation`, `NotificationService.notifyHolidayRequestDecisionToUser`
 // and `notifyAnnualLeaveCancellationRefused`.
 
 private fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -64,13 +64,63 @@ object OwnLeaveRowAction {
 }
 
 /**
- * `ownLeaveRowAction(record, { selfBooks })`: what the person's own leave row offers — [OwnLeaveRowAction.REMOVE] (a
- * self-booker, any of their records), [OwnLeaveRowAction.REQUEST_CANCELLATION] (approved, none asked yet) or
+ * `ownLeaveRowAction(record, { selfBooks, todayDayKey })` (1.131.0; 1.133.0 P300): what the person's own leave row
+ * offers — [OwnLeaveRowAction.REMOVE] (a self-booker, on a record that is not rejected and whose `endDayKey` is not
+ * before [todayDayKey]), [OwnLeaveRowAction.REQUEST_CANCELLATION] (approved, none asked yet) or
  * [OwnLeaveRowAction.NONE]. [record] is the reader's record (`parseHolidayDocument`), [selfBooks]
- * `canSelfBookAnnualLeave`. Null without an answer.
+ * `canSelfBookAnnualLeave`, [todayDayKey] the organisation's today (`dayKeyInOrganizationZone`, never the phone's
+ * zone). iOS twin: `CanonicalBusinessEngine.ownLeaveRowAction(status:endDayKey:cancellationRequested:selfBooks:todayDayKey:)`
+ * (`Rulebook+OwnLeave.swift`). Null without an answer.
  */
-suspend fun RulebookEngine.ownLeaveRowAction(record: JsonObject, selfBooks: Boolean): String? =
-    call("ownLeaveRowAction", args(record, JsonObject(mapOf("selfBooks" to JsonPrimitive(selfBooks))))).valueOrNull().textOrNull()
+suspend fun RulebookEngine.ownLeaveRowAction(record: JsonObject, selfBooks: Boolean, todayDayKey: String): String? =
+    call(
+        "ownLeaveRowAction",
+        args(record, JsonObject(mapOf("selfBooks" to JsonPrimitive(selfBooks), "todayDayKey" to JsonPrimitive(todayDayKey)))),
+    ).valueOrNull().textOrNull()
+
+/** `OWN_LEAVE_REMOVE_COPY` (1.133.0, P300): "Remove this booking?", Remove / Keep it, "Annual leave removed.". */
+data class OwnLeaveRemoveCopy(val confirmTitle: String, val confirmLabel: String, val keepLabel: String, val removed: String)
+
+/** `OWN_LEAVE_REMOVE_COPY`; null without an answer. iOS twin: `CanonicalBusinessEngine.ownLeaveRemoveCopy`. */
+suspend fun RulebookEngine.ownLeaveRemoveCopy(): OwnLeaveRemoveCopy? {
+    val obj = constant("OWN_LEAVE_REMOVE_COPY").valueOrNull() as? JsonObject ?: return null
+    return OwnLeaveRemoveCopy(
+        confirmTitle = obj["confirmTitle"].textOrNull() ?: return null,
+        confirmLabel = obj["confirmLabel"].textOrNull() ?: return null,
+        keepLabel = obj["keepLabel"].textOrNull() ?: return null,
+        removed = obj["removed"].textOrNull() ?: return null,
+    )
+}
+
+/** `ownLeaveRemoveOutcomeText`'s outcomes (iOS `RulebookOwnLeaveRemoveOutcome`). Names only. */
+object OwnLeaveRemoveOutcome {
+    const val REMOVED = "removed"
+    const val PENDING_SYNC = "pendingSync"
+    const val FAILED = "failed"
+}
+
+/**
+ * `ownLeaveRemoveOutcomeText(outcome)` (1.133.0, P300): "Annual leave removed." only once the server confirmed it,
+ * `PENDING_SYNC_MESSAGE` while Firestore holds it, `OWN_LEAVE_REMOVE_FAILED_MESSAGE` otherwise. iOS twin:
+ * `CanonicalBusinessEngine.ownLeaveRemoveOutcomeText(_:)`. Null without an answer.
+ */
+suspend fun RulebookEngine.ownLeaveRemoveOutcomeText(outcome: String): String? =
+    call("ownLeaveRemoveOutcomeText", args(JsonPrimitive(outcome))).valueOrNull().textOrNull()
+
+/** `OWN_LEAVE_REMOVE_FAILED_MESSAGE` (1.133.0, P300); null without an answer. */
+suspend fun RulebookEngine.ownLeaveRemoveFailedMessage(): String? =
+    constant("OWN_LEAVE_REMOVE_FAILED_MESSAGE").valueOrNull().textOrNull()
+
+/**
+ * `leaveDecisionNoteText(note)` (1.133.0, P159): a decision note as every app shows it, "Manager note: Crew covered"
+ * (`LEAVE_DECISION_NOTE_LABEL`), for any status; "" when the note is blank. iOS twin:
+ * `CanonicalBusinessEngine.leaveDecisionNoteText(_:)` (`Rulebook+OwnLeave.swift`). Null without an answer.
+ */
+suspend fun RulebookEngine.leaveDecisionNoteText(note: String?): String? =
+    call("leaveDecisionNoteText", args(note?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().textOrNull()
+
+/** `LEAVE_DECISION_NOTE_LABEL` (1.133.0, P159): "Manager note". Null without an answer. */
+suspend fun RulebookEngine.leaveDecisionNoteLabel(): String? = constant("LEAVE_DECISION_NOTE_LABEL").valueOrNull().textOrNull()
 
 /** `leaveDecisionActions`' answers. Names only; the rulebook picks them. */
 object LeaveDecisionAction {

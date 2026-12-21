@@ -4,9 +4,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncStates
+import us.projectplanner.android.rulebook.rosterPeople
 
 /**
  * What the partly saved user type notice compares with: the open organisation's `members` map
@@ -17,7 +21,7 @@ internal sealed interface MembersRead {
     data object Unread : MembersRead
 
     /** [members] null when there is no organisation document or its read failed (known issue #107 (7)). */
-    data class Read(val members: Map<String, String>?) : MembersRead
+    data class Read(val members: AccountTypeSyncInput.Members?) : MembersRead
 }
 
 /**
@@ -43,9 +47,10 @@ internal class AccountTypeSyncNoticeBuilder(private val engine: RulebookEngine, 
     /**
      * Admins only; the active people on the lists (`rosterListFor` then `rosterSegment` "active", as iOS
      * `rosterListed(organizationUsers, segment: .active)`), each asked `accountTypeSyncState` against [read]'s `members`
-     * map in one batched trip.
+     * map (absent when the organisation stores none) in one batched trip, with their `sameEmailUserIds` from
+     * `rosterPeople([roster])` (1.132.0 row 5, as iOS `accountTypeSyncState(in:)`).
      */
-    suspend fun notice(ready: PeopleState.Ready, read: MembersRead): AccountTypeSyncNotice {
+    suspend fun notice(ready: PeopleState.Ready, read: MembersRead, roster: List<JsonObject>): AccountTypeSyncNotice {
         if (!ready.viewerIsAdmin) return AccountTypeSyncNotice.Hidden
         val members = when (read) {
             MembersRead.Unread -> return AccountTypeSyncNotice.Loading
@@ -53,13 +58,18 @@ internal class AccountTypeSyncNoticeBuilder(private val engine: RulebookEngine, 
         }
         val active = ACTIVE_KINDS.flatMap { ready.lists[it].orEmpty() }.filter { it.segment == SEGMENT_ACTIVE }.map { it.person }
         if (active.isEmpty()) return AccountTypeSyncNotice.Hidden
-        val states = engine.accountTypeSyncStates(active.map(AccountTypeSyncInput::subject), organizationId, members)
+        val folded = engine.rosterPeople(roster)?.people ?: return AccountTypeSyncNotice.RulesUnavailable
+        val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)
+        val subjects = active.map { AccountTypeSyncInput.subject(it, sameEmail[it.idText()] ?: JsonArray(emptyList())) }
+        val states = engine.accountTypeSyncStates(subjects, organizationId, members.roles)
             ?: return AccountTypeSyncNotice.RulesUnavailable
         val out = active.filterIndexed { i, _ -> !states[i].inSync }
         if (out.isEmpty()) return AccountTypeSyncNotice.Hidden
         val message = engine.accountTypeOutOfSyncMessage() ?: return AccountTypeSyncNotice.RulesUnavailable
         return AccountTypeSyncNotice.Shown(out, message)
     }
+
+    private fun JsonObject.idText(): String? = (this["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     private companion object {
         /** The lists in iOS's order (`rosterListFor` kinds). */

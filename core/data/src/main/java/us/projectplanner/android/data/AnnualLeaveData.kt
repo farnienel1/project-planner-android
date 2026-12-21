@@ -44,6 +44,7 @@ import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDaysInRange
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.leaveDecisionQueue
+import us.projectplanner.android.rulebook.leaveDecisionNoteText
 import us.projectplanner.android.rulebook.ownLeaveRowAction
 import us.projectplanner.android.rulebook.leaveRecordsForAccounts
 import us.projectplanner.android.rulebook.leaveDayKinds
@@ -58,7 +59,8 @@ data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: 
 
 /**
  * One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days) and, on My
- * leave, the manager's decision note (`parseHolidayDecisionNote`, iOS `HolidayRowView` "Note: …"), null when none.
+ * leave, the manager's decision note in the rulebook's words (`leaveDecisionNoteText`, 1.133.0 P159: "Manager note: …";
+ * iOS `HolidayRowView`), null when none.
  */
 data class LeaveRecordRow(
     val record: JsonObject,
@@ -340,15 +342,18 @@ class AnnualLeaveData(
         val queued = queuedRecords(queuedEntries)?.filter { q -> storedMine.none { it.text("id").equals(q.text("id"), ignoreCase = true) } } ?: return unavailable
         val queuedIds = queued.mapNotNull { it.text("id") }.toSet()
         val mineRecords = storedMine + queued
-        // What each of your rows offers you (`ownLeaveRowAction`, P272): whether your leave saves approved decides it.
+        // What each of your rows offers you (`ownLeaveRowAction`, P272, P300): whether your leave saves approved decides it,
+        // and for a self-booker the organisation's today (Remove only on leave that has not ended).
         val selfBooks = engine.canSelfBookAnnualLeave(person, users.items) ?: return unavailable
         val mine = mineRecords.map { record ->
             val start = record.text("startDayKey") ?: return unavailable
             val end = record.text("endDayKey") ?: return unavailable
-            // The manager's note as the rulebook reads it (iOS `HolidayRowView`: `parseHolidayDecisionNote(booking.decisionNote)`).
-            val note = engine.parseHolidayDecisionNote(record["decisionNote"]) ?: return unavailable
-            val action = engine.ownLeaveRowAction(record, selfBooks) ?: return unavailable
-            LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable, note.value, record.text("id") in queuedIds, action)
+            // The manager's note as the rulebook reads and words it (iOS `HolidayRowView`, 1.133.0 P159:
+            // `leaveDecisionNoteText(parseHolidayDecisionNote(booking.decisionNote))`, "Manager note: …"; "" is none).
+            val parsedNote = engine.parseHolidayDecisionNote(record["decisionNote"]) ?: return unavailable
+            val note = parsedNote.value?.let { engine.leaveDecisionNoteText(it) ?: return unavailable }?.ifEmpty { null }
+            val action = engine.ownLeaveRowAction(record, selfBooks, today) ?: return unavailable
+            LeaveRecordRow(record, engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable, note, record.text("id") in queuedIds, action)
         }
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }

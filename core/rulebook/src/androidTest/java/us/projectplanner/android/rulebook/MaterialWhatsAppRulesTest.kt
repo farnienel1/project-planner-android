@@ -92,4 +92,36 @@ class MaterialWhatsAppRulesTest {
         assertEquals(JsonNull, line["lengthDisplay"])
         assertEquals(10, line.size)
     }
+
+    // MARK: - The required delivery editor (iOS `MaterialRequiredDeliveryEditor`)
+
+    @Test fun theEditorsDayAndTimeBecomeTheDeliveryInTheOrganisationsZone() = runTest {
+        // iOS `dayBinding` / `timeBinding`: the picked day and the kept time (or the kept day and the picked time).
+        assertEquals("2026-12-14T08:00:00.000Z", engine.materialDeliveryInstant("2026-12-14", 8 * 60, zone))
+        assertEquals("2026-12-11T13:45:00.000Z", engine.materialDeliveryInstant("2026-12-11", 13 * 60 + 45, zone))
+        assertEquals("2026-07-01T08:00:00.000Z", engine.materialDeliveryInstant("2026-07-01", 9 * 60, zone))
+        assertEquals("2026-12-14T12:30:00.000Z", engine.materialDeliveryInstant("2026-12-14", 7 * 60 + 30, "America/New_York"))
+    }
+
+    @Test fun theDeliveryIsReadBackAsADayTimeAndLine() = runTest {
+        assertEquals("2026-12-11", engine.dayKeyInOrganizationZone("2026-12-11T08:00:00.000Z", zone))
+        assertEquals(480, engine.clockMinutesFromDeliveryInstant("2026-12-11T08:00:00.000Z", zone))
+        assertEquals("Friday 11 December at 08:00", engine.formatMaterialDeliveryRequired("2026-12-11T08:00:00.000Z", zone))
+        assertEquals(450, engine.clockMinutesFromDeliveryInstant("2026-12-14T12:30:00.000Z", "America/New_York"))
+        assertEquals("Monday 14 December at 07:30", engine.formatMaterialDeliveryRequired("2026-12-14T12:30:00.000Z", "America/New_York"))
+        assertEquals("Wednesday 1 July at 09:00", engine.formatMaterialDeliveryRequired("2026-07-01T08:00:00.000Z", zone))
+    }
+
+    @Test fun notAnInstantIsNoAnswer() = runTest {
+        assertNull(engine.clockMinutesFromDeliveryInstant("not a time", zone))
+        assertNull(engine.formatMaterialDeliveryRequired("not a time", zone))
+    }
+
+    @Test fun aClockChangeDayKeepsTheRulebooksAnswer() = runTest {
+        // Known issue #340, web proposal P440: the rulebook adds the minutes to midnight, so on the last Sunday of March
+        // 09:00 comes back as 10:00 BST. Pinned so a fix in web shows up here.
+        val at = engine.materialDeliveryInstant("2026-03-29", 9 * 60, zone)
+        assertEquals("2026-03-29T09:00:00.000Z", at)
+        assertEquals("Sunday 29 March at 10:00", engine.formatMaterialDeliveryRequired(at!!, zone))
+    }
 }

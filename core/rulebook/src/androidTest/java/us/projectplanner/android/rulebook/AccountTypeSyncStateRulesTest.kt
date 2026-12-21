@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,6 +54,21 @@ class AccountTypeSyncStateRulesTest {
     @Test fun noMembersEntryIsOnlyAMismatchForAnAdmin() = runTest {
         assertEquals(AccountTypeSyncState(true, "manager", null, null), engine.accountTypeSyncState(subject(), "org-a", emptyMap()))
         assertEquals(AccountTypeSyncState(false, "admin", null, "admin"), engine.accountTypeSyncState(admin, "org-a", emptyMap()))
+    }
+
+    @Test fun noMembersMapFlagsNobody() = runTest {
+        // 1.132.0 row 5: `members` left out (the organisation stores no map), as iOS passes nil. Checked in node (1.132.0).
+        assertEquals(AccountTypeSyncState(true, null, null, null), engine.accountTypeSyncState(admin, "org-a", null))
+        assertEquals(listOf(true, true), engine.accountTypeSyncStates(listOf(admin, subject()), "org-a", null)!!.map { it.inSync })
+    }
+
+    @Test fun aSameEmailIdsEntryIsReadWhenTheIdHasNone() = runTest {
+        // 1.132.0 row 5 (P165): `members` keyed under a same-email id. Checked in node (1.132.0).
+        val withOld = JsonObject(subject() + ("sameEmailUserIds" to JsonArray(listOf(JsonPrimitive("U1-old")))))
+        assertEquals(AccountTypeSyncState(true, "manager", null, null), engine.accountTypeSyncState(subject(), "org-a", mapOf("u1-old" to "admin")))
+        assertEquals(AccountTypeSyncState(false, "manager", "admin", "manager"), engine.accountTypeSyncState(withOld, "org-a", mapOf("u1-old" to "admin")))
+        // The person's own entry comes first.
+        assertEquals(AccountTypeSyncState(true, "manager", "manager", null), engine.accountTypeSyncState(withOld, "org-a", mapOf("U1" to "manager", "u1-old" to "admin")))
     }
 
     @Test fun anotherCompanysProfileIsNotCompared() = runTest {

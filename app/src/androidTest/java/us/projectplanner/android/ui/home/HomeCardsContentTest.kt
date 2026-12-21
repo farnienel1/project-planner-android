@@ -1,7 +1,12 @@
 package us.projectplanner.android.ui.home
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -25,6 +30,11 @@ import us.projectplanner.android.rulebook.DataParitySummary
 import us.projectplanner.android.rulebook.OnboardingChecklist
 import us.projectplanner.android.rulebook.OnboardingItem
 import us.projectplanner.android.rulebook.OrgComplianceReminder
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.profile.MyProfileContent
 import us.projectplanner.android.ui.settings.DataHealthContent
@@ -78,6 +88,56 @@ class HomeCardsContentTest {
             opened,
         )
         rule.onNodeWithTag("home.orgComplianceReminder").assertDoesNotExist()
+    }
+
+    private val withHide = HomeCardsState.Ready(
+        checklist, "Optional", null,
+        hideLabel = "Hide",
+        hideConfirm = "Hide the Getting started card? You can still do every step from Settings.",
+    )
+
+    @Test fun hideAsksFirstAndHidesOnlyOnHide() {
+        var hides = 0
+        rule.setContent { Column { HomeCardsContent(withHide, onRetry = {}, onOpen = { opened += it }, onHide = { hides++ }) } }
+        rule.onNodeWithTag("home.gettingStarted.hide").assertTextEquals("Hide").performClick()
+        rule.onNodeWithTag("home.gettingStarted.hideConfirm.question").assertTextEquals(withHide.hideConfirm)
+        rule.onNodeWithTag("home.gettingStarted.hideConfirm.cancel").performClick()
+        rule.onNodeWithTag("home.gettingStarted.hideConfirm.question").assertDoesNotExist()
+        assertEquals("Cancel hides nothing", 0, hides)
+        rule.onNodeWithTag("home.gettingStarted.hide").performClick()
+        rule.onNodeWithTag("home.gettingStarted.hideConfirm.hide").assertTextEquals("Hide").performClick()
+        assertEquals(1, hides)
+        rule.onNodeWithTag("home.gettingStarted.hideConfirm.question").assertDoesNotExist()
+        assertEquals("Hide opens nothing", emptyList<HomeCardTarget>(), opened)
+    }
+
+    @Test fun aRefusedHideSaysSoUnderTheItems() {
+        rule.setContent { Column { HomeCardsContent(withHide, onRetry = {}, onOpen = {}, hideProblem = HideProblem.NotHidden) } }
+        rule.onNodeWithTag("home.gettingStarted.hideError").assertTextEquals("Could not hide the card. Try again.")
+    }
+
+    @Test fun aHideWithoutTheRulesSaysSo() {
+        rule.setContent { Column { HomeCardsContent(withHide, onRetry = {}, onOpen = {}, hideProblem = HideProblem.RulesUnavailable) } }
+        rule.onNodeWithTag("home.gettingStarted.hideError").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    /** The card with Hide, its items and the refusal at the largest text, in dark mode and on a small phone. */
+    @Test fun gettingStartedStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        var hides = 0
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).verticalScroll(rememberScrollState())) {
+                HomeCardsContent(withHide, onRetry = {}, onOpen = {}, hideProblem = HideProblem.NotHidden, onHide = { hides++ })
+            }
+        }) { _ ->
+            rule.onNodeWithTag("home.gettingStarted.title").assertUsable().assertTextNotCut()
+            for (key in listOf("company", "workingHours", "firstJob", "accreditations")) {
+                rule.onNodeWithTag("home.gettingStarted.$key").assertUsable()
+            }
+            rule.onNodeWithTag("home.gettingStarted.hideError").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("home.gettingStarted.hide").assertUsable().performClick()
+            rule.onNodeWithTag("home.gettingStarted.hideConfirm.hide").assertIsDisplayed().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, hides)
     }
 
     @Test fun theInsuranceReminderOpensInsuranceAndAccreditations() {

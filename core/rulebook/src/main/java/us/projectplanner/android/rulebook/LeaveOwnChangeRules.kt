@@ -29,6 +29,9 @@ private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { 
 object OwnLeaveChangeAction {
     const val CANCEL_REQUEST = "annual_leave.cancel_request"
     const val CHANGE_SLOT = "annual_leave.change_slot"
+
+    /** Removing your own leave as a self-booker (1.133.0, P300): `allowedOffline` in 1.133.0, queued with Pending sync. */
+    const val REMOVE_OWN = "annual_leave.remove_own"
 }
 
 /**

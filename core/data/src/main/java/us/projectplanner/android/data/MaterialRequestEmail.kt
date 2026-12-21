@@ -170,8 +170,10 @@ class FirebaseMaterialEmailTransport(
         val project = projectId()?.trim().orEmpty()
         if (project.isEmpty()) return MaterialEmailAnswer.NotConfigured
         val user = auth.currentUser ?: return MaterialEmailAnswer.NotSignedIn
+        // Each token wait has its own limit: the send runs where nothing can cancel it (MaterialRequestSender).
+        // Nothing has been sent yet, so a token that does not come is "not signed in", as iOS's failed `getIDToken`.
         val token = try {
-            user.getIdToken(false).await().token
+            withTimeoutOrNull(MaterialRequestEmailPayload.TIMEOUT_MS.toLong()) { user.getIdToken(false).await().token }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -179,7 +181,7 @@ class FirebaseMaterialEmailTransport(
         } ?: return MaterialEmailAnswer.NotSignedIn
         // Not enforced by the function yet; an unavailable token is left out rather than blocking the send (iOS).
         val appCheck = try {
-            appCheckToken()?.await()?.takeIf { it.isNotBlank() }
+            withTimeoutOrNull(MaterialRequestEmailPayload.TIMEOUT_MS.toLong()) { appCheckToken()?.await() }?.takeIf { it.isNotBlank() }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
