@@ -105,6 +105,16 @@ expect_refused "no rows" $'## docs/CHECK.md\n\nnothing here'
 expect_refused "same row by id twice" $'## docs/KI.md\n\n| 5 | five, a | e | p |\n| ~~5~~ | five, b | e | p |'
 expect_refused "new row twice by id" $'## docs/KI.md\n\n| 3 | three, a | e | p |\n| ~~3~~ | three, b | e | p |'
 expect_refused "target outside docs" $'## ../CHECK.md\n\n| A1 | One | x |'
+# Two spellings of one target are one file: both rows are applied, and the same row by id is still refused.
+setup
+printf '## docs/KI.md\n\n| 1 | one, a | e | p |\n' >"$WORK/t/docs/rows/a.md"
+printf '## ./docs//KI.md\n\n| 5 | five, b | e | p |\n' >"$WORK/t/docs/rows/b.md"
+if run --apply && grep -q '| 1 | one, a |' "$WORK/t/docs/KI.md" && grep -q '| 5 | five, b |' "$WORK/t/docs/KI.md"; then ok; else bad "two spellings of one target lost a row"; fi
+setup
+printf '## docs/KI.md\n\n| 5 | five, a | e | p |\n' >"$WORK/t/docs/rows/a.md"
+printf '## docs//KI.md\n\n| ~~5~~ | five, b | e | p |\n' >"$WORK/t/docs/rows/b.md"
+if run --check; then bad "same row by id under two spellings passed"; else ok; fi
+
 # The mirror exists here, so only the target rule can refuse it.
 setup
 printf '| # | a |\n|---|---|\n| A1 | x |\n' >"$WORK/t/docs/RULEBOOK.md"

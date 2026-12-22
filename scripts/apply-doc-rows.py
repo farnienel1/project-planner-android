@@ -154,9 +154,14 @@ def main():
             tpath = os.path.join(root, target)
             norm = os.path.normpath(target)
             if (os.path.isabs(target) or norm.startswith("..") or not norm.startswith("docs" + os.sep)
-                    or norm.startswith(os.path.join("docs", "rows") + os.sep) or norm == os.path.join("docs", "RULEBOOK.md")):
+                    or norm.startswith(os.path.join("docs", "rows") + os.sep)
+                    or norm.lower() == os.path.join("docs", "rulebook.md")):
                 problems.append(f"{rel}: target {target} is not allowed (a docs/ table file only; never the rulebook mirror)")
                 continue
+            # One key per file however the heading spells it (`docs//KI.md`, `./docs/KI.md`), or two copies of
+            # one file would each be written back in full and one's changes lost.
+            target = norm.replace(os.sep, "/")
+            tpath = os.path.join(root, norm)
             if not os.path.isfile(tpath):
                 problems.append(f"{rel}: target {target} does not exist")
                 continue
