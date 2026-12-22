@@ -401,9 +401,10 @@ class MaterialSendListControllerTest {
     }
 
     @Test fun anOrderIsRefusedWhileOrderIsHidden() = runTest {
-        // Owner, 20 Dec 2026: Quote only until web P400 / P401. Not only the button: the controller refuses an Order too.
+        // Owner, 21 Dec 2026: Order ships at launch, but the flag stays off until web P400 / P401 sync. Not only the
+        // button: the controller refuses an Order too. Uses the state's own default (not the constant), as the screen test.
         val email = FakeEmail()
-        val c = emailController(email, orderShown = false)
+        val c = emailController(email, orderShown = SendEmailUi().orderShown)
         advanceUntilIdle()
         assertFalse(c.email.value.orderShown)
         c.toggleContact("c1")

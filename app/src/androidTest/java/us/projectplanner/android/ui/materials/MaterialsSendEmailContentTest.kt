@@ -95,8 +95,9 @@ class MaterialsSendEmailContentTest {
     }
 
     /**
-     * Owner, 20 Dec 2026: Quote only at launch (web P400 / P401); the Order button is not shown by default. Uses the
-     * state's own default (not the constant), so a default that drifts from the constant fails here (review of #297).
+     * Owner, 21 Dec 2026: Order ships at launch, but the flag stays off until web P400 / P401 sync, so the Order button is
+     * not shown by default. Uses the state's own default (not the constant), so a default that drifts from the constant
+     * fails here (review of #297).
      */
     @Test fun orderIsHiddenByDefaultAndQuoteStillSends() {
         show(ready.copy(orderShown = SendEmailUi().orderShown))
