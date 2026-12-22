@@ -145,12 +145,18 @@ def main():
         return 0
 
     problems, docs, seen, report = [], {}, {}, []
+    written = {}  # target -> {line index: "file:line"} of rows this run has already written
     for path in files:
         rel = os.path.relpath(path, root)
         targets, file_problems = parse_rows_file(path)
         problems += [p.replace(path, rel) for p in file_problems]
         for target, rows in targets.items():
             tpath = os.path.join(root, target)
+            norm = os.path.normpath(target)
+            if (os.path.isabs(target) or norm.startswith("..") or not norm.startswith("docs" + os.sep)
+                    or norm.startswith(os.path.join("docs", "rows") + os.sep) or norm == os.path.join("docs", "RULEBOOK.md")):
+                problems.append(f"{rel}: target {target} is not allowed (a docs/ table file only; never the rulebook mirror)")
+                continue
             if not os.path.isfile(tpath):
                 problems.append(f"{rel}: target {target} does not exist")
                 continue
@@ -158,6 +164,7 @@ def main():
                 with open(tpath, encoding="utf-8") as f:
                     docs[target] = f.read().split("\n")
             lines = docs[target]
+            done = written.setdefault(target, {})
             for n, row in rows:
                 cell = first_cell(row)
                 rid = row_id(cell)
@@ -169,7 +176,13 @@ def main():
                 i, err = find_match(lines, cell, rid)
                 if err:
                     problems.append(f"{rel}:{n}: {target}: {err}")
+                elif i is not None and i in done:
+                    # Two row lines with different first cells (e.g. `220` and `~~220~~`) landed on one table row:
+                    # the second would silently overwrite the first. A person picks the wording.
+                    problems.append(f"{rel}:{n}: {target}:{i + 1} ({cell}) was already written from {done[i]}; "
+                                    f"merge the two rows into one")
                 elif i is not None:
+                    done[i] = f"{rel}:{n}"
                     if lines[i] != row:
                         report.append(f"REPLACE {target}:{i + 1} ({cell}) from {rel}\n  OLD {lines[i]}\n  NEW {row}")
                         lines[i] = row
@@ -182,6 +195,10 @@ def main():
                         continue
                     report.append(f"INSERT  {target}:{at + 1} ({cell}) from {rel}\n  NEW {row}")
                     lines.insert(at, row)
+                    shifted = {(k + 1 if k >= at else k): v for k, v in done.items()}
+                    done.clear()
+                    done.update(shifted)
+                    done[at] = f"{rel}:{n}"
 
     for line in report:
         print(line)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Self-test for scripts/apply-doc-rows.py. Builds a tiny checklist and known-issues file in a temporary folder and
 # proves the script replaces a row by its first cell or id, inserts a new row in number order, refuses bad row files
-# (no heading, missing target, duplicate key, ambiguous id, header separator) without writing, and deletes applied
+# (no heading, missing target, a target outside docs/ or the rulebook mirror, duplicate key or id, ambiguous id,
+# header separator) without writing, and deletes applied
 # files only with --apply.
 #
 #   bash scripts/test-apply-doc-rows.sh
@@ -101,8 +102,21 @@ expect_refused "header separator" $'## docs/CHECK.md\n\n|---|---|---|\n| A1 | On
 expect_refused "no id" $'## docs/CHECK.md\n\n| Screen | One | x |'
 expect_refused "row split over lines" $'## docs/CHECK.md\n\n| A1 | One\n'
 expect_refused "no rows" $'## docs/CHECK.md\n\nnothing here'
+expect_refused "same row by id twice" $'## docs/KI.md\n\n| 5 | five, a | e | p |\n| ~~5~~ | five, b | e | p |'
+expect_refused "new row twice by id" $'## docs/KI.md\n\n| 3 | three, a | e | p |\n| ~~3~~ | three, b | e | p |'
+expect_refused "target outside docs" $'## ../CHECK.md\n\n| A1 | One | x |'
+# The mirror exists here, so only the target rule can refuse it.
+setup
+printf '| # | a |\n|---|---|\n| A1 | x |\n' >"$WORK/t/docs/RULEBOOK.md"
+printf '## docs/RULEBOOK.md\n\n| A1 | y |\n' >"$WORK/t/docs/rows/b.md"
+if run --apply; then bad "rulebook mirror: apply passed"; elif grep -q '| A1 | x |' "$WORK/t/docs/RULEBOOK.md"; then ok; else bad "rulebook mirror: written"; fi
 
-# 3. Two files may not give the same row.
+# 3. Two files may not give the same row, under the same first cell or the same id.
+setup
+printf '## docs/KI.md\n\n| 5 | five, a | e | p |\n' >"$WORK/t/docs/rows/a.md"
+printf '## docs/KI.md\n\n| ~~5~~ | five, b | e | p |\n' >"$WORK/t/docs/rows/b.md"
+if run --check; then bad "same row by id in two files passed"; else ok; fi
+
 setup
 printf '## docs/KI.md\n\n| 1 | one, a | e | p |\n' >"$WORK/t/docs/rows/a.md"
 printf '## docs/KI.md\n\n| 1 | one, b | e | p |\n' >"$WORK/t/docs/rows/b.md"

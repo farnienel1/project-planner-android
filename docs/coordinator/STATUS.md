@@ -13,8 +13,8 @@
 
 ## 22 Dec, morning — coordinator (latest; read this first)
 
-- **21 Dec: 24 PRs merged**, the whole of Part B: #274, #290, #301, #302, #305, #307, #308, #306, #309, #321, #318, #313,
-  #317, #320, #304, #315, #312, #303, #319, #310, #311, #314, #316 (and #274's kit). Main at 5b50ad06, no PR left open.
+- **21 Dec: 23 PRs merged**, the whole of Part B: #274, #290, #301, #302, #305, #307, #308, #306, #309, #321, #318, #313,
+  #317, #320, #304, #315, #312, #303, #319, #310, #311, #314, #316. Main at 5b50ad06, no PR left open.
   #311, #314 and #316 were merged by hand with main; each code diff was checked identical to its reviewed diff.
 - **Owner, 21 Dec: Tier 1 "Core flows for 27 Dec"** (memory note `project_27dec_core_flows.md`): Home, schedule,
   warnings, H&S signing, leave and timesheets must work for staff and operatives; whatever waits on web is hidden cleanly.
@@ -25,6 +25,8 @@
   If not, hide timesheet signing cleanly for launch. The H&S prompt P470–P473 goes to web after the timesheet items.
 - **Open now:** #324 (this docs catch-up, which also adds `docs/rows/` so PRs stop clashing in the shared tables) and the
   tidy PRs from review Lows (#322, #323, #325; branch prefix `tidy-`). Each needs an independent review, then autoland.
+- **Checklist count (Part A):** 2 of 82 ✅ (A3, A20) after the 22 Dec honest re-mark; A2, A5, A23, A56, A57 went 🟡,
+  each with the reason in its row.
 - **From now on** a PR puts its checklist / known-issue rows in `docs/rows/<branch>.md`; the coordinator applies them in
   a batch docs PR with `scripts/apply-doc-rows.py --apply`.
 - **Next:** clean hiding of everything in the core flows that waits on web (menu labels included); turn
