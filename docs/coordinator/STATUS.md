@@ -1,4 +1,4 @@
-# Status when the 20 Dec chat paused (20 Dec 2026, evening)
+# Coordinator status (latest note first)
 
 **Goal (owner, 20 Dec):**
 - Android fully usable at iPhone parity, built by **27 Dec**.
@@ -10,6 +10,26 @@
 - Merge every PR that is green and independently reviewed (memory note `feedback_merge_when_green.md`).
 - Work autonomously with few questions.
 - Send a push notification only for an owner action, a milestone or a date risk.
+
+## 22 Dec, morning — coordinator (latest; read this first)
+
+- **21 Dec: 24 PRs merged**, the whole of Part B: #274, #290, #301, #302, #305, #307, #308, #306, #309, #321, #318, #313,
+  #317, #320, #304, #315, #312, #303, #319, #310, #311, #314, #316 (and #274's kit). Main at 5b50ad06, no PR left open.
+  #311, #314 and #316 were merged by hand with main; each code diff was checked identical to its reviewed diff.
+- **Owner, 21 Dec: Tier 1 "Core flows for 27 Dec"** (memory note `project_27dec_core_flows.md`): Home, schedule,
+  warnings, H&S signing, leave and timesheets must work for staff and operatives; whatever waits on web is hidden cleanly.
+  Launch stays 1 Jan. The launch checklist page has a "Launch core flows (27 Dec)" bar (section 7): a flow is Done only
+  after the owner tests it on his phone.
+- **Web:** the owner pasted the launch prompt and the core addendum (`docs/reports/WEB_PROMPT_LAUNCH_21DEC.md`,
+  `WEB_ADDENDUM_21DEC_CORE.md`): timesheets P232 / P234 / P233 right after Release 1; web says by 24 Dec if it cannot.
+  If not, hide timesheet signing cleanly for launch. The H&S prompt P470–P473 goes to web after the timesheet items.
+- **Open now:** #324 (this docs catch-up, which also adds `docs/rows/` so PRs stop clashing in the shared tables) and the
+  tidy PRs from review Lows (#322, #323, #325; branch prefix `tidy-`). Each needs an independent review, then autoland.
+- **From now on** a PR puts its checklist / known-issue rows in `docs/rows/<branch>.md`; the coordinator applies them in
+  a batch docs PR with `scripts/apply-doc-rows.py --apply`.
+- **Next:** clean hiding of everything in the core flows that waits on web (menu labels included); turn
+  `ORDER_EMAILS_SHOWN` on once P400 / P401 sync; sync each rulebook release when the owner types
+  `rulebook <version> merged`; iOS proposal: Sat + Sun shown with Monday offers FULL DAY.
 
 ## 21 Dec, morning — new coordinator chat (latest; read this first)
 
