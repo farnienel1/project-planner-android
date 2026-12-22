@@ -92,6 +92,13 @@ class JobGridEditContentTest {
         assertEquals(listOf("ollie/2026-12-11"), taps)
     }
 
+    /** TalkBack reads the leave tile in words, not "AL". */
+    @Test fun aLeaveDayIsReadInWords() {
+        rule.setContent { JobSchedulingContent(withLeave(opens = true), onClose = {}, onShift = {}) }
+        rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription, listOf("Annual Leave")))
+    }
+
     @Test fun aLeaveDayIsNoButtonWhenBookingIsNotAllowed() {
         rule.setContent { JobSchedulingContent(withLeave(opens = false), onClose = {}, onShift = {}) }
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(!hasClick)

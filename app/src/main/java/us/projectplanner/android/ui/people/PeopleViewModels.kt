@@ -252,8 +252,16 @@ class ManageUsersViewModel @Inject constructor(
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
 ) : ViewModel() {
-    /** A delete's notice from Edit user (iOS `userStore.deleteNotice`: `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
-    val deleteNotice: StateFlow<String?> = deleteNotices.notice
+    /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
+    private val organizationId = MutableStateFlow<String?>(null)
+
+    /**
+     * A delete's notice from Edit user (iOS `userStore.deleteNotice`: `FORMER_PERSON_RECORD_SKIPPED_MESSAGE`), only one
+     * posted in this page's organisation.
+     */
+    val deleteNotice: StateFlow<String?> = organizationId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else deleteNotices.noticeFor(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun deleteNoticeShown() = deleteNotices.shown()
 
@@ -276,6 +284,7 @@ class ManageUsersViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        organizationId.value = session.organizationId
         data.value = peopleData(session, shared, config, this)
         addEntry.value = addEntryAvailable(session, shared, config)
     }
@@ -421,10 +430,10 @@ internal fun rowUi(row: RosterRow): PersonRowUi {
     )
 }
 
-/** The reader's display name, else the email (iOS `fullName` / email fallback). Display only. */
 /** A notice's person: the parsed row's `id` and [nameOf]. */
 internal fun noticePersonOf(p: JsonObject): NoticePerson = NoticePerson(p.text("id")?.trim().orEmpty(), nameOf(p))
 
+/** The reader's display name, else the email (iOS `fullName` / email fallback). Display only. */
 internal fun nameOf(p: JsonObject): String =
     p.text("displayName")?.trim()?.ifEmpty { null } ?: p.text("email")?.trim()?.ifEmpty { null } ?: "—"
 

@@ -149,7 +149,8 @@ private fun SignerRow(signer: HsSignerView, tag: String) {
 
 /**
  * iOS's alert for a removal that was not saved (`vm.errorMessage`: "Your change was not saved. {reason} Try again."), or
- * "Couldn't load the rules — try again". Saved and nothing-to-remove show nothing.
+ * "Couldn't load the rules — try again". Nothing removed (the issue is on a legacy second document the removal does not
+ * write, so it stays listed) says "Your change was not saved. Try again." rather than nothing. Saved shows nothing.
  */
 @Composable
 internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit) {
@@ -157,7 +158,8 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
         IssueRemoveOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
         is IssueRemoveOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
             ?: stringResource(R.string.hs_change_not_saved)
-        IssueRemoveOutcome.Saved, IssueRemoveOutcome.NothingToRemove -> return
+        IssueRemoveOutcome.NothingToRemove -> stringResource(R.string.hs_change_not_saved)
+        IssueRemoveOutcome.Saved -> return
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -173,3 +175,11 @@ private val RemoveRed = Color(0xFFFF8A80)
 /** iOS `HSOperativeRow.initials`: the first letter of the first two words, upper case. Display only. */
 internal fun initials(name: String): String =
     name.split(' ').filter { it.isNotEmpty() }.take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase(Locale.UK)
+
+/**
+ * The removal outcome the page words in [RemoveOutcomeAlert]; null when there is nothing to say (Saved: the live page
+ * shows the issue gone). Nothing removed is worded too: on a legacy second document the issue stays listed, and a
+ * silent no-op would look like the tap did nothing.
+ */
+internal fun removeOutcomeToWord(outcome: IssueRemoveOutcome): IssueRemoveOutcome? =
+    if (outcome == IssueRemoveOutcome.Saved) null else outcome

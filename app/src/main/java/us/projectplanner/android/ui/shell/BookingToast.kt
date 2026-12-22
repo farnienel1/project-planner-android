@@ -42,11 +42,13 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AccountLoad
+import us.projectplanner.android.data.InboxRow
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.bookingCreatedNoticeType
@@ -84,23 +86,29 @@ class BookingToastViewModel @Inject constructor(
     private var hide: Job? = null
     private var nextId = 0L
 
+    /**
+     * iOS `UserStore.isOperativeMode()`: the latest session's `permissionLevelOf` answer (as the More sheet,
+     * `menuStateFor`). Updated on every [open], so a role change (a new [Session]) is read by the next inbox list.
+     */
+    private var operativeMode = false
+
     fun open(session: Session, shared: SessionDataViewModel) {
+        operativeMode = session.permissionLevel == OPERATIVE_LEVEL
         if (started) return
         started = true
         val data = accountData(session, shared, config, viewModelScope)
         val tracker = BookingToastTracker(if (prefs.contains(KEY)) prefs.getLong(KEY, 0L) else null)
-        // iOS `UserStore.isOperativeMode()`: the session's `permissionLevelOf` answer (as the More sheet, `menuStateFor`).
-        val operativeMode = session.permissionLevel == OPERATIVE_LEVEL
         viewModelScope.launch {
             // No answer: no toast is ever raised (the stored type is never guessed).
             val bookingType = shared.engine.bookingCreatedNoticeType() ?: return@launch
-            data.inbox.collect { load ->
-                val rows = (load as? AccountLoad.Ready)?.value ?: return@collect
-                val before = tracker.cutoffMs
-                val text = tracker.onRows(rows, operativeMode, bookingType)
-                tracker.cutoffMs?.takeIf { it != before }?.let { prefs.edit { putLong(KEY, it) } }
-                if (!text.isNullOrBlank()) show(text)
-            }
+            collectBookingToasts(
+                inbox = data.inbox,
+                operativeMode = { operativeMode },
+                tracker = tracker,
+                bookingType = bookingType,
+                onCutoff = { at -> prefs.edit { putLong(KEY, at) } },
+                onToast = ::show,
+            )
         }
     }
 
@@ -121,7 +129,10 @@ class BookingToastViewModel @Inject constructor(
     }
 }
 
-/** The shell's toast layer, over every tab and page; waits while the app lock covers the app. */
+/**
+ * The shell's toast layer, over every tab and page. Hidden while the app lock covers the app: a toast raised then is
+ * not kept for later; its 3 seconds run under the lock and it is lost (as iOS, whose lock screen covers the overlay).
+ */
 @Composable
 fun BookingToastHost(session: Session) {
     val model: BookingToastViewModel = hiltViewModel(key = "bookingToast")

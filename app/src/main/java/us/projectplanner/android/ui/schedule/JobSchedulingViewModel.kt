@@ -723,7 +723,7 @@ class JobSchedulingViewModel @Inject constructor(
             bookEmpty: Boolean = false,
             quickAdd: Boolean = false,
             emptyLabels: Map<String, String>? = null,
-            /** A person's row: a leave day with no booking opens Schedule booking ([GridEditRouting.opensScheduleBooking]). */
+            /** A person's row: a leave day with no booking and no figures opens Schedule booking ([GridEditRouting.opensScheduleBooking]). */
             bookLeave: Boolean = false,
         ) = GridRowUi(
             key = row.key,

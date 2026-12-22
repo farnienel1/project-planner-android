@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.site
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.data.IssueRemoveOutcome
 
 /** The sign-off tracking page (parity A54, iOS `HSTrackIssueView`): who signed, who is awaiting, and the initials. */
 class HealthSafetyTrackingTest {
@@ -18,6 +20,14 @@ class HealthSafetyTrackingTest {
         val (signed, awaiting) = signerGroups(issue)
         assertEquals(listOf("u1", "u3"), signed.map { it.userId })
         assertEquals(listOf("u2"), awaiting.map { it.userId })
+    }
+
+    /** A removal that removed nothing (a legacy second document) is worded, never silent; Saved says nothing. */
+    @Test fun aRemovalThatRemovedNothingIsWorded() {
+        assertEquals(IssueRemoveOutcome.NothingToRemove, removeOutcomeToWord(IssueRemoveOutcome.NothingToRemove))
+        assertEquals(IssueRemoveOutcome.RulesUnavailable, removeOutcomeToWord(IssueRemoveOutcome.RulesUnavailable))
+        assertEquals(IssueRemoveOutcome.Failed("x"), removeOutcomeToWord(IssueRemoveOutcome.Failed("x")))
+        assertNull(removeOutcomeToWord(IssueRemoveOutcome.Saved))
     }
 
     @Test fun nobodyYet() {
