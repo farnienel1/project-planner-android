@@ -130,6 +130,27 @@ class BookingToastViewModel @Inject constructor(
 }
 
 /**
+ * Feeds each inbox list to [tracker] and raises its toast. [operativeMode] is read at every list, never fixed when the
+ * feed starts, so a role change takes effect on the next list. [onCutoff] keeps the newest handled time on the phone.
+ */
+internal suspend fun collectBookingToasts(
+    inbox: Flow<AccountLoad<List<InboxRow>>>,
+    operativeMode: () -> Boolean,
+    tracker: BookingToastTracker,
+    bookingType: String,
+    onCutoff: (Long) -> Unit,
+    onToast: (String) -> Unit,
+) {
+    inbox.collect { load ->
+        val rows = (load as? AccountLoad.Ready)?.value ?: return@collect
+        val before = tracker.cutoffMs
+        val text = tracker.onRows(rows, operativeMode(), bookingType)
+        tracker.cutoffMs?.takeIf { it != before }?.let(onCutoff)
+        if (!text.isNullOrBlank()) onToast(text)
+    }
+}
+
+/**
  * The shell's toast layer, over every tab and page. Hidden while the app lock covers the app: a toast raised then is
  * not kept for later; its 3 seconds run under the lock and it is lost (as iOS, whose lock screen covers the overlay).
  */
