@@ -15,8 +15,8 @@ finished when every row in `docs/ANDROID_PARITY_CHECKLIST.md` is ✅ and the own
 | `project-planner-ios` (attached to the session) | What each screen looks like, says and does: the Swift views are the design spec | **Never.** Read only |
 | `project-planner-web` (attached to the session) | `lib/canonical` and `docs/RULEBOOK.md`: the rules. Web screens only as a second reference | **Never.** Read only |
 | `docs/RULEBOOK.md`, `core/rulebook/src/main/assets/canonical/*` | The mirror Android runs | Only through `scripts/sync-rulebook-from-web.sh` |
-| `docs/ANDROID_PARITY_CHECKLIST.md` | The to-do list: one row per iPhone screen | Yes: update a row's status in the PR that changes it |
-| `docs/ANDROID_KNOWN_ISSUES.md`, `docs/ANDROID_PROGRESS.md`, `docs/HANDOVER.md` | What is left, where things stand | Yes |
+| `docs/ANDROID_PARITY_CHECKLIST.md`, `docs/ANDROID_KNOWN_ISSUES.md` | The to-do list (one row per iPhone screen) and what is left | Not directly: a PR puts its new or changed rows in a new file `docs/rows/<branch>.md` (`docs/rows/README.md`); the coordinator applies them in a batch docs PR |
+| `docs/ANDROID_PROGRESS.md`, `docs/HANDOVER.md` | Where things stand | Yes (`docs/HANDOVER.md`: only the coordinator, when one runs the builders) |
 
 If the web or iOS repo is not in the session, say so in one line and carry on with what the Android repo has.
 Never guess what the iPhone does.
@@ -52,9 +52,11 @@ Anything less is 🟡, with what is missing written in the row.
 4. Test, open a draft PR (the template's every heading, the 4-factor table), get the review, fix, go green.
 5. **Merge your own PR once it is green and reviewed** (owner, 20 Dec 2026: "merge everything that's ready and green").
    A rulebook sync PR merges the same way once green.
-6. Update the checklist row and the known issues in the same PR; the top of `docs/HANDOVER.md` too, unless a coordinator
-   runs the builders (then only the coordinator edits it). Then the next row,
-   unless `docs/HANDOVER.md` says to stop (AGENTS.md hard rule 6).
+6. In the same PR, put the screen's checklist row and its known issues, complete, in a new file
+   `docs/rows/<branch>.md` (format in `docs/rows/README.md`; check it with `python3 scripts/apply-doc-rows.py --check`).
+   Do not edit the two tables themselves: every PR editing them put the others into conflict. Update the top of
+   `docs/HANDOVER.md` too, unless a coordinator runs the builders (then only the coordinator edits it). Then the next
+   row, unless `docs/HANDOVER.md` says to stop (AGENTS.md hard rule 6).
 
 Run several screens at once only when they touch different files. Each one still gets its own branch, PR and review.
 
@@ -71,7 +73,7 @@ Do not ask for:
 - permission to merge a green, reviewed PR.
 
 When the rulebook lacks a rule Android needs, don't stop. Write it as the next proposal (P-number) in a
-known-issue row and in a paste-ready web prompt file `docs/reports/WEB_PROMPT_Pxxx_Pyyy.md`, mark the row 🟡 "waiting on Pxxx", tell
+known-issue row (in your `docs/rows/<branch>.md` file) and in a paste-ready web prompt file `docs/reports/WEB_PROMPT_Pxxx_Pyyy.md`, mark the row 🟡 "waiting on Pxxx", tell
 the owner in one line and move to the next row.
 
 ## Reporting to the owner
