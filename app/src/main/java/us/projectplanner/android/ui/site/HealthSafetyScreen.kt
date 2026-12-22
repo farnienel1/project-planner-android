@@ -124,13 +124,14 @@ class HealthSafetyViewModel @Inject constructor(private val signer: ToolboxSigne
     /**
      * iOS `HSTrackIssueView`'s Remove → `removeIssue`: [issue] and its signatures leave the job's H&S document
      * ([ToolboxSigner.removeIssue], which runs to the end once started). The page has already closed (iOS dismisses on
-     * Remove); the outcome plays its feedback and, when it was not saved, is shown in the page's alert.
+     * Remove); the outcome plays its feedback and, when it was not saved or removed nothing, is shown in the page's
+     * alert ([removeOutcomeToWord]).
      */
     fun removeIssue(session: Session, jobId: String, kind: String, issue: HsIssueView) {
         viewModelScope.launch {
             val outcome = signer.removeIssue(session, jobId, kind == "smallWorks", issue.id)
             Feedback.saved(FeedbackOutcomes.issueRemove(outcome))
-            if (outcome is IssueRemoveOutcome.RulesUnavailable || outcome is IssueRemoveOutcome.Failed) _removeOutcome.value = outcome
+            removeOutcomeToWord(outcome)?.let { _removeOutcome.value = it }
         }
     }
 
@@ -284,8 +285,10 @@ internal fun HealthSafetyContent(
     // iOS `HSManagerTab` without Library (the talk library is Swift only, known issue #372).
     val tabs = if (page?.operativeMode == false) listOf("hub", "tracking", "rams", "other") else listOf("toolbox", "rams", "other")
     val shown = tab?.takeIf { it in tabs } ?: tabs.first()
-    // iOS `showAllAssignedInTracking`: Tracking's "Assigned to me" shows three until "See all".
-    var showAllAssigned by rememberSaveable { mutableStateOf(false) }
+    // iOS keeps two flags: `showAllAssignedInHub` (the hub's "See all" sets it and opens Tracking) and
+    // `showAllAssignedInTracking` (Tracking's own "See all" / "Show less"). Each list shows three until its flag is set.
+    var showAllAssignedInHub by rememberSaveable { mutableStateOf(false) }
+    var showAllAssignedInTracking by rememberSaveable { mutableStateOf(false) }
     val kindLabel = stringResource(if (kind == "smallWorks") R.string.hs_kind_small_work else R.string.hs_kind_project)
     PPPage(
         title = page?.job?.siteName?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.hs_title),
@@ -344,7 +347,7 @@ internal fun HealthSafetyContent(
                             tag = "healthSafety.hub.mine.header",
                             trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(R.string.hs_see_all) else null,
                             onTrailing = {
-                                showAllAssigned = true
+                                showAllAssignedInHub = true
                                 onTab("tracking")
                             },
                         )
@@ -352,7 +355,7 @@ internal fun HealthSafetyContent(
                     if (mine.isEmpty()) {
                         item { Empty(stringResource(R.string.hs_nothing_to_sign), stringResource(R.string.hs_nothing_to_sign_message), "healthSafety.hub.mine.empty") }
                     } else {
-                        itemsIndexed(assignedShown(mine, showAll = false), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
+                        itemsIndexed(assignedShown(mine, showAllAssignedInHub), key = { index, issue -> "hub-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
                                 issue,
                                 onSign = { onSign(issue) },
@@ -392,11 +395,11 @@ internal fun HealthSafetyContent(
                             HsSectionHeader(
                                 stringResource(R.string.hs_assigned_to_me),
                                 tag = "healthSafety.assigned.header",
-                                trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(if (showAllAssigned) R.string.hs_show_less else R.string.hs_see_all) else null,
-                                onTrailing = { showAllAssigned = !showAllAssigned },
+                                trailing = if (mine.size > ASSIGNED_PREVIEW) stringResource(if (showAllAssignedInTracking) R.string.hs_show_less else R.string.hs_see_all) else null,
+                                onTrailing = { showAllAssignedInTracking = !showAllAssignedInTracking },
                             )
                         }
-                        val visible = assignedShown(mine, showAllAssigned)
+                        val visible = assignedShown(mine, showAllAssignedInTracking)
                         itemsIndexed(visible, key = { index, issue -> "assigned-$index-${issue.id}" }) { _, issue ->
                             MyTalkCard(
                                 issue,

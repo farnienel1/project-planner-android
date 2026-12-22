@@ -64,7 +64,7 @@ sealed interface HomeCardTarget {
 /**
  * A Getting started item's screen, by the rulebook's `destination` (iOS `GettingStartedHomeCard.sheetContent`). The
  * company details, working hours and payment runs open the Organisation settings pages; Projects opens its tab; Manage
- * users and Insurance & accreditations are not built on Android yet (their page says so).
+ * users and Insurance & accreditations open their pages. An unknown destination opens nothing (null).
  */
 internal fun onboardingTarget(destination: String, insuranceTitle: String): HomeCardTarget? = when (destination) {
     "companyDetails" -> HomeCardTarget.Open(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "company"))

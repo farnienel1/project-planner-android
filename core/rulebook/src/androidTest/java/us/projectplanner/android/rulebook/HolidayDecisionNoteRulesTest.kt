@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 /**
  * `parseHolidayDecisionNote` against the real packed script (parity A61, known issue #96): the manager's note on a leave
  * decision, trimmed, or none when it is missing or blank. iOS: `CanonicalBusinessEngine.parseHolidayDecisionNote`, read
- * by `HolidayRowView` ("Note: …").
+ * by `HolidayRowView` ("Manager note: …", the label from `leaveDecisionNoteText`, 1.133.0 P159).
  */
 @RunWith(AndroidJUnit4::class)
 class HolidayDecisionNoteRulesTest {

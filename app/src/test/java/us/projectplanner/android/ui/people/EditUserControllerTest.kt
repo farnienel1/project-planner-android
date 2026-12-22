@@ -383,7 +383,7 @@ class EditUserControllerTest {
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
-        assertEquals(null, notices.notice.value)
+        assertEquals(null, notices.notice.value?.text)
     }
 
     @Test
@@ -396,9 +396,9 @@ class EditUserControllerTest {
         controller.confirmDelete()
         runCurrent()
         assertTrue(controller.closed.value)
-        assertEquals("NOTICE", notices.notice.value)
+        assertEquals(UserDeleteNotices.Posted("org1", "NOTICE"), notices.notice.value)
         notices.shown()
-        assertEquals(null, notices.notice.value)
+        assertEquals(null, notices.notice.value?.text)
     }
 
     @Test

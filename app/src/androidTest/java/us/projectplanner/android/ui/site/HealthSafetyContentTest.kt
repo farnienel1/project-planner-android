@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.site
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -265,6 +268,11 @@ class HealthSafetyContentTest {
         rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
     }
 
+    @Test fun aRemovalThatRemovedNothingIsSaid() {
+        rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.NothingToRemove, onClose = {}) }
+        rule.onNodeWithText("Your change was not saved. Try again.").assertExists()
+    }
+
     @Test fun noSignaturesYet() {
         rule.setContent { TrackIssueContent(tracked.copy(signers = tracked.signers.map { it.copy(signed = false, signedText = null) }, signedCount = 0), onClose = {}) }
         rule.onNodeWithText("No signatures yet.").assertExists()
@@ -311,6 +319,27 @@ class HealthSafetyContentTest {
         rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.mine.header"))
         rule.onNodeWithTag("healthSafety.hub.mine.header.trailing", useUnmergedTree = true).performClick()
         assertEquals(listOf("rams", "tracking"), tabs)
+    }
+
+    /**
+     * iOS keeps separate flags: the hub's "See all" opens Tracking (whose own list stays at three) and shows every talk
+     * on the hub when the person comes back.
+     */
+    @Test fun theHubsSeeAllDoesNotOpenTrackingsList() {
+        var tab by mutableStateOf<String?>("hub")
+        rule.setContent {
+            HealthSafetyContent(PageState.Ready(managerPage), "projects", tab, onTab = { tab = it }, onBack = {}, onOpenFile = {})
+        }
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hub.mine.header"))
+        rule.onNodeWithTag("healthSafety.hub.mine.header.trailing", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        assertEquals("tracking", tab)
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.assigned.header"))
+        rule.onNodeWithText("See all ›").assertIsDisplayed()
+        rule.onNodeWithTag("healthSafety.assigned.I5").assertDoesNotExist()
+        rule.runOnIdle { tab = "hub" }
+        rule.onNodeWithTag("healthSafety.page").performScrollToNode(hasTestTag("healthSafety.hubMine.I5"))
+        rule.onNodeWithTag("healthSafety.hubMine.I5").assertIsDisplayed()
     }
 
     @Test fun aManagerWithNothingToSign() {

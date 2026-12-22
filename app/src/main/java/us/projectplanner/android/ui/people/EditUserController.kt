@@ -377,7 +377,7 @@ class EditUserController(
             delete.value = DeleteChrome()
             when (result) {
                 is UserDeleteResult.Deleted -> {
-                    result.notice?.let { deleteNotices?.post(it) }
+                    result.notice?.let { deleteNotices?.post(session.organizationId, it) }
                     _closed.value = true
                 }
                 is UserDeleteResult.Refused -> refusal.value = result.message

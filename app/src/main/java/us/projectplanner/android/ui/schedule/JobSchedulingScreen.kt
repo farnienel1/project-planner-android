@@ -344,7 +344,14 @@ private fun Tile(tile: GridTileUi, today: Boolean, modifier: Modifier) {
         tile.headline?.let { Text(it, style = MaterialTheme.typography.labelMedium, fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Bold, color = ink, maxLines = 2, textAlign = TextAlign.Center) }
         tile.caption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1) }
         if (tile.tone == "split") tile.overtimeText?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1) }
-        tile.leave?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText, maxLines = 1) }
+        tile.leave?.takeIf { it.isNotBlank() }?.let {
+            // TalkBack reads the words, not the rulebook's short label ("AL"): "Annual Leave" or "Pending Annual Leave".
+            val spoken = stringResource(if (tile.leavePending) R.string.schedule_pending_annual_leave else R.string.schedule_annual_leave)
+            Text(
+                it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText, maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+            )
+        }
     }
 }
 
