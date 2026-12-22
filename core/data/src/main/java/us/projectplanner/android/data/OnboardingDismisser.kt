@@ -74,6 +74,11 @@ class OnboardingDismisser(private val engine: RulebookEngine, private val writer
         }
         return when (settled) {
             WriteResult.Saved, WriteResult.NothingToWrite -> Outcome.Saved
+            // Before the send, RulesUnavailable means nothing was written. After it ([onSending] called) it can only come
+            // from reading the server's error ([FirestoreWriter.outcomeOf] has no `editOfMissingDocumentIsRefused` answer):
+            // the caller brings the card back with "Couldn't load the rules — try again", yet Firestore may still hold
+            // the write and land it later. If it lands, the organisation document's `onboardingDismissedAt` hides the
+            // card again on the next snapshot ([HomeCardsData]). Left as is: no rulebook answer is never read as Saved.
             WriteResult.RulesUnavailable -> Outcome.RulesUnavailable
             WriteResult.PendingSync, WriteResult.NotAllowed, is WriteResult.Refused, is WriteResult.Failed -> Outcome.Failed
         }

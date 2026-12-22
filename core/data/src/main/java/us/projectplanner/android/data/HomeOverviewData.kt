@@ -280,8 +280,11 @@ class HomeOverviewData(
     chosenMetrics: Flow<HomeStoredChoice> = flowOf(HomeStoredChoice.Loaded(null)),
     /** Asks the session's booking download for the days the warnings scan reads (`SessionDataViewModel.need`). */
     private val need: (List<String>) -> Unit = {},
-    /** The phone's connection: online, the Warnings chip waits for the server's answer ([WarningsData.untilServerAnswers]). */
-    private val online: Flow<Boolean> = flowOf(true),
+    /**
+     * The phone's connection: online, the Warnings chip waits for the server's answer ([WarningsData.untilServerAnswers]).
+     * No default: a caller that left it out would be treated as always online.
+     */
+    private val online: Flow<Boolean>,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)

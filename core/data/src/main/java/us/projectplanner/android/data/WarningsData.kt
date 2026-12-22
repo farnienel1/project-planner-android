@@ -327,8 +327,9 @@ class WarningsData(
      * ([us.projectplanner.android.data.offline.Connectivity.isOnline]); offline, the cached list is shown with the
      * page's offline label, as iOS shows its "Last updated" label over a scan of what its stores hold; so it is when
      * the server has not answered within [WAIT_FOR_SERVER_MS] (iOS shows its saved list and "Weak signal" then).
+     * [online] has no default: a caller that left it out would be treated as always online.
      */
-    fun clashes(direction: String, online: Flow<Boolean> = flowOf(true)): Flow<WarningsState> {
+    fun clashes(direction: String, online: Flow<Boolean>): Flow<WarningsState> {
         val inputs: List<Flow<Any?>> = listOf(
             org.viewer, sources.organizationDocument, org.users, org.operatives, org.managers, org.bookings,
             org.managerBookings, org.jobs, sources.decisions, sources.midnight, sources.dismissedWarnings, materials,

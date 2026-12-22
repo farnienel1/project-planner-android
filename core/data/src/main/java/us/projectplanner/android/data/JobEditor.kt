@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -400,7 +402,9 @@ class JobEditor(
             ActionGate.RulesUnavailable -> return JobSaveOutcome.RulesUnavailable
         }
         val id = job.text("id") ?: return JobSaveOutcome.RulesUnavailable
-        val stored = job["hiddenOperativeUserIds"] as? JsonArray ?: JsonArray(emptyList())
+        // Passed untouched even when it is not a list, never swapped for []: a value Android does not understand is not
+        // overwritten unless the rulebook answers for it.
+        val stored = job["hiddenOperativeUserIds"] ?: JsonArray(emptyList())
         val list = engine.hiddenOperativeIdsAfterToggle(stored, personIds, hide = !sees) ?: return JobSaveOutcome.RulesUnavailable
         val saveContext = JsonObject(mapOf(
             "collection" to JsonPrimitive(collection),
@@ -411,7 +415,8 @@ class JobEditor(
         ))
         val input = JsonObject(mapOf("hiddenOperativeUserIds" to JsonArray(list.map(::JsonPrimitive))))
         val write = engine.jobSaveFields(storedAsOpened(job), input, saveContext) ?: return JobSaveOutcome.RulesUnavailable
-        return writeEdit(session, collection, id, write)
+        // As other sends: leaving the page while it is sent does not cancel the write half way.
+        return withContext(NonCancellable) { writeEdit(session, collection, id, write) }
     }
 
     /** An edit's partial update ([JobSaveWrite]) to `{collection}/{id}`, with the write metadata and its Timestamps. */
