@@ -51,6 +51,13 @@ jobs:
         run: |
           bash scripts/test-check-no-faint-small-text.sh
           bash scripts/check-no-faint-small-text.sh
+      - name: Docs row files
+        # PRs put their checklist / known-issue rows in docs/rows/<branch>.md instead of editing the two big tables
+        # (docs/rows/README.md). The self-test first proves the script replaces, inserts and refuses bad files; --check
+        # then validates the PR's files (target exists, rows parse, no duplicate or ambiguous keys) and writes nothing.
+        run: |
+          bash scripts/test-apply-doc-rows.sh
+          python3 scripts/apply-doc-rows.py --check
       - name: Build, Lint and unit tests
         run: ./gradlew --console=plain assembleDebug lintDebug testDebugUnitTest
       - name: Compile the app's screen tests

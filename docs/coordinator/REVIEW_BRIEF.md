@@ -14,5 +14,5 @@ INDEPENDENT REVIEW of an Android PR in farnienel1/project-planner-android. Read 
    - an engine-null answer that is silently treated as a value;
    - regressions on other screens that share changed components;
    - tests that would fail, or that pass for the wrong reason.
-5. Check the checklist rows the PR marks: is ✅ justified (the whole iPhone screen matches)? If 🟡, is what's missing listed honestly?
+5. Check the checklist rows the PR marks (in its `docs/rows/<branch>.md` file since 22 Dec; a PR that edits `docs/ANDROID_PARITY_CHECKLIST.md` or `docs/ANDROID_KNOWN_ISSUES.md` directly is a Medium finding): is ✅ justified (the whole iPhone screen matches)? If 🟡, is what's missing listed honestly?
 Report in under 300 words: findings as High / Medium / Low, each with file:line and a concrete fix, then "✅ justified? yes/no per row". Tag claims [Certain], [Likely] or [Guessing]. Only High and Medium block a merge.

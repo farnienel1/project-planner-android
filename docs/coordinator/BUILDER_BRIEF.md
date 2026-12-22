@@ -19,9 +19,10 @@ COMMON RULES (read fully):
   3. Add JVM tests and screen tests, including `showUnderEachCondition` for the largest text, dark mode and a small phone.
   4. Push, then go straight on to your next screen in a new branch while CI runs.
   Keep each PR focused so it reviews fast. Do not wait for CI or merges.
-- Docs:
-  - Update the matching row of docs/ANDROID_PARITY_CHECKLIST.md, but set ✅ only if the WHOLE iPhone screen now matches; otherwise 🟡 with what is still missing.
-  - Add a docs/ANDROID_KNOWN_ISSUES.md row only for a real remaining difference from iOS, using ONLY your assigned numbers.
+- Docs (rows go in a new file, never in the two big tables: see docs/rows/README.md):
+  - Do NOT edit docs/ANDROID_PARITY_CHECKLIST.md or docs/ANDROID_KNOWN_ISSUES.md. Put your rows, complete and one per line, in a new file docs/rows/<branch>.md under the heading `## docs/ANDROID_PARITY_CHECKLIST.md` or `## docs/ANDROID_KNOWN_ISSUES.md`. Start each changed row from the row on main. Run `python3 scripts/apply-doc-rows.py --check`. The coordinator applies the files in a batch docs PR.
+  - Checklist row: set ✅ only if the WHOLE iPhone screen now matches; otherwise 🟡 with what is still missing.
+  - Known issue row: only for a real remaining difference from iOS, using ONLY your assigned numbers.
   - Use ONLY your assigned P numbers for new web proposals, and list them in the PR body.
   - Do not edit docs/HANDOVER.md (the coordinator does).
 - Commit trailers: `Co-Authored-By: Claude <noreply@anthropic.com>` and `Claude-Session: <this chat's session URL>`.
