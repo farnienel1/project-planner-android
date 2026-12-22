@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -139,5 +140,19 @@ class JobVisibilityToggleTest {
         val outcome = editor(engine, sink).setOperativeSees(session, job, "projects", listOf("ollie"), sees = true)
         assertEquals(JobSaveOutcome.RulesUnavailable, outcome)
         assertTrue(sink.written.isEmpty())
+    }
+
+    /**
+     * A stored hide list that is not a list is passed to the rulebook as stored, never swapped for [] (which would
+     * overwrite data Android does not understand). Without the rulebook's answer for it, nothing is written.
+     */
+    @Test fun aStoredValueThatIsNotAListIsPassedUntouched() = runTest {
+        val engine = Canned(canned)
+        val sink = FakeSink()
+        val odd = JsonObject(job + ("hiddenOperativeUserIds" to JsonPrimitive("OLLIE")))
+        val outcome = editor(engine, sink).setOperativeSees(session, odd, "projects", listOf("u1"), sees = false)
+        assertEquals(JobSaveOutcome.RulesUnavailable, outcome)
+        assertTrue(sink.written.isEmpty())
+        assertTrue(engine.missed.toString(), engine.missed.any { it.startsWith("hiddenOperativeIdsAfterToggle [\"OLLIE\",[\"u1\"],true]") })
     }
 }

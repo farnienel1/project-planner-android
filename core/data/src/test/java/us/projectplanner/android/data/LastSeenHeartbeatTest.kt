@@ -33,6 +33,21 @@ class LastSeenHeartbeatTest {
         assertEquals(listOf("u1" to 0L, "u1" to 2 * minute), writes)
     }
 
+    /** The throttle is per account: switching to another person on the same phone beats for them at once. */
+    @Test fun anotherAccountIsNotHeldBackByThePreviousOnesBeat() = runTest {
+        var clock = 0L
+        val writes = mutableListOf<Pair<String, Long>>()
+        val beat = LastSeenHeartbeat({ uid, at -> writes += uid to at }, now = { clock })
+        beat.recordIfDue("u1")
+        clock = minute
+        beat.recordIfDue("u2")
+        assertEquals(listOf("u1" to 0L, "u2" to minute), writes)
+        // Back to u1 a minute later: u2's beat cleared the throttle, so u1 is due again.
+        clock = minute + 1
+        beat.recordIfDue("u1")
+        assertEquals(listOf("u1" to 0L, "u2" to minute, "u1" to minute + 1), writes)
+    }
+
     @Test fun nobodySignedInWritesNothing() = runTest {
         val writes = mutableListOf<String>()
         val beat = LastSeenHeartbeat({ uid, _ -> writes += uid })

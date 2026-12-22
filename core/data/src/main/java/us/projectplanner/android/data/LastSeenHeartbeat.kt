@@ -25,7 +25,8 @@ import us.projectplanner.android.data.write.TransactionResult
  * - Each time someone is signed in with the app in the foreground and the rulebook running, it records once, then
  *   again every [intervalMs] while that stays so.
  * - A write is never made within [throttleMs] of the last attempt (iOS and web: 2 minutes, set before the write, so a
- *   failed write also waits).
+ *   failed write also waits). The throttle is per account: a different signed-in person starts afresh, so one
+ *   account's beat never holds back the next account's first beat on the same phone.
  * - RULEBOOK §1: `lastSeenAt` is a field the device itself owns, the one kind of write a launch, a return to the
  *   foreground or a timer may make. It goes through [FirestoreWriter.deviceOwnedTransaction] (signed-in account only,
  *   write metadata added).
@@ -46,17 +47,22 @@ class LastSeenHeartbeat(
     private val lock = Mutex()
     private var lastAttemptAtMs: Long? = null
 
+    /** Whose beat [lastAttemptAtMs] was: a different uid clears it. */
+    private var lastAttemptUid: String? = null
+
     /** Records `lastSeenAt` for [uid] unless the last attempt was less than [throttleMs] ago. Nobody signed in: nothing. */
     suspend fun recordIfDue(uid: String?) {
         val id = uid?.trim()?.takeIf { it.isNotEmpty() } ?: return
         val at = now()
         val due = lock.withLock {
+            if (id != lastAttemptUid) lastAttemptAtMs = null
             val last = lastAttemptAtMs
             // A clock set back counts as due: never a heartbeat stuck behind a time in the future.
             if (last != null && at - last in 0 until throttleMs) {
                 false
             } else {
                 lastAttemptAtMs = at
+                lastAttemptUid = id
                 true
             }
         }

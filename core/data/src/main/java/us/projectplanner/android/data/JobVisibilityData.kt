@@ -107,7 +107,8 @@ class JobVisibilityData(
         val ids = listed.map { it.text("id").orEmpty() }
         // iOS `personIds(user)`: the id, then the same-email and former ids; here the rulebook's `personIdSet` over the whole roster.
         val personIds = engine.personIdSets(listed, users.items) ?: return no
-        val hidden = engine.jobHiddenFromPeople(job["hiddenOperativeUserIds"] as? JsonArray ?: JsonArray(emptyList()), personIds) ?: return no
+        // As stored, even when not a list: the rulebook answers for a value Android does not understand (none: "Couldn't load").
+        val hidden = engine.jobHiddenFromPeople(job["hiddenOperativeUserIds"] ?: JsonArray(emptyList()), personIds) ?: return no
         val people = listed.mapIndexed { i, row ->
             val email = row.text("email").orEmpty()
             VisibilityPerson(
