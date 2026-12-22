@@ -193,6 +193,30 @@ class MaterialLineEditorControllerTest {
         assertEquals("Ann" to "u9", editor)
     }
 
+    /**
+     * As iOS (`onAppear`: a blank stored category shows "Other"; `resolvedCategory` saves "Other" when blank): a stored
+     * line with no category opens as [MaterialLineForm.OTHER] and an edit hands over [MaterialLineForm.OTHER] against the
+     * line as stored (blank), so the save writes it. Pinned to the constant, not a typed word.
+     */
+    @Test fun aStoredLineWithNoCategoryOpensAndSavesAsOther() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
+        val c = controller(editing)
+        val row = Json.parseToJsonElement(
+            """{"id":"line1","material":"Glue","dayKey":"2026-12-21","quantity":1,"orderUnit":"Each","status":"draft"}""",
+        ).jsonObject
+        val opened = materialLineOpened(row)
+        assertEquals("", opened.input.category)
+        c.openEdit(opened)
+        advanceUntilIdle()
+        assertEquals(MaterialLineForm.OTHER, c.editor.value!!.form.category)
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        c.save()
+        advanceUntilIdle()
+        val (_, input, before, _) = editing.updated.single()
+        assertEquals(MaterialLineForm.OTHER, (input as MaterialLineInput).category)
+        assertEquals("", (before as MaterialLineInput).category)
+    }
+
     @Test fun anOpenedCatalogueLineIsMatchedOnceTheCatalogueIsRead() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing())
         val stored = MaterialLineInput(name = "Cable 2.5mm", dayKey = "2026-12-21", orderUnit = "Drum", catalogueItemId = "cat1")

@@ -375,7 +375,8 @@ private fun UploadZone(
         Text(stringResource(R.string.catalogue_csv_browse), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (enabled) PPInk.textFor(accent) else PPInk.Ink3) // ink3-ok: disabled control
         Text(detail, fontSize = 11.sp, color = if (enabled) PPInk.Ink2 else PPInk.Ink3, textAlign = TextAlign.Center) // ink3-ok: disabled control
         if (limit != null) {
-            Text(limit, fontSize = 10.sp, color = if (enabled) PPInk.Ink2 else PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.limit")) // ink3-ok: disabled control
+            // iOS `MaterialsOrderingTheme.muted` (4.8:1 on the white card, 7:1 on dark).
+            Text(limit, fontSize = 10.sp, color = if (enabled) MaterialsTheme.Muted else PPInk.Ink3, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.limit")) // ink3-ok: disabled control
         }
     }
 }

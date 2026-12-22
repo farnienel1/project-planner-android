@@ -119,9 +119,9 @@ data class SendEmailUi(
     val error: MaterialSendResult? = null,
     val sent: SendConfirmation? = null,
     /**
-     * Whether the Order button shows. Off for launch (owner, 20 Dec 2026): until web packs P400 (no Order to two
-     * wholesalers) and P401 (review lines already quoted or ordered), Android could send a duplicate or split real order,
-     * which iOS blocks. Quote stays on. Known issue #300. Turn on once those exports land.
+     * Whether the Order button shows. Order ships at launch (owner, 21 Dec 2026), but this stays off until web packs P400
+     * (no Order to two wholesalers) and P401 (review lines already quoted or ordered): without them Android could send a
+     * duplicate or split real order, which iOS blocks. Quote stays on. Known issue #300. Turn on once those exports land.
      */
     val orderShown: Boolean = ORDER_EMAILS_SHOWN,
 ) {
@@ -223,8 +223,9 @@ class MaterialSendListController(
      * Quote or Order (iOS `beginSend` → `proceedSend`): the ticked lines to the ticked contacts and one-off rows. Who may
      * send, online only, the recipient check, the delivery, the email and the writes are [MaterialEmailSending]'s (the
      * rulebook's). Not here, as no rulebook export decides them yet (known issue #300): the one-wholesaler rule for orders
-     * and the review of lines already quoted or ordered. While Order is hidden ([SendEmailUi.orderShown], owner 20 Dec
-     * 2026) an Order press is refused here too, not only by the missing button.
+     * and the review of lines already quoted or ordered. While Order is hidden ([SendEmailUi.orderShown]: owner 21 Dec
+     * 2026, Order ships at launch, but the flag stays off until web P400 / P401 sync) an Order press is refused here too,
+     * not only by the missing button.
      */
     fun beginSend(type: MaterialRequestType, list: MaterialSendList, jobId: String, dayKey: String) {
         val sending = emailSending ?: return
