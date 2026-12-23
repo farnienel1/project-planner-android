@@ -18,11 +18,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.MainMenuDetailsData
 import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.data.PlannedListener
-import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -88,34 +86,15 @@ class MenuViewModel @Inject constructor(
         _state.value = MenuState.Loading
         asking = viewModelScope.launch {
             listener.listenOrganization(session.organizationId)
-                .map { rows -> creatorOf(rows) }
+                .map(::organizationCreator)
                 .distinctUntilChanged()
                 .collectLatest { creator ->
-                    if (creator !is Creator.Known) {
+                    if (creator !is OrganizationCreator.Known) {
                         _state.value = MenuState.Loading
                         return@collectLatest
                     }
                     _state.value = menuStateFor(engine, session, creator.id)
                 }
         }
-    }
-
-    private sealed interface Creator {
-        /** The organisation document has not answered yet. */
-        data object Waiting : Creator
-
-        /** The stored `creatorUserId` (null when none is stored, or the document is missing or refused). */
-        data class Known(val id: String?) : Creator
-    }
-
-    /**
-     * The organisation document's stored `creatorUserId` as iOS `OrganizationRulebookContext` takes it from the live
-     * listener. No document is known (no creator) once the server answered or a read failed, as
-     * `ScheduleSources.organizationDocumentMissing`.
-     */
-    private fun creatorOf(rows: PlannedRows): Creator {
-        val doc = rows.documents.firstOrNull()?.data
-            ?: return if (rows.fromCache && rows.failedSources == 0) Creator.Waiting else Creator.Known(null)
-        return Creator.Known((doc["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
     }
 }
