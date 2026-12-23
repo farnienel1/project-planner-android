@@ -366,7 +366,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                                     onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) },
                                 )
                                 MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
-                                MainTab.Help -> HelpScreen(onBack = home, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
+                                MainTab.Help -> HelpScreen(onBack = home, glassBack = true)
                             }
                         }
                     },
