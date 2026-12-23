@@ -1,7 +1,14 @@
 package us.projectplanner.android.ui.offline
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -10,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -17,14 +25,23 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.booking.PendingSyncBadge as BookingPendingSyncBadge
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPSystem
 
 /**
  * "Changes to sync" (iOS `OfflineSyncQueueSheet`) opened on its own, and the two "Pending sync" chips (iOS
@@ -105,6 +122,60 @@ class SyncQueueSheetTest {
     @Test fun withoutTheRulebooksTitleThereIsNoNotSyncedRow() {
         show(OfflineSyncUi(notSyncedCount = 3, notSyncedTitle = null))
         rule.onNodeWithTag("offlineSyncQueue.notSynced").assertDoesNotExist()
+    }
+
+    /** iOS's sections: the status (with "Nothing waiting to sync."), "Not synced (N)", then the waiting changes. */
+    @Test fun theSectionsAreInTheIphonesOrder() {
+        var ui by mutableStateOf(OfflineSyncUi(notSyncedCount = 1, notSyncedTitle = "Not synced"))
+        rule.setContent { SyncQueueSheet(ui, "Pending sync", {}, {}, {}, {}) }
+        fun top(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
+        assertTrue(top("offlineSyncQueue.status") < top("offlineSyncQueue.empty"))
+        assertTrue(top("offlineSyncQueue.empty") < top("offlineSyncQueue.notSynced"))
+        rule.runOnIdle { ui = ui.copy(changes = listOf(change("a"))) }
+        assertTrue(top("offlineSyncQueue.status") < top("offlineSyncQueue.notSynced"))
+        assertTrue(top("offlineSyncQueue.notSynced") < top("offlineSyncQueue.section"))
+        assertTrue(top("offlineSyncQueue.section") < top("offlineSyncQueue.row.a"))
+    }
+
+    // MARK: - The phone conditions (launch checklist 6.7)
+
+    @Test fun theListUnderEachCondition() {
+        val delete = QueuedChange(
+            "d", "booking.delete", "The server did not answer.", stuck = true,
+            operation = OutboxOperation.BOOKING_DELETE, collection = BookingCollection.MANAGER_SCHEDULE,
+        )
+        val ui = OfflineSyncUi(online = false, changes = listOf(delete, change("a")), notSyncedCount = 12, notSyncedTitle = "Not synced")
+        rule.showUnderEachCondition(content = {
+            // The sheet's own colour behind it.
+            Box(Modifier.fillMaxSize().background(PPSystem.GroupedBackground)) { SyncQueueContent(ui, "Pending sync", {}, {}, {}, {}, {}, {}) }
+        }) { condition ->
+            rule.assertTextsNotCut("offlineSyncQueue.title")
+            for (tag in listOf("offlineSyncQueue.done", "offlineSyncQueue.retryNow")) {
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            for (tag in listOf("offlineSyncQueue.status", "offlineSyncQueue.notSynced", "offlineSyncQueue.section")) {
+                rule.onNodeWithTag("offlineSyncQueue.list").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+            for (tag in listOf("offlineSyncQueue.undoDelete", "offlineSyncQueue.retryEntry", "offlineSyncQueue.discardEntry")) {
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.assertTextsNotCut("offlineSyncQueue.row.d")
+            rule.assertTextsNotCut("offlineSyncQueue.row.a")
+        }
+    }
+
+    @Test fun theEmptyListUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            Box(Modifier.fillMaxSize().background(PPSystem.GroupedBackground)) { SyncQueueContent(OfflineSyncUi(), "Pending sync", {}, {}, {}, {}, {}, {}) }
+        }) { condition ->
+            rule.onNodeWithTag("offlineSyncQueue.empty").assertUsable()
+            rule.assertTextsNotCut("offlineSyncQueue.empty")
+            if (condition.dark) rule.textOf("offlineSyncQueue.empty").assertStandsOutInDark()
+        }
     }
 
     // MARK: - The chips

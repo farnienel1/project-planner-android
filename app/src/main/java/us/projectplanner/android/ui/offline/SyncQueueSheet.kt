@@ -1,26 +1,28 @@
 package us.projectplanner.android.ui.offline
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,14 +30,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.rulebook.BookingCollection
-import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.settings.SettingsText
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPSystem
 
 /**
  * "Changes to sync", the sync list (iOS `OfflineSyncQueueSheet`): online or offline, each queued change with
@@ -55,78 +62,116 @@ fun SyncQueueSheet(
     onUndo: (String) -> Unit = {},
     onOpenNotSynced: () -> Unit = {},
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("offlineSyncQueue")) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = PPSystem.GroupedBackground,
+        modifier = Modifier.testTag("offlineSyncQueue"),
+    ) {
         // The sheet already keeps clear of the navigation bar.
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("offlineSyncQueue.done")) {
-                    Text(stringResource(R.string.sync_queue_done))
-                }
-                Text(
-                    stringResource(R.string.sync_queue_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        SyncQueueContent(ui, pendingSyncLabel, onRetryNow, onRetry, onDiscard, onDismiss, onUndo, onOpenNotSynced)
+    }
+}
+
+/** What the sheet shows, on its own so it can be checked at a small phone's size. */
+@Composable
+internal fun SyncQueueContent(
+    ui: OfflineSyncUi,
+    pendingSyncLabel: String?,
+    onRetryNow: () -> Unit,
+    onRetry: (String) -> Unit,
+    onDiscard: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onUndo: (String) -> Unit,
+    onOpenNotSynced: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        OfflineListBar(
+            stringResource(R.string.sync_queue_title), "offlineSyncQueue.title",
+            start = { OfflineBarButton(stringResource(R.string.sync_queue_done), "offlineSyncQueue.done", onDismiss) },
+            end = {
+                OfflineBarButton(
+                    stringResource(R.string.sync_queue_retry_now), "offlineSyncQueue.retryNow", onRetryNow,
+                    semibold = true, enabled = !ui.syncing,
                 )
-                TextButton(
-                    onClick = onRetryNow,
-                    enabled = !ui.syncing,
-                    modifier = Modifier.testTag("offlineSyncQueue.retryNow"),
-                ) { Text(stringResource(R.string.sync_queue_retry_now)) }
+            },
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().testTag("offlineSyncQueue.list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item { StatusCard(ui) }
+            // iOS: "Not synced" is a section of its own, under the status and above the waiting changes, while the
+            // account has refused ones.
+            val notSyncedTitle = ui.notSyncedTitle
+            if (ui.notSyncedCount > 0 && notSyncedTitle != null) {
+                item { NotSyncedCard(stringResource(R.string.sync_queue_not_synced, notSyncedTitle, ui.notSyncedCount), onOpenNotSynced) }
             }
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (ui.changes.isNotEmpty()) {
                 item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(if (ui.online) R.string.sync_queue_online else R.string.sync_queue_offline),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f).padding(vertical = 8.dp).testTag("offlineSyncQueue.status"),
-                        )
-                        // iOS shows a spinner beside it while a pass sends.
-                        if (ui.syncing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    }
-                    // iOS: the "Not synced" row, above the waiting changes, while the account has refused ones.
-                    val notSyncedTitle = ui.notSyncedTitle
-                    if (ui.notSyncedCount > 0 && notSyncedTitle != null) {
-                        TextButton(
-                            onClick = onOpenNotSynced,
-                            modifier = Modifier.fillMaxWidth().testTag("offlineSyncQueue.notSynced"),
-                        ) {
-                            Icon(Icons.Rounded.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                stringResource(R.string.sync_queue_not_synced, notSyncedTitle, ui.notSyncedCount),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    if (ui.changes.isEmpty()) {
-                        Text(
-                            stringResource(R.string.sync_queue_empty),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 16.dp).testTag("offlineSyncQueue.empty"),
-                        )
-                    } else {
-                        HorizontalDivider()
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             stringResource(R.string.sync_queue_section),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                            style = SettingsText.Footnote,
+                            color = PPInk.Ink2,
+                            modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() }.testTag("offlineSyncQueue.section"),
                         )
+                        GroupedCard {
+                            ui.changes.forEachIndexed { index, change ->
+                                if (index > 0) GroupedDivider()
+                                QueuedChangeRow(change, pendingSyncLabel, ui.syncing, onRetry, onDiscard, onUndo)
+                            }
+                        }
                     }
-                }
-                items(ui.changes, key = { it.id }) { change ->
-                    QueuedChangeRow(change, pendingSyncLabel, ui.syncing, onRetry, onDiscard, onUndo)
                 }
             }
         }
     }
 }
 
+/** iOS's first section: Online / Offline with a spinner while a pass sends, and "Nothing waiting to sync." */
+@Composable
+private fun StatusCard(ui: OfflineSyncUi) {
+    GroupedCard {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (ui.online) R.string.sync_queue_online else R.string.sync_queue_offline),
+                style = SettingsText.Subheadline,
+                fontWeight = FontWeight.SemiBold,
+                color = PPSystem.Label,
+                modifier = Modifier.weight(1f).testTag("offlineSyncQueue.status"),
+            )
+            if (ui.syncing) CircularProgressIndicator(Modifier.size(18.dp).testTag("offlineSyncQueue.syncing"), strokeWidth = 2.dp)
+        }
+        if (ui.changes.isEmpty()) {
+            GroupedDivider()
+            Text(
+                stringResource(R.string.sync_queue_empty),
+                style = SettingsText.Body,
+                color = PPInk.Ink2,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp).testTag("offlineSyncQueue.empty"),
+            )
+        }
+    }
+}
+
+/** iOS `Label("Not synced (N)", systemImage: "exclamationmark.triangle")` as a list button: the app's tint. */
+@Composable
+private fun NotSyncedCard(text: String, onOpen: () -> Unit) {
+    GroupedCard {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 11.dp).testTag("offlineSyncQueue.notSynced"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = ListTint, modifier = Modifier.size(20.dp))
+            Text(text, style = SettingsText.Body, color = ListTint, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QueuedChangeRow(
     change: QueuedChange,
@@ -136,50 +181,52 @@ private fun QueuedChangeRow(
     onDiscard: (String) -> Unit,
     onUndo: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("offlineSyncQueue.row.${change.id}")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(changeTitle(change)),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(4.dp))
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("offlineSyncQueue.row.${change.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // The badge at the end of the title's line; under it when the phone's text is too large for both.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(changeTitle(change)), style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPSystem.Label)
             // The rulebook's "Pending sync"; no badge without its answer.
             pendingSyncLabel?.let { PendingSyncBadge(it) }
         }
         change.lastError?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it, style = SettingsText.Caption, color = PPInk.Ink2, modifier = Modifier.testTag("offlineSyncQueue.row.${change.id}.error"))
         }
         if (change.undoable) {
             val isDelete = change.operation == OutboxOperation.BOOKING_DELETE
-            TextButton(
-                onClick = { onUndo(change.id) },
+            RowButton(
+                stringResource(if (isDelete) R.string.sync_queue_undo_delete else R.string.sync_queue_undo_replace),
+                if (isDelete) "offlineSyncQueue.undoDelete" else "offlineSyncQueue.undoReplace",
                 enabled = !syncing,
-                modifier = Modifier.testTag(if (isDelete) "offlineSyncQueue.undoDelete" else "offlineSyncQueue.undoReplace"),
-            ) { Text(stringResource(if (isDelete) R.string.sync_queue_undo_delete else R.string.sync_queue_undo_replace)) }
+            ) { onUndo(change.id) }
         }
         if (change.stuck) {
             Text(
                 stringResource(R.string.sync_queue_stuck, OutboxReplayer.MAX_ATTEMPTS),
-                style = MaterialTheme.typography.bodySmall,
+                style = SettingsText.Caption,
                 fontWeight = FontWeight.SemiBold,
                 color = PPInk.RedText,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    onClick = { onRetry(change.id) },
-                    enabled = !syncing,
-                    modifier = Modifier.testTag("offlineSyncQueue.retryEntry"),
-                ) { Text(stringResource(R.string.sync_queue_retry)) }
-                TextButton(
-                    onClick = { onDiscard(change.id) },
-                    enabled = !syncing,
-                    modifier = Modifier.testTag("offlineSyncQueue.discardEntry"),
-                ) { Text(stringResource(R.string.sync_queue_discard), color = PPInk.RedText) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                RowButton(stringResource(R.string.sync_queue_retry), "offlineSyncQueue.retryEntry", enabled = !syncing) { onRetry(change.id) }
+                RowButton(stringResource(R.string.sync_queue_discard), "offlineSyncQueue.discardEntry", enabled = !syncing, destructive = true) { onDiscard(change.id) }
             }
         }
     }
+}
+
+/** iOS `.buttonStyle(.borderless)` in `.caption.weight(.semibold)`, starting at the row's own text edge. */
+@Composable
+private fun RowButton(label: String, tag: String, enabled: Boolean, destructive: Boolean = false, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) PPInk.RedText else ListTint),
+        modifier = Modifier.testTag(tag),
+    ) { Text(label, style = SettingsText.Caption, fontWeight = FontWeight.SemiBold) }
 }
 
 /** iOS `PendingSyncBadge`: cloud icon and the label in orange, on an orange capsule at 12 %. */

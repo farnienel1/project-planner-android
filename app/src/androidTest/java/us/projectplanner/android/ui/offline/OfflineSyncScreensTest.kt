@@ -1,7 +1,15 @@
 package us.projectplanner.android.ui.offline
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +39,12 @@ import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.data.offline.RefusedReplay
 import us.projectplanner.android.ui.gates.SignOutButton
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 
 /** The banner, the sync list and the sign-out warning with fixed states (iOS `OfflineStatusBanner`, `SignOutConfirmation`). */
 @RunWith(AndroidJUnit4::class)
@@ -185,6 +199,55 @@ class OfflineSyncScreensTest {
     @Test fun notSyncedWithoutTheRulesSaysSo() {
         rule.setContent { NotSyncedPage(NotSyncedUi.NoRules, {}, {}, {}) }
         rule.onNodeWithTag("notSynced.rulesUnavailable").assertIsDisplayed()
+    }
+
+    // MARK: - The phone conditions (launch checklist 6.7)
+
+    /** The page behind the banner, in the app's page colour. */
+    @Composable
+    private fun OnPage(content: @Composable () -> Unit) = Box(Modifier.fillMaxSize().background(PPInk.Page)) { content() }
+
+    @Test fun everyBannerRowUnderEachCondition() {
+        val waiting = listOf(change("a", false), change("b", false))
+        val rows = listOf(
+            "offlineBanner" to OfflineSyncUi(online = false),
+            "offlineBanner" to OfflineSyncUi(online = false, changes = waiting),
+            "offlineBanner.syncing" to OfflineSyncUi(syncing = true, changes = waiting),
+            "offlineBanner.waiting" to OfflineSyncUi(changes = waiting),
+        )
+        var shown by mutableStateOf(rows.first().second)
+        rule.showUnderEachCondition(content = { OnPage { OfflineBanner(shown, onOpenQueue = {}) } }) { condition ->
+            rows.forEach { (tag, ui) ->
+                rule.runOnIdle { shown = ui }
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+        }
+    }
+
+    @Test fun theNotSyncedBannerUnderEachCondition() {
+        val words = "Some changes from this phone were not synced. Tap to see what happened."
+        rule.showUnderEachCondition(content = { OnPage { NotSyncedBanner(words, onOpen = {}) } }) { condition ->
+            rule.onNodeWithTag("offlineBanner.notSynced").assertUsable()
+            rule.assertTextsNotCut("offlineBanner.notSynced")
+            if (condition.dark) rule.textOf("offlineBanner.notSynced").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun notSyncedUnderEachCondition() {
+        val rows = listOf(row, row.copy(id = "x2", dayKey = null))
+        rule.showUnderEachCondition(content = { NotSyncedPage(NotSyncedUi.Ready(texts, rows), {}, {}, {}) }) { condition ->
+            rule.onNodeWithTag("notSynced.done").assertUsable()
+            rule.assertTextsNotCut("notSynced.title")
+            rule.assertTextsNotCut("notSynced.done")
+            for (id in listOf("x1", "x2")) {
+                rule.assertTextsNotCut("notSynced.$id")
+                rule.onNodeWithTag("notSynced.$id.gotIt").assertUsable()
+            }
+            rule.onNodeWithTag("notSynced.x1.openDay").assertUsable()
+            if (condition.dark) rule.textOf("notSynced.x1.openDay").assertStandsOutInDark()
+        }
     }
 
     private class FakeQueue(count: Int) : SignOutQueue {
