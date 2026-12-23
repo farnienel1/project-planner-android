@@ -244,6 +244,15 @@ suspend fun RulebookEngine.isClashApproved(row: JsonObject, decisions: JsonObjec
 
 // `parseWarningDetection` and `parseInvoicing` are in OrganisationSettingsRules.kt.
 
+/**
+ * `coverageWindow(input)`: `{ startDayKey, endDayKey, fallbackReason? }`, the days Warnings' annual-leave rows cover
+ * (in "Full week" mode Monday to Friday of this week, where `clashScanDays` without booked days counts the weekend
+ * too). Same input as [clashScanDays] without `bookedDayKeys`. iOS: `CanonicalBusinessEngine.coverageWindow`
+ * (`WarningsService` :703); web `computeWarningCoverageWindow`.
+ */
+suspend fun RulebookEngine.coverageWindow(input: JsonObject): JsonObject? =
+    call("coverageWindow", args(input)).valueOrNull() as? JsonObject
+
 /** `clashScanDays(input)`: `{ startDayKey, endDayKey, dayKeys, fallbackReason? }`. iOS: `CanonicalBusinessEngine.clashScanDays`. */
 suspend fun RulebookEngine.clashScanDays(input: JsonObject): JsonObject? =
     call("clashScanDays", args(input)).valueOrNull() as? JsonObject

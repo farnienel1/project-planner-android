@@ -212,7 +212,7 @@ internal fun WarningsContent(
                         else -> true
                     }
                 }
-                if (rows.isEmpty() && SKIPPED_BY_FILTER[filter]?.let { it in r.skipped || it in r.waiting } != true) {
+                if (rows.isEmpty() && SKIPPED_BY_FILTER[filter]?.any { r.notRun(it) } != true) {
                     // A check that could not run is named in the note above; "No active warnings" under it would be a guess.
                     item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
                 }
@@ -666,10 +666,10 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
             FILTER_ALL to stringResource(R.string.warnings_filter_all, r.activeCount),
             FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
             // A check that could not run has no count: "–", never a 0 it has not counted.
-            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, if (r.notRun(WarningsData.CHECK_UNBOOKED)) unknown else unbooked.toString()),
-            FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, if (r.notRun(WarningsData.CHECK_ANNUAL_LEAVE)) unknown else onLeave.toString()),
-            FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, materials),
-            FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, qualifications),
+            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, r.chipCount(FILTER_UNBOOKED, unbooked, unknown)),
+            FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, r.chipCount(FILTER_ANNUAL_LEAVE, onLeave, unknown)),
+            FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, r.chipCount(FILTER_MATERIALS, materials, unknown)),
+            FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, r.chipCount(FILTER_QUALIFICATIONS, qualifications, unknown)),
         ).forEach { (key, words) ->
             val on = filter == key
             Text(
@@ -758,8 +758,20 @@ private const val FILTER_ANNUAL_LEAVE = "annualLeave"
 /** A check that could not run or is still loading: its chip has no count yet. */
 private fun WarningsUi.Ready.notRun(check: String) = check in skipped || check in waiting
 
-/** The chips whose check can be named as not run or still loading: then no count, and no "No active warnings". */
-private val SKIPPED_BY_FILTER = mapOf(FILTER_UNBOOKED to WarningsData.CHECK_UNBOOKED, FILTER_ANNUAL_LEAVE to WarningsData.CHECK_ANNUAL_LEAVE)
+/**
+ * Each chip's checks: when one of them could not run or is still loading, the chip has no count and no "No active
+ * warnings" (review of #382: Materials and Qualifications too).
+ */
+private val SKIPPED_BY_FILTER = mapOf(
+    FILTER_UNBOOKED to listOf(WarningsData.CHECK_UNBOOKED),
+    FILTER_ANNUAL_LEAVE to listOf(WarningsData.CHECK_ANNUAL_LEAVE),
+    FILTER_MATERIALS to listOf(WarningsData.CHECK_MATERIALS),
+    FILTER_QUALIFICATIONS to listOf(WarningsData.CHECK_QUALIFICATIONS, WarningsData.CHECK_UNVERIFIED),
+)
+
+/** The chip's count, or "–" ([unknown]) while one of its checks has not run. */
+private fun WarningsUi.Ready.chipCount(filter: String, count: Int, unknown: String): String =
+    if (SKIPPED_BY_FILTER[filter].orEmpty().any { notRun(it) }) unknown else count.toString()
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)
