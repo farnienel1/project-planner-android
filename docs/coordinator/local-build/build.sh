@@ -8,7 +8,7 @@ export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
 [ -x ./gradlew ] || { echo "build: run it from a worktree that has gradlew"; exit 64; }
 [ -d "$ANDROID_HOME/platforms" ] || { echo "build: run setup.sh first"; exit 64; }
 [ $# -gt 0 ] || set -- --continue testDebugUnitTest :core:data:compileDebugAndroidTestKotlin :core:rulebook:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin
-exec 9>"${TMPDIR:-/tmp}/pp-build.lock"
+exec 9>/tmp/pp-build.lock
 flock -n 9 || { echo "build: waiting for another build, $(date -u +%H:%M:%S)"; flock 9; }
 echo "build: started $(date -u +%H:%M:%S)"
 ./gradlew --console=plain -I "$here/cloud.init.gradle.kts" "$@" 9>&-
