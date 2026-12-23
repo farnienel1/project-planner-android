@@ -32,6 +32,8 @@ import us.projectplanner.android.rulebook.canChangePersonPay
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
+import us.projectplanner.android.rulebook.currencySymbol
+import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.defaultTimesheetsEnabled
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
 import us.projectplanner.android.rulebook.ghostCreateError
@@ -103,6 +105,8 @@ data class AddUserContext(
     val leaveDefaults: LeaveDefaults,
     /** `SENSITIVE_VALUE_MAX`. */
     val sensitiveMax: Int,
+    /** The sign beside the rate boxes ([organizationCurrencySymbolOrBlank]); '' shows none. */
+    val currencySymbol: String = "",
 )
 
 class AddUserData(
@@ -174,6 +178,7 @@ class AddUserData(
                 canSetOtherPay = engine.canChangePersonPay(writer, subject(false)) ?: return unavailable,
                 leaveDefaults = leave,
                 sensitiveMax = engine.sensitiveValueMax() ?: return unavailable,
+                currencySymbol = engine.organizationCurrencySymbolOrBlank(inputs.organization),
             ),
         )
     }
@@ -184,6 +189,16 @@ class AddUserData(
         const val OPERATIVE = "operative"
         private const val CLAIMS = "userEmails"
     }
+}
+
+/**
+ * The organisation's currency sign beside Add user's rate boxes (owner's request of 23 Dec 2026): `resolveOrganizationCurrency`
+ * of the organisation document, then `currencySymbol` (iOS `OrgMoney.symbol(currencyCode:)`; the Review Timesheet amount
+ * box does the same). '' until the document has loaded, or when either gives no answer: no sign is guessed.
+ */
+suspend fun RulebookEngine.organizationCurrencySymbolOrBlank(organization: JsonObject?): String {
+    val code = resolveOrganizationCurrency(organization ?: return "") ?: return ""
+    return currencySymbol(code) ?: ""
 }
 
 /** The leave year typed on Add user (iOS `annualLeaveInvitationSection`). */

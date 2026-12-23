@@ -40,7 +40,6 @@ import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.isPayeAccount
-import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.isTimesheetManagerSigned
 import us.projectplanner.android.rulebook.isTimesheetOperativeSigned
 import us.projectplanner.android.rulebook.latestTimesheetVersions
@@ -80,6 +79,7 @@ import us.projectplanner.android.rulebook.payePaydayBanner
 import us.projectplanner.android.rulebook.payePayrunLabel
 import us.projectplanner.android.rulebook.payePayrunPeriod
 import us.projectplanner.android.rulebook.personIdSets
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.resolveTimesheetPeriod
 import us.projectplanner.android.rulebook.rosterPeople
@@ -1215,7 +1215,7 @@ class PayData(
                 PayLoad.Ready(
                     SavedReports(ofKind.map { report ->
                         val by = report.text("generatedBy")?.let { id -> b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
-                        val generatorName = by?.let { engine.claimPersonName(it) ?: return@settled unavailable }?.ifBlank { null }
+                        val generatorName = by?.let { engine.personSignatureName(it) ?: return@settled unavailable }?.ifBlank { null }
                         val words = engine.payeClaimReportRows(report, zone, generatorName) ?: return@settled unavailable
                         ClaimReportRow(
                             id = report.text("id").orEmpty(),
@@ -1248,7 +1248,7 @@ class PayData(
                 PayLoad.Ready(
                     SavedReports(reports.map { report ->
                         val byName = report.text("generatedBy")?.let { id ->
-                            b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) }?.let { overtimePersonName(engine, it) ?: return@settled unavailable }
+                            b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) }?.let { engine.personSignatureName(it) ?: return@settled unavailable }
                         }
                         val title = rangeTitle(report.text("rangeStart").orEmpty(), report.text("rangeEnd").orEmpty()) ?: return@settled unavailable
                         val words = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return@settled unavailable

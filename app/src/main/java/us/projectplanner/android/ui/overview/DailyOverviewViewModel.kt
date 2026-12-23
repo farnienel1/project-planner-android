@@ -32,6 +32,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.JobScheduleData
 import us.projectplanner.android.data.SignedTimesheetSheets
@@ -56,11 +57,11 @@ import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.ui.booking.followDeleteGate
+import us.projectplanner.android.ui.booking.followPayeNote
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.DailyOverviewData
 import us.projectplanner.android.data.DailyOverviewState
-import us.projectplanner.android.data.bookLabourJobScoped
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
@@ -101,6 +102,7 @@ class DailyOverviewViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val signedTimesheets: SignedTimesheetSheets,
+    private val personPay: BookingPersonPay,
     outbox: OutboxStore,
     pendingWrites: PendingWrites,
 ) : ViewModel() {
@@ -375,10 +377,10 @@ class DailyOverviewViewModel @Inject constructor(
             // The mark's words are the rulebook's (`OFFLINE_PENDING_SYNC_LABEL`); with no answer no mark is shown.
             val pendingLabel = if (pendingRows.isEmpty()) null else engine.offlinePendingSyncLabel()
             // No label or no hours texts (`formatOverviewHours` inside `dailyOverviewDay`): "Couldn't load the rules".
-            // iOS `canBookLabour` (`canOpenJobScheduling`): the cards' "Book labour". No answer: no button. A job-scoped
-            // viewer gets none either: whether their scope lists unbooked labour has no rulebook export yet (P214, #144).
-            val canBookLabour = withEdits && engine.canScheduleOperatives(session.userDocument) == true &&
-                bookLabourJobScoped(engine, state) == false
+            // iOS `canBookLabour` (`canOpenJobScheduling`) and web (owner decision 8 Dec, "Any admin or manager"): the
+            // cards' "Book labour" is `canScheduleOperatives`. No answer: no button. A viewer whose warning scope cannot
+            // list unbooked labour is told so on the page (`warningScopeListsUnbookedLabour`, 1.146.0).
+            val canBookLabour = withEdits && engine.canScheduleOperatives(session.userDocument) == true
             val view = label?.let { OverviewView.from(state, it, leave, editable, if (pendingLabel == null) emptySet() else pendingRows, pendingLabel, canBookLabour) }
             if (view == null) OverviewUi.RulesUnavailable else OverviewUi.Ready(view)
         }
@@ -490,8 +492,9 @@ class DailyOverviewViewModel @Inject constructor(
         val place = edit.place ?: siteSurveyPlace
         val subcontractor = edit.booking.collection == BookingCollection.SUBCONTRACTOR
         // A firm's booking (iOS `SubcontractorBookingEditSheet`): the firm's name in the header, its day as the subtitle
-        // (in the organisation's calendar, not the phone's). No "Operatives on site" until P75 (known issue #59).
-        val name = if (subcontractor) firmName(edit.booking, state, session.timeZone) ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
+        // (in the organisation's calendar, not the phone's), and its people to tick once the firm is loaded.
+        val firm = if (subcontractor) firmOf(edit.booking, state, session.timeZone) else null
+        val name = if (subcontractor) firm?.text("name") ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
         val target = BookingEditTarget(
             booking = edit.booking,
             access = access,
@@ -504,6 +507,7 @@ class DailyOverviewViewModel @Inject constructor(
             organization = organization,
             canDelete = remove == BookingRemoveAction.DELETE,
             options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
+            firm = firm,
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
@@ -525,17 +529,18 @@ class DailyOverviewViewModel @Inject constructor(
         }
         // An online-only delete (a firm's booking) is greyed out while offline, with the rulebook's message.
         followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+        followPayeNote(scope, engine, personPay, session, state.users, state.operatives, controller)
     }
 
     /**
-     * A firm's booking: the firm's name. The booking through its reader (`parseSubcontractorBookingDocument`:
+     * A firm's booking: the firm's row. The booking through its reader (`parseSubcontractorBookingDocument`:
      * `subcontractorId`), the firm matched by `normalizeDocumentId`. Null when the booking does not read or the firm is
      * not loaded.
      */
-    private suspend fun firmName(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): String? {
+    private suspend fun firmOf(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): JsonObject? {
         val row = engine.parseSubcontractorBookings(listOf(StoredDocument(booking.id, booking.stored)), zone)?.firstOrNull() ?: return null
         val wanted = engine.normalizeDocumentId(row.text("subcontractorId") ?: return null) ?: return null
-        return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }?.text("name")
+        return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }
     }
 
     /** The sync list's summary of a deleted booking (its day, place and stored times). */

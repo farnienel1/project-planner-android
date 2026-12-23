@@ -28,15 +28,16 @@ import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.MyScheduleData
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.booking.BookingEditRequest
 import us.projectplanner.android.ui.booking.BookingEditOptions
-import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.EditSlotAnswers
 import us.projectplanner.android.ui.booking.RateOption
 
 /**
@@ -84,20 +85,15 @@ class MyScheduleEditorTest {
             val value: JsonElement = when (function) {
                 "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
                 "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
-                "allowedTimeSlotsOnDay" -> byKey("allowed", day(args, 0))
-                "namedSlotKind" -> byKey("kind", text(args[0])!!)
-                "BOOKING_TIME_SLOTS" -> section("slots")
                 "unpaidBreakAppliesOnDay" -> byKey("breakApplies", day(args, 1))
                 "bookingBreakText" -> byKey("breakText", day(args, 1))
                 "payrollBreakOnDay" -> byKey("dayBreak", day(args, 1))
                 "weekendBookingNotes" -> byKey("notes", day(args, 1))
-                "customHoursPrefillForDays" -> byKey("prefill", day(args, 1))
                 // `bookingWheelTimes` / `bookingOnSiteHours` (1.127.0, P212 / P211), per times asked (the canned `wheel` /
                 // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
-                "halfDayWindows" -> section("windows")
-                "formatClockMinutes" -> byKey("clock", text(args[0])!!)
+                "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> section("result")
                 "payrollMultipliedHours" -> section("multiplied")
                 "bookingHoursCountText" -> section("count")
@@ -196,27 +192,27 @@ class MyScheduleEditorTest {
 
     // MARK: - The editor with those options
 
-    /** `allowedTimeSlotsOnDay` on a Wednesday offers Full day; My Schedule still shows no chip row, as iOS. */
+    /** `editSlotChoices` on a Wednesday offers Full day; My Schedule still shows no chip row, as iOS. */
     @Test fun noChipsAndAPickedSlotIsIgnored() = runTest {
         val c = editor(target("am"))
         advanceUntilIdle()
         val before = c.ui.value
-        assertEquals(emptyList<String>(), before.slotChips)
-        c.selectSlot(BookingEditRouting.FULL_DAY)
+        assertEquals(emptyList<EditSlotChip>(), before.slotChips)
+        c.selectSlot("FULL DAY")
         advanceUntilIdle()
         assertEquals(before.selectedSlot, c.ui.value.selectedSlot)
         assertEquals(before.startText to before.endText, c.ui.value.startText to c.ui.value.endText)
     }
 
     /**
-     * Chips off (`BookingEditOptions.showsSlotChips` false): a stored AM booking opens as Custom on the rulebook's AM window
-     * (`halfDayWindows.am`, 07:30–12:00), and an untouched Save sends nothing (the stored slot stays AM).
+     * Chips off (`BookingEditOptions.showsSlotChips` false): a stored AM booking opens on the rulebook's times for it
+     * (`editSlotChoices`, 07:30–12:00), and an untouched Save sends nothing (the stored slot stays AM).
      */
-    @Test fun aStoredAmOpensAsCustomOnItsTimesAndAnUntouchedSaveSendsNothing() = runTest {
+    @Test fun aStoredAmOpensOnItsTimesAndAnUntouchedSaveSendsNothing() = runTest {
         val c = editor(target("am"))
         advanceUntilIdle()
         val ui = c.ui.value
-        assertEquals(BookingEditRouting.CUSTOM, ui.selectedSlot)
+        assertEquals("AM", ui.selectedSlot)
         assertEquals("07:30" to "12:00", ui.startText to ui.endText)
         c.save()
         advanceUntilIdle()

@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.GridBooking
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.offline.Connectivity
@@ -72,6 +73,7 @@ import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.ui.booking.followDeleteGate
+import us.projectplanner.android.ui.booking.followPayeNote
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -178,6 +180,7 @@ class JobSchedulingViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val signedTimesheets: SignedTimesheetSheets,
+    private val personPay: BookingPersonPay,
     private val saver: BookingSaver,
     outbox: OutboxStore,
     pendingWrites: PendingWrites,
@@ -295,7 +298,7 @@ class JobSchedulingViewModel @Inject constructor(
             val organizationId = session?.organizationId
             // iOS `PendingSyncIndicator(booking:)` / `(managerBooking:)` on the day list's rows: the queue or a write
             // Firestore still holds. No organisation yet: no mark.
-            val days = JobDayList.days(state.dayKeys, state.todayKey, state.people, state.subcontractors, editable) { collection, id ->
+            val days = JobDayList.days(state.dayList, state.people + state.subcontractors, editable) { collection, id ->
                 organizationId != null && marks.isPending(organizationId, collection, id)
             }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
@@ -487,12 +490,14 @@ class JobSchedulingViewModel @Inject constructor(
     /**
      * A day list row was tapped (iOS `schedulingOperativeBookingRow` / `schedulingManagerBookingRow` /
      * `schedulingSubcontractorBookingRow`): its Edit booking opens when `canWriteBooking` lets this person edit it; a
-     * labour booking booked with others opens on its own, as the grid's tile does (iOS detaches it from its group first:
-     * known issue #92, P157).
+     * labour booking standing in a group opens on its own and leaves the group only when its edit is saved
+     * (`bookingLeaveGroupWriteFields`; owner, 23 Dec).
      */
     fun tapBooking(rowKey: String, dayKey: String, key: String) {
         if (_editor.value != null || _chooser.value != null || _quickAdd.value != null || leaveGate.isOpen || opening.get()) return
-        if (shown?.editable?.contains(key) == true) openEditor(rowKey, dayKey, key)
+        if (shown?.editable?.contains(key) == true) {
+            openEditor(rowKey, dayKey, key, leaveGroup = JobDayList.inGroup(shown?.state?.dayList.orEmpty(), dayKey, key))
+        }
     }
 
     // MARK: - Quick Add (slice S6; iOS ProjectDetailView quickAddRequest / ScheduleQuickAddSheet)
@@ -573,18 +578,18 @@ class JobSchedulingViewModel @Inject constructor(
         if (shown?.editable?.contains(key) == true) openEditor(chooser.rowKey, chooser.dayKey, key)
     }
 
-    private fun openEditor(rowKey: String, dayKey: String, key: String) {
+    private fun openEditor(rowKey: String, dayKey: String, key: String, leaveGroup: Boolean = false) {
         if (_editor.value != null || !opening.compareAndSet(false, true)) return
         visits.scope.launch {
             try {
-                open(rowKey, dayKey, key)
+                open(rowKey, dayKey, key, leaveGroup)
             } finally {
                 opening.set(false)
             }
         }
     }
 
-    private suspend fun open(rowKey: String, dayKey: String, key: String) {
+    private suspend fun open(rowKey: String, dayKey: String, key: String, leaveGroup: Boolean) {
         val session = session ?: return
         val (s, row, cell) = find(rowKey, dayKey) ?: return
         val picked = cell.bookings.firstOrNull { keyOf(it) == key } ?: return
@@ -623,6 +628,8 @@ class JobSchedulingViewModel @Inject constructor(
                 BookingCollection.MANAGER_SCHEDULE -> BookingEditOptions.GRID_MANAGER
                 else -> BookingEditOptions.SUBCONTRACTOR
             },
+            firm = row.firm,
+            leaveGroup = leaveGroup,
         )
         val parent = visits.scope
         val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))
@@ -643,6 +650,7 @@ class JobSchedulingViewModel @Inject constructor(
             return
         }
         followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+        followPayeNote(scope, engine, personPay, session, state.users, state.operatives, controller)
     }
 
     /** The sync list's summary of a deleted booking (its day, place and stored times). */
@@ -681,7 +689,7 @@ class JobSchedulingViewModel @Inject constructor(
                     ) {
                         visits.scope.launch {
                             postSave(GridEditRouting.saveOutcome(
-                                bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
+                                bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary, target.leaveGroup)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             ))
                         }

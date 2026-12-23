@@ -73,9 +73,15 @@ class SubcontractorBookingSaverTest {
         )
     }
 
-    private fun request(vararg days: SubcontractorBookingDay, viewer: JsonObject? = admin) = SubcontractorBookingRequest(
-        firmId = "F1", job = job, jobCollection = "projects", days = days.toList(), viewer = viewer, managers = emptyList(),
-    )
+    private fun request(vararg days: SubcontractorBookingDay, viewer: JsonObject? = admin, contactIds: List<String> = emptyList(), firm: JsonObject? = null) =
+        SubcontractorBookingRequest(
+            firmId = "F1", job = job, jobCollection = "projects", days = days.toList(), viewer = viewer, managers = emptyList(),
+            contactIds = contactIds, firm = firm,
+        )
+
+    private val acme = Json.parseToJsonElement(
+        """{"id":"F1","name":"Acme Roofing","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]}""",
+    ).jsonObject
 
     private val fullDay = SubcontractorBookingDay("2026-12-16", "FULL DAY")
     private val custom = SubcontractorBookingDay("2026-12-17", "CUSTOM")
@@ -100,6 +106,7 @@ class SubcontractorBookingSaverTest {
         assertEquals("TIMESTAMP(1765700000000)", first["createdAt"])
         assertEquals("SERVER_TIME", first["updatedAt"])
         assertEquals("u1", first["updatedBy"])
+        assertEquals(emptyList<Any?>(), first["bookedContactIds"])
         assertEquals(emptyList<Any?>(), first["bookedOperativeNames"])
         assertFalse("workStartTime" in first)
         val second = sink.sets[1].second
@@ -108,6 +115,33 @@ class SubcontractorBookingSaverTest {
         assertFalse("workStartTime" in second)
         assertFalse("workEndTime" in second)
         assertEquals("TIMESTAMP(1797465600000)", second["date"])
+    }
+
+    /** The people ticked: their ids as ticked, and the names the rulebook gives, in the firm's order (P75, P218). */
+    @Test fun thePeopleTickedAreSavedWithTheRulebooksNames() = runTest {
+        val report = saver(engine()).save(session, request(fullDay, contactIds = listOf("c2", "C1"), firm = acme))
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, report.outcome.kind)
+        val (path, written, merge) = sink.sets.single()
+        assertEquals("organizations/o1/subcontractorBookings/ID-1", path)
+        assertFalse(merge)
+        assertEquals(
+            mapOf(
+                "id" to "ID-1", "subcontractorId" to "F1", "projectId" to "J1", "jobCollection" to "projects",
+                "date" to "TIMESTAMP(1797379200000)", "timeSlot" to "FULL DAY", "isBreakRemoved" to false,
+                "bookedBy" to "Sam Lee", "status" to "Confirmed",
+                "bookedContactIds" to listOf("c2", "C1"), "bookedOperativeNames" to listOf("Sam Steele", "Ann Steele"),
+                "createdAt" to "TIMESTAMP(1765700000000)",
+                "updatedAt" to "SERVER_TIME", "updatedBy" to "u1", "updatedFrom" to "android",
+            ),
+            written,
+        )
+    }
+
+    @Test fun noAnswerForThePeopleWritesNothing() = runTest {
+        val engine = engine("subcontractorBookingPeopleWriteFields" to { _ -> JsonNull })
+        val report = saver(engine).save(session, request(fullDay, contactIds = listOf("c2"), firm = acme))
+        assertEquals(BookingSaveOutcome.RulesUnavailable, report.outcome)
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun offlineNothingIsWrittenAndTheRulebooksWordsAreGiven() = runTest {
@@ -232,5 +266,21 @@ private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
         "subcontractorBookingCreateDocument",
         """[{"id":"ID-2","subcontractorId":"F1","projectId":"J1","dateMs":1797465600000,"timeSlot":"CUSTOM","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",
         """{"ok":true,"documentId":"ID-2","set":{"id":"ID-2","subcontractorId":"F1","projectId":"J1","date":1797465600000,"timeSlot":"CUSTOM_HOURS","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":[],"bookedOperativeNames":[],"createdAt":1765700000000,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
+    ),
+    // Rulebook 1.145.0 (node, 23 Dec): the people named on the booking (1.144.0, P75 and P218).
+    Triple(
+        "subcontractorBookingPeopleWriteFields",
+        """[[],null]""",
+        """{"bookedContactIds":[],"bookedOperativeNames":[]}""",
+    ),
+    Triple(
+        "subcontractorBookingPeopleWriteFields",
+        """[["c2","C1"],{"id":"F1","name":"Acme Roofing","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]}]""",
+        """{"bookedContactIds":["c2","C1"],"bookedOperativeNames":["Sam Steele","Ann Steele"]}""",
+    ),
+    Triple(
+        "subcontractorBookingCreateDocument",
+        """[{"id":"ID-1","subcontractorId":"F1","projectId":"J1","dateMs":1797379200000,"timeSlot":"FULL DAY","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":["c2","C1"],"bookedOperativeNames":["Sam Steele","Ann Steele"],"jobCollection":"projects","createdAtMs":1765700000000}]""",
+        """{"ok":true,"documentId":"ID-1","set":{"id":"ID-1","subcontractorId":"F1","projectId":"J1","date":1797379200000,"timeSlot":"FULL DAY","isBreakRemoved":false,"bookedBy":"Sam Lee","status":"Confirmed","bookedContactIds":["c2","C1"],"bookedOperativeNames":["Sam Steele","Ann Steele"],"createdAt":1765700000000,"jobCollection":"projects"},"timestampFields":["date","createdAt"],"serverTimeFields":["updatedAt"],"withWriteMetadata":true}""",
     ),
 )

@@ -26,7 +26,11 @@ import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
 import us.projectplanner.android.data.BookingCancelledNotifier
+import us.projectplanner.android.data.FirestoreOvertimeRecords
+import us.projectplanner.android.data.OvertimeReopenNotifier
+import us.projectplanner.android.data.and
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
@@ -141,6 +145,8 @@ import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
 import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
+import us.projectplanner.android.data.VariationEditor
+import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
@@ -276,6 +282,7 @@ object DataModule {
         rowCopier: LinkedRowCopier,
         notices: BookingLeaveNotices,
         cancelled: BookingCancelledNotifier,
+        reopened: OvertimeReopenNotifier,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
@@ -286,6 +293,8 @@ object DataModule {
         followUps = notices,
         // A queued delete or Replace tells the booker and the job's managers once its replay is applied (RULEBOOK §13).
         cancelled = cancelled,
+        // A queued edit, delete or Replace that reopens an overtime line tells the person (RULEBOOK §25).
+        reopened = reopened,
     )
 
     /**
@@ -328,6 +337,55 @@ object DataModule {
         reader = reader,
         rows = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    /**
+     * The overtime reopen notice (RULEBOOK §25; iOS `notifyOvertimeLineReopened`): after a confirmed booking edit, delete
+     * or Replace, the rows `overtimeReopenedNotifications` gives, written as every other notice ([BookingLeaveNotices]),
+     * from the app's scope so a closing screen never stops them.
+     */
+    @Provides @Singleton
+    fun provideOvertimeReopenNotifier(
+        engine: RulebookEngine,
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): OvertimeReopenNotifier = OvertimeReopenNotifier(
+        engine = engine,
+        context = replayContext,
+        rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        reader = reader,
+        records = FirestoreOvertimeRecords(Firebase.firestore),
+        rows = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    /**
+     * Adding, editing and changing the status of a variation (parity A52, RULEBOOK §22; iOS `FirebaseBackend.saveVariation`):
+     * the variation and its two settings copies in one transaction, online only, then "New variation added"
+     * ([VariationNotifier]) through the notice writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideVariationEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): VariationEditor = VariationEditor(
+        engine, writer, reader, gate, connectivity.isOnline,
+        VariationNotifier(
+            engine = engine,
+            context = replayContext,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            reader = reader,
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ),
     )
 
     /**
@@ -387,7 +445,7 @@ object DataModule {
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
      * the "You've Been Booked" notices ([BookingLeaveNotices]), the Replace's signed-timesheet warning
      * ([SignedTimesheetSheets]), the company-switch check (the open session's organisation) and a late refusal's alert.
-     * The overtime reopen after a Replace stays empty until P72 (known issue #55). Notices run in the app's scope.
+     * What a Replace deletes is told as "Booking cancelled" and the overtime reopen notice. Notices run in the app's scope.
      */
     @Provides @Singleton
     fun provideBookingSaver(
@@ -400,6 +458,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         lateRefusals: LateRefusals,
         cancelled: BookingCancelledNotifier,
+        reopened: OvertimeReopenNotifier,
     ): BookingSaver = BookingSaver(
         engine = engine,
         writer = writer,
@@ -408,8 +467,8 @@ object DataModule {
         online = connectivity.isOnline,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedSheets = sheets,
-        // "Booking cancelled" for each booking a Replace deletes (RULEBOOK §13 1.138.0); no overtime reopen yet (P72).
-        replaceFollowUps = cancelled.replaceFollowUps(),
+        // For each booking a Replace deletes: "Booking cancelled" (RULEBOOK §13) and the overtime reopen notice (§25).
+        replaceFollowUps = cancelled.replaceFollowUps().and(reopened.replaceFollowUps()),
         openOrganizationId = replayContext::openOrganizationId,
         lateRefusal = lateRefusals::refused,
     )
@@ -490,7 +549,8 @@ object DataModule {
         store: OutboxStore,
         connectivity: Connectivity,
         cancelled: BookingCancelledNotifier,
-    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline, cancelled = cancelled)
+        reopened: OvertimeReopenNotifier,
+    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened)
 
     /**
      * The material catalogue editor (wave 4 slice 3; parity A50): New item, Edit item and Remove, admins only
@@ -580,7 +640,8 @@ object DataModule {
         writer: FirestoreWriter,
         listener: PlannedListener,
         connectivity: Connectivity,
-    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
+        rowCopier: LinkedRowCopier,
+    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier)
 
     /**
      * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS
@@ -722,6 +783,11 @@ object DataModule {
     @Provides @Singleton
     fun provideSignedTimesheetSheets(engine: RulebookEngine): SignedTimesheetSheets =
         SignedTimesheetSheets(engine, FirestorePersonTimesheetReads(Firebase.firestore))
+
+    /** Whether a booking's person is PAYE that day, for Edit booking's note (P73; `bookingPersonIsPayeOnDay`). */
+    @Provides
+    @Singleton
+    fun provideBookingPersonPay(engine: RulebookEngine, reader: DocumentReader): BookingPersonPay = BookingPersonPay(engine, reader)
 
     /**
      * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;

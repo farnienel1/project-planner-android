@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.leave
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -66,7 +69,6 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
-import java.text.DecimalFormat
 import us.projectplanner.android.ui.theme.PPFamily
 
 // MARK: A Team person's leave calendar
@@ -177,6 +179,8 @@ internal fun PersonLeaveContent(
                     balanceItems(page.balance, BalanceWording.Person, tag = "personLeave") {
                         page.adjust?.let { form -> item { AdjustForm(form, adjustReason, adjust) } }
                     }
+                    // iOS `pendingLeaveCard`, above the calendar.
+                    leaveList(R.string.person_leave_pending_title, R.string.person_leave_pending_empty, page.requests, "personLeave.request", "personLeave.requests.empty")
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
@@ -204,7 +208,8 @@ internal fun PersonLeaveContent(
                         } else {
                             null
                         }
-                        LeaveCalendar(page.leadingBlanks, page.days, tag = "personLeave", onDay = onDay)
+                        // iOS: the open day is filled blue (`AnnualLeaveDayFace` `isSelected`).
+                        LeaveCalendar(page.leadingBlanks, page.days.map { it.copy(isSelected = it.dayKey == selectedDay) }, tag = "personLeave", onDay = onDay)
                     }
                     val day = selectedDay
                     val pendingPanel = day?.let { page.pendingDays[it] }
@@ -229,12 +234,9 @@ internal fun PersonLeaveContent(
                         }
                     }
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
-                    item { SectionTitle(stringResource(R.string.person_leave_records_title), rounded = false) }
-                    if (page.records.isEmpty()) {
-                        item { EmptyCard(stringResource(R.string.person_leave_records_empty), "personLeave.records.empty") }
-                    } else {
-                        items(page.records, key = { "record." + it.id }) { LeaveCard(it, "personLeave.record.${it.id}") }
-                    }
+                    // iOS `futureApprovedList`, under the calendar.
+                    leaveList(R.string.leave_upcoming_title, R.string.person_leave_upcoming_empty, page.upcoming, "personLeave.upcoming", "personLeave.upcoming.empty")
+                    leaveList(R.string.person_leave_records_title, R.string.person_leave_records_empty, page.records, "personLeave.record", "personLeave.records.empty")
                     if (page.canOpenReport) {
                         item {
                             PPCard(Modifier.padding(top = 12.dp)) {
@@ -243,8 +245,11 @@ internal fun PersonLeaveContent(
                                     icon = Icons.Rounded.ShowChart,
                                     tag = "personLeave.report",
                                     onClick = { onReport(page.id) },
-                                    // iOS `ManageUserAccountActionButton`: a purple tint, not a family tile.
+                                    // iOS `ManageUserAccountActionButton`: a purple tint, not a family tile; 13 semibold
+                                    // (ManageUserProfileChrome.swift:441).
                                     family = null,
+                                    titleWeight = FontWeight.SemiBold,
+                                    titleSize = 13.sp,
                                     tint = PPInk.Violet,
                                     tile = PPInk.VioletTint,
                                 )
@@ -277,6 +282,16 @@ internal fun PersonLeaveContent(
     }
     bookDone?.let { BookDoneAlert(it, onBookDoneShown) }
     blocked?.let { why -> DayBlockedAlert(why) { blocked = null } }
+}
+
+/** A titled list of the person's leave ([LeaveListCard], no buttons and, as the iPhone's page, no word on who a cancellation waits for), or its empty sentence. */
+private fun LazyListScope.leaveList(@StringRes title: Int, @StringRes empty: Int, rows: List<LeaveListRow>, tag: String, emptyTag: String) {
+    item { SectionTitle(stringResource(title), rounded = false) }
+    if (rows.isEmpty()) {
+        item { EmptyCard(stringResource(empty), emptyTag) }
+    } else {
+        items(rows, key = { "$tag.${it.id}" }) { LeaveListCard(it, "$tag.${it.id}", ownPage = false) }
+    }
 }
 
 /**
@@ -420,13 +435,6 @@ fun LeaveReportScreen(session: Session, shared: SessionDataViewModel, viewModel:
     LeaveReportContent(ui, onBack, onYear = viewModel::selectYear)
 }
 
-private val reportDays = DecimalFormat("0.#")
-
-/** iOS `formatDays`: a whole number, or one decimal place; "day" for exactly one. */
-@Composable
-private fun daysText(days: Double): String =
-    stringResource(if (days == 1.0) R.string.leave_report_day else R.string.leave_report_days, reportDays.format(days))
-
 /** The report for one state, with no live data (tests). Read only: the entitlement editor is not here. */
 @Composable
 internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Unit, onYear: (String) -> Unit) {
@@ -476,7 +484,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                                 IconTile(Icons.Rounded.WbSunny, PPFamily.Plan, size = 38.dp)
                                 Spacer(Modifier.width(13.dp))
                                 Text(
-                                    stringResource(R.string.leave_report_total, daysText(page.totalDays), yearTitle ?: "—"),
+                                    stringResource(R.string.leave_report_total, page.totalText, yearTitle ?: "—"),
                                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
                                     modifier = Modifier.testTag("leaveReport.total"),
                                 )
@@ -505,7 +513,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
                                     Spacer(Modifier.width(13.dp))
                                     Column {
                                         Text(row.dates, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                                        Text(daysText(row.days), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                                        Text(row.daysText, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                                     }
                                 }
                             }

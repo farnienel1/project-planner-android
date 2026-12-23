@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
@@ -88,7 +89,8 @@ sealed interface OvertimeWriteResult {
  * - **Generate overtime report** ([generateReport], the person, `overtime.report`): `overtimeReportSnapshot` + server
  *   `generatedAt` as a new `overtimeReports/{id}`; the PDF is drawn from `overtimeReportRows`.
  *
- * Names (`requesterName`, `deciderName`, `userName`) are `rosterPersonName`, else the email (P79(a)).
+ * Names: the two notices' `requesterName` and `deciderName` are `rosterPersonName`, else the email; the report's
+ * `userName` is `personSignatureName` (P79 (a)).
  *
  * Not here: the PAYE admin's or manager's own direct ✓ ✕ ⚙ changes (`overtimeDirectWrites`, iOS `applyDirectOvertime`),
  * whose notice iOS words in Swift ("Hours changed"): they wait for P87 (owner Q38). A `direct` line is read only.
@@ -320,7 +322,7 @@ class OvertimeActions(
     suspend fun generateReport(page: OvertimePage): GeneratedReport {
         if (!page.mine || !page.visible) return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
         blocked(OvertimeOfflineAction.REPORT)?.let { return GeneratedReport(it, null) }
-        val userName = overtimePersonName(engine, page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+        val userName = engine.personSignatureName(page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
         val snapshot = engine.overtimeReportSnapshot(JsonObject(mapOf(
             "userId" to JsonPrimitive(session.uid),
             "userName" to JsonPrimitive(userName),

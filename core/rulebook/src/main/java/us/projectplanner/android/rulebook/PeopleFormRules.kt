@@ -50,6 +50,8 @@ private suspend fun RulebookEngine.answer(function: String, vararg values: JsonE
  * @property changeUserType Change user type shows (admins; not a ghost or the Super Admin).
  * @property activeAction Deactivate / Reactivate shows (not themself or the Super Admin).
  * @property adminMembershipWrite the membership update is sent with Active (admins; web `setUserActive`).
+ * @property trade the trade is editable (1.146.0, P303: whoever may edit the person, a ghost included); otherwise it is
+ *   read only (`staffTradeLabel`).
  */
 data class EditUserSections(
     val lineManagers: Boolean,
@@ -59,10 +61,11 @@ data class EditUserSections(
     val changeUserType: Boolean,
     val activeAction: Boolean,
     val adminMembershipWrite: Boolean,
+    val trade: Boolean = false,
 ) {
     companion object {
         /** View only: nothing may be changed. */
-        val NONE = EditUserSections(false, false, false, false, false, false, false)
+        val NONE = EditUserSections(false, false, false, false, false, false, false, false)
     }
 }
 
@@ -99,6 +102,7 @@ suspend fun RulebookEngine.editUserAccess(viewer: JsonObject, target: JsonObject
             changeUserType = s["changeUserType"].asBool() ?: return null,
             activeAction = s["activeAction"].asBool() ?: return null,
             adminMembershipWrite = s["adminMembershipWrite"].asBool() ?: return null,
+            trade = s["trade"].asBool() ?: return null,
         ),
     )
 }
@@ -120,6 +124,33 @@ suspend fun RulebookEngine.staffTradeTypes(): List<StaffTradeType>? =
  */
 suspend fun RulebookEngine.staffTradeComplete(preset: String, custom: String): Boolean? =
     answer("staffTradeComplete", JsonPrimitive(preset), JsonPrimitive(custom)).asBool()
+
+/**
+ * `editUserTradeError(before, after)` (1.146.0, P303): `EDIT_USER_TRADE_REQUIRED_MESSAGE` when the viewer changed the
+ * trade and the new one is not complete (`staffTradeComplete`), else `Answered(null)`, so an old incomplete trade never
+ * blocks another change. Each side is the stored `tradeTypePreset` / `tradeTypeCustom` (null for none). iOS:
+ * `EditUserView.runPersistUserEdits`' `tradeDirty && !StaffTradeTypeFormSection.isValid` (Swift; no wrapper yet). Null:
+ * no answer.
+ */
+suspend fun RulebookEngine.editUserTradeError(
+    beforePreset: String?,
+    beforeCustom: String?,
+    afterPreset: String?,
+    afterCustom: String?,
+): Answered<String>? {
+    fun side(preset: String?, custom: String?) = JsonObject(mapOf(
+        "tradeTypePreset" to (preset?.let(::JsonPrimitive) ?: JsonNull),
+        "tradeTypeCustom" to (custom?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    return when (val v = answer("editUserTradeError", side(beforePreset, beforeCustom), side(afterPreset, afterCustom))) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+}
+
+/** `EDIT_USER_TRADE_REQUIRED_MESSAGE` (1.146.0, P303): Edit user's refusal of an incomplete changed trade. */
+suspend fun RulebookEngine.editUserTradeRequiredMessage(): String? = constant("EDIT_USER_TRADE_REQUIRED_MESSAGE").valueOrNull().asText()
 
 // MARK: The Add user details step (P230)
 

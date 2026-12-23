@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -237,14 +238,14 @@ fun SiteAuditHubScreen(onBack: () -> Unit, onBrowse: (String) -> Unit, onPersona
         item { GroupTitle(stringResource(R.string.site_audit_browse)) }
         item {
             PPCard {
-                MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), family = PPFamily.Sites)
+                MenuRow(stringResource(R.string.site_audit_projects), Icons.Rounded.Folder, "siteAudit.projects", onClick = { onBrowse("projects") }, subtitle = stringResource(R.string.site_audit_projects_subtitle), family = PPFamily.Sites, titleWeight = FontWeight.Normal)
                 RowDivider()
-                MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), family = PPFamily.Trade)
+                MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), family = PPFamily.Trade, titleWeight = FontWeight.Normal)
             }
         }
         item {
             PPCard {
-                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan)
+                MenuRow(stringResource(R.string.site_audit_personal), Icons.Rounded.Lock, "siteAudit.personal", onClick = onPersonal, subtitle = stringResource(R.string.site_audit_personal_subtitle), family = PPFamily.Plan, titleWeight = FontWeight.Normal)
             }
         }
     }
@@ -274,6 +275,9 @@ internal fun SiteAuditJobsContent(state: PageState<List<AuditJobRow>>, kind: Str
                             onClick = { onOpen(job.id) },
                             subtitle = job.address,
                             family = if (kind == "smallWorks") PPFamily.Trade else PPFamily.Sites,
+                            // iOS `ProjectDetailRowView` (ProjectsView.swift:704): the job number is 16 medium.
+                            titleWeight = FontWeight.Medium,
+                            titleSize = 16.sp,
                         )
                     }
                 }
@@ -508,7 +512,8 @@ internal fun PersonalSiteAuditsContent(state: PageState<PersonalAuditsPage>, onB
                 PPCard {
                     ready.audits.forEachIndexed { index, audit ->
                         if (index > 0) RowDivider()
-                        MenuRow(audit.title, Icons.Rounded.Lock, "personalAudits.row.${audit.id}", onClick = { onOpen(audit.id) }, family = null, tint = PPInk.Violet, tile = PPInk.VioletTint)
+                        // iOS `OvertimeTile`: `.body` semibold (PersonalSiteAuditViews.swift:59).
+                        MenuRow(audit.title, Icons.Rounded.Lock, "personalAudits.row.${audit.id}", onClick = { onOpen(audit.id) }, family = null, titleWeight = FontWeight.SemiBold, tint = PPInk.Violet, tile = PPInk.VioletTint)
                     }
                 }
             }

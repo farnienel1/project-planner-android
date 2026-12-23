@@ -124,26 +124,83 @@ class WarningsContentTest {
     }
 
     /**
-     * Annual leave (iOS's chip; owner ruling 16 Dec): Android lists no such rows yet (known issue #108), so the chip shows
-     * "–", never a 0 it has not counted, and choosing it says so instead of "No active warnings". Unbooked is counted
-     * since rulebook 1.143.0. Failed before (Unbooked): "Unbooked · –" and the not-listed note.
+     * Annual leave (iOS's chip, 1.148.0 `leaveCoverageRowsForDays`): the chip counts the leave rows, clash and half-day
+     * alike (iOS `filterCounts`), and lists only them. Failed before: "Annual leave · –" and the not-listed note.
      */
-    @Test fun theAnnualLeaveChipNeverClaimsNoneAndUnbookedIsCounted() {
-        show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false))
-        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · 0")
-        rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
+    @Test fun theAnnualLeaveChipCountsAndListsTheLeaveRows() {
+        show(WarningsUi.Ready(listOf(clash, leaveClash, leaveCover, material), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · 2")
         rule.onNodeWithTag("warnings.filter.annualLeave").performScrollTo().performClick().assertIsSelected()
-        rule.onNodeWithTag("warnings.notListed").assertExists()
-        rule.onNodeWithText("Annual leave warnings are not listed on Android yet. Check them on the iPhone or the website.").assertExists()
-        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.${leaveClash.key}"))
+        rule.onNodeWithText("Booked during annual leave", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("warnings.notice.${leaveClash.key}.message", useUnmergedTree = true).assertTextEquals(leaveClash.message)
+        rule.onNodeWithTag("warnings.notice.${leaveCover.key}").assertExists()
         rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
-        // Every unbooked check ran and none is short: the iPhone's "No active warnings".
-        rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
-        rule.onNodeWithTag("warnings.empty").assertExists()
+        rule.onNodeWithTag("warnings.notice.${material.key}").assertDoesNotExist()
         rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
     }
 
-    // The rulebook's own rows (`unbookedLabourRows` over `unbookedLabourInputFromRecords`, node, packed 1.143.0).
+    /** No leave rows and every check ran: "Annual leave · 0" and the iPhone's "No active warnings" under it. */
+    @Test fun noLeaveRowsIsARealNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
+        rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · 0")
+        rule.onNodeWithTag("warnings.filter.annualLeave").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertExists()
+    }
+
+    /**
+     * A check still loading its leave records or bank holidays (review of #373, L1): the rest is listed, its chip shows
+     * "–" and "Still checking", never a 0 or "No active warnings".
+     */
+    @Test fun aCheckStillLoadingIsNeverNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, waiting = listOf("unbooked labour", "annual leave")))
+        rule.onNodeWithTag("warnings.waiting").assertTextEquals("Still checking: unbooked labour, annual leave.")
+        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
+        rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
+        rule.onNodeWithTag("warnings.filter.annualLeave").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
+    /** Review of #382: a material or qualification check that could not run has no "· 0" and no "No active warnings". */
+    @Test fun materialsAndQualificationsThatCouldNotRunAreNeverNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("material cut-off", "unverified accounts")))
+        rule.onNodeWithTag("warnings.filter.materials").assertTextEquals("Materials · –")
+        rule.onNodeWithTag("warnings.filter.qualifications").assertTextEquals("Qualifications · –")
+        rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
+    /** Nothing else active while a check still loads: no "No active warnings" either, only "Still checking". */
+    @Test fun anEmptyListWithACheckStillLoadingIsNotAllClear() {
+        show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, waiting = listOf("annual leave")))
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.waiting").assertExists()
+    }
+
+    /** Leave rows, their chip and the "Still checking" note at the largest text, in dark mode and on a small phone. */
+    @Test fun leaveRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(leaveClash, leaveCover), emptyList(), "oldest", null, false, waiting = listOf("unbooked labour")), onClose = {}, onSort = {}, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("warnings.filter.annualLeave").performScrollTo().assertUsable().assertTextNotCut()
+            scrollTo("warnings.waiting")
+            rule.onNodeWithTag("warnings.waiting").assertTextNotCut()
+            listOf(leaveClash, leaveCover).forEach { row ->
+                scrollTo("warnings.notice.${row.key}")
+                rule.onNodeWithTag("warnings.notice.${row.key}").assertUsable()
+                rule.assertTextsNotCut("warnings.notice.${row.key}")
+                if (condition.dark) rule.onNodeWithTag("warnings.notice.${row.key}.message", useUnmergedTree = true).assertStandsOutInDark()
+            }
+        }
+    }
+
+    // The rulebook's own leave rows (`leaveCoverageRowsForDays`, node, packed 1.148.0 contract samples).
+    private val leaveClash = NoticeRow("leave-clash-2026-11-17-u-sam-L2", NoticeRow.LEAVE, "2026-11-17", "Booked during annual leave",
+        "Sam Twologins is booked Yard 07:30–16:00 on Tuesday 17 November while on full-day annual leave.", severity = "high")
+    private val leaveCover = NoticeRow("leave-cover-2026-11-18-u-olly-L1", NoticeRow.LEAVE, "2026-11-18", "Half-day unbooked",
+        "Olly Operative has AM annual leave on Wednesday 18 November but is not booked for the PM (11:45–16:00, 3.75 hours).", severity = "medium")
+
+    // The rulebook's own rows (`unbookedLabourRows` over `unbookedLabourInputFromRecords`, node, packed 1.143.0 and 1.148.0: the same).
     private val unbookedAda = NoticeRow("unbooked-2026-12-15-u-ada", NoticeRow.UNBOOKED, "2026-12-15", "", "Ada Booked is missing 8h on Tuesday 15 December.", severity = "high")
     private val unbookedBob = NoticeRow("unbooked-2026-12-16-u-bob", NoticeRow.UNBOOKED, "2026-12-16", "", "Bob Free is missing 8h on Wednesday 16 December.", severity = "high")
 
@@ -169,12 +226,14 @@ class WarningsContentTest {
 
     /** The unbooked check could not run (bank holidays or leave unreadable, or no answer): "–" and no "No active warnings". */
     @Test fun anUnbookedCheckThatCouldNotRunIsNeverNone() {
-        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("unbooked labour")))
-        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: unbooked labour. Their warnings are not listed.")
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("unbooked labour", "annual leave")))
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: unbooked labour, annual leave. Their warnings are not listed.")
         rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
+        rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
         rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
-        rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.filter.annualLeave").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
 
     /**
@@ -269,7 +328,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.busy", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    /** No trash on a clash row (owner Q14: iOS's booking delete sends the overtime reopen notice, P72). */
+    /** No trash on a clash row (not built yet: known issue #67). */
     @Test fun aClashRowHasNoTrash() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.booking.b2"))
@@ -476,8 +535,8 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.hero").assertDoesNotExist()
         rule.onNodeWithTag("warnings.filters").assertDoesNotExist()
         rule.onNodeWithTag("warnings.sort").assertDoesNotExist()
-        // Android lists no unbooked or leave rows yet (known issue #108): the note stays, so "none" is never claimed.
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notListed"))
+        // Every family is listed since 1.148.0: no not-listed note under "No active warnings".
+        rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.b3|b4"))
     }
 
@@ -585,8 +644,6 @@ class WarningsContentTest {
             rule.onNodeWithTag("warnings.settings").assertUsable().performClick()
             rule.onNodeWithTag("warnings.empty").assertUsable()
             rule.assertTextsNotCut("warnings.empty")
-            scrollTo("warnings.notListed")
-            rule.onNodeWithTag("warnings.notListed").assertUsable().assertTextNotCut()
         }
         assertEquals(PhoneCondition.entries.size, opened)
     }

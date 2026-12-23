@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
@@ -55,9 +56,9 @@ class NavyBackdropContentTest {
             item { GroupTitle("Navigate") }
             item {
                 PPCard {
-                    MenuRow("Projects", Icons.Rounded.Folder, "demo.row", onClick = {}, subtitle = "Every project", family = PPFamily.Sites)
+                    MenuRow("Projects", Icons.Rounded.Folder, "demo.row", onClick = {}, subtitle = "Every project", family = PPFamily.Sites, titleWeight = FontWeight.Normal)
                     RowDivider()
-                    MenuRow("Leave report", Icons.Rounded.WbSunny, "demo.tinted", onClick = {}, family = null)
+                    MenuRow("Leave report", Icons.Rounded.WbSunny, "demo.tinted", onClick = {}, family = null, titleWeight = FontWeight.Normal)
                 }
             }
             item { Box(Modifier.testTag("demo.tile")) { IconTile(Icons.Rounded.WbSunny, PPFamily.Trade) } }
@@ -87,7 +88,8 @@ class NavyBackdropContentTest {
     }
 
     @Test fun theProjectsAndAnnualLeaveHeadersDrawTheBackdrop() {
-        rule.showUnderEachCondition(content = { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}) }) {
+        // An operative's list keeps its header while it loads; everyone else's shows the bar alone (iOS `showsBlockingLoader`).
+        rule.showUnderEachCondition(content = { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}, operativeMode = true) }) {
             rule.assertNavyBackdrop(900f)
             rule.assertTextsNotCut("projects.title")
         }
@@ -104,7 +106,7 @@ class NavyBackdropContentTest {
     @Test fun aPlainBarPageDrawsFlatNavyUnderEveryCondition() {
         rule.showUnderEachCondition(content = {
             PPPage(title = "Change password", tag = "plain", onBack = {}, subtitle = "Subtitle under the title", plainBar = true) {
-                item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "plain.row", onClick = {}, family = PPFamily.Sites) } }
+                item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "plain.row", onClick = {}, family = PPFamily.Sites, titleWeight = FontWeight.Normal) } }
             }
         }) {
             rule.assertPlainNavyBar()
@@ -124,7 +126,7 @@ class NavyBackdropContentTest {
                 title = "Timesheet", tag = "system", onBack = {}, subtitle = "Subtitle under the title", systemBar = true,
                 header = { HeaderChip("Active · 3", selected = false, tag = "system.chip") {} },
             ) {
-                item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "system.row", onClick = {}, family = PPFamily.Sites) } }
+                item { PPCard { MenuRow("Projects", Icons.Rounded.Folder, "system.row", onClick = {}, family = PPFamily.Sites, titleWeight = FontWeight.Normal) } }
             }
         }) {
             val navy = rule.onAllNodes(

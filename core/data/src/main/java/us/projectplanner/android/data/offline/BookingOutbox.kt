@@ -39,6 +39,10 @@ data class SyncSummaryBooking(
     }
 }
 
+/** [stored] as a partial update leaves it: the [remove] fields gone, the [set] fields as given. No rule is applied. */
+internal fun storedAfter(stored: JsonObject, set: JsonObject, remove: List<String>): JsonObject =
+    JsonObject(stored.filterKeys { it !in remove } + set)
+
 /**
  * A queued booking create or edit ([OutboxOperation.BOOKING_SAVE]).
  *
@@ -56,7 +60,7 @@ data class SyncSummaryBooking(
  * @property baselineFingerprint an edit's `bookingDeleteFingerprint` of the booking as last synced, before this edit;
  *   a later delete or Replace of the booking keeps it (RULEBOOK §2: "never the unsynced edit").
  * @property previous an edit's copy of the booking as last synced (rulebook JSON), for the overtime reopen notice the
- *   replay sends once edits are built (slice 3; iOS `previousBooking`).
+ *   replay sends ([us.projectplanner.android.data.OvertimeReopenNotices]; iOS `previousBooking`).
  * @property summary the booking after the change, for "Not synced".
  * @property timestampFields a create's `timestampFields` (fields in [set] holding epoch milliseconds, written as
  *   Timestamps). Empty for an edit.
@@ -81,6 +85,9 @@ data class BookingSavePayload(
     val withWriteMetadata: Boolean = true,
     val builder: String? = null,
 ) {
+    /** The stored booking once this save lands: its [previous] copy (none for a create) with [remove] and [set] applied. */
+    fun landed(): JsonObject = storedAfter(if (isCreate) JsonObject(emptyMap()) else previous ?: JsonObject(emptyMap()), set, remove)
+
     /** A create as the rulebook's create builder gave it, for the writer's `createDocument`; null without its [builder]. */
     fun createDocument(): CreateDocument? =
         builder?.let { CreateDocument(it, documentId, set, timestampFields, serverTimeFields, withWriteMetadata) }

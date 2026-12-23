@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.components
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -22,6 +24,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 
 /**
@@ -59,6 +62,27 @@ class RoundedFontContentTest {
     @Test fun aSystemTitlePageKeepsTheSystemFont() {
         rule.setContent { PPPage(title = "Notifications", tag = "plain", onBack = {}) { item { SectionTitle("Today") } } }
         assertNotEquals(PPFont.Rounded, layoutOf("Notifications").layoutInput.style.fontFamily)
+    }
+
+    /**
+     * iOS `PPMenuRowLabel` and `PPGroupLabel` (`PPMenuComponents.swift:39–50`, :76–84): the row's name is body (17) in
+     * the regular weight, its second line footnote (13), and the group's title footnote semibold with 0.8 tracking.
+     */
+    @Test fun menuRowsAndGroupTitlesAreTheIphonesSizesAndWeights() {
+        rule.setContent {
+            Column {
+                GroupTitle("Navigate")
+                MenuRow("Projects", Icons.Rounded.Folder, "sizes.row", onClick = {}, subtitle = "Every project", family = PPFamily.Sites, titleWeight = FontWeight.Normal)
+            }
+        }
+        val name = layoutOf("Projects").layoutInput.style
+        assertEquals(17.sp, name.fontSize)
+        assertEquals(FontWeight.Normal, name.fontWeight)
+        assertEquals(13.sp, layoutOf("Every project").layoutInput.style.fontSize)
+        val group = layoutOf("NAVIGATE").layoutInput.style
+        assertEquals(13.sp, group.fontSize)
+        assertEquals(FontWeight.SemiBold, group.fontWeight)
+        assertEquals(0.8.sp, group.letterSpacing)
     }
 
     /** Nunito is really bundled and drawn: the same words at the same size lay out to another width than the system font's. */

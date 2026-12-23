@@ -4,20 +4,18 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,15 +24,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.settings.SettingsText
+import us.projectplanner.android.ui.theme.PPSystem
 
 /**
  * Opens "Not synced" when asked (the notification, the red banner, the sync list's row). It sits under the navigator,
@@ -77,20 +77,11 @@ fun NotSyncedPage(
     onGotIt: (String) -> Unit,
     onDone: () -> Unit,
 ) {
-    Surface(Modifier.fillMaxSize().testTag("notSynced")) {
+    Surface(color = PPSystem.GroupedBackground, modifier = Modifier.fillMaxSize().testTag("notSynced")) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-                Text(
-                    (ui as? NotSyncedUi.Ready)?.texts?.title.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).testTag("notSynced.title"),
-                )
-                TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterEnd).testTag("notSynced.done")) {
-                    Text(stringResource(R.string.not_synced_done), fontWeight = FontWeight.SemiBold)
-                }
+            OfflineListBar((ui as? NotSyncedUi.Ready)?.texts?.title.orEmpty(), "notSynced.title") {
+                OfflineBarButton(stringResource(R.string.not_synced_done), "notSynced.done", onDone, semibold = true)
             }
-            HorizontalDivider()
             when (ui) {
                 NotSyncedUi.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -99,17 +90,24 @@ fun NotSyncedPage(
                     stringResource(R.string.engine_failed),
                     modifier = Modifier.padding(24.dp).testTag("notSynced.rulesUnavailable"),
                 )
-                is NotSyncedUi.Ready -> if (ui.rows.isEmpty()) {
-                    Text(
-                        ui.texts.empty,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp).testTag("notSynced.empty"),
-                    )
-                } else {
-                    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                        items(ui.rows, key = { it.id }) { row ->
-                            NotSyncedRow(row, onOpenDay, onGotIt)
-                            HorizontalDivider()
+                is NotSyncedUi.Ready -> LazyColumn(
+                    Modifier.fillMaxSize().testTag("notSynced.list"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                ) {
+                    item {
+                        GroupedCard {
+                            if (ui.rows.isEmpty()) {
+                                Text(
+                                    ui.texts.empty,
+                                    style = SettingsText.Body,
+                                    color = PPInk.Ink2,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp).testTag("notSynced.empty"),
+                                )
+                            }
+                            ui.rows.forEachIndexed { index, row ->
+                                if (index > 0) GroupedDivider()
+                                NotSyncedRow(row, onOpenDay, onGotIt)
+                            }
                         }
                     }
                 }
@@ -118,29 +116,29 @@ fun NotSyncedPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NotSyncedRow(row: OfflineSyncResultRow, onOpenDay: (String) -> Unit, onGotIt: (String) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("notSynced.${row.id}"),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).testTag("notSynced.${row.id}"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(row.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        // iOS writes the detail in orange; the app's amber is too pale for text on white (see PendingSyncBadge), so
-        // the detail keeps the body colour.
-        Text(row.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(row.title, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold, color = PPSystem.Label)
+        // iOS writes the detail in `.orange` (2.2:1 on white); small words here use the readable amber (known issue #23).
+        Text(row.detail, style = SettingsText.Subheadline, color = PPInk.AmberText)
         if (row.whenText.isNotEmpty()) {
-            Text(row.whenText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(row.whenText, style = SettingsText.Caption, color = PPInk.Ink2)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            row.dayKey?.let { day ->
-                TextButton(onClick = { onOpenDay(day) }, modifier = Modifier.testTag("notSynced.${row.id}.openDay")) {
-                    Text(row.openDayLabel, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { onGotIt(row.id) }, modifier = Modifier.testTag("notSynced.${row.id}.gotIt")) {
-                Text(row.dismissLabel, fontWeight = FontWeight.SemiBold)
-            }
+        // "Open day" at the start and "Got it" at the end; one under the other when the phone's text is too large for both.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val day = row.dayKey
+            if (day != null) RowAction(row.openDayLabel, "notSynced.${row.id}.openDay") { onOpenDay(day) } else Spacer(Modifier)
+            RowAction(row.dismissLabel, "notSynced.${row.id}.gotIt", Alignment.CenterEnd) { onGotIt(row.id) }
         }
     }
 }
+
+/** iOS `.subheadline.weight(.semibold)`: "Open day" starts at the row's text edge, "Got it" ends at it. */
+@Composable
+private fun RowAction(label: String, tag: String, alignment: Alignment = Alignment.CenterStart, onClick: () -> Unit) =
+    OfflineRowButton(label, tag, SettingsText.Subheadline, ListTint, onClick, alignment = alignment)

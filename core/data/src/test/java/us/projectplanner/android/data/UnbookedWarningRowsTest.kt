@@ -17,7 +17,7 @@ import us.projectplanner.android.data.write.CannedEngine
 /**
  * Warnings' unbooked-labour rows ([UnbookedWarningRows], known issue #108): the roster fold, the rule's input from the
  * records, the rows and the dismissals are each the rulebook's. The stand-in answers with what node gave from the packed
- * 1.143.0 script for the emulator case (`UnbookedLabourInputRulesTest`, no bank holiday); the real engine is checked
+ * 1.143.0 script, and again from the 1.148.0 script with the same answers, for the emulator case (`UnbookedLabourInputRulesTest`, no bank holiday); the real engine is checked
  * there.
  */
 class UnbookedWarningRowsTest {

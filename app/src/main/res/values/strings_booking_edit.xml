@@ -20,11 +20,10 @@
     <string name="booking_edit_legend_overtime">Overtime</string>
     <string name="booking_edit_legend_break">Break</string>
     <string name="booking_edit_timeline_ot">OT</string>
+    <!-- A firm's booking (iOS SubcontractorBookingEditSheet bookedOperativesSection). -->
+    <string name="booking_edit_on_site">Operatives on site</string>
+    <string name="booking_edit_on_site_hint">Select who from %1$s is booked. Leave none selected for firm-wide attendance.</string>
     <string name="booking_edit_hours">Hours</string>
-    <string name="booking_edit_slot_am">AM</string>
-    <string name="booking_edit_slot_pm">PM</string>
-    <string name="booking_edit_slot_full_day">Full day</string>
-    <string name="booking_edit_slot_custom">Custom</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>
     <string name="booking_edit_unpaid_break">Unpaid break</string>
@@ -66,9 +65,6 @@
     <string name="booking_edit_pay_full_day_detail">Turns off the unpaid break for this booking</string>
     <string name="booking_edit_choice_hours">%1$sh</string>
     <string name="booking_edit_go_back">Go back and change the hours</string>
-
-    <!-- iOS BookingHoursEditSheet.swift:1192, shown when the break controls are hidden (the subcontractor editor; owner 14 Dec, Q21) -->
-    <string name="booking_paye_note">This user is PAYE and is not paid hourly.</string>
 
     <!-- Delete (iOS confirmationDialog) -->
     <string name="booking_delete_title">Delete this booking?</string>

@@ -67,8 +67,6 @@ sealed interface DailyOverviewState {
         val viewer: JsonObject? = null,
         /** The organisation document (Edit booking's overtime rate); null only in tests. */
         val organization: JsonObject? = null,
-        /** The signed-in viewer as read (Book labour's `warningScopeFor`); null only in tests. */
-        val read: ReadViewer? = null,
     ) : DailyOverviewState
 }
 
@@ -198,7 +196,6 @@ class DailyOverviewData(
             managers = managers,
             viewer = viewer.viewer.viewer,
             organization = orgData,
-            read = viewer.viewer,
         )
     }
 }

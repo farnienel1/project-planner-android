@@ -94,12 +94,6 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadlines.rulesUnavailable").assertIsDisplayed()
     }
 
-    @Test fun anOperativeIsToldDeadlinesAreNotOnAndroidYet() {
-        rule.setContent { DeadlinesContent(DeadlinesUi.NotForOperativesYet, {}, {}, {}) }
-        rule.onNodeWithText("Your deadlines aren't on Android yet. Use the iPhone or web app for now.").assertIsDisplayed()
-        rule.onNodeWithTag("deadlines.rulesUnavailable").assertDoesNotExist()
-    }
-
     @Test fun aMissingJobSaysNotFound() {
         rule.setContent { DeadlinesContent(DeadlinesUi.NotFound, {}, {}, {}) }
         rule.onNodeWithTag("deadlines.notShown").assertIsDisplayed()

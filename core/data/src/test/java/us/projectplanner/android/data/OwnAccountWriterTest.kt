@@ -201,6 +201,18 @@ class OwnAccountWriterTest {
         assertEquals(listOf("updatedAt"), p.serverTimeFields)
     }
 
+    /** The ⚙ picker closes on this call: once, when Firestore or the queue holds the list, and never when nothing does. */
+    @Test fun myListSaysWhenItWasHandedOver() = runTest {
+        var handed = 0
+        writer().saveMyWorksPicks(session, "projects", listOf("j1")) { handed++ }
+        assertEquals(1, handed)
+        online.value = false
+        writer().saveMyWorksPicks(session, "projects", listOf("j2")) { handed++ }
+        assertEquals(2, handed)
+        assertEquals(OwnSave.RulesUnavailable, writer(CannedEngine(cannedOfflineRules)).saveMyWorksPicks(session, "projects", listOf("j3")) { handed++ })
+        assertEquals(2, handed)
+    }
+
     /** The rulebook decides: with `works.my_list` online only, nothing is queued or written. */
     @Test fun offlineMyListIsRefusedWhenTheRulebookSaysOnlineOnly() = runTest {
         online.value = false

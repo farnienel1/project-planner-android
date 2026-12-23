@@ -93,7 +93,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
     ): List<JsonObject>? {
         val folded = engine.rosterPeople(users)?.people ?: return null
         val sameEmail = folded.associate { (it.text("id") ?: "") to (it["sameEmailUserIds"] ?: JsonArray(emptyList())) }
-        val employment = users.map { user -> employmentOf(user, profiles, annualLeaveDefaults) ?: return null }
+        val employment = users.map { user -> employment(user, profiles, annualLeaveDefaults) ?: return null }
         val superAdmin = users.map { user ->
             engine.isOrganizationSuperAdmin(
                 viewerId = user.text("id").orEmpty(),
@@ -111,7 +111,11 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         }
     }
 
-    private suspend fun employmentOf(user: JsonObject, profiles: Map<String, JsonObject>?, annualLeaveDefaults: JsonObject?): Map<String, JsonElement>? {
+    /**
+     * One person's effective-dated employment as the rules take it (see [people]), with their pay profile from [profiles]
+     * laid over when it is there. Null when the engine had no answer.
+     */
+    internal suspend fun employment(user: JsonObject, profiles: Map<String, JsonObject>?, annualLeaveDefaults: JsonObject?): Map<String, JsonElement>? {
         val ids = listOfNotNull(user.text("id")) + ((user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList())
         val profile = profiles?.let { all -> ids.firstNotNullOfOrNull { all[it] } }
         val row = if (profile == null) user else {

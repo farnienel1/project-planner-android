@@ -3,7 +3,10 @@ package us.projectplanner.android.ui.booking
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,10 +17,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * Edit booking as the job grid (inline START / FINISH wheels) and the subcontractor editor (a solid bar, the offline-greyed
- * trash, no "Operatives on site" until P75) show it, for hand-made states. Every figure and label stands in for a rulebook answer.
+ * trash, "Operatives on site") show it, for hand-made states. Every figure and label stands in for a rulebook answer.
  */
 @RunWith(AndroidJUnit4::class)
 class BookingEditorGridAndFirmContentTest {
@@ -30,6 +36,7 @@ class BookingEditorGridAndFirmContentTest {
         onSave = { presses += "save" },
         onStart = { presses += "start:$it" },
         onEnd = { presses += "end:$it" },
+        onPerson = { presses += "person:$it" },
     )
 
     private val grid = BookingEditorUi(
@@ -58,7 +65,7 @@ class BookingEditorGridAndFirmContentTest {
         endMinutes = 960,
         timeline = Timeline(listOf(Segment(450, 960, false)), null, null),
         solidTimeline = true,
-        payeNote = true,
+        payeNote = "This user is PAYE and is not paid hourly.",
     )
 
     private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
@@ -90,10 +97,29 @@ class BookingEditorGridAndFirmContentTest {
         // the break controls are hidden, so also for a firm (`BookingHoursEditSheet.swift:1191–1196`).
         rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("This user is PAYE and is not paid hourly.").assertIsDisplayed()
-        // The people can't be changed on Android until P75 (known issue #59): no section.
+        // The firm is not loaded, or lists nobody: no section, as the iPhone.
         rule.onNodeWithText("Operatives on site").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.save").assertTextEquals("Save").performClick()
         assertEquals(listOf("save"), presses)
+    }
+
+    private val steeles = OnSite("Acme Sparks", listOf(
+        OnSitePerson("c1", "Sam Steele", "sam.steele@acmesparks.test", picked = true),
+        OnSitePerson("c2", "Ann Steele", null, picked = false),
+    ))
+
+    /** "Operatives on site" under every phone condition: whole words, usable rows, ticks spoken as on or off. */
+    @Test fun theFirmsPeopleAreTickedAndTapped() {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(firm.copy(onSite = steeles), actions) }) { condition ->
+            presses.clear()
+            rule.onNodeWithText("Operatives on site").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("Select who from Acme Sparks is booked. Leave none selected for firm-wide attendance.").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithTag("subcontractorBookingEdit.row.c1.bookedOperativesSection").performScrollTo().assertUsable().assertIsOn().performClick()
+            rule.onNodeWithTag("subcontractorBookingEdit.row.c2.bookedOperativesSection").performScrollTo().assertUsable().assertIsOff().performClick()
+            // The email is one line at most, as on the iPhone, so at large text it may end in "…".
+            rule.assertTextsNotCut("subcontractorBookingEdit.bookedOperativesSection", except = hasText("sam.steele@acmesparks.test"))
+            assertEquals("$condition", listOf("person:c1", "person:c2"), presses)
+        }
     }
 
     @Test fun offlineTheTrashIsGreyedOutWithTheRulebooksMessage() {

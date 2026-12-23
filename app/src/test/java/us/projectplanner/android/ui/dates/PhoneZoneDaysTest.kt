@@ -77,10 +77,9 @@ class PhoneZoneDaysTest {
     @Test fun dayLabelsAreTheDayKeysOwnInEveryPhoneZone() {
         for (phone in PhoneZone.FAR) {
             PhoneZone.during(phone) {
-                // My Schedule, Daily Overview, the job grid and its day list.
+                // My Schedule, Daily Overview and the job grid (its day list's titles are the rulebook's).
                 assertEquals(phone, "Friday, 11 Dec", ScheduleFormat.dayTitle("2026-12-11"))
                 assertEquals(phone, "Fri 11 Dec", ScheduleFormat.shortDay("2026-12-11"))
-                assertEquals(phone, "Fri · 11 Dec", ScheduleFormat.listDay("2026-12-11"))
                 assertEquals(phone, "Sat", ScheduleFormat.weekday("2026-12-12"))
                 assertEquals(phone, "12", ScheduleFormat.dayNumber("2026-12-12"))
                 assertEquals(phone, "7 Dec – 13 Dec", ScheduleFormat.range("2026-12-07", "2026-12-13"))
@@ -123,10 +122,8 @@ class PhoneZoneDaysTest {
                 val cells = AnnualLeaveViewModel.dayCells(kinds, todayKey = "2026-12-11", colours = week.associateWith { LeaveDayColours("none", "selected") })
                 assertEquals(phone, listOf("2026-12-11"), cells.filter { it.isToday }.map { it.dayKey })
                 assertEquals(phone, (7..13).toList(), cells.map { it.day })
-                // The job page's day list: today opens first and is the only "today" card.
+                // The job page's day list: today opens first.
                 assertEquals(phone, listOf("2026-12-11"), JobDayList.initiallyOpen(week, "2026-12-11"))
-                val days = JobDayList.days(week, "2026-12-11", emptyList(), emptyList(), emptySet()) { _, _ -> false }
-                assertEquals(phone, listOf("2026-12-11"), days.filter { it.today }.map { it.dayKey })
             }
         }
     }

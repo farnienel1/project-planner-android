@@ -34,18 +34,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.ui.components.PPInkLight
 import us.projectplanner.android.R
+import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PPInk
 
@@ -90,6 +96,10 @@ data class PickerSheet(
      * (from 1.124.0 it is allowed offline, P59).
      */
     val blocked: String? = null,
+    /** Save was tapped and nothing has taken the list yet: a second tap does nothing. */
+    val saving: Boolean = false,
+    /** Why the last Save could not be handed over at all; the sheet stays open and says it (iOS `errorMessage`). */
+    val error: OwnSave? = null,
 ) {
     /** iOS: a row is ticked when its id is in [ids], compared lower-cased as `MyWorksPickerSheet` does. */
     fun isPicked(id: String): Boolean = ids.any { it.lowercase() == id.lowercase() }
@@ -127,7 +137,11 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             TextButton(onClick = actions.onCancel, modifier = Modifier.testTag("myWorksPicker.cancel")) {
                 Text(stringResource(R.string.works_picker_cancel))
             }
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // iOS `.navigationBarTitleDisplayMode(.inline)`: the title in the middle of the bar.
+            Text(
+                title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).semantics { heading() }.testTag("myWorksPicker.title"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             TextButton(
                 onClick = actions.onSave,
                 enabled = sheet.ready && sheet.blocked == null,
@@ -163,6 +177,16 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                     )
                 }
             }
+            sheet.error?.let { error ->
+                item(key = "error") {
+                    Text(
+                        pickerErrorText(error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PPInk.RedText,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("myWorksPicker.error"),
+                    )
+                }
+            }
             sheet.blocked?.let { message ->
                 item(key = "offline") {
                     Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.offline"))
@@ -181,10 +205,12 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                             stringResource(R.string.works_chip, stringResource(label), sheet.counts[tab] ?: 0),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) PPInkLight.Ink else MaterialTheme.colorScheme.onSurfaceVariant,
+                            // iOS `WorksRevampFilterChip`: the card colour with a hairline when not picked, the words in ink.
+                            color = if (selected) PPInkLight.Ink else PPInk.Ink,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) kind.accent else kind.tint)
+                                .background(if (selected) kind.accent else PPInk.Card)
+                                .border(0.5.dp, if (selected) Color.Transparent else WorksPalette.Line, CircleShape)
                                 .clickable(role = Role.Tab) { actions.onChip(tab) }
                                 .semantics { this.selected = selected }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -203,6 +229,7 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                         stringResource(if (projects) R.string.works_picker_none_projects else R.string.works_picker_none_small_works),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 16.dp).testTag("myWorksPicker.empty"),
                     )
                 }
@@ -233,6 +260,15 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
             }
         }
     }
+}
+
+/** A Save that was never handed over, in the words the list uses for the same answer. */
+@Composable
+private fun pickerErrorText(error: OwnSave): String = when (error) {
+    OwnSave.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is OwnSave.OnlineOnly -> stringResource(R.string.works_picker_not_saved, error.message)
+    is OwnSave.Failed -> stringResource(R.string.works_picker_not_saved, error.message)
+    else -> stringResource(R.string.works_picker_not_saved_plain)
 }
 
 @Composable

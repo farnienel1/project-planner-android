@@ -274,8 +274,11 @@ class HomeOverviewData(
     scope: CoroutineScope,
     nowMs: () -> Long = System::currentTimeMillis,
     taskSource: Flow<Live?> = org.tasks,
-    /** [BankHolidays.watch]: the region's bank holidays for the organisation document and the years asked. */
-    private val watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears> = { _, _ -> flowOf(BankHolidayYears()) },
+    /**
+     * [BankHolidays.watch]: the region's bank holidays for the organisation document and the years asked. No default:
+     * one that never loads would leave the unbooked and leave checks waiting for ever (review of #373, L2).
+     */
+    private val watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears>,
     /** What this phone stored for an admin's chosen figures; an admin's figures wait while it is [HomeStoredChoice.Loading]. */
     chosenMetrics: Flow<HomeStoredChoice> = flowOf(HomeStoredChoice.Loaded(null)),
     /** Asks the session's booking download for the days the warnings scan reads (`SessionDataViewModel.need`). */
@@ -449,9 +452,13 @@ class HomeOverviewData(
 /**
  * Home's warnings count from the Warnings page's scan. While the scan waits for the server it is "Scanning…"
  * ([WarningsData.untilServerAnswers] gives [WarningsState.Loading]). When nothing is active and some checks could not
- * run, or (offline) the list is only this phone's cache ([WarningsState.Ready.cacheOnly]), or some families are not
- * listed on Android yet ([WarningsState.Ready.unlisted]: unbooked labour and annual leave, P166), the count is unknown
- * ("–"), never "All clear" or 0 on a guess (owner report 21 Dec: "the warnings count said 0 when there are many").
+ * run (unbooked labour or annual leave whose leave records or bank holidays couldn't be read included), or (offline)
+ * the list is only this phone's cache ([WarningsState.Ready.cacheOnly]), the count is unknown ("–"), never "All clear"
+ * or 0 on a guess (owner report 21 Dec: "the warnings count said 0 when there are many"). Every family is listed since
+ * rulebook 1.148.0 (annual leave, P166), so with every check run the figure is the real one, 0 included. While a
+ * family still loads its own inputs ([WarningsState.Ready.waiting]) it is "Scanning…", no figure. With rows active
+ * and a check that could not run, the figure counts the rows that did load and leaves that family out (known issue
+ * #465).
  * With rows active, the count is `warningSeverityCounts`' total ([WarningsState.Ready.counts]: a repeated key once, as
  * iOS `WarningsService.warningCount` over `uniqueActive`), the same figure as the page's hero.
  */
@@ -460,7 +467,8 @@ internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when
     is WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
     is WarningsState.Ready -> {
         val total = state.counts?.total ?: state.active.size
-        if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.unlisted.isNotEmpty())) HomeWarningsCount.Unavailable
+        if (state.waiting.isNotEmpty()) HomeWarningsCount.Scanning
+        else if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly)) HomeWarningsCount.Unavailable
         else HomeWarningsCount.Count(total)
     }
 }

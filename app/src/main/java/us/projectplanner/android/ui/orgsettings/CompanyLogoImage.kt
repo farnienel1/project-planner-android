@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.orgsettings
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.UploadSource
@@ -83,8 +84,30 @@ internal object CompanyLogoImage {
     }
 }
 
-/** [LogoRedraw] on the phone: [CompanyLogoImage] off the main thread, the redrawn copy in [folder]. */
+/** How old a logo pick left in the cache must be before it is swept (as Insurance & accreditations' `compliance-picks`). */
+internal const val STALE_LOGO_PICK_MS = 24L * 60 * 60 * 1000
+
+/**
+ * Deletes the logo picks and redraws left in [folder] by a page closed mid-way or a crash: every file last changed
+ * more than [STALE_LOGO_PICK_MS] before [nowMs], except [held] (the pick the page still keeps for Save).
+ */
+internal fun sweepStaleLogoPicks(folder: File, held: File?, nowMs: Long) {
+    val cutoff = nowMs - STALE_LOGO_PICK_MS
+    folder.listFiles()?.filter { it.isFile && it != held && it.lastModified() < cutoff }?.forEach { it.delete() }
+}
+
+/**
+ * [LogoRedraw] on the phone: [CompanyLogoImage] off the main thread, the redrawn copy in [folder]. Cancelled while it
+ * draws (the pick discarded or replaced), a copy it made is deleted.
+ */
 internal class PhoneLogoRedraw(private val folder: () -> File) : LogoRedraw {
-    override suspend fun redraw(source: File, sourceType: String?, maxBytes: Long): LogoRedrawResult =
-        withContext(Dispatchers.Default) { CompanyLogoImage.prepare(source, sourceType, maxBytes, folder()) }
+    override suspend fun redraw(source: File, sourceType: String?, maxBytes: Long): LogoRedrawResult {
+        var made: LogoRedrawResult? = null
+        return try {
+            withContext(Dispatchers.Default) { CompanyLogoImage.prepare(source, sourceType, maxBytes, folder()).also { made = it } }
+        } catch (e: CancellationException) {
+            (made as? LogoRedrawResult.Ready)?.source?.file?.delete()
+            throw e
+        }
+    }
 }

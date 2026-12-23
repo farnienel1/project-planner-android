@@ -14,6 +14,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import us.projectplanner.android.data.TradePick
+import us.projectplanner.android.rulebook.StaffTradeType
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertHasNoClickAction
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,12 +54,12 @@ class EditUserContentTest {
     // (`nameOf`, iOS `fullName`), so the delete alert reads "…delete Olly Operative?" and not the email.
     private val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative","displayName":"Olly Operative","email":"o1@x.test","mobileNumber":"07700 900123","passwordSet":true}""")
 
-    private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true, canDelete: Boolean = false) = EditUserState.Ready(
+    private fun loaded(canEdit: Boolean = true, canChangeLineManager: Boolean = true, viewerIsAdmin: Boolean = true, canDelete: Boolean = false, trade: Boolean = true) = EditUserState.Ready(
         summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Shown("paye", "day", "£180.00"), emptyList(), false, 0, false),
         stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
         level = "operative", isSelf = false, viewerIsAdmin = viewerIsAdmin, ghost = false, superAdmin = false, canEdit = canEdit,
         // `editUserAccess(...).sections` as the rulebook answers an admin on an operative, or View only.
-        sections = if (canEdit) EditUserSections(canChangeLineManager, true, true, true, viewerIsAdmin, true, viewerIsAdmin) else EditUserSections.NONE,
+        sections = if (canEdit) EditUserSections(canChangeLineManager, true, true, true, viewerIsAdmin, true, viewerIsAdmin, trade = trade) else EditUserSections.NONE,
         canChangeLineManager = canChangeLineManager, canWriteName = true,
         permissionRows = listOf(
             PermissionToggleRow("materials", "Materials", "Request materials for their jobs.", true, true, true, null),
@@ -68,16 +75,21 @@ class EditUserContentTest {
         adminLockedMessage = "Admins have every permission.", nameRefusedMessage = "Only an admin can change this name.",
         onlineOnlyMessage = "You're offline. This needs an internet connection.", pendingSyncLabel = "Pending sync", offline = false,
         canDelete = canDelete,
+        tradePreset = "Electrician",
+        // `STAFF_TRADE_TYPES` (first and last of the rulebook's list).
+        tradeTypes = listOf(StaffTradeType("Electrician", "Electrician"), StaffTradeType("Plumber", "Plumber"), StaffTradeType("Other", "Other")),
     )
 
     private fun ui(
         loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
-        confirmDelete: Boolean = false,
+        confirmDelete: Boolean = false, trade: TradePick = TradePick("Electrician", ""), tradeLabel: String = "Electrician",
+        tradeCustomShown: Boolean = false, rowNotice: String? = null,
     ) = EditUserUi(
         loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
         selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
         hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
         confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete,
+        trade = trade, tradeLabel = tradeLabel, tradeCustomShown = tradeCustomShown, rowNotice = rowNotice,
     )
 
     private class Recorder : EditUserActions by NoEditUserActions {
@@ -91,6 +103,67 @@ class EditUserContentTest {
         override fun askDelete() { calls += "askDelete" }
         override fun confirmDelete() { calls += "confirmDelete" }
         override fun cancelDelete() { calls += "cancelDelete" }
+        override fun setTradePreset(value: String) { calls += "trade $value" }
+        override fun setTradeCustom(text: String) { calls += "tradeCustom $text" }
+    }
+
+    /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
+    @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
+        val actions = Recorder()
+        val notice = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = notice)), actions, onCancel = {}) }) { _ ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
+            rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)
+            rule.textOf("editUser.rowNotice").assertTextNotCut()
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.saveFooter"))
+            rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+        }
+        rule.onNodeWithTag("editUser.saveFooter").performClick()
+        assertEquals(listOf("save"), actions.calls.takeLast(1))
+    }
+
+    /** 1.146.0 (P303): the trade is picked from the rulebook's list where `sections.trade`, with "Other"'s own words. */
+    @Test fun theTradeIsPickedFromTheRulebooksList() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui()), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.trade"))
+        rule.onNodeWithTag("editUser.trade").assertUsable().assertTextContains("Trade type").assertTextContains("Electrician").performClick()
+        rule.onNodeWithTag("editUser.trade.Plumber").performClick()
+        assertEquals(listOf("trade Plumber"), actions.calls)
+        rule.onAllNodesWithTag("editUser.tradeCustom").assertCountEquals(0)
+    }
+
+    @Test fun otherAsksForTheTradeName() {
+        val actions = Recorder()
+        rule.setContent {
+            EditUserContent(PageState.Ready(ui(trade = TradePick("Other", ""), tradeLabel = "Other", tradeCustomShown = true)), actions, onCancel = {})
+        }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.tradeCustom"))
+        rule.onNodeWithText("Enter trade name").assertExists()
+        rule.onNodeWithTag("editUser.tradeCustom").performTextInput("Rigger")
+        assertEquals(listOf("tradeCustom Rigger"), actions.calls)
+    }
+
+    @Test fun aTradeTheViewerMayNotChangeIsReadOnly() {
+        val actions = Recorder()
+        rule.setContent { EditUserContent(PageState.Ready(ui(loaded(trade = false))), actions, onCancel = {}) }
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.trade"))
+        rule.onNodeWithTag("editUser.trade").assertHasNoClickAction()
+    }
+
+    @Test fun theTradeNameStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            EditUserContent(
+                PageState.Ready(ui(hasChanges = true, trade = TradePick("Other", "Scaffold inspector"), tradeLabel = "Scaffold inspector", tradeCustomShown = true)),
+                NoEditUserActions, onCancel = {},
+            )
+        }) { _ ->
+            listOf("editUser.trade", "editUser.tradeCustom").forEach { tag ->
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+            rule.textOf("editUser.trade").assertTextNotCut()
+        }
     }
 
     @Test fun theEditPageShowsEachSectionAndPassesTaps() {

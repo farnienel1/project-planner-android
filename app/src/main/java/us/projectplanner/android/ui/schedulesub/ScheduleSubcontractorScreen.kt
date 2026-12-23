@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
@@ -79,6 +82,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -99,6 +103,8 @@ data class ScheduleSubcontractorActions(
     val onSearch: (String) -> Unit = {},
     val onTrade: (String?) -> Unit = {},
     val onFirm: (String) -> Unit = {},
+    val onGeneral: (Boolean) -> Unit = {},
+    val onPerson: (String) -> Unit = {},
     val onMonth: (Int) -> Unit = {},
     val onDay: (String) -> Unit = {},
     val onQuick: (Int) -> Unit = {},
@@ -140,6 +146,8 @@ fun ScheduleSubcontractorScreen(
         onSearch = m::search,
         onTrade = m::trade,
         onFirm = m::selectFirm,
+        onGeneral = m::setGeneral,
+        onPerson = m::togglePerson,
         onMonth = m::showMonth,
         onDay = m::toggleDay,
         onQuick = { days -> (ui as? ScheduleSubcontractorUi.Ready)?.quickOptions?.firstOrNull { it.days == days }?.let(m::quickSelect) },
@@ -194,7 +202,7 @@ internal fun ScheduleSubcontractorContent(ui: ScheduleSubcontractorUi, actions: 
                     item { EmptyCard(stringResource(R.string.schedule_sub_not_found), "scheduleSubcontractor.notFound") }
                 } else stateItems(state, "scheduleSubcontractor") { r ->
                     item { FirmsSection(r, actions) }
-                    r.firmName?.let { name -> item { AttendanceSection(name) } }
+                    r.firmName?.let { name -> item { AttendanceSection(name, r, actions) } }
                     item { CalendarSection(r, actions) }
                     if (r.days.isNotEmpty()) item { SelectedDatesSection(r, actions) }
                     item { Spacer(Modifier.padding(bottom = 24.dp)) }
@@ -293,21 +301,59 @@ private fun Initials(text: String, size: Dp) {
 // MARK: - Who's attending
 
 /**
- * iOS `attendanceSection`: the firm-wide "(General)" switch. Android keeps it on and fixed: naming the firm's people
- * needs their names written with their ids, a rule only Swift has (web P75, known issue #146).
+ * iOS `attendanceSection`: the firm-wide "(General)" switch and, with it off, the firm's people to tick (none listed:
+ * the switch alone). The names saved with the ticks are the rulebook's (`subcontractorBookingPeopleWriteFields`).
  */
 @Composable
-private fun AttendanceSection(firmName: String) {
+private fun AttendanceSection(firmName: String, r: ScheduleSubcontractorUi.Ready, actions: ScheduleSubcontractorActions) {
     SectionTitle(stringResource(R.string.schedule_sub_attending))
     PPCard(tag = "scheduleSubcontractor.attending") {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.schedule_sub_general, firmName), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                Text(stringResource(R.string.schedule_sub_general_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = r.general, enabled = !r.saving, role = Role.Switch, onValueChange = actions.onGeneral)
+                    .testTag("scheduleSubcontractor.general"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.schedule_sub_general, firmName), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                    Text(stringResource(R.string.schedule_sub_general_hint), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = r.general, onCheckedChange = null, enabled = !r.saving)
             }
-            Spacer(Modifier.width(8.dp))
-            Switch(checked = true, onCheckedChange = {}, enabled = false, modifier = Modifier.testTag("scheduleSubcontractor.general"))
+            for (person in r.people) PersonRow(person, enabled = !r.saving) { actions.onPerson(person.id) }
         }
+    }
+}
+
+@Composable
+private fun PersonRow(person: SubPersonUi, enabled: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(PPInk.Page)
+            .toggleable(value = person.picked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(10.dp)
+            .testTag("scheduleSubcontractor.row.${person.id}.checkmarkSquareFill"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            // It wraps between names; a name wider than the row on its own is drawn smaller rather than split (look only).
+            Text(
+                person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyLarge.fontSize, minScale = 1f, lines = Int.MAX_VALUE),
+            )
+            person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            if (person.picked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+            null,
+            tint = if (person.picked) PPInk.Blue else PPInk.Ink2,
+        )
     }
 }
 

@@ -186,6 +186,30 @@ class HomeCardsContentTest {
         )
     }
 
+    /** No team count answer: the card's place says so with Try again, and the insurance reminder still shows. */
+    @Test fun noTeamCountAnswerSaysSoInTheCardsPlaceAndKeepsTheReminder() {
+        show(HomeCardsState.Ready(null, "Optional", reminder, gettingStartedRulesUnavailable = true))
+        rule.onNodeWithTag("home.gettingStarted.rulesUnavailable").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("home.gettingStarted").assertDoesNotExist()
+        rule.onNodeWithTag("home.cards.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("home.orgComplianceReminder.title", useUnmergedTree = true).assertTextEquals(reminder.title)
+        rule.onNodeWithTag("home.gettingStarted.rulesUnavailable.retry").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test fun noTeamCountAnswerStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).verticalScroll(rememberScrollState())) {
+                HomeCardsContent(HomeCardsState.Ready(null, "Optional", reminder, gettingStartedRulesUnavailable = true), onRetry = {}, onOpen = {})
+            }
+        }) { _ ->
+            rule.assertTextsNotCut("home.gettingStarted.rulesUnavailable")
+            rule.onNodeWithTag("home.gettingStarted.rulesUnavailable.retry").assertUsable()
+            rule.onNodeWithTag("home.orgComplianceReminder").assertUsable()
+        }
+    }
+
     @Test fun theInsuranceReminderOpensInsuranceAndAccreditations() {
         show(HomeCardsState.Ready(null, "Optional", reminder))
         rule.onNodeWithTag("home.gettingStarted").assertDoesNotExist()

@@ -23,4 +23,14 @@
     <string name="works_load_failed_small_works">Couldn’t load small works</string>
     <string name="works_load_failed_message">This is a load problem, not deleted jobs. Pull down to retry. Existing jobs stay on the server and on web.</string>
     <string name="works_retry">Retry</string>
+    <!-- iOS ProgressView while the list loads (ProjectsView, SmallWorksView). -->
+    <string name="works_loading_projects">Loading projects...</string>
+    <string name="works_loading_small_works">Loading small works...</string>
+    <string name="works_loading_assigned">Finding jobs assigned to you...</string>
+    <!-- Spoken only: the header's "+", the status tiles' hints and the card's one line (iOS WorksDashboardCard). -->
+    <string name="works_add_project">New project</string>
+    <string name="works_add_small_work">New small work</string>
+    <string name="works_tile_clears">clear the filter</string>
+    <string name="works_tile_filters">filter the list</string>
+    <string name="works_spoken_progress">%1$d percent complete</string>
 </resources>

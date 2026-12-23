@@ -74,6 +74,8 @@
     <string name="warnings_failure_detail">Details: %1$s</string>
     <!-- Over the Warnings list when some checks' rules had no answer: their rows are left out, never guessed. -->
     <string name="warnings_checks_skipped">Some checks could not run: %1$s. Their warnings are not listed.</string>
+    <!-- Android only: a check still loading its own records; the rest of the list is shown meanwhile. -->
+    <string name="warnings_checks_waiting">Still checking: %1$s.</string>
     <!-- iOS `WarningsHeroCard` PPStat labels and `WarningPriorityBadge` words, over the rulebook's `severity` (P380). -->
     <string name="warnings_priority_high">High</string>
     <string name="warnings_priority_medium">Medium</string>
@@ -94,14 +96,12 @@
     <string name="warnings_approved_section">Approved clashes</string>
     <string name="warnings_approved_caption">Noted on the weekly report. Un-approve to list a clash as a warning again.</string>
     <string name="warnings_approved_row">%1$s · %2$s</string>
-    <string name="warnings_filter_qualifications">Qualifications · %1$d</string>
-    <string name="warnings_filter_materials">Materials · %1$d</string>
-    <!-- iOS WarningsFilterChip .unbooked / .annualLeave. Annual leave's count is "–" until Android lists those rows (known issue #108). -->
+    <string name="warnings_filter_qualifications">Qualifications · %1$s</string>
+    <string name="warnings_filter_materials">Materials · %1$s</string>
+    <!-- iOS WarningsFilterChip .unbooked / .annualLeave. A count is "–" when that check could not run. -->
     <string name="warnings_filter_unbooked">Unbooked · %1$s</string>
     <string name="warnings_filter_annual_leave">Annual leave · %1$s</string>
     <string name="warnings_filter_count_unknown">–</string>
-    <!-- Android only: iOS lists annual leave rows; Android does not yet (known issue #108), so it never says there are none. -->
-    <string name="warnings_filter_not_listed">Annual leave warnings are not listed on Android yet. Check them on the iPhone or the website.</string>
     <string name="warnings_sort_label">Sort</string>
     <string name="warnings_approve">Approve for weekly report</string>
     <string name="warnings_unapprove">Un-approve</string>

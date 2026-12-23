@@ -7,9 +7,12 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRecordRow
+import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.PersonLeaveBookBasis
 import us.projectplanner.android.data.PersonLeaveBookResult
 import us.projectplanner.android.data.PersonLeaveState
+import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.SaveFeedback
@@ -42,6 +45,8 @@ class PersonLeaveBookPresentTest {
         failedSources = 0,
         book = book,
         dayColours = (1..31).associate { d -> "2026-12-%02d".format(d) to LeaveDayColours(if (d == 21) "approvedHalf" else "none", "selected") },
+        lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()),
+        recordWords = mapOf("h-am" to LeaveRecordWords("Mon 21 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("approved", "Approved", "green"))),
     )
 
     private fun page(state: PersonLeaveState, saving: Boolean = false, availability: BookAvailability = BookAvailability(loaded = true)) =

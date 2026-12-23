@@ -13,9 +13,13 @@ import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentSteps
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
+import us.projectplanner.android.rulebook.LeavePersonRow
+import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRecordRow
+import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.FeedbackEvent
@@ -26,6 +30,9 @@ class PersonLeavePresentTest {
     private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
 
     private val record = obj("id" to "h-xmas", "startDayKey" to "2026-12-24", "endDayKey" to "2026-12-29", "timeSlot" to "FULL DAY", "status" to "approved")
+
+    private val xmas = LeavePersonRow("h-xmas", "Thu 24 Dec – Tue 29 Dec · 2 days", "Thu 24 Dec – Tue 29 Dec", 2.0, "Full day", "approved", "Approved", "green")
+    private val asked = LeavePersonRow("h-ask", "Thu 31 Dec", "Thu 31 Dec", 0.5, "PM", "pending", "Awaiting approval", "amber")
 
     private fun state(status: HolidayStatus, holidays: Map<String, String> = mapOf("2026-12-25" to "Christmas Day")) = PersonLeaveState.Ready(
         person = obj("id" to "ollie", "displayName" to "Ollie Op", "email" to "ollie@example.test"),
@@ -42,6 +49,9 @@ class PersonLeavePresentTest {
         dayColours = (1..31).associate { d ->
             "2026-12-%02d".format(d) to LeaveDayColours(when (d) { 24 -> "approvedFull"; 25 -> "bankHoliday"; else -> "none" }, "selected")
         },
+        // The rulebook's lists and words as given (`leaveRowsForPerson`, `leaveRowStatus`, `leaveDaysText`).
+        lists = LeavePersonRows(upcoming = listOf(xmas, asked), requests = listOf(asked), declined = emptyList(), months = emptyList()),
+        recordWords = mapOf("h-xmas" to LeaveRecordWords("Thu 24 Dec – Tue 29 Dec", "2 days", "Full day", LeaveRowStatusAnswer("approved", "Approved", "green"))),
     )
 
     private fun shown(state: PersonLeaveState) = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
@@ -50,8 +60,22 @@ class PersonLeavePresentTest {
         val page = shown(state(HolidayStatus.Loaded))
         assertEquals("Christmas Day", page.days.first { it.dayKey == "2026-12-25" }.bankHoliday)
         assertEquals(null, page.days.first { it.dayKey == "2026-12-24" }.bankHoliday)
-        assertEquals(2.0, page.records.single().days)
         assertEquals(false, page.holidaysMissing)
+    }
+
+    /** Parity A63: "Pending requests" and "Upcoming leave" are the rulebook's lists, in its order and words. */
+    @Test fun theListsAreTheRulebooks() {
+        val page = shown(state(HolidayStatus.Loaded))
+        assertEquals(listOf(LeaveListRow("h-ask", "Thu 31 Dec", "PM", "pending", "Awaiting approval", "amber")), page.requests)
+        assertEquals(listOf("Thu 24 Dec – Tue 29 Dec · 2 days", "Thu 31 Dec"), page.upcoming.map { it.title })
+    }
+
+    /** The full list names the year (it goes back years); the slot, the days and the status word are the rulebook's. */
+    @Test fun everyRecordHasItsYearDaysAndStatusWord() {
+        assertEquals(
+            listOf(LeaveListRow("h-xmas", "24 Dec 2026 – 29 Dec 2026", "Full day · 2 days", "approved", "Approved", "green")),
+            shown(state(HolidayStatus.Loaded)).records,
+        )
     }
 
     /** Each day is drawn in the colour the rulebook gave for it, never one worked out from the day here. */

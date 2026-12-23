@@ -203,7 +203,7 @@ class ScheduleQuickAddData(
         )
     }
 
-    private companion object {
+    internal companion object {
         fun withIds(list: List<StoredDocument>) = list.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
 
         /** A stored booking on [dayKey] as `personDayHours` reads it (`{ id, dayKey, personId, status, slot, times… }`). */

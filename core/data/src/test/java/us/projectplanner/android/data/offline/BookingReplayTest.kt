@@ -11,12 +11,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.ChangedBooking
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.CreateGuard
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.SyncWriteTrigger
 
 /**
  * Booking items replayed through the rulebook's decisions (RULEBOOK §2 "Offline delete", "Offline Replace", "Not
@@ -36,7 +38,23 @@ class BookingReplayTest {
         store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, createGuard = guard), engine, backgroundScope,
         results = results,
         notifier = SyncResultNotifier { title, body -> notified += title to body; notificationsOn },
+        reopened = { reopened += it },
     ) { 42L }
+
+    /** Each booking change a replay told the overtime reopen notice of (RULEBOOK §25). */
+    private val reopened = mutableListOf<ChangedBooking>()
+
+    private val before = JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY"), "notes" to JsonPrimitive("Gate 2"), "otMultiplierOverride" to JsonPrimitive(1.5)))
+
+    /** A queued edit with the copy it was made on ([before]). */
+    private fun editWithCopy(id: String) = saveEntry(savePayload(remove = listOf("otMultiplierOverride")).copy(previous = before), id = id)
+
+    /** What that edit tells once the server has it: one change, named by its queue entry. */
+    private fun told(id: String) = ChangedBooking(
+        "o1", "u1", "bookings", "b1", before,
+        JsonObject(mapOf("timeSlot" to JsonPrimitive("AM"), "notes" to JsonPrimitive("Gate 2"))),
+        "Europe/London", changeId = id, trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+    )
 
     private val allowAll = CreateGuard { true }
 
@@ -82,6 +100,7 @@ class BookingReplayTest {
         val r = replayer()
         assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
         assertTrue(sink.committed.single().isEmpty())
+        assertTrue(reopened.isEmpty())
         assertEquals("Changed on another device — not deleted", r.refused.value.single().message)
         val record = results.records.value.single()
         assertEquals("d-changed", record.id)
@@ -184,9 +203,35 @@ class BookingReplayTest {
         assertTrue(sink.sets.isEmpty())
     }
 
+    @Test fun aQueuedEditTheServerTakesIsToldFromTheCopyQueuedWithIt() = runTest {
+        store.enqueueBookingSave(editWithCopy("s-told"))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(listOf(told("s-told")), reopened)
+        // Nothing left in the queue: another pass tells nobody again.
+        replayer().replay("u1")
+        assertEquals(1, reopened.size)
+    }
+
+    @Test fun aQueuedEditFirestoreHoldsIsToldWhenTheServerConfirmsIt() = runTest {
+        sink.answerAtOnce = null
+        store.enqueueBookingSave(editWithCopy("s-held"))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertTrue(reopened.isEmpty())
+        sink.finish!!(null)
+        testScheduler.runCurrent()
+        assertEquals(listOf(told("s-held")), reopened)
+    }
+
+    @Test fun aQueuedCreateOrAnEditWithoutItsCopyTellsNobody() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L))))
+        store.enqueueBookingSave(saveEntry())
+        assertEquals(ReplayReport(2, 0, 0), replayer(allowAll).replay("u1"))
+        assertTrue(reopened.isEmpty())
+    }
+
     @Test fun anEditOfABookingDeletedElsewhereIsRefusedAndRecordedAsMissing() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("not-found"))
-        val entry = saveEntry(id = "s-missing")
+        val entry = editWithCopy("s-missing")
         store.enqueueBookingSave(entry)
         val r = replayer()
         assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
@@ -194,6 +239,7 @@ class BookingReplayTest {
         val record = results.records.value.single()
         assertEquals("edit", record.kind)
         assertEquals("missing", record.reason)
+        assertTrue(reopened.isEmpty())
     }
 
     /** A create a guard holds back (as manager schedule bookings were until web P52) stays queued, not counted as a try. */
@@ -424,7 +470,7 @@ class BookingReplayTest {
     /** A late refusal of an edit Firestore held is read as an immediate one: recorded for Not synced, announced. */
     @Test fun aLateRefusalOfAnEditIsRecordedForNotSynced() = runTest {
         sink.answerAtOnce = null
-        store.enqueueBookingSave(saveEntry(id = "s-late"))
+        store.enqueueBookingSave(editWithCopy("s-late"))
         val r = replayer()
         assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
         assertTrue(store.entries.value.isEmpty())
@@ -436,6 +482,7 @@ class BookingReplayTest {
         assertEquals("edit", record.kind)
         assertEquals("missing", record.reason)
         assertEquals(1, notified.size)
+        assertTrue(reopened.isEmpty())
     }
 
     @Test fun aCreateTheGuardAllowsIsAPlainSetNeverAMerge() = runTest {
@@ -482,7 +529,7 @@ class BookingReplayTest {
 
     @Test fun anAppliedReplaceCreatesAndDeletesWithTombstonesTogether() = runTest {
         sink.docs["organizations/o1/bookings/old1"] = storedBooking("fp1")
-        store.enqueueBookingReplace(replaceEntry())
+        store.enqueueBookingReplace(replaceEntry(id = "r-told"))
         // The app's own guard: the new labour booking is created through `createDocument` (rulebook 1.123.0).
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
         val created = sink.committed.single().first().second!!
@@ -497,6 +544,11 @@ class BookingReplayTest {
                 "organizations/o1/deletedBookings/old1" to true,
             ),
             writes,
+        )
+        // The replaced booking is deleted: its overtime line may reopen (RULEBOOK §25), told with the server's copy.
+        assertEquals(
+            listOf(ChangedBooking("o1", "u1", "bookings", "old1", storedBooking("fp1"), null, "Europe/London", "r-told", SyncWriteTrigger.OFFLINE_REPLAY)),
+            reopened,
         )
     }
 

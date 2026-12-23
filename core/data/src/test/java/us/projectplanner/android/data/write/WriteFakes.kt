@@ -98,6 +98,8 @@ internal class FakeSink : WriteSink {
 
     /** The documents a transaction reads, as rulebook JSON. A committed set stores [JsonObject] of its text values. */
     val docs = mutableMapOf<String, JsonObject>()
+    /** The security rules refuse a transaction's read of a document that is not there, for the paths this says yes to. */
+    var refusesMissingRead: (String) -> Boolean = { false }
     /** Each committed transaction's writes: `set` with its fields, or `delete` with null. */
     val committed = mutableListOf<List<Pair<String, Map<String, Any?>?>>>()
     /** Each committed transaction's partial updates, in order: the path and its fields. */
@@ -130,7 +132,7 @@ internal class FakeSink : WriteSink {
         val scope = object : TransactionScope {
             override fun read(path: String): JsonObject? {
                 check(!wrote) { "a read after a write" }
-                return docs[path]
+                return docs[path] ?: if (refusesMissingRead(path)) throw Refusal("permission-denied") else null
             }
             override fun set(path: String, fields: Map<String, Any?>) { wrote = true; staged += path to fields }
             override fun update(path: String, fields: Map<String, Any?>) { wrote = true; stagedUpdates += path to fields }

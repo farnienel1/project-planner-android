@@ -1,6 +1,7 @@
 package us.projectplanner.android
 
 import android.app.Application
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import us.projectplanner.android.crash.CrashReportScrub
 import us.projectplanner.android.data.AppForegrounds
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
@@ -39,6 +41,9 @@ class ProjectPlannerApp : Application() {
     val appScope = CoroutineScope(SupervisorJob())
 
     override fun onCreate() {
+        // First of all: crash reports carry no error messages, which can hold names, ids or amounts (owner's request of
+        // 23 Dec 2026). Crashlytics installs its crash handler as it starts, so it is asked for first; release only.
+        CrashReportScrub.install(FirebaseCrashlytics.getInstance())
         super.onCreate()
         // Firebase itself starts from google-services.json before this runs; App Check goes in before any read.
         installAppCheck()

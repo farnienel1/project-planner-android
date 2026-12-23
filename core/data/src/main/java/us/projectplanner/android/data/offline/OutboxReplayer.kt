@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import us.projectplanner.android.data.BookingCancelledNotices
+import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -111,6 +112,8 @@ interface OutboxFollowUps {
  * @param followUps told when a queued leave request settles ([OutboxFollowUps]): confirmed by the server (a write
  *   Firestore held is told when it confirms), refused, or discarded.
  * @param cancelled told of each booking a queued delete or Replace deleted, with the copy the replay read.
+ * @param reopened told of each booking a queued edit changed (a write Firestore held is told when the server confirms
+ *   it) and each one a queued delete or Replace deleted, for the overtime reopen notice.
  */
 class OutboxReplayer(
     private val store: OutboxStore,
@@ -124,11 +127,13 @@ class OutboxReplayer(
     private val followUps: OutboxFollowUps = OutboxFollowUps.None,
     /** "Booking cancelled" for each booking a queued delete or Replace removed when its replay is applied (RULEBOOK §13). */
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
+    /** The overtime reopen notice for each booking a replay changed or deleted (RULEBOOK §25). */
+    private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val bookings = BookingReplay(writer, engine, results, now, context, cancelled)
+    private val bookings = BookingReplay(writer, engine, results, now, context, cancelled, reopened)
     private val pass = Mutex()
     @Volatile private var again = false
     /** Whether the pass [again] asks for counts its failures as tries (false only when every asker was the retry timer). */
@@ -327,7 +332,7 @@ class OutboxReplayer(
 
     private suspend fun send(entry: OutboxEntry): ReplayOutcome = when (entry.operation) {
         OutboxOperation.PARTIAL_UPDATE -> decoded<PartialUpdatePayload>(entry) { sendPartial(entry, it) }
-        OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate)) }
+        OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate) { bookings.confirmed(entry, it) }) }
         OutboxOperation.BOOKING_DELETE -> decoded<BookingDeletePayload>(entry) { bookings.delete(entry, it) }
         OutboxOperation.BOOKING_REPLACE -> decoded<BookingReplacePayload>(entry) { bookings.replace(entry, it) }
         OutboxOperation.LEAVE_CREATE -> decoded<DocumentCreatePayload>(entry) {

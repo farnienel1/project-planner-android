@@ -101,7 +101,7 @@ class SessionTasksSourceTest {
         val listener = CountingListener()
         val s = session("ann", "org-1")
         val org = organization(listener, s, backgroundScope)
-        val home = HomeOverviewData(RegisterEngine, org, listener, s, backgroundScope, online = flowOf(true))
+        val home = HomeOverviewData(RegisterEngine, org, listener, s, backgroundScope, watchHolidays = { _, _ -> flowOf(BankHolidayYears()) }, online = flowOf(true))
         val projects = WorksListData(RegisterEngine, org, listener, s, "projects", backgroundScope)
         val smallWorks = WorksListData(RegisterEngine, org, listener, s, "smallWorks", backgroundScope)
         // TasksViewModel makes one TasksData per page (hub, a job's Tasks, a task), JobDetailViewModel one more.

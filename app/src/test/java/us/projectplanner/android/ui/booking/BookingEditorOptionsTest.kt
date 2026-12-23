@@ -25,6 +25,7 @@ import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -35,7 +36,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
  * canned rulebook answers. `booking-editor-canned.json` is part C1's (packed `canonical-business.js` 1.122.2, default
  * working hours, Europe/London, Wednesday 2026-12-09); `booking-editor-c2-canned.json` adds, from the same script with
  * node: `parseSubcontractorBookingDocument` (a booking with no `isBreakRemoved`, and one with it true),
- * `parseManagerSiteBookingDocument`, `MANAGER_TIME_SLOTS` / `namedSlotKind` of its words, and
+ * `parseManagerSiteBookingDocument`, and
  * `subcontractorBookingWriteFields` of the moved-wheel save (it writes `isBreakRemoved` with the times). Nothing here
  * works a figure out.
  */
@@ -67,22 +68,17 @@ class BookingEditorOptionsTest {
             val value: JsonElement = when (function) {
                 "parseSubcontractorBookingDocument" -> if (breakRemovedStored) c2["parseSubRemoved"]!! else c2["parseSub"]!!
                 "parseManagerSiteBookingDocument" -> c2["parseMgr"]!!
-                "MANAGER_TIME_SLOTS" -> c2["managerSlots"]!!
                 "isWeekendDayKey" -> byKey(base, "weekendDay", day(args, 0))
-                "allowedTimeSlotsOnDay" -> byKey(base, "allowed", day(args, 0))
-                "namedSlotKind" -> byKey(base, "kind", text(args[0])!!)
-                "BOOKING_TIME_SLOTS" -> base["slots"]!!
                 "unpaidBreakAppliesOnDay" -> byKey(base, "breakApplies", day(args, 1))
                 "bookingBreakText" -> byKey(base, "breakText", day(args, 1))
                 "payrollBreakOnDay" -> byKey(base, "dayBreak", day(args, 1))
                 "weekendBookingNotes" -> byKey(base, "notes", day(args, 1))
-                "customHoursPrefillForDays" -> byKey(base, "prefill", day(args, 1))
                 // `bookingWheelTimes` / `bookingOnSiteHours` (1.127.0, P212 / P211), per times asked (the canned `wheel` /
                 // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
                 "bookingWheelTimes" -> byKey(base, "wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey(base, "onSite", "${text(args[0])}|${text(args[1])}")
-                "halfDayWindows" -> base["windows"]!!
-                "formatClockMinutes" -> byKey(base, "clock", text(args[0])!!)
+                "BOOKING_PERSON_PAYE_NOTE" -> JsonPrimitive(PAYE_WORDS)
+                "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> base["result"]!!
                 "payrollMultipliedHours" -> base["multiplied"]!!
                 "bookingHoursCountText" -> base["count"]!!
@@ -149,7 +145,7 @@ class BookingEditorOptionsTest {
         advanceUntilIdle()
         val ui = c.ui.value
         assertEquals(false, ui.rulesUnavailable)
-        assertEquals(emptyList<String>(), ui.slotChips)
+        assertEquals(emptyList<EditSlotChip>(), ui.slotChips)
         assertNull(ui.breakCard)
         assertNull(ui.rateCard)
         assertNull(ui.glance)
@@ -159,10 +155,10 @@ class BookingEditorOptionsTest {
         assertTrue(ui.solidTimeline)
         // iOS shows "This user is PAYE and is not paid hourly." whenever the break controls are hidden
         // (`BookingHoursEditSheet.swift:1191`; owner decision 14 Dec, Q21).
-        assertTrue(ui.payeNote)
+        assertEquals(PAYE_WORDS, ui.payeNote)
         assertEquals(false, ui.legendShowsBreak)
         assertTrue(ui.timeline!!.segments.none { it.overtime })
-        // A stored FULL DAY with no clock times opens on the rulebook's day window (`halfDayWindows.day`).
+        // A stored FULL DAY with no clock times opens on the rulebook's Full day (`editSlotChoices`).
         assertEquals("07:30" to "16:00", ui.startText to ui.endText)
         // Never asked: the rate, the lunch question, the glance figures.
         assertTrue(asked.none { it in setOf("overtimeRateControl", "customHoursBreakWarning", "bookingHoursTiles", "saveHoursLabel") })
@@ -252,8 +248,11 @@ class BookingEditorOptionsTest {
         assertTrue(ui.inlineWheels)
         assertNull(ui.rateCard)
         assertTrue(ui.breakCard != null)
-        // The break controls show, so no PAYE line (iOS :1191).
-        assertEquals(false, ui.payeNote)
+        // The break controls show, so no PAYE line (iOS :1191) until the person is known to be PAYE ([followPayeNote]).
+        assertNull(ui.payeNote)
+        c.setPayeNote(PAYE_WORDS)
+        advanceUntilIdle()
+        assertEquals(PAYE_WORDS, c.ui.value.payeNote)
         assertEquals("08:00" to "16:30", ui.startText to ui.endText)
         assertTrue("overtimeRateControl" !in asked)
     }
@@ -277,5 +276,6 @@ class BookingEditorOptionsTest {
     private companion object {
         const val ZONE = "Europe/London"
         const val WEDNESDAY = "2026-12-09"
+        const val PAYE_WORDS = "This user is PAYE and is not paid hourly."
     }
 }

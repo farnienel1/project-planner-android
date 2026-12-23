@@ -399,6 +399,26 @@ class OvertimeWorkTest {
         assertEquals(listOf("Day", "Job", "Start–Finish", "Overtime"), (generated.rows!!["columns"] as JsonArray).map { (it as JsonPrimitive).content })
     }
 
+    /** P79 (a): the name stored on a report is `personSignatureName`, so a person with no name is named by their email. */
+    @Test fun aReportOfAPersonWithNoNameCarriesTheirEmail() = runTest {
+        val w = world("sam")
+        val nameless = JsonObject(userDocs.getValue("sam") - "firstName" - "lastName")
+        val person = w.engine.parseUsers(listOf(StoredDocument("sam", nameless)), null, zone)!!.single()
+        val writes = actions(w)
+        val generated = writes.actions.generateReport(page(w, "sam", emptyList()).copy(person = person))
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), generated.result)
+        assertEquals("sam@test.example", writes.sink.sets.single().second["userName"])
+        assertEquals("Overtime report · sam@test.example", generated.rows!!.text("title"))
+    }
+
+    @Test fun withoutTheNameNoReportIsSaved() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val writes = actions(w, engine = OvertimeCanned.engine(setOf("personSignatureName")))
+        assertEquals(OvertimeWriteResult.RulesUnavailable, writes.actions.generateReport(p).result)
+        assertTrue(writes.sink.sets.isEmpty())
+    }
+
     @Test fun onlySavedReportsOfThisRangeAreListedWithTheRulebooksOutOfDate() = runTest {
         val w = world("sam")
         val p = page(w, "sam", emptyList())
