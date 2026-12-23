@@ -616,10 +616,19 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, detail: String? = 
     }
 }
 
-/** A small caps group title ("NAVIGATE", "PERSONAL"). */
+/**
+ * A small caps group title ("NAVIGATE", "PERSONAL"): iOS `PPGroupLabel` (`PPMenuComponents.swift:39–50`), footnote (13)
+ * semibold, tracking 0.8, secondary.
+ */
 @Composable
 fun GroupTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 6.dp))
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.8.sp),
+        fontWeight = FontWeight.SemiBold,
+        color = PPInk.Ink2,
+        modifier = modifier.padding(start = 28.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+    )
 }
 
 /**
@@ -712,9 +721,10 @@ val PPTileFamilyKey = SemanticsPropertyKey<String>("PPTileFamily")
 var SemanticsPropertyReceiver.ppTileFamily by PPTileFamilyKey
 
 /**
- * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`, PPDesign/PPMenuComponents.swift:
- * 63–106: the title and subtitle have no line limit and wrap (:76–84), the detail is one line (`lineLimit(1)`, :94), the
- * row at least 54 dp, 64 with a subtitle (:104)).
+ * A menu row: icon tile, title, optional subtitle and detail, chevron (iOS `PPMenuRowLabel`,
+ * PPDesign/PPMenuComponents.swift:63–106): the title is `.body` (17, regular) and the subtitle `.footnote` (13), 1 apart.
+ * Both wrap, with no line limit (:76–84); the detail is one line (`lineLimit(1)`, :94); the row is at least 54 dp high,
+ * 64 with a subtitle (:104). Pages whose iPhone row is another one pass that row's [titleWeight] (and [titleSize]).
  */
 @Composable
 fun MenuRow(
@@ -735,6 +745,12 @@ fun MenuRow(
      * family tile. No default, so every row says which it copies.
      */
     family: PPFamily?,
+    /**
+     * The title's weight on the iPhone's row for this page: regular on `PPMenuRowLabel`, semibold on `OvertimeTile`,
+     * `managerTile` and others. No default, so every row says which it copies.
+     */
+    titleWeight: FontWeight,
+    titleSize: TextUnit = 17.sp,
     tint: Color = PPColor.Brand,
     tile: Color = PPInk.BlueTint,
     titleColor: Color = PPInk.Ink,
@@ -750,9 +766,16 @@ fun MenuRow(
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         if (family != null) IconTile(icon, family, size = 31.dp) else IconTile(icon, tint, tile)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = titleColor)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = titleSize, lineHeight = titleSize * 1.3f, letterSpacing = 0.sp),
+                fontWeight = titleWeight,
+                color = titleColor,
+            )
+            subtitle?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp), color = PPInk.Ink2)
+            }
         }
         Spacer(Modifier.width(8.dp))
         // iOS `PPMenuRowLabel` detail (PPMenuComponents.swift:89–95): `.subheadline` (15) with `.monospacedDigit()`

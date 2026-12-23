@@ -243,6 +243,7 @@ private fun LazyListScope.menuRows(menu: MenuState.Ready, details: MenuDetails, 
                         detail = entry.detailIn(details),
                         onClick = { rowClick(entry) },
                         family = entry.family,
+                        titleWeight = FontWeight.Normal,
                     )
                 }
             }
@@ -262,6 +263,7 @@ private fun EditBarCard(rowClick: (MenuEntry) -> Unit) {
             subtitle = entry.subtitle?.let { stringResource(it) },
             onClick = { rowClick(entry) },
             family = entry.family,
+            titleWeight = FontWeight.Normal,
         )
     }
 }
