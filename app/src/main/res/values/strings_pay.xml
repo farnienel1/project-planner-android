@@ -58,6 +58,15 @@
     <string name="pay_this_period">THIS PERIOD</string>
     <string name="pay_labour_not_shown">Hours from bookings are not shown on Android yet. Price work, expenses and signatures are below.</string>
     <string name="pay_hours_subtotal">Hours subtotal</string>
+    <!-- iOS MyTimesheetView "This period" (InvoicingView.swift:3322, :3373, :3412, :3445; InvoiceLineItem.timesheetRateAnnotation). -->
+    <string name="pay_no_bookings_period">No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically.</string>
+    <string name="pay_overlaps_booking">Overlaps another booking</string>
+    <string name="pay_extras_unreviewed">Extras (price work &amp; expenses)</string>
+    <string name="pay_rate_paye">PAYE</string>
+    <string name="pay_rate_not_set">rate not set</string>
+    <string name="pay_rate_per_day">%1$s/day</string>
+    <string name="pay_rate_per_hour">%1$s/hr</string>
+    <string name="pay_hours_rate_line">%1$s · %2$s</string>
     <string name="pay_approved_extras">Approved extras</string>
     <string name="pay_total">Total</string>
     <string name="pay_price_work">Price Work</string>

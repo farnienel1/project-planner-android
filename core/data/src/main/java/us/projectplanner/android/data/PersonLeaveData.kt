@@ -98,6 +98,8 @@ sealed interface PersonLeaveState {
          * Saved by [PersonLeaveBooker]. Null while the page has no person to book for.
          */
         val book: PersonLeaveBookBasis? = null,
+        /** What each day of [monthKey] is coloured, plain and once opened ([LeaveDayColours]). */
+        val dayColours: Map<String, LeaveDayColours>,
     ) : PersonLeaveState
 }
 
@@ -349,6 +351,7 @@ class PersonLeaveData(
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { records to it }, zone, nonWorking) ?: return unavailable).toMap()
         // Which cells are shaded as a weekend is the rulebook's answer; none, no page (as every other rule here).
         val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
+        val dayColours = engine.leaveDayColours(dayKinds, nonWorking.toSet(), weekend) ?: return unavailable
 
         // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
@@ -378,6 +381,7 @@ class PersonLeaveData(
             balance = balance,
             adjust = adjust.value,
             book = book,
+            dayColours = dayColours,
         )
     }
 

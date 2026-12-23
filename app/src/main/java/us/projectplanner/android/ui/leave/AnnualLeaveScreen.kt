@@ -62,6 +62,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.rulebook.LeaveCalendarColour
+import us.projectplanner.android.rulebook.LeaveRowStatus
+import us.projectplanner.android.rulebook.LeaveRowTone
 import us.projectplanner.android.ui.booking.PendingSyncBadge
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -377,21 +380,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mine(
     item { LeaveCalendar(ui.leadingBlanks, ui.days, onDay = if (book != null) actions.onDay else null) }
     if (book != null) item { BookTimeOffSubmit(book, actions) }
     if (ui.bookUnavailable) item { Notice(stringResource(R.string.engine_failed), "leave.book.unavailable") }
-    item { SectionTitle(stringResource(R.string.leave_yours_title)) }
-    item {
-        Text(stringResource(R.string.leave_year, ui.yearTitle), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(horizontal = 16.dp).testTag("leave.year"))
-    }
-    if (ui.mine.isEmpty()) {
-        item { EmptyCard(stringResource(R.string.leave_yours_empty), "leave.mine.empty") }
+    // iOS `upcomingLeaveSection`, then `ownRequestsSection` (no buttons on its rows): `leaveRowsForPerson`'s lists.
+    item { SectionTitle(stringResource(R.string.leave_upcoming_title)) }
+    if (ui.upcoming.isEmpty()) {
+        item { EmptyCard(stringResource(R.string.leave_upcoming_empty), "leave.upcoming.empty") }
     } else {
-        items(ui.mine, key = { "mine." + it.id }) { row ->
-            LeaveCard(
-                row, "leave.mine.${row.id}",
+        items(ui.upcoming, key = { "upcoming." + it.id }) { row ->
+            LeaveListCard(
+                row, "leave.upcoming.${row.id}",
                 onRequestCancellation = if (row.canRequestCancellation) ({ changeActions.onRequestCancellation(row.id) }) else null,
-                onRemove = if (row.canRemove) ({ changeActions.onRemove(row.id, row.dates) }) else null,
+                onRemove = if (row.canRemove) ({ changeActions.onRemove(row.id, row.title) }) else null,
                 actionEnabled = !changing,
             )
         }
+    }
+    item { SectionTitle(stringResource(R.string.leave_requests_title)) }
+    item {
+        Text(
+            stringResource(R.string.leave_requests_note), style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).testTag("leave.requests.note"),
+        )
+    }
+    if (ui.requests.isEmpty()) {
+        item { EmptyCard(stringResource(R.string.leave_requests_empty), "leave.requests.empty") }
+    } else {
+        items(ui.requests, key = { "request." + it.id }) { row -> LeaveListCard(row, "leave.request.${row.id}") }
     }
 }
 
@@ -793,11 +806,18 @@ private fun LegendItem(fill: Brush, label: String, border: Color? = null, tag: S
  */
 @Composable
 internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: String = "leave", onDay: ((LeaveDayCell) -> Unit)? = null) {
-    val weekdays = listOf("M", "T", "W", "T", "F", "S", "S")
+    // iOS `calendarGrid` (HolidayView.swift:1631): three letters, `.caption2.weight(.semibold)` (11 pt); a word too wide for
+    // its column is drawn smaller, never split. iOS's `muted` ink is under 4.5:1 at this size (known issue #23): Ink2.
+    val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     val cells: List<LeaveDayCell?> = List(leadingBlanks) { null } + days
     Column(Modifier.padding(horizontal = 12.dp).testTag("$tag.calendar")) {
         Row(Modifier.fillMaxWidth()) {
-            weekdays.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2) }
+            weekdays.forEach {
+                Text(
+                    it, Modifier.weight(1f).testTag("$tag.weekday"), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+                    fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink2, autoSize = WholeWordsAutoSize(11.sp, minScale = 0.6f, lines = 1),
+                )
+            }
         }
         cells.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) {
@@ -810,21 +830,22 @@ internal fun LeaveCalendar(leadingBlanks: Int, days: List<LeaveDayCell>, tag: St
 @Composable
 private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> Unit)? = null) {
     val shape = RoundedCornerShape(10.dp)
-    // The face for `leaveDayKind`'s answer (iOS `faceVisual`): drawing only, the kind is the rulebook's. A picked day is
-    // filled blue with a white number (iOS `AnnualLeaveDayFace` `isSelected`).
-    val (fill: Brush, text, border) = if (cell.isSelected) Triple(Brush.linearGradient(listOf(LeavePalette.SelectedFill, LeavePalette.SelectedFill)), Color.White, null)
-    else when (cell.kind) {
-        "approvedFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.ApprovedFill, LeavePalette.ApprovedFill)), Color.White, null)
-        "pendingFull" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
+    // Drawing only: the rulebook says which colour a day has (`leaveCalendarDayColour`: a picked day, then a bank holiday,
+    // then the person's leave, then a weekend); this maps its key to the app's own fill, ink and edge.
+    fun solid(colour: Color): Brush = SolidColor(colour)
+    val (fill: Brush, text, border) = when (cell.colour) {
+        // iOS `AnnualLeaveDayFace` `isSelected`: filled blue with a white number.
+        LeaveCalendarColour.SELECTED -> Triple(solid(LeavePalette.SelectedFill), Color.White, null)
+        // iOS `.bankHoliday`: violet tint, violet number and a dot.
+        LeaveCalendarColour.BANK_HOLIDAY -> Triple(solid(LeavePalette.VioletTint), LeavePalette.Violet, null)
+        LeaveCalendarColour.APPROVED_FULL -> Triple(solid(LeavePalette.ApprovedFill), Color.White, null)
         // iOS `AnnualLeaveDayFace` `.approvedHalf` (AnnualLeaveDashboardUI.swift:308–318): a hard diagonal split at 0.5,
         // top left to bottom right ([leaveHalfDayBrush]).
-        "approvedHalf" -> Triple(leaveHalfDayBrush(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint), LeavePalette.Ink, null)
-        // iOS draws a pending half day as any pending day (`faceVisual`: `.pendingFull, .pendingHalf` → `.pending`,
-        // HolidayView.swift:1708): the amber tint, all over, with the amber edge.
-        "pendingHalf" -> Triple(Brush.linearGradient(listOf(LeavePalette.AmberTint, LeavePalette.AmberTint)), LeavePalette.Amber, LeavePalette.Amber)
-        // iOS `AnnualLeaveDayFace` `.bankHoliday`: violet tint, violet number and a dot.
-        else -> if (cell.bankHoliday != null) Triple(Brush.linearGradient(listOf(LeavePalette.VioletTint, LeavePalette.VioletTint)), LeavePalette.Violet, null)
-        else Triple(Brush.linearGradient(listOf(if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card, if (cell.isWeekend) LeavePalette.Weekend else LeavePalette.Card)), if (cell.isWeekend) LeavePalette.Ink2 else LeavePalette.Ink, null)
+        LeaveCalendarColour.APPROVED_HALF -> Triple(leaveHalfDayBrush(LeavePalette.ApprovedHalfFill, LeavePalette.ApprovedTint), LeavePalette.Ink, null)
+        // A whole or half day waiting: the amber tint, all over, with the amber edge (iOS `.pending`, HolidayView.swift:1708).
+        LeaveCalendarColour.PENDING -> Triple(solid(LeavePalette.AmberTint), LeavePalette.Amber, LeavePalette.Amber)
+        LeaveCalendarColour.WEEKEND -> Triple(solid(LeavePalette.Weekend), LeavePalette.Ink2, null)
+        else -> Triple(solid(LeavePalette.Card), LeavePalette.Ink, null)
     }
     // TalkBack reads every day as iOS `dayAccessibilityLabel` (HolidayView.swift:1713-1733), in its order: a picked day,
     // then the day's block reason (a bank holiday by its name before a weekend, as [AnnualLeaveViewModel.tap]), then the
@@ -855,7 +876,7 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
         contentAlignment = Alignment.Center,
     ) {
         Text("${cell.day}", style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isToday) FontWeight.Black else FontWeight.SemiBold, color = PPInk.textFor(text))
-        if (cell.bankHoliday != null && cell.kind == "none" && !cell.isSelected) {
+        if (cell.colour == LeaveCalendarColour.BANK_HOLIDAY) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(LeavePalette.Violet).testTag("$tag.day.${cell.dayKey}.bankHoliday"))
         }
     }
@@ -910,9 +931,15 @@ private fun WaitingCard(row: LeaveRow, tag: String, decisions: LeaveDecisionsBin
     }
 }
 
+/**
+ * One of your own leave records (iOS `HolidayRowView`): its days, slot, status word in its colour, "Pending sync", the
+ * manager's note, and what it offers. Every word is `leaveRowsForPerson`'s; the tones are the app's own colours, and the
+ * words take each tone's text variant ([PPInk.textFor]): amber, green and red words on the card were 3.10, 3.01 and
+ * 4.54:1 in light mode.
+ */
 @Composable
-internal fun LeaveCard(
-    row: LeaveRow,
+internal fun LeaveListCard(
+    row: LeaveListRow,
     tag: String,
     /** iOS `HolidayRowView`'s "Request cancellation" button; null shows none. */
     onRequestCancellation: (() -> Unit)? = null,
@@ -920,8 +947,40 @@ internal fun LeaveCard(
     onRemove: (() -> Unit)? = null,
     actionEnabled: Boolean = true,
 ) {
-    // iOS `HolidayRowView`: dates, the slot, the status in its colour. The stripe keeps the tone; the words take its text
-    // variant ([PPInk.textFor]): in light mode amber, green and red words on the card were 3.10, 3.01 and 4.54:1.
+    val colour = when (row.tone) {
+        LeaveRowTone.AMBER -> LeavePalette.Amber
+        LeaveRowTone.GREEN -> LeavePalette.Approved
+        LeaveRowTone.RED -> LeavePalette.Red
+        else -> LeavePalette.Ink2
+    }
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(LeavePalette.Card)
+            .border(1.dp, LeavePalette.Line, RoundedCornerShape(16.dp)).testTag(tag),
+    ) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(colour))
+        // iOS `VStack(spacing: 4)`: `.body` semibold, `.footnote`, `.caption` bold.
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(row.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.title"))
+            Text(row.slot, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.slot"))
+            Text(row.statusText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.testTag("$tag.status"))
+            // iOS `PendingSyncIndicator(leave:)`: the shared badge with the rulebook's word.
+            row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
+            // iOS `HolidayRowView`: `leaveDecisionNoteText`'s "Manager note: …" under the status, caption size, secondary ink.
+            row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.note")) }
+            onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
+            onRemove?.let { RemoveOwnLeaveButton(actionEnabled, "$tag.remove", it) }
+            // iOS: with no button, leave whose cancellation is waiting says who it waits for, in violet.
+            if (row.status == LeaveRowStatus.CANCELLING && onRequestCancellation == null && onRemove == null) {
+                Text(stringResource(R.string.leave_cancellation_waiting), style = MaterialTheme.typography.bodySmall, color = PPInk.VioletText, modifier = Modifier.testTag("$tag.cancellationWaiting"))
+            }
+        }
+    }
+}
+
+/** A leave record on a Team person's page. */
+@Composable
+internal fun LeaveCard(row: LeaveRow, tag: String) {
+    // The stripe keeps the tone; the words take its text variant ([PPInk.textFor]).
     val (label, colour) = when (row.status) {
         "cancellation" -> R.string.leave_status_cancellation to LeavePalette.Amber
         "pending" -> R.string.leave_status_pending to LeavePalette.Amber
@@ -942,17 +1001,6 @@ internal fun LeaveCard(
                 style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
             )
             label?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour), modifier = Modifier.padding(top = 4.dp).testTag("$tag.status")) }
-            // iOS `PendingSyncIndicator(leave:)`: the shared badge with the rulebook's word.
-            row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
-            // iOS `HolidayRowView`: `leaveDecisionNoteText`'s "Manager note: …" under the status, caption size, secondary ink.
-            row.note?.let {
-                Text(
-                    it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2,
-                    modifier = Modifier.padding(top = 4.dp).testTag("$tag.note"),
-                )
-            }
-            onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
-            onRemove?.let { RemoveOwnLeaveButton(actionEnabled, "$tag.remove", it) }
         }
     }
 }
