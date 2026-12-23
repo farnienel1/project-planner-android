@@ -142,8 +142,10 @@ class OwnTimesheetLabourContentTest {
             }
             if (condition.dark) {
                 rule.onNode(hasText("£522.00") and hasAnyAncestor(hasTestTag("pay.sheet.grandTotal")), useUnmergedTree = true).assertStandsOutInDark()
-                rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertStandsOutInDark()
-                rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertStandsOutInDark()
+                // The totals are below the lines: bring line b back on screen before its picture is taken.
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.b"))
+                rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertUsable().assertStandsOutInDark()
+                rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertUsable().assertStandsOutInDark()
             }
         }
     }
