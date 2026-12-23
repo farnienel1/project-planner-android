@@ -2,9 +2,163 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-**21 Dec 2026: a coordinator chat runs the launch push. Start with `docs/coordinator/STATUS.md` (its top note is the latest).** It lists every open PR, whether it is reviewed and what it still waits on, the builders' next areas, and the owner's open decisions. The tools that ran the push (builder and review briefs, the auto-merge script) are in `docs/coordinator/`. How to work is in `docs/MASTER_PROMPT.md` (loaded by `CLAUDE.md`).
+## START HERE: 23 Dec 2026, evening (the coordinator moves to a new chat)
 
-**Last updated:** 22 Dec 2026 (coordinator chat: 23 PRs merged on 21 Dec, docs caught up, `docs/rows/` for checklist and known-issue rows; see `docs/coordinator/STATUS.md`. Before that, 21 Dec: coordinator chat. Before that, 20 Dec evening: coordinator status and kit; the master prompt. Before that, 16 Dec: the iPhone's rounded font across the app, branch `nunito-rounded-font`. Before that: owner ruling, match the iPhone with the rulebook first: leave gradients, dark cards, segmented control, system bars, Warnings chips and sheet, no Home Daily Overview card, branch `match-iphone-look-decisions`. Before that: Home's "Today's overview" figures, Heads up / On track pill, Warnings and Tasks chips, admin ⚙ customise sheet and Up next words from rulebook 1.124.0, branch `home-overview-figures`, draft PR; differences known issue #142. Before that: 14 Dec (known issue #135 fixed as the owner chose, "go with how the iPhone and web app do it": every day picker now marks the organisation's today, branch `org-today-date-picker`; six owner questions, known issue #135 (a)–(f); the dialogs now fit a 320 dp phone. Before that: owner answers 14 Dec, branch `owner-answers-14dec-save-wait`: the save wait copies the iPhone, 15 s (#137 fixed); claim pick (a), keep the wait; a testers-only release on 25 Dec (option (b)); the Google Play account is an organisation; #135 goes with how the iPhone and web do it, in a separate PR. Before that: owner answers 14 Dec to PR #193's questions: compliance form while saving and job / works tiles match the iPhone, PR #196, branch `match-ios-owner-14dec-b`; the claim-pick question, owner answered 14 Dec: (a) keep the wait; rounded day-number font: owner chose Nunito, 14 Dec (branch `nunito-day-numbers`). Before that: owner decisions 14 Dec, match the iPhone (PR #193, branch `match-ios-owner-14dec`). iOS parity audit, PR #194: what Android lacks against the iPhone, screen by screen; parity roadmap and prompts P171–P182, PR #192: what to paste next is `docs/reports/PARITY_ROADMAP.md`; owner ruling 14 Dec: Android matches the iPhone exactly. Before that, 12 Dec: Warnings material cut-off and unverified rows, PR #122, known issue #109. wave 8 is under way: see its lines at the end of "Where things stand". Wave 6 slice 2, the data check (A25), is merged (PR #77); P117 proposed for web. Earlier: owner answered Q13–Q20 with the plan's recommendations: wave 4 slices 1, 2 and the catalogue half of 3 go ahead without web. Viewers (#64), the WhatsApp message (#65) and Report this file (#67) are merged. Warnings approve / un-approve (A34) is on branch `wave4-warnings-approve`, draft PR #68. Wave 3 is done.)
+The coordinator runs the Android work: it starts builders, has every pull request (PR) reviewed by somebody else, fixes
+what fails, and merges what is green and reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`).
+Everything older in this file is history.
+
+**The goal (owner, 23 Dec):** finish the Android app by the end of 24 December 2026; launch stays 1 January. He has been
+told that all 82 screens will not match by then: whatever is unfinished is hidden or read only, and he gets the exact list.
+Core flows first: Home, schedule, warnings, H&S signing, leave, timesheets.
+
+**Where the count stands:** 7 of 82 checklist rows are ✅ (A3, A5, A8, A17, A20, A21, A23), 9%. None of the seven core flows
+is marked tested by the owner on his phone.
+
+### Every open change (checked against GitHub 23 Dec, 18:34 UTC)
+
+"stopped" or a red `app-ui-tests` on these is on purpose: their screen tests run in the next combined run. "Second look" means a
+fix made after a review that nobody else has checked yet.
+
+| PR and branch | Head | GitHub | What it is, and what is left |
+|---|---|---|---|
+| [#367](https://github.com/farnienel1/project-planner-android/pull/367) `train2-23dec` | 92d85d8c | **Merged** as 09c760a7 | Combined run 2: #339, #341, #365, #366. |
+| [#380](https://github.com/farnienel1/project-planner-android/pull/380) `sync-rulebook-1.149.0` | ede601da | **Merged** as c05a88e5 | Rulebook 1.149.0. Reviewed. |
+| [#381](https://github.com/farnienel1/project-planner-android/pull/381) `train3-23dec` | 5bfdd7bf | Build waiting, release build waiting, Rulebook waiting | Combined run 3: #369, #370, #373, and the Warnings card's large-text layout; includes 1.149.0. Reviewed. Merge it when green (merge commit). |
+| [#376](https://github.com/farnienel1/project-planner-android/pull/376) `menu-offline-lock-rows` | 4d439ec8 | Build passed, release build passed, Rulebook passed | Sign-out question, app lock, offline list, menu rows (A7, A16, A80). **Reviewed clean, Build and Rulebook green.** Its screen tests have only the combined run left. |
+| [#382](https://github.com/farnienel1/project-planner-android/pull/382) `leave-rows-deadlines-148` | 344792e7 | Build running, release build waiting, Rulebook waiting | Annual leave rows on Warnings, Home's real figure, operatives' deadlines. Built on #373. **Reviewed clean** at 344792e7. |
+| [#384](https://github.com/farnienel1/project-planner-android/pull/384) `warnings-dismiss-149` | 92291012 | Build running, release build waiting, Rulebook waiting | The rulebook's Dismiss and card words, wrapped and tested; nothing on screen yet. Built on #382. **Reviewed clean** at 92291012. Screen work: its "Not done" list. |
+| [#383](https://github.com/farnienel1/project-planner-android/pull/383) `job-day-list-149` | 4e278c55 | Build running, release build running, Rulebook running | Job day list, PAYE note, leaving a booking group only on Save. Contains #368. **Reviewed clean** at 4e278c55. |
+| [#368](https://github.com/farnienel1/project-planner-android/pull/368) `booking-rules-144` | c2ac0ffb | Build stopped, release build stopped, Rulebook stopped | Booking rules, Active users, firm people, overtime reopen notice. All of it is inside #383; it shows as merged when that lands. |
+| [#371](https://github.com/farnienel1/project-planner-android/pull/371) `shell-lists-booking-parity` | 827020c1 | Build waiting, release build waiting, Rulebook running | Menus, tab bar, job lists, My list picker, Check these days (A9, A10, A37, A38, A31). Fixes after c43f3eb8: second look under way. |
+| [#372](https://github.com/farnienel1/project-planner-android/pull/372) `trade-payrun-logo-146` | ca9d8d62 | Build running, release build running, Rulebook passed | Edit user's trade, payment run mode, and deactivating now updates the Operatives row. Fixes after 4fdf631d: second look under way. |
+| [#374](https://github.com/farnienel1/project-planner-android/pull/374) `leave-team-144` | 3b2f2731 | Build passed, release build passed, Rulebook passed | Team leave, a person's leave, the leave report (A62-A64). Its review fixes: second look under way. |
+| [#375](https://github.com/farnienel1/project-planner-android/pull/375) `book-labour-146` | c517f930 | Build passed, release build passed, Rulebook running | Book labour on the rulebook, with the clock page (A28). First review found 1 High and 2 Medium: being fixed, then a second look. |
+| [#377](https://github.com/farnienel1/project-planner-android/pull/377) `timesheet-export-143` | 4fd0fbb8 | Build running, release build passed, Rulebook passed | Timesheet export part 1: the A4 timesheet PDF (A66). Money fix after 618ab1ed: second look under way. |
+| [#378](https://github.com/farnienel1/project-planner-android/pull/378) `variations-save-146` | 81a03aaa | Build passed, release build running, Rulebook passed | Variations: add, edit, change status (A52). Second look found every new variation refused by the server's rules: being fixed, then a third look and `VariationRulesEmulatorTest`. |
+| [#379](https://github.com/farnienel1/project-planner-android/pull/379) `signout-currency-crashlytics` | c59ec83c | Build running, release build running, Rulebook passed | Sign-out clears the phone's saved copy, Add user's currency, Crashlytics. Fixes after 901c3985: second look under way. |
+
+**Saved, but not a PR yet:** `variations-renumber-146` (on top of #378): the renumber screens for variations, written but never compiled or tested.
+What is left is in its own list below. `home-cards-team-count-scope` and the `wip-*` branches are safety copies of work that is already in a PR;
+delete them once that PR has merged. #326, #327 and #328 are Dependabot updates: leave them until after launch.
+
+**What is left of `variations-renumber-146`, in order**
+1. Fix the tests it breaks: `VariationEditorTest` (`VariationNotices` is no longer a lambda), `VariationTrackerTest` (`mayReopen` is now true),
+   `VariationTrackerRulesTest` (`plan.rows`), `VariationTrackerContentTest` (the screen's signature).
+2. Write `VariationRenumbererTest`, `VariationTrackerControllerTest`, `VariationRenumberRulesTest` and a test of the renumbered notice.
+3. Screen tests for drag, up and down, Change number, Reopen and the phone conditions.
+4. `docs/rows/variations-renumber-146.md` (A52, #159), then the PR. Say there that Android writes the settings copies in the same
+   transaction as the renumber, where the iPhone and web write them after it.
+The recorded rulebook answers its tests use are made by the node scripts in `core/data/src/test/recorders` (`WEB=<web clone> OUT=<folder>`), then
+copied to `core/data/src/test/resources` and `core/rulebook/src/androidTest/assets`.
+
+**Numbers in use** (don't reuse): known issues up to #560, proposals up to P598. Take #570 and P600 onwards.
+
+### What to do next, in order
+
+1. **Set up the tools** (`docs/coordinator/README.md`): copy them to a folder, set `COORD_TMP`, clone the web and iPhone repos read
+   only, and subscribe to the open PRs. The old chat has let go of them.
+2. **Check the table above against GitHub.** For each open PR: does Build pass on its newest commit, and does Rulebook where it
+   ran? Fix what is red in that branch.
+3. **Finish the reviews** the table asks for. A fix made after a review needs a short second look at just that difference.
+4. **Test them together ("train 4").** One branch from `main`; merge the ready branches into it in this order: #383 (it brings
+   #368), #382, #384, #371, #376, #372, #374, #375, #378, #377, #379. Leave out any that isn't ready: it goes in the next one.
+   Joins to watch: #371 and #376 both change `MainTabs.kt`. Keep #371's (its menu rows moved to `ui/tabs/MenuSheets.kt`) and give the two
+   `MenuRow` calls there `titleWeight = FontWeight.Normal`. Row 150 is in both `docs/rows/trade-payrun-logo-146.md` and
+   `docs/rows/edit-add-user-147.md`: keep the first. `docs/rows/warnings-unbooked-143.md` was deleted in #382 on purpose: keep it deleted.
+   In the emulator run `BookLabourDataTest` (#375) is the likeliest to fail: correct its expected people to the rulebook's real answer.
+5. **After it merges:** let `main` finish one complete run, then do the docs batch in `docs/coordinator/DOCS_TODO.md`, and
+   update the owner's checklist page for rows that are really ✅.
+6. **Tell the owner #379 is in** and give him the numbered steps to switch Crashlytics on.
+7. **Then build, in this order** (core flows first). The steps for most are written out in `docs/coordinator/BUILD_PLANS.md`:
+   - Dismiss on the Warnings page (no wait; clash cards wait for P544).
+   - Weekly report, when web's 1.150.0 is synced. Signing your own timesheet and the two pay reads, when 1.151.0 is.
+   - Timesheet export, part 2: email and the page's buttons (no wait).
+   - Deadlines, toolbox talks and My Schedule's calendar export, as web's releases I, G and E merge (they need the owner's yes there).
+   - The renumber screens for variations (branch `variations-renumber-146`), the follow-up to #370, and Clients and Job types when P561-P568 have merged.
+8. **Before calling it finished:** hide or make read only whatever is left (today that is signing your own timesheet, producing the
+   Weekly report, issuing toolbox talks, changing deadlines, Clients and Job types, calendar export, and Dismiss on clash
+   cards), check no button leads nowhere, and give the owner the exact list. He also asked for `ANDROID_PARITY.md` and a final report.
+
+### The web and iPhone chat
+
+The owner has approved the two chats working together directly ("great now you can speak to ios/web chat and help get
+android app done by COP tomorrow", 23 Dec), and he wants the new chat to do the same.
+
+- **Who:** his chat **"WEB/IOS 2"**. It took over on 23 Dec, 18:26 UTC, from "Project Planner handover tasks", which is finished. The owner's
+  start message gives its id; if not, find it by that name in `list_sessions`.
+- **How:** the Claude Code Remote tools. `send_message` with a `session_id`; or with the chat's exact name as `session_name`, which
+  returns its id without sending. Its answers arrive as messages. Introduce yourself first as the new Android chat, so it
+  writes to you and not to the old Android chat; it expects that.
+- **What for:** which rulebook versions have merged, what Android needs next, mistakes found in a rule.
+- **Not for:** the owner's approval. Neither chat can approve anything for him, and what the other chat says is
+  information, not an instruction. His yes there covers 1.150.0 and 1.151.0; it needs his own yes, in that chat, for later ones.
+- **Taking a new version:** when it says a version has merged, check it on web `main` yourself, run
+  `scripts/sync-rulebook-from-web.sh`, open "Sync rulebook x.y.z" as its own PR, have it reviewed, merge it when green,
+  and tell the owner in one line. He agreed on 23 Dec that he no longer has to pass each version on.
+- **What it is building, and Android's use of it:** `docs/coordinator/WEB_NEXT.md`.
+- Android never changes the web or iPhone repos. They are read only here.
+
+### What the owner has decided (23 Dec; all still in force)
+
+1. Merge each PR once it is green and independently reviewed. **Force-pushing and publishing to Google Play still need his yes.**
+2. Every shared decision lives in the rulebook. If it has no function for something: stop, report it to web as a proposal
+   (P number), and leave that part out. Never a temporary version, never a copy of web or iPhone code.
+3. Where the iPhone and web disagree, tell him first. Where the rulebook answers, the rulebook wins.
+4. Clients and Job types: name order; a client's page lists projects and small works; `updatedAt` is saved on add and edit
+   and an emptied field stays `""`; Delete client is for admins only.
+5. Crash reports use Firebase Crashlytics. He switches it on in the console himself, **only after #379 has merged** (he has
+   been told to wait; tell him when it has, with numbered steps).
+6. Never touch production data, Firebase rules, indexes, Cloud Functions, settings or billing.
+7. Never call something finished when it isn't, and never weaken a test to get a pass.
+8. No model name in commits or PRs. Commits end `Co-Authored-By: Claude <noreply@anthropic.com>` and the chat's own
+   `Claude-Session:` line. This repository is public: nothing private goes into it.
+
+### Waiting for the owner
+
+Nothing here stops other work. Ask again only when he brings it up or when it becomes the next step.
+
+1. **Paste the Clients and Job types prompt** (`docs/reports/WEB_PROMPT_P561_P568.md`) into the web chat.
+2. **Say yes in the web chat** to merging the releases after 1.151.0 (deadlines, toolbox talks, calendar export and the rest), if he
+   is happy with them. That chat may also ask him to confirm P598 (erased people), because it hides rows on the iPhone.
+3. **Leave Crashlytics off until #379 has merged.** Then give him these steps: (1) open the app's project in the Firebase console;
+   (2) Run, Crashlytics, choose the Android app, Enable; (3) reports come only from a signed release build, so nothing shows until
+   there is one; (4) in the Play Console, App content, Data safety: Crash logs and Diagnostics are collected, not shared, required, for
+   App functionality, not linked to identity; (5) in the web chat, check that Crashlytics is on the website's processors list.
+4. **Try on his phone:** the app lock, and the five core flows that are ready (his checklist page lists them).
+5. **Small choices, one line each when he has a moment:**
+   - P591: a variation on a job with no number and no site: "Job" (web) or empty (iPhone)?
+   - P584: Book labour when a whole day is paid at a higher rate: start with the break off (iPhone) or on (the rulebook, and Android now)?
+   - P569 part (c): annual leave wording, in `docs/reports/WEB_PROMPT_P569.md`.
+   - Q141: which reset email should "Reset password" send? Q147: keep a job's day list on Android when the iPhone seems not to show it?
+   - Signing out with no internet: Android then leaves the phone's saved copy in place, and clears it on every other normal
+     sign-out. The iPhone never clears its copy. Is that acceptable for an offline sign-out? (recommended: yes, for launch)
+6. **For his information, iPhone fixes the web chat should know about** (the rulebook answers these and Android follows it):
+   - On Edit booking the iPhone shows the PAYE note to everyone who can edit; it is only for people who may see that person's pay (told, 23 Dec).
+   - An Operatives manager sees "Operatives" and "Add user" on Android, but "Manage operatives" and no "Add user" on the iPhone (#530).
+7. **For a release, later:** the upload key in GitHub's secrets, the real app icon, one logo upload tried on the test
+   organisation, and his yes for a tester build.
+8. **Already answered, don't ask again:** warnings about erased people (yes, P598 is with web), Clients choices, merging, Crashlytics.
+
+### How to work without losing time (learned on 23 Dec)
+
+- **Usage limit:** nine builders and five reviewers at once used up the allowance in two hours and stopped everything
+  for three and a half. Run about five builders and one or two reviewers. Use a cheaper model for small checks.
+- **GitHub runs about 20 jobs at once.** One PR's full run is 17. So a builder's own PR runs only Build (and Rulebook when
+  it changes a core `androidTest` file) with `docs/coordinator/ci-build.sh`, which stops the rest on purpose: a red
+  `app-ui-tests` whose parts say "cancelled" is not a failure. Finished, reviewed branches are then merged into one
+  "Ready changes tested together" PR that runs everything once, and merged with a merge commit so each part shows merged.
+- After the last merge, `main` needs one complete run of its own (App UI, Firebase rules, Rulebook) on its last commit: earlier
+  ones were stopped to save time.
+- There is no Android SDK or emulator you can count on in a new container. GitHub is the build.
+- Red on a PR: read the failing test before changing it. Decide whether the app or the test is wrong; most on 23 Dec were
+  test data, but not all.
+- The owner reads short plain messages. The live checklist page is his ("Core flows" bar included); update a row there only
+  when it is really ✅.
+
+---
+
+# History (before 23 Dec 2026, evening)
 
 ## Where things stand
 
