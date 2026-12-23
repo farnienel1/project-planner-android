@@ -26,7 +26,7 @@ class HelpContentTest {
 
     @Test fun helpShowsIntroSevenTopicsAndTheFaq() {
         val opened = mutableListOf<HelpTopic>()
-        rule.setContent { HelpScreen(onBack = {}, onTopic = { opened += it }) }
+        rule.setContent { HelpContent(onBack = {}, onTopic = { opened += it }) }
         rule.onNodeWithTag("help.intro").assertIsDisplayed()
         HelpTopic.entries.forEach { topic -> scrollTo("help.page", "help.row.${topic.id}") }
         rule.onNodeWithTag("help.row.bookings").performClick()
@@ -39,7 +39,7 @@ class HelpContentTest {
     }
 
     @Test fun searchFiltersTopicsByTitleOrDescription() {
-        rule.setContent { HelpScreen(onBack = {}, onTopic = {}) }
+        rule.setContent { HelpContent(onBack = {}, onTopic = {}) }
         rule.onNodeWithTag("help.searchTopics").performTextInput("client information")
         rule.onNodeWithTag("help.row.clients").assertExists()
         rule.onNodeWithTag("help.row.projects").assertDoesNotExist()
@@ -47,16 +47,42 @@ class HelpContentTest {
     }
 
     @Test fun topicShowsItsCardStepsAndTips() {
-        rule.setContent { HelpTopicScreen(HelpTopic.Clients, onBack = {}) }
+        rule.setContent { HelpTopicContent(HelpTopic.Clients, onDone = {}) }
         rule.onNodeWithTag("categoryHelp.title").assertTextEquals("Clients")
+        rule.onNodeWithTag("categoryHelp.done").assertTextEquals("Done")
         rule.onNodeWithTag("categoryHelp.topic").assertIsDisplayed()
         scrollTo("categoryHelp.page", "categoryHelp.step.0")
         scrollTo("categoryHelp.page", "categoryHelp.tip.0")
     }
 
+    /** iOS `.sheet(item: $selectedCategory)`: a topic row opens the topic over Help; Done closes it, back on Help. */
+    @Test fun aTopicOpensAsASheetThatDoneCloses() {
+        rule.setContent { HelpScreen(onBack = {}) }
+        rule.onNodeWithTag("categoryHelp.done").assertDoesNotExist()
+        scrollTo("help.page", "help.row.bookings")
+        rule.onNodeWithTag("help.row.bookings").performClick()
+        rule.onNodeWithTag("categoryHelp.title").assertTextEquals("Bookings")
+        rule.onNodeWithTag("categoryHelp.topic").assertIsDisplayed()
+        rule.onNodeWithTag("categoryHelp.done").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("categoryHelp.done").assertDoesNotExist()
+        rule.onNodeWithTag("help.page").assertIsDisplayed()
+    }
+
+    /** iOS `HelpView`: "Help & support" inline in the navy bar; the glass back circle only as the More-menu tab. */
+    @Test fun helpHasTheInlineTitleAndTheGlassBackAsTheTab() {
+        var back = 0
+        rule.setContent { HelpScreen(onBack = { back++ }, glassBack = true) }
+        rule.onNodeWithTag("help.title").assertTextEquals("Help & support")
+        rule.onNodeWithTag("help.back").performClick()
+        assertEquals(1, back)
+    }
+
     @Test fun privacyAndTermsHasTheWebLinksDisclaimerAndEveryDocument() {
         val pack = LegalPack.load(InstrumentationRegistry.getInstrumentation().targetContext)
         rule.setContent { PrivacyTermsScreen(pack, onBack = {}) }
+        // iOS `.ppContentSheet()`: the body on the rounded page-colour sheet under the navy title block.
+        rule.onNodeWithTag("privacyPolicy.contentSheet").assertExists()
         rule.onNodeWithTag("legalWeb.privacy").assertTextEquals("Privacy on web")
         rule.onNodeWithTag("legalWeb.terms").assertTextEquals("Terms on web")
         rule.onNodeWithTag("legalWeb.processors").assertTextEquals("Processors on web")
