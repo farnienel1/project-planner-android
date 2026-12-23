@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.MaterialRecipientCheck
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -98,6 +99,13 @@ interface MaterialEmailSending {
     /** `MATERIAL_ORDER_TYPED_RECIPIENTS_MAX` and `MATERIAL_ORDER_TYPED_RECIPIENTS_MESSAGE`; null without an answer. */
     suspend fun typedRecipients(): Pair<Int, String>?
 
+    /**
+     * The checks iOS `beginSend` makes before its own (one wholesaler per order, the resend review): who may send, online
+     * only and the recipient check. Null when the press may go on; otherwise why not, worded as [send] would. [send]
+     * makes the same checks again.
+     */
+    suspend fun check(session: Session, input: MaterialSendInput): MaterialSendResult?
+
     suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult
 }
 
@@ -121,8 +129,8 @@ interface MaterialEmailSending {
  *   `materialSendRecordCreateFields` written whole on its new id with the write metadata. As iOS, a failed status or
  *   record write does not undo or hide the send (it is logged).
  *
- * Not decided here (left off, as the rulebook has no export; known issue #300): the one-wholesaler rule for orders and
- * the review of lines already quoted or ordered (iOS `beginSend`, web `lib/materials/sendListLogic.ts`).
+ * The one-wholesaler rule for orders (`materialOrderWholesalerCheck`) and the review of lines already quoted or ordered
+ * (`partitionMaterialsForResend`) come between [check] and [send], in the Send list's controller, as iOS `beginSend`.
  */
 class MaterialRequestSender(
     private val engine: RulebookEngine,
@@ -152,21 +160,42 @@ class MaterialRequestSender(
         return max to message
     }
 
-    override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult {
-        val unavailable = MaterialSendResult.RulesUnavailable
+    override suspend fun check(session: Session, input: MaterialSendInput): MaterialSendResult? =
+        when (val checked = checkRecipients(session, input)) {
+            is Checked.Ok -> null
+            is Checked.No -> checked.result
+        }
+
+    private sealed interface Checked {
+        data class Ok(val check: MaterialRecipientCheck) : Checked
+        data class No(val result: MaterialSendResult) : Checked
+    }
+
+    /** Who may send, online only, then `materialOrderRecipientCheck` (iOS `beginSend`'s order; offline iOS greys the buttons). */
+    private suspend fun checkRecipients(session: Session, input: MaterialSendInput): Checked {
+        val unavailable = Checked.No(MaterialSendResult.RulesUnavailable)
         when (maySend(session)) {
             null -> return unavailable
-            false -> return MaterialSendResult.Refused(engine.materialOrderSendRefusedMessage() ?: return unavailable)
+            false -> return Checked.No(MaterialSendResult.Refused(engine.materialOrderSendRefusedMessage() ?: return unavailable))
             true -> Unit
         }
         when (offlineAllowed()) {
             null -> return unavailable
-            false -> if (!online.value) return MaterialSendResult.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return unavailable)
+            false -> if (!online.value) return Checked.No(MaterialSendResult.OnlineOnly(engine.offlineOnlineOnlyMessage() ?: return unavailable))
             true -> Unit
         }
         val check = engine.materialOrderRecipientCheck(input.recipients.map { it.email }, input.savedContactEmails, session.email)
             ?: return unavailable
-        if (!check.ok) return MaterialSendResult.Refused(check.message ?: return unavailable)
+        if (!check.ok) return Checked.No(MaterialSendResult.Refused(check.message ?: return unavailable))
+        return Checked.Ok(check)
+    }
+
+    override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult {
+        val unavailable = MaterialSendResult.RulesUnavailable
+        val check = when (val checked = checkRecipients(session, input)) {
+            is Checked.Ok -> checked.check
+            is Checked.No -> return checked.result
+        }
         val withDelivery = engine.materialOrderIncludesDeliveryRequired(input.requestType) ?: return unavailable
         val delivery = if (withDelivery) input.deliveryAt else null
 

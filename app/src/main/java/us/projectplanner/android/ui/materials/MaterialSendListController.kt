@@ -17,6 +17,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.MaterialWhatsAppInput
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.MaterialWhatsAppRow
+import us.projectplanner.android.rulebook.ResendLine
+import us.projectplanner.android.rulebook.ResendReviewCopy
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.clockMinutesFromDeliveryInstant
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -25,8 +27,14 @@ import us.projectplanner.android.rulebook.formatClockMinutes
 import us.projectplanner.android.rulebook.formatMaterialDeliveryRequired
 import us.projectplanner.android.rulebook.materialDeliveryInstant
 import us.projectplanner.android.rulebook.materialOrderIncludesDeliveryRequired
+import us.projectplanner.android.rulebook.materialOrderOneWholesalerTitle
+import us.projectplanner.android.rulebook.materialOrderWholesalerCheck
+import us.projectplanner.android.rulebook.materialResendReviewCopy
 import us.projectplanner.android.rulebook.materialWhatsAppLine
 import us.projectplanner.android.rulebook.materialWhatsAppRows
+import us.projectplanner.android.rulebook.partitionMaterialsForResend
+import us.projectplanner.android.rulebook.resendHeadline
+import us.projectplanner.android.rulebook.resendSubheadline
 import us.projectplanner.android.rulebook.text
 
 /** The WhatsApp sheet's Order / Quote switch; [script] is the rulebook's `requestType`. iOS `MaterialOrderRequest.RequestType`. */
@@ -95,6 +103,32 @@ data class DeliveryUi(
     val ready: Boolean get() = at != null && dayKey != null && minutes != null && dayText != null && timeText != null && label != null
 }
 
+/** iOS's "Multiple wholesalers" alert: `MATERIAL_ORDER_ONE_WHOLESALER_TITLE` and `materialOrderWholesalerCheck`'s message. */
+data class OneWholesalerAlert(val title: String, val message: String)
+
+/** One line of the "Review materials" sheet (iOS `materialRow`): the line reader's name, `quantityText` and status. */
+data class ReviewLine(val id: String, val name: String, val quantity: String, val status: String)
+
+/**
+ * iOS `MaterialsResendIncludeExcludeSheet` ("Review materials"): the lines `partitionMaterialsForResend` put in each
+ * section, `resendHeadline` / `resendSubheadline` and `MATERIAL_RESEND_REVIEW_COPY`. [excluded]: the previously sent
+ * lines the red × left out. New lines always go.
+ */
+data class ResendReviewUi(
+    val type: MaterialRequestType,
+    val headline: String,
+    val subheadline: String,
+    val copy: ResendReviewCopy,
+    val alreadyQuoted: List<ReviewLine>,
+    val alreadyOrdered: List<ReviewLine>,
+    val fresh: List<ReviewLine>,
+    val excluded: Set<String> = emptySet(),
+) {
+    /** iOS `selectedMaterialIds`: the previously sent lines not left out, then the new ones. Continue needs one. */
+    val chosen: List<String>
+        get() = (alreadyQuoted + alreadyOrdered).map { it.id }.filterNot { it in excluded } + fresh.map { it.id }
+}
+
 /** iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only). */
 data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int)
 
@@ -118,12 +152,10 @@ data class SendEmailUi(
     /** Why the last press did not send (iOS "Could not send" alert); the screen words it. */
     val error: MaterialSendResult? = null,
     val sent: SendConfirmation? = null,
-    /**
-     * Whether the Order button shows. Order ships at launch (owner, 21 Dec 2026), but this stays off until web packs P400
-     * (no Order to two wholesalers) and P401 (review lines already quoted or ordered): without them Android could send a
-     * duplicate or split real order, which iOS blocks. Quote stays on. Known issue #300. Turn on once those exports land.
-     */
-    val orderShown: Boolean = ORDER_EMAILS_SHOWN,
+    /** iOS "Multiple wholesalers": an Order to contacts of two wholesalers (`materialOrderWholesalerCheck`). */
+    val oneWholesaler: OneWholesalerAlert? = null,
+    /** iOS "Review materials": open while the person chooses which previously sent lines go again. */
+    val review: ResendReviewUi? = null,
 ) {
     /**
      * A filled-in row (name and email) counts without pressing Add while there is room under the rulebook's maximum
@@ -158,8 +190,9 @@ data class SendEmailUi(
  * `materialOrderIncludesDeliveryRequired`); this class only keeps the choices and asks again when one changes. The
  * WhatsApp part writes nothing (iOS "Save mobile to this contact" is not built, known issue #65).
  *
- * The email part (iOS one-off rows, "Send Material List in Plain Text", Quote and Order) keeps the typed rows and the
- * switch and hands a press to [MaterialEmailSending], which asks the rulebook and sends ([beginSend]).
+ * The email part (iOS one-off rows, "Send Material List in Plain Text", Quote and Order, "Multiple wholesalers", "Review
+ * materials") keeps the typed rows and the switch, asks the rulebook's checks in iOS's order and hands the press to
+ * [MaterialEmailSending], which sends ([beginSend]).
  */
 class MaterialSendListController(
     private val engine: RulebookEngine,
@@ -169,13 +202,11 @@ class MaterialSendListController(
     private val emailSending: MaterialEmailSending? = null,
     private val session: Session? = null,
     private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
-    /** Whether Order is offered ([SendEmailUi.orderShown]); tests of the hidden Order part turn it on. */
-    orderShown: Boolean = ORDER_EMAILS_SHOWN,
 ) {
     private val _selection = MutableStateFlow(SendListSelection())
     val selection: StateFlow<SendListSelection> = _selection
 
-    private val _email = MutableStateFlow(SendEmailUi(orderShown = orderShown))
+    private val _email = MutableStateFlow(SendEmailUi())
     /** The email part's state (iOS one-off rows, plain text, Quote / Order, "Could not send", the sent page). */
     val email: StateFlow<SendEmailUi> = _email
 
@@ -219,22 +250,28 @@ class MaterialSendListController(
     /** iOS `recipientCount`: the ticked contacts and the one-off rows. */
     fun recipientCount(): Int = _selection.value.contactIds.size + _email.value.oneOffs.size
 
+    fun dismissOneWholesaler() = _email.update { it.copy(oneWholesaler = null) }
+
+    /** iOS `beginSend`'s steps once the rulebook answered; [pending] is the press the review sheet holds. */
+    private var pending: MaterialSendInput? = null
+
     /**
-     * Quote or Order (iOS `beginSend` → `proceedSend`): the ticked lines to the ticked contacts and one-off rows. Who may
-     * send, online only, the recipient check, the delivery, the email and the writes are [MaterialEmailSending]'s (the
-     * rulebook's). Not here, as no rulebook export decides them yet (known issue #300): the one-wholesaler rule for orders
-     * and the review of lines already quoted or ordered. While Order is hidden ([SendEmailUi.orderShown]: owner 21 Dec
-     * 2026, Order ships at launch, but the flag stays off until web P400 / P401 sync) an Order press is refused here too,
-     * not only by the missing button.
+     * Quote or Order (iOS `beginSend` → `queueSend` → `proceedSend`), in iOS's order: who may send, online only and the
+     * recipient check ([MaterialEmailSending.check]); then one wholesaler per order (`materialOrderWholesalerCheck`, the
+     * "Multiple wholesalers" alert); then the resend review (`partitionMaterialsForResend`: the "Review materials" sheet
+     * when it says so, otherwise every ticked line goes straight away). The delivery, the email and the writes are
+     * [MaterialEmailSending.send]'s. Any missing answer is "Couldn't load the rules — try again" and nothing is sent.
      */
     fun beginSend(type: MaterialRequestType, list: MaterialSendList, jobId: String, dayKey: String) {
         val sending = emailSending ?: return
         val s = session ?: return
         val ui = _email.value
-        if (type == MaterialRequestType.Order && !ui.orderShown) return
         val lines = selectedLines(list)
-        if (lines.isEmpty() || recipientCount() == 0 || ui.sending) return
+        if (lines.isEmpty() || recipientCount() == 0 || ui.sending || ui.review != null) return
         val ticked = _selection.value.contactIds
+        val tickedWholesalers = list.wholesalers.filter { wholesaler ->
+            (wholesaler["contacts"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.text("id") in ticked }
+        }
         val contacts = list.wholesalers.flatMap { wholesaler ->
             (wholesaler["contacts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
                 .filter { it.text("id") in ticked }
@@ -258,11 +295,72 @@ class MaterialSendListController(
         )
         _email.update { it.copy(sending = true, error = null) }
         scope.launch {
-            val result = sending.send(s, input)
-            _email.update {
-                if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount))
-                else it.copy(sending = false, error = result)
+            val refused = sending.check(s, input)
+            if (refused != null) return@launch stop(refused)
+            // The rulebook ignores blank ids, so a ticked wholesaler the reader gave no id cannot be counted: two of them
+            // would pass as one. Nothing is guessed: no id is no answer.
+            val wholesalerIds = tickedWholesalers.map { it.text("id")?.takeIf(String::isNotBlank) ?: return@launch stop(MaterialSendResult.RulesUnavailable) }
+            val wholesalerCheck = engine.materialOrderWholesalerCheck(type.script, wholesalerIds)
+                ?: return@launch stop(MaterialSendResult.RulesUnavailable)
+            if (!wholesalerCheck.ok) {
+                val title = engine.materialOrderOneWholesalerTitle() ?: return@launch stop(MaterialSendResult.RulesUnavailable)
+                _email.update { it.copy(sending = false, oneWholesaler = OneWholesalerAlert(title, wholesalerCheck.message.orEmpty())) }
+                return@launch
             }
+            val partition = engine.partitionMaterialsForResend(
+                lines.mapNotNull { line -> line.text("id")?.let { ResendLine(it, line.text("status")) } }, type.script,
+            ) ?: return@launch stop(MaterialSendResult.RulesUnavailable)
+            if (!partition.needsDialog) return@launch send(type, sending, s, input)
+            val headline = engine.resendHeadline(partition.alreadyQuoted.size, partition.alreadyOrdered.size)
+            val subheadline = engine.resendSubheadline(type.script)
+            val copy = engine.materialResendReviewCopy()
+            if (headline == null || subheadline == null || copy == null) return@launch stop(MaterialSendResult.RulesUnavailable)
+            val byId = lines.associateBy { it.text("id") }
+            fun rows(ids: List<String>) = ids.mapNotNull { id ->
+                byId[id]?.let { ReviewLine(id, it.text("material").orEmpty(), it.text("quantityText").orEmpty(), it.text("status").orEmpty()) }
+            }
+            pending = input
+            _email.update {
+                it.copy(
+                    sending = false,
+                    review = ResendReviewUi(type, headline, subheadline, copy, rows(partition.alreadyQuoted), rows(partition.alreadyOrdered), rows(partition.fresh)),
+                )
+            }
+        }
+    }
+
+    /** The red × (or + to put it back) on a previously sent line of "Review materials". */
+    fun toggleReviewLine(id: String) = _email.update { ui ->
+        val review = ui.review ?: return@update ui
+        ui.copy(review = review.copy(excluded = if (id in review.excluded) review.excluded - id else review.excluded + id))
+    }
+
+    /** "Cancel" on "Review materials": nothing is sent. */
+    fun cancelReview() {
+        pending = null
+        _email.update { it.copy(review = null) }
+    }
+
+    /** "Continue" on "Review materials" (iOS `queueSend`): the chosen lines, in the list's order; nothing when none. */
+    fun continueReview() {
+        val sending = emailSending ?: return
+        val s = session ?: return
+        val review = _email.value.review ?: return
+        val input = pending ?: return
+        val chosen = review.chosen.toSet()
+        if (chosen.isEmpty()) return
+        pending = null
+        _email.update { it.copy(review = null, sending = true, error = null) }
+        scope.launch { send(review.type, sending, s, input.copy(lines = input.lines.filter { it.text("id") in chosen })) }
+    }
+
+    private fun stop(result: MaterialSendResult) = _email.update { it.copy(sending = false, error = result) }
+
+    private suspend fun send(type: MaterialRequestType, sending: MaterialEmailSending, s: Session, input: MaterialSendInput) {
+        val result = sending.send(s, input)
+        _email.update {
+            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount))
+            else it.copy(sending = false, error = result)
         }
     }
 
@@ -470,6 +568,3 @@ class MaterialSendListController(
 
 /** The rulebook's day style on the delivery editor's day button ("11 Dec 2026", as iOS's compact date picker). */
 private const val DELIVERY_DAY_STYLE = "dayShortMonthYear"
-
-/** The default for [SendEmailUi.orderShown]: off until web P400 / P401 sync (owner 21 Dec 2026: Order ships at launch; replaces the 20 Dec Quote-only ruling). */
-const val ORDER_EMAILS_SHOWN = false

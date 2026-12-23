@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -315,11 +316,17 @@ fun PPPage(
      * the title is drawn in [PPFont.Rounded]. False where iOS shows the system's large `.navigationTitle` (SF Pro).
      */
     roundedTitle: Boolean = false,
+    /**
+     * iOS `ToolbarItem(placement: .cancellationAction)` on the navy bar (a sheet's "Close"): drawn at the start of the
+     * bar in place of the back chevron (give [onBack] null), with an invisible twin at the end so an [inlineTitle] stays
+     * centred, as UIKit centres it. Navy bar only (not [systemBar]); pages that pass it have no [actions].
+     */
+    leading: (@Composable RowScope.() -> Unit)? = null,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)
         }
         return
     }
@@ -354,7 +361,11 @@ fun PPPage(
                                 contentAlignment = Alignment.Center,
                             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                         }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
+                        if (onBack == null && leading != null) {
+                            LeadingBar(leading, if (inlineTitle) ({ InlineTitle(title, tag) }) else null, Modifier.weight(1f))
+                        } else {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
+                        }
                         actions()
                     }
                     if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
@@ -511,6 +522,34 @@ fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modi
  * does not grow with Dynamic Type (iOS shows the large-content viewer instead), as [PPSystemBar]'s, so at the largest
  * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
  */
+/**
+ * [PPPage]'s bar with a [leading] button (iOS `.cancellationAction`) and an optional inline [title], as UIKit lays them
+ * out: the title centred on the bar when it fits beside the button, otherwise moved along just past it, and cut with
+ * "…" only when it is wider than all the room after the button.
+ */
+@Composable
+private fun LeadingBar(leading: @Composable RowScope.() -> Unit, title: (@Composable () -> Unit)?, modifier: Modifier) {
+    Layout(
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically) { leading() }
+            Box { title?.invoke() }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val button = measurables[0].measure(loose)
+        val room = (constraints.maxWidth - button.width).coerceAtLeast(0)
+        val text = measurables[1].measure(loose.copy(maxWidth = room))
+        val height = maxOf(button.height, text.height, constraints.minHeight)
+        layout(constraints.maxWidth, height) {
+            button.placeRelative(0, (height - button.height) / 2)
+            val centred = (constraints.maxWidth - text.width) / 2
+            val x = centred.coerceIn(button.width, (constraints.maxWidth - text.width).coerceAtLeast(button.width))
+            text.placeRelative(x, (height - text.height) / 2)
+        }
+    }
+}
+
 @Composable
 private fun InlineTitle(title: String, tag: String) {
     val size = with(LocalDensity.current) { 17.dp.toSp() }
@@ -569,11 +608,26 @@ fun GroupTitle(text: String, modifier: Modifier = Modifier) {
  * `PPMetrics.cardRadius` (22) and no outline, in both modes. A caller passes [radius] where its iOS twin's card differs.
  */
 @Composable
-fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 22.dp, content: @Composable ColumnScope.() -> Unit) {
+fun PPCard(
+    modifier: Modifier = Modifier,
+    tag: String? = null,
+    onClick: (() -> Unit)? = null,
+    radius: Dp = 22.dp,
+    /** A long press (iOS `.contextMenu`), inside the card's rounded shape like [onClick]. */
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val shape = RoundedCornerShape(radius)
     Column(
         modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onLongClick != null -> Modifier.combinedClickable(role = Role.Button, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = onClick ?: {})
+                    onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+                    else -> Modifier
+                },
+            )
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         content = content,
     )
@@ -652,6 +706,12 @@ fun MenuRow(
     subtitle: String? = null,
     detail: String? = null,
     /**
+     * A count badge instead of the grey [detail] (iOS `InvoicingView`'s row badge, InvoicingView.swift:546–553: a white
+     * caption, semibold, figures of one width, one line, on a brand-coloured capsule, 8 by 3 padding; `PPInk.BrandFill`, the nearest iPhone blue whose white words reach 4.5:1 in dark mode, known issue #140 (8b)). Tagged
+     * `<tag>.detail`, as the detail.
+     */
+    badge: String? = null,
+    /**
      * iOS `PPMenuRowLabel`'s family: the gradient tile. Null draws the tinted tile ([tint] on [tile]) where iOS has no
      * family tile. No default, so every row says which it copies.
      */
@@ -676,8 +736,29 @@ fun MenuRow(
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
-        // iOS `PPMenuRow` detail: one line (`lineLimit(1)`, PPMenuComponents.swift:89–93).
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.detail")) }
+        // iOS `PPMenuRowLabel` detail (PPMenuComponents.swift:89–95): `.subheadline` (15) with `.monospacedDigit()`
+        // ("tnum"), secondary, one line (`lineLimit(1)`).
+        detail?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
+                color = PPInk.Ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("$tag.detail"),
+            )
+        }
+        badge?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clip(CircleShape).background(PPInk.BrandFill).padding(horizontal = 8.dp, vertical = 3.dp).testTag("$tag.detail"),
+            )
+        }
         IosRowChevron()
     }
 }

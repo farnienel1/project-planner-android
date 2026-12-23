@@ -62,7 +62,6 @@
     <string name="pay_no_bookings_period">No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically.</string>
     <string name="pay_overlaps_booking">Overlaps another booking</string>
     <string name="pay_extras_unreviewed">Extras (price work &amp; expenses)</string>
-    <string name="pay_includes_adjustments">Includes line manager adjustments</string>
     <string name="pay_rate_paye">PAYE</string>
     <string name="pay_rate_not_set">rate not set</string>
     <string name="pay_rate_per_day">%1$s/day</string>
@@ -98,7 +97,6 @@
     <string name="pay_review_decline">Decline %1$s</string>
     <string name="pay_review_edit">Edit amount of %1$s</string>
     <string name="pay_review_held_for_booking_check">This timesheet has a record of the bookings the person signed. Android can\'t yet check whether they must sign changed bookings again, so approve or decline these lines from the iPhone or the web app.</string>
-    <string name="pay_review_edit_not_ready">⚙ edit is not on Android yet: change an amount from the iPhone or the web app.</string>
     <string name="pay_review_operative_line">Operative: %1$s · %2$s</string>
     <string name="pay_review_manager_line">Manager approved: %1$s · %2$s</string>
     <string name="pay_review_manager_signature">Manager signature</string>
@@ -110,6 +108,14 @@
     <string name="pay_review_signed_off_note">Signed off. Once exported it never changes; a later correction is made as a revision.</string>
     <string name="pay_review_exported_note">Exported timesheets never change. A correction is made as a revision (REV 1, REV 2 …), signed again by the person and you.</string>
     <string name="pay_review_saving">Saving…</string>
+    <string name="pay_review_edit_expense">Edit expense</string>
+    <string name="pay_review_edit_price_work">Edit price work</string>
+    <string name="pay_review_amount_label">Amount</string>
+    <string name="pay_review_amount_original">Original: %1$s</string>
+    <string name="pay_review_cancel">Cancel</string>
+    <string name="pay_review_save">Save</string>
+    <string name="pay_review_amount_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the new amount was not saved.</string>
+    <string name="pay_review_amount_signed_copy">This timesheet is signed off, so a new amount can\'t be saved on Android yet. Change it from the iPhone or the web app.</string>
     <string name="pay_review_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the decision was not saved.</string>
 
     <!-- Overtime -->

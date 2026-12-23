@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.isPayeAccount
@@ -159,6 +160,14 @@ data class UserTimesheets(
     val exported: List<SheetRow>,
 )
 
+/**
+ * Whether [personId] is one of [myIds] (`personIdSet`), compared as the rulebook compares ids: trimmed and in any
+ * letter case (RULEBOOK §8 "ids in another letter case"). The rulebook exports no id-match function for it (known
+ * issue #404).
+ */
+internal fun ownsSheet(myIds: List<String>, personId: String): Boolean =
+    personId.isNotBlank() && myIds.any { it.trim().equals(personId.trim(), ignoreCase = true) }
+
 /** The pay-rate history collection (a path, as `UserDeleter`; the rulebook names no constant for it). */
 private const val RATE_HISTORY = "operativeDayRateHistory"
 
@@ -192,6 +201,12 @@ data class SheetEntry(
     /** `claimEvidenceCountText(count)`: "2 pieces of evidence", '' for none. */
     val evidenceCount: String = "",
     val decidedAmount: String? = null,
+    /**
+     * The amount the reviewer's ⚙ box opens with (iOS / web: the revised amount, else the entry's own); null when pay is
+     * hidden. [editAmountText] is it formatted (`formatMoney`), the box's "Original:" line.
+     */
+    val editAmount: Double? = null,
+    val editAmountText: String? = null,
 )
 
 /**
@@ -242,6 +257,8 @@ data class SheetDetail(
      * reviewer's page and where the labour is not read.
      */
     val labour: SheetLabour? = null,
+    /** The organisation's currency sign (`currencySymbol`) beside the ⚙ amount box; '' unless the reviewer may decide. */
+    val currencySymbol: String = "",
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -728,7 +745,9 @@ class PayData(
         val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val who = SheetReviewer(reviewer, selfSigned)
         // The person's own sheet shows its labour lines (iOS `MyTimesheetView`); a reviewer's page does not yet (A67).
-        val own = personId.equals(session.uid, ignoreCase = true) && !reviewer && payVisible
+        // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
+        val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val own = ownsSheet(myIds, personId) && !reviewer && payVisible
         val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person, platformConfig) else flowOf(null)
         combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
@@ -772,11 +791,9 @@ class PayData(
     ): Flow<OwnLabourRead> {
         val privatePay = profiles !is RosterPayProfiles.Off
         val profileLoaded = profiles is RosterPayProfiles.Off || profiles is RosterPayProfiles.Read
-        val profile = (profiles as? RosterPayProfiles.Read)?.bySubject?.let { by ->
-            // Their own id first, then a former id (iOS / web read `payProfiles/{id}` the same way).
-            (listOf(session.uid) + ((person["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()))
-                .firstNotNullOfOrNull { by[it] }
-        }
+        // `payProfiles/{uid}` of the signed-in person only (`payProfilePath`). Which profile counts when one is stored
+        // only under a former id has no rulebook answer (known issue #404, P495), so none is picked here.
+        val profile = (profiles as? RosterPayProfiles.Read)?.bySubject?.get(session.uid)
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(viewer), people, privatePay) ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val historyQueries = when (plan.text("kind")) {
             "all" -> listOf(PlannedQuery.All(RATE_HISTORY))
@@ -812,11 +829,12 @@ class PayData(
                     jobs = jobRows.orEmpty(),
                     payRateHistory = parsedRates,
                     organization = b.organization,
-                    bookingsLoaded = (fromServer || waited) && operativeRows != null && jobRows != null,
+                    // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
+                    bookingsLoaded = fromServer && jobRows != null,
                     bookingsFailed = failed,
                     bookingsFromServer = fromServer,
                     payProfileLoaded = profileLoaded,
-                    rateHistoryLoaded = (!rates.fromCache && rates.failedSources == 0) || waited,
+                    rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
                 ),
                 offline = failed || rates.failedSources > 0 || (waited && !fromServer),
             )
@@ -882,6 +900,8 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
+                editAmount = if (payVisible) revised ?: amount else null,
+                editAmountText = if (payVisible) money(revised ?: amount) else null,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -896,6 +916,10 @@ class PayData(
             val held = hasSignedBookingsRecord(data)
             SheetReview(who, canDecide = open && !held, heldForBookingCheck = open && held)
         } else null
+        // The ⚙ amount box's sign: only asked when the box can open (a reviewer deciding, pay shown).
+        val symbol = if (review?.canDecide == true && payVisible) {
+            b.currency?.let { engine.currencySymbol(it) } ?: return unavailable
+        } else ""
         val labourTotal = if (override) money(number("labour")) else null
         val extrasTotal = if (override) money(number("extras")) else null
         val total = if (override) money(number("total")) else null
@@ -920,7 +944,7 @@ class PayData(
                     ))
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
-                        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned, revision = revision,
+                        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
                     ) ?: return unavailable
                 }
             }
@@ -952,6 +976,7 @@ class PayData(
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
                 labour = labour,
+                currencySymbol = symbol,
             ),
             offline = b.offline || offline || labourOffline,
         )

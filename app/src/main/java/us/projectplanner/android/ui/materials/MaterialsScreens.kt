@@ -427,15 +427,24 @@ private fun subtitle(line: MaterialLineUi): String? {
  */
 @Composable
 internal fun StatusPill(status: String, tag: String) {
-    val (label, fg, bg) = when (status) {
-        "sentForQuote" -> Triple(stringResource(R.string.materials_status_sent_for_quote), Color.White, PPInk.BrandFill)
-        "ordered" -> Triple(stringResource(R.string.materials_status_ordered), Color.White, PPInk.GreenFill)
-        else -> Triple(stringResource(R.string.materials_status_draft), PPInk.Ink2, MaterialsTheme.Well)
+    val label = materialStatusLabel(status)
+    val (fg, bg) = when (status) {
+        "sentForQuote" -> Color.White to PPInk.BrandFill
+        "ordered" -> Color.White to PPInk.GreenFill
+        else -> PPInk.Ink2 to MaterialsTheme.Well
     }
     Text(
         label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg,
         modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 4.dp).testTag(tag),
     )
+}
+
+/** The line reader's status (`parseMaterialLineDocument`: draft, sentForQuote, ordered) in words (iOS `MaterialStatus.displayLabel`). */
+@Composable
+internal fun materialStatusLabel(status: String): String = when (status) {
+    "sentForQuote" -> stringResource(R.string.materials_status_sent_for_quote)
+    "ordered" -> stringResource(R.string.materials_status_ordered)
+    else -> stringResource(R.string.materials_status_draft)
 }
 
 // MARK: - Quote & order history

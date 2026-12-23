@@ -47,8 +47,8 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
  * app's organisation calendar; the time is typed as hours and minutes (iOS's wheel picks to the minute too). Without an
  * answer: "Couldn't load the rules — try again".
  *
- * Shown only with Order ([SendEmailUi.orderShown]): the delivery goes on orders only (`materialOrderIncludesDeliveryRequired`),
- * and Order's flag stays off until web P400 / P401 sync (owner 21 Dec 2026: Order ships at launch).
+ * Shown on every Send list, as iOS (under the project card); the delivery goes on orders only
+ * (`materialOrderIncludesDeliveryRequired`), and on a WhatsApp order.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

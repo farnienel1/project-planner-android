@@ -147,7 +147,9 @@ internal fun inboxTarget(destination: JsonObject?): InboxTarget? {
         "home" -> InboxTarget.Tab("Home")
         "warnings" -> InboxTarget.Open(Routes.WARNINGS)
         "materialOrders" -> InboxTarget.Open(Routes.WHOLESALERS)
-        "clients" -> InboxTarget.Open(Routes.CLIENTS)
+        // Clients is not built on Android ([MenuCatalog.UNBUILT_ROUTES]): the tap marks the row read and opens nothing,
+        // never a "coming later" page.
+        "clients" -> null
         "manageUsers" -> InboxTarget.Open(Routes.MANAGE_USERS)
         "userEdit" -> InboxTarget.Open(Routes.MANAGE_USERS, listOfNotNull(related?.let { "id" to it }).toMap())
         "tasks" -> InboxTarget.Open(Routes.TASKS)

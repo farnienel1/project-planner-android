@@ -55,7 +55,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.gates.SignOutButton
+import us.projectplanner.android.ui.gates.GateAccountActions
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
@@ -91,6 +91,7 @@ fun LegalTermsScreen(
     onAccepted: () -> Unit,
     onSignOut: () -> Unit,
     onDeleteAccount: (() -> Unit)? = null,
+    onSwitchOrganisation: (() -> Unit)? = null,
     viewModel: LegalTermsViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(session.uid) { viewModel.keepFor(session.uid) }
@@ -111,6 +112,7 @@ fun LegalTermsScreen(
             onDismissError = viewModel::dismissError,
             onSignOut = onSignOut,
             onDeleteAccount = onDeleteAccount,
+            onSwitchOrganisation = onSwitchOrganisation,
         ),
     )
 }
@@ -123,6 +125,8 @@ data class LegalTermsActions(
     val onDismissError: () -> Unit = {},
     val onSignOut: () -> Unit = {},
     val onDeleteAccount: (() -> Unit)? = null,
+    /** iOS `GateAccountActions`' "Switch organisation" (its default `showsSwitchOrganisation: true`); null hides it. */
+    val onSwitchOrganisation: (() -> Unit)? = null,
 )
 
 /** The customer terms page for a given [ui] (no view model, no Firestore): what [LegalTermsScreen] shows. */
@@ -213,21 +217,11 @@ fun LegalTermsContent(
                     ui.serverWait?.let { ServerWaitNote(it, "policyAcceptance", Modifier.padding(top = 8.dp)) }
                 }
                 item {
-                    // A way out without accepting (iOS `GateAccountActions(idPrefix: "policyAcceptance")` with its defaults):
-                    // Sign Out and Delete my account (parity A22). iOS also offers Switch organisation here; Android does
-                    // not yet (known issue #62).
-                    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        SignOutButton("policyAcceptance", actions.onSignOut)
-                        actions.onDeleteAccount?.let {
-                            TextButton(onClick = it, modifier = Modifier.testTag("policyAcceptance.deleteMyAccount")) {
-                                Text(
-                                    stringResource(R.string.delete_account_button),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = PPInk.RedText,
-                                )
-                            }
-                        }
+                    // A way out without accepting (iOS `GateAccountActions(idPrefix: "policyAcceptance")` with its defaults,
+                    // 24 below): Switch organisation, the red text "Sign Out" (asks first, A7) and Delete my account (A22),
+                    // the gates' own component.
+                    Box(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                        GateAccountActions("policyAcceptance", onSwitch = actions.onSwitchOrganisation, onSignOut = actions.onSignOut, onDelete = actions.onDeleteAccount)
                     }
                 }
             }

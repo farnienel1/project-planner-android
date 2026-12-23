@@ -191,13 +191,14 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
             SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
                 NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
             }
-            is SessionGate.LegalTerms -> GateWithDelete(s.user, gate) { delete ->
+            is SessionGate.LegalTerms -> GateWithDelete(s.user, gate) { delete, switch ->
                 LegalTermsScreen(
                     session = gate.session,
                     isSuperAdmin = gate.isSuperAdmin,
                     onAccepted = viewModel::retry,
                     onSignOut = viewModel::signOut,
                     onDeleteAccount = delete,
+                    onSwitchOrganisation = switch,
                 )
             }
             is SessionGate.Open -> MainNavigation(gate.session, sync, onSignOut = viewModel::signOut)
@@ -256,23 +257,35 @@ private fun GateWithSwitch(
 }
 
 /**
- * The customer terms gate's Delete my account (iOS `PolicyAcceptanceView` → `GateAccountActions`; iOS also offers
- * Switch organisation there, which Android does not yet: known issue #62): [content] gets the action that opens it.
- * Its view model lives in the gate's own [SessionViewModelScope] ([gateScopeKey]) for as long as the gate shows, as in
- * [GateWithSwitch], so leaving the page and coming back finds the same page (and a press still being sent).
+ * The customer terms gate's Delete my account and Switch organisation (iOS `PolicyAcceptanceView` →
+ * `GateAccountActions(idPrefix: "policyAcceptance")` with its defaults): [content] gets the actions that open them.
+ * Switch organisation opens the same page as [GateWithSwitch]'s, with the terms gate's company as the open ("Active")
+ * one (iOS's `SwitchOrganisationView` marks the session's company). Their view models live in the gate's own
+ * [SessionViewModelScope] ([gateScopeKey]) for as long as the gate shows, as in [GateWithSwitch], so leaving the page
+ * and coming back finds the same page (and a press still being sent).
  */
 @Composable
-private fun GateWithDelete(user: SignedInUser, gate: SessionGate, content: @Composable (openDelete: () -> Unit) -> Unit) {
+private fun GateWithDelete(
+    user: SignedInUser,
+    gate: SessionGate.LegalTerms,
+    content: @Composable (openDelete: () -> Unit, openSwitch: () -> Unit) -> Unit,
+) {
     val scope = checkNotNull(gateScopeKey(user.uid, gate)) { "Not a gate with Delete my account" }
-    // The terms page keeps the view model it had before (the screen's own owner); only the delete page's is the gate's.
+    // The terms page keeps the view model it had before (the screen's own owner); only the delete and switch pages' are the gate's.
     val outer = checkNotNull(LocalViewModelStoreOwner.current) { "No ViewModelStoreOwner" }
     SessionViewModelScope(key = scope) {
         var deleting by rememberSaveable { mutableStateOf(false) }
+        var switching by rememberSaveable { mutableStateOf(false) }
         if (deleting) {
             BackHandler { deleting = false }
             GateDeleteMyAccountScreen(user.uid, hiltViewModel(key = "gate.delete"), onClose = { deleting = false })
+        } else if (switching) {
+            BackHandler { switching = false }
+            val vm: SwitchOrganisationViewModel = hiltViewModel(key = "gate.switch")
+            LaunchedEffect(vm) { vm.open(user.uid, gate.session.organizationId, gate.session.organizationName, null) }
+            SwitchOrganisationScreen(vm, onClose = { switching = false })
         } else {
-            CompositionLocalProvider(LocalViewModelStoreOwner provides outer) { content { deleting = true } }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides outer) { content({ deleting = true }, { switching = true }) }
         }
     }
 }
@@ -311,6 +324,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             val quickCreateModel: QuickCreateViewModel = hiltViewModel(key = "quickCreate")
             val sessionData: SessionDataViewModel = hiltViewModel()
             LaunchedEffect(session) { quickCreateModel.open(session, sessionData) }
+            // The More rows' details (`mainMenuRowDetails`) from the session's own lists.
+            LaunchedEffect(session) { menuModel.openDetails(session, sessionData) }
             val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
@@ -343,6 +358,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                             onDismissReset = tabBar::dismissReset,
                             onSignOut = onSignOut,
                             quickCreate = quickCreate,
+                            details = menuModel.details,
+                            onDetailsRetry = menuModel::retryDetails,
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                             when (shown) {
@@ -366,7 +383,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                                     onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) },
                                 )
                                 MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
-                                MainTab.Help -> HelpScreen(onBack = home, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
+                                MainTab.Help -> HelpScreen(onBack = home, glassBack = true)
                             }
                         }
                     },

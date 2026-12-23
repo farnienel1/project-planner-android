@@ -56,6 +56,18 @@ class TimesheetLabourRulesTest {
         assertEquals(emptyList<Int>(), engine.timesheetLineDisplayOrder(emptyList()))
     }
 
+    @Test fun anEmptyStandardPartIsKeptBackOnlyWhenAsked() = runTest {
+        val lines = objsOf(
+            """[{"id":"z","bookingId":"op-Z","bookingCollection":"bookings","dayKey":"2026-11-07","isOvertimeLine":false,"paidHours":0,"amount":0,"details":"07:30–16:00"},
+               {"id":"z-ot","bookingId":"op-Z","bookingCollection":"bookings","dayKey":"2026-11-07","isOvertimeLine":true,"paidHours":3,"amount":50,"details":"16:00–19:00"}]""",
+        )
+        assertEquals(listOf(1), engine.timesheetLineDisplayOrder(lines))
+        assertEquals(listOf(0, 1), engine.timesheetLineDisplayOrder(lines, hideEmptyStandardParts = false))
+        assertEquals(listOf(true), engine.timesheetLineIsEmptyStandardParts(listOf(0), lines))
+        // Without its (declined) overtime line it is not an empty part: `timesheetLineShownDeclined`.
+        assertEquals(listOf(false), engine.timesheetLineIsEmptyStandardParts(listOf(0), lines.take(1)))
+    }
+
     @Test fun aNamedSlotReadsAsItsWindow() = runTest {
         val (input, _) = contract("timesheetPayrollLines", "labour, a row id")
         val policy = input.getValue("policyState").jsonObject

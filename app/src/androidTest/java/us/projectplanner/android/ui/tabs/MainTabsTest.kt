@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,14 +26,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.gates.waitForSignOutQuestion
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextsDrawnAt
 import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +62,18 @@ class MainTabsTest {
     private val managerPages = setOf("home", "projects", "smallWorks", "annualLeave", "wholesalers", "settings", "help")
 
     private var retries = 0
+    private var detailRetries = 0
+    private val noDetails: Flow<MenuDetails> = flowOf(MenuDetails.Loading)
+
+    /** The contract's "an admin: counts and words" answer of `mainMenuRowDetails` (rulebook 1.137.0). */
+    private val adminDetails = MenuDetails.Ready(mapOf(
+        "clients" to "2 on file",
+        "projects" to "1 in progress",
+        "small_works" to "1 open",
+        "operatives" to "1 team members",
+        "managers" to "3 active",
+        "qualifications" to "1 expiring",
+    ))
     private var resets = 0
     private var signOuts = 0
     private var savedOrder: List<String> = emptyList()
@@ -66,6 +86,7 @@ class MainTabsTest {
         initialOrder: List<String> = emptyList(),
         resetOutcome: ResetPasswordOutcome? = null,
         quickCreate: List<String> = emptyList(),
+        details: Flow<MenuDetails> = noDetails,
     ) {
         var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(start) }
         var order by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(initialOrder) }
@@ -88,6 +109,8 @@ class MainTabsTest {
                     onDismissReset = { outcome = null },
                     onSignOut = { signOuts++ },
                     quickCreate = quickCreate,
+                    details = details,
+                    onDetailsRetry = { detailRetries++ },
                 ) { shown -> Text("showing ${shown.name}") }
             },
             page = { page -> Text("page ${page.route}") },
@@ -258,7 +281,6 @@ class MainTabsTest {
     @Test fun moreRowsDrawTheirIosFamilyTile() {
         show()
         mapOf(
-            "menu.clients" to PPFamily.Sites,
             "menu.projects" to PPFamily.Sites,
             "menu.smallWorks" to PPFamily.Trade,
             "menu.operatives" to PPFamily.People,
@@ -288,9 +310,9 @@ class MainTabsTest {
 
     @Test fun aMenuRowOpensItsPageAndBackClosesIt() {
         show()
-        rule.onNodeWithTag("tab.more").performClick()
-        rule.onNodeWithTag("menu.clients").performClick()
-        rule.onNodeWithText("page clients").assertIsDisplayed()
+        openMoreAndScrollTo("menu.dailyOverview")
+        rule.onNodeWithTag("menu.dailyOverview").performClick()
+        rule.onNodeWithText("page dailyOverview").assertIsDisplayed()
         rule.pressBack()
         rule.onNodeWithText("showing Home").assertIsDisplayed()
     }
@@ -299,7 +321,6 @@ class MainTabsTest {
     @Test fun theMenuShowsOnlyTheRulebooksPages() {
         show(MenuState.Ready(managerPages, operativeMode = false))
         rule.onNodeWithTag("tab.more").performClick()
-        rule.onNodeWithTag("menu.clients").assertIsDisplayed()
         rule.onNodeWithTag("menu.projects").assertIsDisplayed()
         rule.onNodeWithTag("menu.operatives").assertDoesNotExist()
         rule.onNodeWithTag("menu.managers").assertDoesNotExist()
@@ -318,6 +339,15 @@ class MainTabsTest {
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
         rule.onNodeWithTag("menu.settings").assertIsDisplayed()
         rule.onNodeWithTag("menu.help").assertDoesNotExist()
+    }
+
+    /** Clients and Job types have no Android page yet: their rows are left out for everyone, as Home's tiles. */
+    @Test fun unbuiltPagesHaveNoMoreRow() {
+        show()
+        openMoreAndScrollTo("menu.wholesalers")
+        rule.onNodeWithTag("menu.jobTypes").assertDoesNotExist()
+        rule.onNodeWithTag("menu.clients").assertDoesNotExist()
+        rule.onNodeWithTag("menu.wholesalers").assertIsDisplayed()
     }
 
     @Test fun noRulesShowsNoGuessedMenu() {
@@ -531,6 +561,83 @@ class MainTabsTest {
             rule.onNodeWithTag("more.quick.$tile").assertUsable()
             // iOS `.lineLimit(2)` (PPMenuComponents.swift:190).
             rule.assertTextsMatchIosLimit("more.quick.$tile", lines = 2, ellipsis = true, iosBreaksLongWords = true)
+        }
+    }
+
+    private fun detail(tag: String) = rule.onNodeWithTag("$tag.detail", useUnmergedTree = true)
+
+    /**
+     * iOS `MainMenuMoreSheet.moreRow` (`detail: subtitle ?? badge`, `PPMenuRowLabel` :87–95): the rulebook's words in grey
+     * on the right of the six rows, before the chevron; other rows have none, and no row has a subtitle under its title.
+     */
+    @Test fun theRowsShowTheRulebooksDetailsOnTheRight() {
+        rule.setContent { Shell(details = flowOf(adminDetails)) }
+        openMoreAndScrollTo("menu.projects")
+        detail("menu.projects").assertTextEquals("1 in progress")
+        detail("menu.smallWorks").assertTextEquals("1 open")
+        detail("menu.operatives").assertTextEquals("1 team members")
+        detail("menu.managers").assertTextEquals("3 active")
+        detail("menu.annualLeave").assertDoesNotExist()
+        // Clients has a detail ("2 on file", MenuDetailsTest) but no Android page yet, so no row: `unbuiltPagesHaveNoMoreRow`.
+        detail("menu.clients").assertDoesNotExist()
+        val title = rule.onNode(hasText("Managers") and hasAnyAncestor(hasTestTag("menu.managers")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val words = detail("menu.managers").fetchSemanticsNode().boundsInRoot
+        assertTrue("the detail sits on the right of the title", words.left > title.right)
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.qualifications"))
+        detail("menu.qualifications").assertTextEquals("1 expiring")
+        detail("menu.myQualifications").assertDoesNotExist()
+        rule.onNodeWithText("My timesheets and operative sign-off").assertDoesNotExist()
+        rule.onNodeWithTag("more.details.rulesUnavailable").assertDoesNotExist()
+    }
+
+    /** No qualification expiring: the Qualifications row has no detail (iOS `toolBadge` gives nil for 0). */
+    @Test fun noQualificationExpiringShowsNoBadge() {
+        rule.setContent { Shell(details = flowOf(MenuDetails.Ready(adminDetails.details - "qualifications"))) }
+        openMoreAndScrollTo("menu.qualifications")
+        detail("menu.qualifications").assertDoesNotExist()
+    }
+
+    /** While the lists load the rows show no detail and still open. */
+    @Test fun loadingDetailsNeverBlockTheMenu() {
+        rule.setContent { Shell(details = flowOf(MenuDetails.Loading)) }
+        openMoreAndScrollTo("menu.managers")
+        detail("menu.clients").assertDoesNotExist()
+        rule.onNodeWithTag("more.details.rulesUnavailable").assertDoesNotExist()
+        rule.onNodeWithTag("menu.managers").performClick()
+        rule.onNodeWithText("showing Managers").assertIsDisplayed()
+    }
+
+    /** No rulebook answer for the details: one "Couldn't load the rules — try again" line that asks again; rows still work. */
+    @Test fun detailsWithNoAnswerSayCouldntLoadAndTheRowsStillOpen() {
+        rule.setContent { Shell(details = flowOf(MenuDetails.RulesUnavailable)) }
+        openMoreAndScrollTo("more.details.rulesUnavailable")
+        val line = rule.onNodeWithTag("more.details.rulesUnavailable").assertIsDisplayed()
+        line.assertHeightIsAtLeast(48.dp)
+        line.performClick()
+        assertEquals(1, detailRetries)
+        detail("menu.clients").assertDoesNotExist()
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
+        rule.onNodeWithTag("menu.settings").performClick()
+        rule.onNodeWithText("showing Settings").assertIsDisplayed()
+    }
+
+    /**
+     * Launch checklist 6.7 for the details: at the largest text, in dark mode and on a small phone each detail is on
+     * screen, one line ending in "…" where it does not fit (iOS `.lineLimit(1)`, PPMenuComponents.swift:94), and stands
+     * out in dark mode. The sheet opens in a window of its own, the phone's full size.
+     */
+    @Test fun theDetailsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { Shell(details = flowOf(adminDetails)) }) { condition ->
+            openMoreAndScrollTo("menu.projects")
+            listOf("menu.projects", "menu.smallWorks", "menu.managers").forEach { tag ->
+                rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag(tag))
+                rule.onNodeWithTag(tag).assertUsable()
+                detail(tag).assertIsDisplayed().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+                if (condition.dark) detail(tag).assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.qualifications"))
+            detail("menu.qualifications").assertIsDisplayed().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
+            rule.onNodeWithTag("menu.qualifications").assertUsable()
         }
     }
 }

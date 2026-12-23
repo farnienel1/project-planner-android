@@ -27,7 +27,9 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.ClashBooking
 import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.NoticeRow
+import us.projectplanner.android.data.WarningsWords
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.WarningSeverityCounts
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertBeside
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -408,7 +410,8 @@ class WarningsContentTest {
 
     /** iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line, then approved. */
     @Test fun nothingActiveShowsTheIphoneEmptyState() {
-        show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, false))
+        show(WarningsUi.Ready(emptyList(), listOf(old), "oldest", null, false, counts = WarningSeverityCounts(0, 0, 0, 0), words = words))
+        rule.onNodeWithTag("warnings.empty.title").assertTextEquals("No active warnings")
         rule.onNodeWithTag("warnings.empty").assertIsDisplayed()
         rule.onNodeWithTag("warnings.empty.detail").assertTextEquals(
             "High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.",
@@ -434,6 +437,65 @@ class WarningsContentTest {
         show(WarningsUi.Ready(listOf(clash, qualification), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.hero.label", useUnmergedTree = true).assertTextEquals("ACTIVE ISSUES")
         rule.onNodeWithTag("warnings.hero.count", useUnmergedTree = true).assertTextEquals("2\u00A0need attention")
+    }
+
+    // The rulebook's words (1.137.0, P380): `WARNINGS_PRIORITY_LEGEND_TEXT`, `WARNINGS_EMPTY_TITLE`, `WARNINGS_EMPTY_PRIORITY_TEXT`.
+    private val words = WarningsWords(
+        legend = "High: operative booking clashes, unbooked labour, and bookings during annual leave (approve clashes for the weekly report) · Medium: manager/admin overlaps and half-day unbooked · Low: materials and qualifications",
+        emptyTitle = "No active warnings",
+        emptyText = "High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.",
+    )
+    private val highClash = clash.copy(severity = "high")
+    private val overlap = ClashCard("mb1|mb2", "manager", "2026-12-08", "Mia Manager", emptyList(), severity = "medium")
+    private val lowQualification = qualification.copy(severity = "low")
+    private val prioritised = WarningsUi.Ready(
+        listOf(highClash, overlap, lowQualification), emptyList(), "oldest", null, false,
+        counts = WarningSeverityCounts(high = 1, medium = 1, low = 1, total = 3), words = words,
+    )
+
+    /** iOS `WarningsHeroCard`: the rulebook's total, High / Medium / Low (`warningSeverityCounts`) and the legend. */
+    @Test fun theHeroShowsTheRulebooksPrioritiesAndLegend() {
+        show(prioritised.copy(counts = WarningSeverityCounts(high = 4, medium = 2, low = 1, total = 7)))
+        rule.onNodeWithTag("warnings.hero.count", useUnmergedTree = true).assertTextEquals("7\u00A0need attention")
+        rule.onNodeWithTag("warnings.hero.high.value", useUnmergedTree = true).assertTextEquals("4")
+        rule.onNodeWithTag("warnings.hero.high.label", useUnmergedTree = true).assertTextEquals("High")
+        rule.onNodeWithTag("warnings.hero.medium.value", useUnmergedTree = true).assertTextEquals("2")
+        rule.onNodeWithTag("warnings.hero.medium.label", useUnmergedTree = true).assertTextEquals("Medium")
+        rule.onNodeWithTag("warnings.hero.low.value", useUnmergedTree = true).assertTextEquals("1")
+        rule.onNodeWithTag("warnings.hero.low.label", useUnmergedTree = true).assertTextEquals("Low")
+        rule.onNodeWithTag("warnings.hero.legend", useUnmergedTree = true).assertTextEquals(words.legend)
+        // The All chip is the same figure as the hero (iOS `activeWarnings.count` over `uniqueActive`).
+        rule.onNodeWithTag("warnings.filter.all").assertTextEquals("All · 7")
+    }
+
+    /** iOS `WarningPriorityBadge`: each card's own `severity` in capitals; a row with none has no badge. */
+    @Test fun eachCardShowsItsPriority() {
+        show(prioritised.copy(active = prioritised.active + material))
+        rule.onNodeWithTag("warnings.clash.b1|b2.priority", useUnmergedTree = true).assertExists()
+        rule.onNode(hasText("HIGH") and hasAnyAncestor(hasTestTag("warnings.clash.b1|b2.priority")), useUnmergedTree = true).assertExists()
+        scrollTo("warnings.clash.mb1|mb2")
+        rule.onNode(hasText("MEDIUM") and hasAnyAncestor(hasTestTag("warnings.clash.mb1|mb2.priority")), useUnmergedTree = true).assertExists()
+        scrollTo("warnings.notice.${lowQualification.key}")
+        rule.onNode(hasText("LOW") and hasAnyAncestor(hasTestTag("warnings.notice.${lowQualification.key}.priority")), useUnmergedTree = true).assertExists()
+        scrollTo("warnings.notice.${material.key}")
+        rule.onNodeWithTag("warnings.notice.${material.key}.priority", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** The priorities, legend and badges at the largest text, in dark mode and on a small phone. */
+    @Test fun thePrioritiesStayReadableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(prioritised, onClose = {}, onSort = {}, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("warnings.hero").assertUsable()
+            rule.assertTextsNotCut("warnings.hero")
+            listOf("high", "medium", "low").forEach { rule.onNodeWithTag("warnings.hero.$it.label", useUnmergedTree = true).assertTextNotCut() }
+            rule.onNodeWithTag("warnings.hero.legend", useUnmergedTree = true).assertTextNotCut()
+            listOf("warnings.clash.b1|b2" to "HIGH", "warnings.clash.mb1|mb2" to "MEDIUM", "warnings.notice.${lowQualification.key}" to "LOW").forEach { (card, word) ->
+                scrollTo(card)
+                rule.assertTextsNotCut("$card.priority")
+                if (condition.dark) rule.onNode(hasText(word) and hasAnyAncestor(hasTestTag("$card.priority")), useUnmergedTree = true).assertStandsOutInDark()
+            }
+        }
     }
 
     /** iOS `warningsNavBar`: the company's name under the title, and the gear only when the page is given one (admins). */

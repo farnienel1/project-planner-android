@@ -41,10 +41,10 @@ class OwnTimesheetLabourContentTest {
 
     private val changed = "One or more bookings have changed since you signed your timesheet. Please review and sign again, or speak to your line manager if something isn't correct."
 
-    private fun line(id: String, adjusted: String? = null, decision: String = "approved", rate: SheetLineRate = SheetLineRate.PerDay("£255.00"), overlapping: Boolean = false) = SheetLabourLine(
+    private fun line(id: String, removed: Boolean = false, rate: SheetLineRate = SheetLineRate.PerDay("£255.00"), overlapping: Boolean = false) = SheetLabourLine(
         id = id, dayKey = "2026-11-02", title = "J-1 · Station Rd", times = "Full day 07:30–16:00", hours = "8h", rate = rate,
         overtimeText = null, rateHighlighted = rate is SheetLineRate.Paye || rate is SheetLineRate.NotSet, overlapping = overlapping,
-        amount = "£255.00", adjustedAmount = adjusted, decision = decision, removed = decision == "declined",
+        amount = "£255.00", removed = removed,
     )
 
     private fun sheet(labour: SheetLabour) = SheetDetail(
@@ -58,9 +58,9 @@ class OwnTimesheetLabourContentTest {
         lines = listOf(
             line("a"),
             line("b", rate = SheetLineRate.NotSet, overlapping = true),
-            line("c", adjusted = "£0.00", decision = "declined"),
+            line("c", removed = true),
         ),
-        totals = SheetLabourTotals("£510.00", "£12.00", "£20.00", "£522.00", managerSigned = true, includesAdjustments = true),
+        totals = SheetLabourTotals("£510.00", "£12.00", "£522.00", managerSigned = true),
         notices = listOf(SheetNotice("change", changed)),
         mustSignAgain = true,
     )
@@ -75,18 +75,16 @@ class OwnTimesheetLabourContentTest {
         rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertTextEquals("8h · rate not set")
         rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertTextEquals("Overlaps another booking")
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.c"))
-        rule.onNodeWithTag("pay.sheet.line.c.original", useUnmergedTree = true).assertTextEquals("£255.00")
-        rule.onNodeWithTag("pay.sheet.line.c.amount", useUnmergedTree = true).assertTextEquals("£0.00")
+        rule.onNodeWithTag("pay.sheet.line.c.amount", useUnmergedTree = true).assertTextEquals("£255.00")
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.grandTotal"))
         rule.onNode(hasText("Approved extras") and hasAnyAncestor(hasTestTag("pay.sheet.extrasTotal")), useUnmergedTree = true).assertIsDisplayed()
         rule.onNode(hasText("£522.00") and hasAnyAncestor(hasTestTag("pay.sheet.grandTotal")), useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithTag("pay.sheet.includesAdjustments", useUnmergedTree = true).assertTextEquals("Includes line manager adjustments")
         // The own sheet's card replaces the "not shown on Android yet" note.
         rule.onNodeWithTag("pay.sheet.labourNotShown").assertDoesNotExist()
     }
 
     @Test fun noBookingsSaysSo() {
-        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, null, "£0.00", false, false), emptyList(), false)
+        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", false), emptyList(), false)
         rule.setContent { SheetContent(PageState.Ready(sheet(empty)), onBack = {}) }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.empty"))
         rule.onNodeWithTag("pay.sheet.labour.empty").assertTextEquals(
@@ -121,7 +119,6 @@ class OwnTimesheetLabourContentTest {
                 rule.onNodeWithTag("pay.sheet.$row").assertUsable()
                 rule.assertTextsNotCut("pay.sheet.$row")
             }
-            rule.onNodeWithTag("pay.sheet.includesAdjustments", useUnmergedTree = true).assertTextNotCut()
             if (condition.dark) {
                 rule.onNode(hasText("£522.00") and hasAnyAncestor(hasTestTag("pay.sheet.grandTotal")), useUnmergedTree = true).assertStandsOutInDark()
                 rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertStandsOutInDark()

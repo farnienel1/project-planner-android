@@ -16,6 +16,9 @@ private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 /** The `OFFLINE_ACTIONS` id of booking (or changing) leave for another person (online only since 1.125.0, P188). */
 object LeaveBookForOtherAction {
     const val BOOK_FOR_OTHER = "annual_leave.book_for_other"
+
+    /** Removing someone else's approved leave (online only since 1.137.0, P411; the iPhone queued it offline). */
+    const val REMOVE_FOR_OTHER = "annual_leave.remove_for_other"
 }
 
 /**

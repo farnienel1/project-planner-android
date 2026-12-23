@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -355,12 +358,64 @@ fun ManageUsersScreen(
     val online by viewModel.online.collectAsStateWithLifecycle()
     val canAdd by viewModel.canAdd.collectAsStateWithLifecycle()
     val deleteNotice by viewModel.deleteNotice.collectAsStateWithLifecycle()
+    val rowDelete by viewModel.deleteUi.collectAsStateWithLifecycle()
+    val deleteActions = viewModel.deleteActions
     ManageUsersContent(
         ui, onBack, onTab = viewModel::showTab, onSegment = viewModel::showSegment, onPerson = onPerson,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson,
+        rowDelete = deleteActions?.let { actions ->
+            RowDeleteBinding(
+                ui = rowDelete.copy(menuFor = rowDelete.menuFor?.takeIf { online }),
+                online = online,
+                onLongPress = actions::longPress, onDismissMenu = actions::dismissMenu, onChoose = actions::chooseDelete,
+                onCancel = actions::cancel, onConfirm = actions::confirm, onErrorShown = actions::errorShown,
+            )
+        },
     )
     deleteNotice?.let { ManageUsersDeleteNotice(it, viewModel::deleteNoticeShown) }
+}
+
+/** Manage users' row Delete, from [ManageUsersDeleteController] (tests pass their own). */
+internal data class RowDeleteBinding(
+    val ui: RowDeleteUi,
+    val online: Boolean,
+    val onLongPress: (String) -> Unit,
+    val onDismissMenu: () -> Unit,
+    val onChoose: (String) -> Unit,
+    val onCancel: () -> Unit,
+    val onConfirm: () -> Unit,
+    val onErrorShown: () -> Unit,
+)
+
+/** iOS `ManageUsersView` "Delete User" (its plain sentence; known issue #460) and "Could not delete" alerts. */
+@Composable
+private fun RowDeleteDialogs(binding: RowDeleteBinding) {
+    val tag = "manageUsers"
+    binding.ui.confirm?.let { target ->
+        AlertDialog(
+            onDismissRequest = binding.onCancel,
+            title = { Text(stringResource(R.string.manage_users_delete_title)) },
+            text = { Text(stringResource(R.string.manage_users_delete_message, target.name), modifier = Modifier.testTag("$tag.deleteMessage")) },
+            confirmButton = {
+                TextButton(onClick = binding.onConfirm, enabled = binding.online && !binding.ui.busy, modifier = Modifier.testTag("$tag.deleteConfirm")) {
+                    Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText)
+                }
+            },
+            dismissButton = { TextButton(onClick = binding.onCancel, modifier = Modifier.testTag("$tag.deleteCancel")) { Text(stringResource(R.string.edit_user_cancel)) } },
+            modifier = Modifier.testTag("$tag.deleteDialog"),
+        )
+    }
+    binding.ui.error?.let { message ->
+        AlertDialog(
+            onDismissRequest = binding.onErrorShown,
+            title = { Text(stringResource(R.string.manage_users_delete_failed_title)) },
+            text = { Text(message, modifier = Modifier.testTag("$tag.deleteError")) },
+            confirmButton = {
+                TextButton(onClick = binding.onErrorShown, modifier = Modifier.testTag("$tag.deleteErrorOk")) { Text(stringResource(R.string.edit_user_ok)) }
+            },
+        )
+    }
 }
 
 /** iOS `ManageUsersView`'s alert for `userStore.deleteNotice` after a delete (`FORMER_PERSON_RECORD_SKIPPED_MESSAGE`). */
@@ -368,6 +423,8 @@ fun ManageUsersScreen(
 internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
     AlertDialog(
         onDismissRequest = onShown,
+        // iOS `.alert("Deleted", …)`.
+        title = { Text(stringResource(R.string.manage_users_deleted_title)) },
         text = { Text(notice, modifier = Modifier.testTag("manageUsers.deleteNotice")) },
         confirmButton = {
             TextButton(onClick = onShown, modifier = Modifier.testTag("manageUsers.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) }
@@ -398,9 +455,12 @@ internal fun ManageUsersContent(
     addEnabled: Boolean = true,
     /** iOS `directEditUser`: a name on an admin notice opens Edit user for that person. */
     onEditPerson: (String) -> Unit = {},
+    /** iOS row `.contextMenu` "Delete" (`userStore.canDeleteUser(user) && smartCache.isOnline`); null: no row Delete. */
+    rowDelete: RowDeleteBinding? = null,
 ) {
     val tag = "manageUsers"
     val ready = ((ui as? PageState.Ready)?.value as? ManageUsersUi.Ready)
+    rowDelete?.let { RowDeleteDialogs(it) }
     val title = stringResource(if (ready != null && !ready.admin) R.string.people_manage_operatives_title else R.string.people_manage_users_title)
     PPPage(
         title = title,
@@ -463,7 +523,7 @@ internal fun ManageUsersContent(
                                 )
                             }
                         }
-                    } else items(value.rows, key = { it.id }) { row -> ManageUserRow(row, value.tab, tag) { onPerson(row.id) } }
+                    } else items(value.rows, key = { it.id }) { row -> ManageUserRow(row, value.tab, tag, rowDelete) { onPerson(row.id) } }
                 }
             }
         }
@@ -615,38 +675,57 @@ private fun Notice(title: String, message: String?, people: List<NoticePerson>, 
 /** iOS `ManageUserRowView` without its write buttons: avatar, name, email or ghost badge, role and status badges. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, onClick: () -> Unit) {
-    PPCard(tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            val colours = when (tab) {
-                RoleTab.Operatives -> PeopleColors.Sites
-                RoleTab.Admins -> PeopleColors.People
-                RoleTab.Managers -> PeopleColors.Plan
-            }
-            GradientAvatar(row.initials, colours)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Badge text has no line limit on iOS (ManageUsersView.swift:938–940).
-                    val any = Int.MAX_VALUE
-                    when (tab) {
-                        RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint, maxLines = any)
-                        RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint, maxLines = any)
-                        RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint, maxLines = any)
-                    }
-                    row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint, maxLines = any) }
-                    if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate, maxLines = any)
-                    when (row.segment) {
-                        RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint, maxLines = any)
-                        RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint, maxLines = any)
-                        RosterSegment.Active -> Unit
+private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete: RowDeleteBinding?, onClick: () -> Unit) {
+    Box {
+        // The long press only asks the rulebook; "Delete" is named (and offered) once it allows it, so the press itself
+        // carries no "Delete" label.
+        PPCard(
+            tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp,
+            onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } },
+        ) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val colours = when (tab) {
+                    RoleTab.Operatives -> PeopleColors.Sites
+                    RoleTab.Admins -> PeopleColors.People
+                    RoleTab.Managers -> PeopleColors.Plan
+                }
+                GradientAvatar(row.initials, colours)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (row.ghostBadge.isEmpty() && row.email.isNotEmpty()) Text(row.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // iOS `ManageUserBadgeFlow` (ManageUsersView.swift:936, `FlowLayout` :956–957): the badges wrap to a new line.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Badge text has no line limit on iOS (ManageUsersView.swift:938–940).
+                        val any = Int.MAX_VALUE
+                        when (tab) {
+                            RoleTab.Admins -> Pill(stringResource(R.string.people_badge_administrator), PPInkLight.RedText, background = PeopleColors.RoseTint, maxLines = any)
+                            RoleTab.Managers -> Pill(stringResource(R.string.people_badge_manager), PPInk.Blue, background = PPInk.BlueTint, maxLines = any)
+                            RoleTab.Operatives -> Pill(stringResource(R.string.people_badge_operative), PPInkLight.GreenText, background = PeopleColors.GreenTint, maxLines = any)
+                        }
+                        row.trade?.takeIf { it != "Other" }?.let { Pill(it, PPInk.Ink2, background = PPInk.SlateTint, maxLines = any) }
+                        if (row.ghostBadge.isNotEmpty()) Pill(row.ghostBadge, PPInk.Slate, maxLines = any)
+                        when (row.segment) {
+                            RosterSegment.Inactive -> Pill(stringResource(R.string.people_segment_inactive), PPInk.Red, background = PPInk.RedTint, maxLines = any)
+                            RosterSegment.Pending -> Pill(stringResource(R.string.people_badge_pending_invite), PPInkLight.AmberText, background = PeopleColors.OrangeTint, maxLines = any)
+                            RosterSegment.Active -> Unit
+                        }
                     }
                 }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)
+        }
+        if (rowDelete != null) {
+            // iOS `.contextMenu { if userStore.canDeleteUser(user) && smartCache.isOnline { Button(role: .destructive) { … }
+            // label: { Label("Delete", systemImage: "trash") } } }`.
+            DropdownMenu(expanded = rowDelete.ui.menuFor == row.id, onDismissRequest = rowDelete.onDismissMenu) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.manage_users_delete), color = PPInk.RedText) },
+                    leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = PPInk.RedText) },
+                    onClick = { rowDelete.onChoose(row.name) },
+                    modifier = Modifier.testTag("$tag.row.${row.id}.delete"),
+                )
+            }
         }
     }
 }

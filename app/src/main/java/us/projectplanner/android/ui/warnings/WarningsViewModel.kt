@@ -27,6 +27,8 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WarningRow
 import us.projectplanner.android.data.WarningsData
 import us.projectplanner.android.data.WarningsState
+import us.projectplanner.android.data.WarningsWords
+import us.projectplanner.android.rulebook.WarningSeverityCounts
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
@@ -68,7 +70,17 @@ sealed interface WarningsUi {
         val unapproving: String? = null,
         /** The checks that could not run this time ([WarningsState.Ready.skipped]): the page says so. */
         val skipped: List<String> = emptyList(),
-    ) : WarningsUi
+        /**
+         * The hero's figures (`warningSeverityCounts` over [active], [WarningsState.Ready.counts]). Null only in a list
+         * made without them (tests): the hero then shows [active]'s size and no High / Medium / Low.
+         */
+        val counts: WarningSeverityCounts? = null,
+        /** The rulebook's legend and empty-state words ([WarningsState.Ready.words]); null: the page's own copies. */
+        val words: WarningsWords? = null,
+    ) : WarningsUi {
+        /** The hero's and the All chip's figure: the rulebook's total, else the rows listed. */
+        val activeCount: Int get() = counts?.total ?: active.size
+    }
 }
 
 /**
@@ -252,6 +264,8 @@ class WarningsViewModel @Inject constructor(
                 approving = approving,
                 unapproving = unapproving,
                 skipped = WarningsDiagnostics.loggedSkipped(state.skipped),
+                counts = state.counts,
+                words = state.words,
             )
         }
 }
