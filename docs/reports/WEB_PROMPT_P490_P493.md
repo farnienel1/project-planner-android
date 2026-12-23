@@ -16,6 +16,8 @@ Android cannot sign or save the person's own timesheet until these are rules. [C
 | P492 | **The price work and expense entry forms**: a blank title is saved as "Untitled price work" / "Untitled expense"; a new entry's id; the agreed-with manager suggestions (`suggestManagers`); the date and end date checks before save (the rulebook says the form cannot be saved without them but names no function) | `TimesheetPeriodPage.tsx` entry dialog (:3800–3870) | the iPhone's entry sheets |
 | P493 | **Clearing signatures** differs: web `clearSignatures` keeps `approvedAt`, the iPhone clears it, and both reset every entry to approved. One rule, so Android does not pick one | `timesheetApprovalPolicy.ts` `clearSignatures` | `InvoicingView.swift` `clearSignatures` (:927) |
 
+Owner, 23 Dec: asked what the rulebook says. The rulebook treats `approvedAt` as the line manager's signature (`managerSignedAt`, or the older `approvedAt`, the fields the security rules test), so a cleared sheet that keeps `approvedAt` still reads as manager-signed. Recommendation: clear it, as the iPhone does.
+
 Already in the rulebook, so it needs nothing here: the job number and evidence checks (`timesheetSaveRefusal`,
 `priceWorkJobNumberError`, `EXPENSE_EVIDENCE_REQUIRED_MESSAGE`), the evidence path (`payeClaimEvidencePath`), the
 signed-bookings record (`signedTimesheetBookingRecord`, `timesheetSignedLiveLines`), who gets "needs sign-off"
@@ -24,7 +26,7 @@ signed-bookings record (`signedTimesheetBookingRecord`, `timesheetSignedLiveLine
 ## For the owner
 
 1. Open a **web** chat in `project-planner-web` and paste PART A.
-2. P493 needs your answer first: when a signature is cleared, does `approvedAt` go too (iPhone) or stay (web)?
+2. P493: Owner to confirm (recommendation: clear it). When a signature is cleared, does `approvedAt` go too (iPhone) or stay (web)?
 3. When it is merged, type `rulebook <VERSION> merged` in the Android chat. Android syncs it, then builds sign and save.
 
 ---
@@ -37,4 +39,4 @@ tests recorded before the move, as for P234), with a rulebook version bump and `
 1. P490 `timesheetOwnerSignNext({ sheet, signedAtMs, signedByName, signatureImageBase64, liveLines, liveBookings, selfSigned })` → the `next` sheet the person's signature saves through `timesheetSavePlan`.
 2. P491 `timesheetSnapshotStep({ sheet, action: 'save' | 'ownerSign' | 'counterSign', bookingsReopened, selfSigned, fullyApproved, exportedAtStored })` → `{ collectLines, rebuildSnapshot, refreshSignedMoney }`, and `timesheetSignedSnapshot`'s "none" read as "clear the copy" inside the rule.
 3. P492 `timesheetEntryDraft({ kind, title, details, amount, dateKey, endDateKey, includeEndDate, jobNumber, evidence, id })` → `{ entry, error }`, with the "Untitled …" words as constants, and the line manager suggestions as a rule.
-4. P493 `timesheetClearedSignatures(sheet)` → the sheet with its signatures cleared, after the owner's answer on `approvedAt`.
+4. P493 `timesheetClearedSignatures(sheet)` → the sheet with its signatures cleared, once the owner confirms `approvedAt` (recommendation: clear it).
