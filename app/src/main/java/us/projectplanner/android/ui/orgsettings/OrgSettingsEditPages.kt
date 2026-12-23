@@ -99,6 +99,11 @@ data class OrgEditActions(
     val company: (us.projectplanner.android.data.CompanyDraft) -> Unit = {},
     val companyCountry: (String) -> Unit = {},
     val companyPostcode: (String) -> Unit = {},
+    /** iOS "Upload logo (JPEG)": the photo picker. */
+    val pickLogoPhoto: () -> Unit = {},
+    /** iOS "Upload PDF": the file picker for a PDF. */
+    val pickLogoPdf: () -> Unit = {},
+    val removeLogo: () -> Unit = {},
     val currency: (String) -> Unit = {},
     val hoursField: (List<String>, JsonElement) -> Unit = { _, _ -> },
     val hoursFrom: (String) -> Unit = {},
@@ -168,8 +173,10 @@ internal fun OrgSettingsEditContent(
             bar = {
                 // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                 val waiting = edit.notes[page] is OrgNote.WaitingForServer
+                // Company details: off while a picked logo is still copied or checked, so Save never drops it.
+                val picking = page == OrgSettingsSave.Company && edit.logoChecking
                 StickySaveBar(
-                    dirty = dirty && !waiting,
+                    dirty = dirty && !waiting && !picking,
                     saving = edit.saving == page && !waiting,
                     onSave = { if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page) },
                     tag = "$tag.save",
@@ -187,7 +194,7 @@ internal fun OrgSettingsEditContent(
                 onBack = back,
             ) {
                 when (section) {
-                    OrgSection.Company -> companyPage(edit, base, actions, tag)
+                    OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
                     OrgSection.Currency -> currencyPage(edit, base, actions, tag)
                     OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], onSchedule = { askSchedule = true }, onCancel = { askCancel = true })
                     OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
@@ -282,13 +289,18 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
         OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
+        // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
+        is OrgNote.LogoFailed -> {
+            val fallback = stringResource(R.string.org_logo_failed)
+            SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag)
+        }
         is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
 }
 
 // MARK: Company details
 
-private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String) {
+private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, logoUrl: String?) {
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
     val choices = edit.companyChoices
@@ -327,6 +339,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
             }
         }
     }
+    companyLogoSection(edit, actions, tag, logoUrl, enabled)
 }
 
 // MARK: Currency

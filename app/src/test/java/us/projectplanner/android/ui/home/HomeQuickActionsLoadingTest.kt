@@ -67,6 +67,9 @@ class HomeQuickActionsLoadingTest {
                     JsonArray((if (owner) listOf("staff-tasks", "staff-billing") else listOf("staff-tasks")).map(::JsonPrimitive))
                 }
                 "homeQuickActionRemovable" -> JsonPrimitive(true)
+                // Stand-ins that differ from the old Swift-copied keys, so a key Kotlin made itself would show.
+                "homeQuickActionOrderStorageKey" -> JsonPrimitive("rulebook-order:${(args[0] as JsonPrimitive).content}")
+                "homeQuickActionHintStorageKey" -> JsonPrimitive("rulebook-hint:${(args[0] as JsonPrimitive).content}")
                 else -> return RuleAnswer.NoAnswer("not canned")
             }
             return RuleAnswer.Value(value)
@@ -80,12 +83,15 @@ class HomeQuickActionsLoadingTest {
         override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
     }
 
-    private class Store : HomeQuickActionStore {
+    private class Store(private var shown: Boolean = true) : HomeQuickActionStore {
         val saved = mutableListOf<List<String>>()
-        override fun order(uid: String): List<String>? = saved.lastOrNull()
-        override fun setOrder(uid: String, ids: List<String>) { saved += ids }
-        override fun hintShown(uid: String) = true
-        override fun markHintShown(uid: String) = Unit
+
+        /** Every key the model read or wrote under. */
+        val keys = mutableListOf<String>()
+        override fun order(key: String): List<String>? { keys += key; return saved.lastOrNull() }
+        override fun setOrder(key: String, ids: List<String>) { keys += key; saved += ids }
+        override fun hintShown(key: String): Boolean { keys += key; return shown }
+        override fun markHintShown(key: String) { keys += key; shown = true }
     }
 
     private val session = Session(
@@ -161,5 +167,57 @@ class HomeQuickActionsLoadingTest {
         assertEquals(true, model.customising.value)
         model.remove("staff-billing")
         assertEquals(listOf(listOf("staff-tasks")), store.saved)
+    }
+
+    private fun ownedOrganization() = PlannedRows(
+        listOf(StoredDocument("org1", JsonObject(mapOf("creatorUserId" to JsonPrimitive("u1"))))), fromCache = false, failedSources = 0,
+    )
+
+    @Test fun theOrderIsReadAndSavedOnlyUnderTheRulebooksKey() {
+        val organization = MutableSharedFlow<PlannedRows>(extraBufferCapacity = 4)
+        val store = Store()
+        val model = HomeQuickActionsViewModel(Engine(), Listener(organization), store)
+        model.open(session)
+        organization.tryEmit(ownedOrganization())
+        model.toggleCustomise()
+        model.remove("staff-billing")
+        assertEquals(listOf(listOf("staff-tasks")), store.saved)
+        assertTrue("got ${store.keys}", store.keys.isNotEmpty())
+        assertTrue("got ${store.keys}", store.keys.all { it == "rulebook-order:u1" || it == "rulebook-hint:u1" })
+        assertTrue(store.keys.contains("rulebook-order:u1"))
+    }
+
+    @Test fun theHintIsNotedUnderTheRulebooksKey() {
+        val organization = MutableSharedFlow<PlannedRows>(extraBufferCapacity = 4)
+        val store = Store(shown = false)
+        val model = HomeQuickActionsViewModel(Engine(), Listener(organization), store)
+        model.open(session)
+        organization.tryEmit(ownedOrganization())
+        model.toggleCustomise()
+        assertEquals(true, model.hint.value)
+        model.dismissHint()
+        assertEquals(false, model.hint.value)
+        // Asked once (hintShown) and noted once (markHintShown), both under the rulebook's hint key.
+        assertEquals(listOf("rulebook-hint:u1", "rulebook-hint:u1"), store.keys.filter { it.contains("hint") })
+        assertTrue("got ${store.keys}", store.keys.all { it == "rulebook-order:u1" || it == "rulebook-hint:u1" })
+        // Shown once: the next Customise has no hint.
+        model.toggleCustomise()
+        model.toggleCustomise()
+        assertEquals(false, model.hint.value)
+    }
+
+    @Test fun noAnswerForAKeyIsCouldntLoadTheRulesAndNothingIsReadOrSaved() {
+        listOf("homeQuickActionOrderStorageKey", "homeQuickActionHintStorageKey").forEach { function ->
+            val organization = MutableSharedFlow<PlannedRows>(extraBufferCapacity = 4)
+            val store = Store()
+            val model = HomeQuickActionsViewModel(Engine(silent = setOf(function)), Listener(organization), store)
+            model.open(session)
+            organization.tryEmit(ownedOrganization())
+            assertEquals(function, HomeQuickActionsState.RulesUnavailable, model.state.value)
+            model.toggleCustomise()
+            model.remove("staff-tasks")
+            assertEquals(function, false, model.customising.value)
+            assertTrue(function, store.keys.isEmpty() && store.saved.isEmpty())
+        }
     }
 }
