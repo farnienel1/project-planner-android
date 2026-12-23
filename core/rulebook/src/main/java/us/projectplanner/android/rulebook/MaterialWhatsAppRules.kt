@@ -133,8 +133,9 @@ suspend fun RulebookEngine.defaultMaterialDeliveryRequiredAt(referenceIso: Strin
 // MARK: - The required delivery editor (iOS `MaterialRequiredDeliveryEditor`, RULEBOOK §28, web `materialDelivery.ts`)
 
 /**
- * `materialDeliveryInstant(dayKey, clockMinutes, timeZone)`: the moment [clockMinutes] after midnight of [dayKey] in the
- * organisation's zone, as an ISO-8601 UTC instant. Null without an answer. iOS:
+ * `materialDeliveryInstant(dayKey, clockMinutes, timeZone)`: the moment the organisation's wall clock reads [clockMinutes]
+ * (minutes after midnight) on [dayKey], as an ISO-8601 UTC instant; right on clock-change days since rulebook 1.135.0
+ * (P440, known issue #340 (3)). Null without an answer. iOS:
  * `CanonicalBusinessEngine.materialDeliveryInstant(dayKey:clockMinutes:timeZone:)` (the editor's day and time bindings).
  */
 suspend fun RulebookEngine.materialDeliveryInstant(dayKey: String, clockMinutes: Int, timeZone: String): String? =

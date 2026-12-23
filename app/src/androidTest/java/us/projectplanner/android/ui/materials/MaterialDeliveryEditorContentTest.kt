@@ -37,7 +37,7 @@ class MaterialDeliveryEditorContentTest {
         wholesalers = emptyList(),
     )
     private val ticked = SendListSelection(lineIds = setOf("m1"))
-    private val withOrder = SendEmailUi(typedMax = 3, typedMessage = "max", maySend = true, offlineAllowed = false, orderShown = true)
+    private val withOrder = SendEmailUi(typedMax = 3, typedMessage = "max", maySend = true, offlineAllowed = false)
     private val friday = DeliveryUi("2026-12-11T08:00:00.000Z", "2026-12-11", 480, "11 Dec 2026", "08:00", "Friday 11 December at 08:00")
 
     private val days = mutableListOf<String>()
@@ -70,11 +70,12 @@ class MaterialDeliveryEditorContentTest {
         rule.onNodeWithTag("materialRequiredDeliveryDate.label").assertTextEquals("Friday 11 December at 08:00")
     }
 
-    /** Owner, 20 Dec 2026: Order is hidden for launch, and the delivery is used on orders only, so the editor is too. */
-    @Test fun theEditorIsHiddenWhileOrderIs() {
-        show(withOrder.copy(orderShown = false))
-        rule.onNodeWithTag("materialsSendList.quote").assertExists()
-        rule.onNodeWithTag("materialRequiredDeliveryDate").assertDoesNotExist()
+    /** iOS shows the editor on every Send list, under the project card (Order ships at launch, owner 21 Dec 2026). */
+    @Test fun theEditorShowsWithQuoteAndOrder() {
+        show(SendEmailUi())
+        scrollTo("materialRequiredDeliveryDate")
+        rule.onNodeWithTag("materialRequiredDeliveryDate").assertExists()
+        rule.onNodeWithTag("materialsSendList.order").assertExists()
     }
 
     @Test fun aDayIsPickedOnTheOrganisationsCalendar() {
