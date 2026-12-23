@@ -81,9 +81,9 @@ class PeopleFormRulesTest {
         assertEquals("Trade is required.", answered(engine.inviteDetailsError("N", "M", "a@b.co", "operative", "", "")).value)
         assertNull("an admin is asked for no trade", answered(engine.inviteDetailsError("N", "M", "a@b.co", "admin", "", "")).value)
         assertNull(answered(engine.inviteDetailsError("N", "M", "a@b.co", "manager", "Electrician", "")).value)
-        assertEquals(true, engine.inviteTradeRequired("operative"))
-        assertEquals(true, engine.inviteTradeRequired("manager"))
-        assertEquals(false, engine.inviteTradeRequired("admin"))
+        assertEquals(true, engine.inviteNeedsTrade("operative"))
+        assertEquals(true, engine.inviteNeedsTrade("manager"))
+        assertEquals(false, engine.inviteNeedsTrade("admin"))
     }
 
     @Test fun leaveDaysAndTheStartingLineManager() = runTest {
