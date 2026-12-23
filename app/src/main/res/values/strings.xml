@@ -107,7 +107,8 @@
     <string name="overview_on_site">On site</string>
     <string name="overview_last_updated">Last updated</string>
     <!-- iOS OfflineStatusBanner and OfflineSyncQueueSheet texts (Swift strings, proposal P38). With nothing queued, iOS
-         also names bookings, deadlines and material changes, which Android can't change offline yet: left out. -->
+         adds "Bookings, deadlines, and material changes stay on this device and sync when signal returns." Left out:
+         on Android deadlines and material changes need a connection, so the sentence would not be true. -->
     <string name="offline_banner">You are working offline. Tap to see the queue.</string>
     <plurals name="offline_banner_waiting_offline">
         <item quantity="one">You are working offline. %d change will sync when signal returns. Tap to see the queue.</item>

@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import javax.inject.Inject
@@ -45,7 +46,14 @@ data class QueuedChange(
     val stuck: Boolean,
     val operation: String = OutboxOperation.PARTIAL_UPDATE,
     val collection: String? = null,
+    /** When it was queued (iOS `createdAt`), epoch milliseconds. */
+    val queuedAtMs: Long? = null,
+    /** [queuedAtMs] in the rulebook's words and the organisation's zone ([withQueuedTexts]); null without an answer. */
+    val queuedText: String? = null,
 ) {
+    /** The line under the title (iOS `displayDetail`): why the last try failed, else when it was queued. */
+    val detail: String? get() = lastError ?: queuedText
+
     /** iOS: "Undo delete" on a queued booking delete, "Undo replace" on a queued Replace (RULEBOOK §2). */
     val undoable: Boolean
         get() = operation == OutboxOperation.BOOKING_DELETE || operation == OutboxOperation.BOOKING_REPLACE
@@ -74,7 +82,19 @@ data class OfflineSyncUi(
     val showsBanner: Boolean get() = !online || syncing || pendingCount > 0 || failedCount > 0
 }
 
-/** The signed-in account and its organisation's zone, for "Not synced". */
+/**
+ * [changes] with when each was queued, for those with no error to show instead (iOS `displayDetail`):
+ * `claimEvidencePhotoStampText` in [timeZone], the organisation's. No answer, or no account yet: no line.
+ */
+internal suspend fun RulebookEngine.withQueuedTexts(changes: List<QueuedChange>, timeZone: String?): List<QueuedChange> {
+    val dated = changes.filter { it.lastError == null && it.queuedAtMs != null }
+    if (timeZone == null || dated.isEmpty()) return changes
+    val texts = claimEvidencePhotoStampTextEach(dated.mapNotNull { it.queuedAtMs }, timeZone) ?: return changes
+    val byId = dated.map { it.id }.zip(texts).toMap()
+    return changes.map { change -> byId[change.id]?.let { change.copy(queuedText = it) } ?: change }
+}
+
+/** The signed-in account and its organisation's zone, for "Not synced" and for when each change was queued. */
 private data class NotSyncedAccount(val uid: String, val timeZone: String)
 
 /** The "Not synced" page (iOS `NotSyncedView`): rows and words are the rulebook's. */
@@ -114,6 +134,8 @@ class OfflineSyncViewModel @Inject constructor(
     ) { base, records, banner, who, words ->
         val mine = if (who == null) emptyList() else control.visibleNotSynced(records, who.uid)
         base.copy(
+            // Asked again once the words above answer, so an engine that starts late still dates the rows.
+            changes = engine.withQueuedTexts(base.changes, who?.timeZone),
             notSyncedCount = mine.size,
             notSyncedTitle = words?.title,
             notSyncedBanner = words?.banner?.takeIf { banner && mine.isNotEmpty() },
@@ -169,6 +191,7 @@ class OfflineSyncViewModel @Inject constructor(
         entry.id, entry.actionId, entry.lastError?.ifBlank { null }, control.reachedAttemptLimit(entry),
         operation = entry.operation,
         collection = bookingCollection(entry),
+        queuedAtMs = entry.createdAtMs,
     )
 
     /** The booking collection a booking item names (`collection`, or the new booking's for a Replace). */

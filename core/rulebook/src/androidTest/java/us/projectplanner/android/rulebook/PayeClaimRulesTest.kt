@@ -69,6 +69,14 @@ class PayeClaimRulesTest {
         assertEquals("J1", engine.priceWorkJobNumberText("J1"))
     }
 
+    /** The contract's own cases ("London, winter"; "New Zealand: next day"): the day and time in the organisation's zone. */
+    @Test fun aStampIsTheDayAndTimeInTheOrganisationsZone() = runTest {
+        val at = 1_797_861_900_000L // 21 Dec 2026, 14:05 UTC
+        assertEquals(listOf("21 Dec 2026, 14:05"), engine.claimEvidencePhotoStampTextEach(listOf(at), "Europe/London"))
+        assertEquals(listOf("22 Dec 2026, 03:05"), engine.claimEvidencePhotoStampTextEach(listOf(at), "Pacific/Auckland"))
+        assertEquals(emptyList<String>(), engine.claimEvidencePhotoStampTextEach(emptyList(), "Europe/London"))
+    }
+
     @Test fun anExpenseNeedsEvidence() = runTest {
         val draft = obj("""{"title":"Train","date":"2026-12-01","amount":"5","evidence":[]}""")
         assertEquals(engine.textConstant("EXPENSE_EVIDENCE_REQUIRED_MESSAGE"), engine.expenseValidationError(draft, null, null)!!.value)

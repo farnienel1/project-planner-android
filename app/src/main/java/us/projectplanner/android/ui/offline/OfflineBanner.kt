@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,14 +35,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
+import us.projectplanner.android.ui.components.IosRowChevron
+import us.projectplanner.android.ui.settings.SettingsText
 
 /** iOS's banner tints (system `.blue`, `.red`, light or dark with the app): blue while sending, red when changes stopped trying. */
 private val SyncBlue: Color get() = PPSystem.Blue
@@ -51,7 +56,7 @@ private val FailedRed: Color get() = PPSystem.Red
 /**
  * The row at the top of the app, as iOS `OfflineStatusBanner` shows it (parity A16): offline, syncing, changes
  * waiting, or changes that could not sync, one row at a time, in iOS's order. A tap opens the sync list. It sits under
- * the status bar. No bottom divider, as the screens below start with their header.
+ * the status bar.
  */
 @Composable
 fun OfflineBanner(ui: OfflineSyncUi, onOpenQueue: () -> Unit, modifier: Modifier = Modifier, padStatusBar: Boolean = true) {
@@ -68,33 +73,27 @@ fun NotSyncedBanner(text: String, onOpen: () -> Unit, modifier: Modifier = Modif
     BannerLine(BannerRow(Icons.Rounded.Warning, FailedRed, text, "offlineBanner.notSynced"), onOpen, modifier, padStatusBar = true)
 }
 
+/** iOS `statusRow`: 14 / 10 of padding, everything from the top, the row's tint at 12 % and a hairline under it. */
 @Composable
 private fun BannerLine(row: BannerRow, onClick: () -> Unit, modifier: Modifier, padStatusBar: Boolean) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(row.tint.copy(alpha = 0.12f))  // iOS: the row's tint at 12 %
-            .then(if (padStatusBar) Modifier.statusBarsPadding() else Modifier)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag(row.tag),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(row.icon, contentDescription = null, tint = row.tint, modifier = Modifier.size(18.dp))
-        // iOS footnote size; the colour is set here because no Surface above gives one.
-        Text(
-            row.text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
+    Column(modifier.fillMaxWidth().background(row.tint.copy(alpha = 0.12f))) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(if (padStatusBar) Modifier.statusBarsPadding() else Modifier)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag(row.tag),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            // Icon and chevron grow with the words, as iOS's symbols do.
+            Icon(row.icon, contentDescription = null, tint = row.tint, modifier = Modifier.size(with(LocalDensity.current) { 18.sp.toDp() }))
+            // The colour is set here because no Surface above gives one.
+            Text(row.text, style = SettingsText.Footnote, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+            Box(Modifier.padding(top = 2.dp)) { IosRowChevron() }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = PPSystem.Separator)
     }
 }
 

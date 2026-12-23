@@ -10,6 +10,7 @@ import org.junit.Test
 import us.projectplanner.android.ui.booking.LeaveTones
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.leave.LeavePalette
+import us.projectplanner.android.ui.offline.ListTint
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.switchorg.TrialAmber
 import us.projectplanner.android.ui.theme.PPAppearance
@@ -371,6 +372,16 @@ class InkContrastTest {
                 assertTrue("$name on the lock's page in $mode", contrast(words, RevampColors.Canvas) >= 4.5)
             }
             assertTrue("white on the unlock button in $mode", contrast(Color.White, RevampColors.BlueFill) >= 4.5)
+        }
+    }
+
+    /** The buttons of "Changes to sync" and "Not synced" (parity A16) are small words on iOS's grouped list. */
+    @Test fun syncListButtonsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            listOf("page" to PPSystem.GroupedBackground, "card" to PPSystem.SecondaryGroupedBackground).forEach { (name, surface) ->
+                val ratio = contrast(ListTint, surface)
+                assertTrue("sync list button on the $name in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
         }
     }
 
