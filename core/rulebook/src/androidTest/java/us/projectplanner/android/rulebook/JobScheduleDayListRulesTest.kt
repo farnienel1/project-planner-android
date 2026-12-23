@@ -59,9 +59,9 @@ class JobScheduleDayListRulesTest {
         assertTrue("entries: ${entries.size}", entries.size >= 2)
         for (e in entries) assertEquals(e["name"].toString(), e.getValue("expected"), engine.bookingLeaveGroupWriteFields(e.getValue("input").jsonObject))
         // The app passes the stored document, which has no `id` of its own.
-        val write = RulebookWrite.fromAnswer(engine.bookingLeaveGroupWriteFields(JsonObject(mapOf("bookingGroupId" to JsonPrimitive("G-1")))))!!
-        assertEquals(listOf("bookingGroupId"), write.remove)
-        assertTrue(write.set.isEmpty())
+        val write = engine.bookingLeaveGroupWriteFields(JsonObject(mapOf("bookingGroupId" to JsonPrimitive("G-1"))))!!
+        assertEquals(listOf("bookingGroupId"), write.getValue("remove").jsonArray.map { it.jsonPrimitive.content })
+        assertTrue(write.getValue("set").jsonObject.isEmpty())
     }
 
     private suspend fun ask(input: JsonObject) = engine.bookingPersonIsPayeOnDay(

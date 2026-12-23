@@ -53,6 +53,7 @@ import us.projectplanner.android.rulebook.payrollHoursResultEach
 import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.ui.booking.BookingEditRouting.CUSTOM
