@@ -815,24 +815,56 @@ private fun SheetLabourLineRow(line: SheetLabourLine) {
 @Composable
 private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
     RowDivider()
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp).testTag("pay.sheet.labourTotal"), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.pay_hours_subtotal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+    TotalsRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).testTag("pay.sheet.labourTotal"), label = {
+        Text(stringResource(R.string.pay_hours_subtotal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }) {
         Text(totals.labour, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
     }
     totals.extras?.let { extras ->
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp).testTag("pay.sheet.extrasTotal"), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(if (totals.managerSigned) R.string.pay_approved_extras else R.string.pay_extras_unreviewed),
-                color = PPInk.Ink, modifier = Modifier.weight(1f),
-            )
+        TotalsRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp).testTag("pay.sheet.extrasTotal"), label = {
+            Text(stringResource(if (totals.managerSigned) R.string.pay_approved_extras else R.string.pay_extras_unreviewed), color = PPInk.Ink)
+        }) {
             Text(extras, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         }
     }
     Spacer(Modifier.height(10.dp))
     RowDivider()
-    Row(Modifier.fillMaxWidth().padding(14.dp).testTag("pay.sheet.grandTotal"), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.pay_total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+    TotalsRow(Modifier.padding(14.dp).testTag("pay.sheet.grandTotal"), label = {
+        Text(stringResource(R.string.pay_total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }) {
         Text(totals.total, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+    }
+}
+
+/**
+ * A totals line: the label at the start and the amount at the end, as iOS's `HStack { label; Spacer(); amount }`. When
+ * both do not fit side by side at their own widths (the largest text on a small phone), the label takes the whole width
+ * on its own line and the amount goes under it at the end, so no word is ever split; the text is never made smaller.
+ */
+@Composable
+private fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(label, value), modifier = modifier.fillMaxWidth()) { (labelParts, valueParts), constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val labelPart = labelParts.single()
+        val valuePart = valueParts.single()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val valuePlaced = valuePart.measure(loose)
+        val labelWide = labelPart.maxIntrinsicWidth(constraints.maxHeight)
+        if (labelWide + gap + valuePlaced.width <= width) {
+            val labelPlaced = labelPart.measure(loose.copy(maxWidth = width - gap - valuePlaced.width))
+            val height = maxOf(labelPlaced.height, valuePlaced.height)
+            layout(width, height) {
+                labelPlaced.placeRelative(0, (height - labelPlaced.height) / 2)
+                valuePlaced.placeRelative(width - valuePlaced.width, (height - valuePlaced.height) / 2)
+            }
+        } else {
+            val labelPlaced = labelPart.measure(loose)
+            layout(width, labelPlaced.height + valuePlaced.height) {
+                labelPlaced.placeRelative(0, 0)
+                valuePlaced.placeRelative(maxOf(0, width - valuePlaced.width), labelPlaced.height)
+            }
+        }
     }
 }
 
