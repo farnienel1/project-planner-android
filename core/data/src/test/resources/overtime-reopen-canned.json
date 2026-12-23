@@ -1,0 +1,3681 @@
+{
+ "note": "Every rulebook call OvertimeReopenNotifierTest makes, answered by the packed canonical-business.js (1.147.0) run with node.",
+ "organization": {
+  "countryCode": "GB",
+  "payrollTimePolicy": {
+   "standardDayStart": "07:30",
+   "standardDayEnd": "16:00",
+   "unpaidBreakMinutes": 30,
+   "standardPaidHours": 8,
+   "breakWindowStart": "12:00",
+   "breakWindowEnd": "12:30",
+   "weekdayOutsideStandardMultiplier": 1.5,
+   "saturday": {
+    "allHoursAtMultiplierMode": false,
+    "allHoursMultiplier": 2,
+    "definedWindowStart": "07:30",
+    "definedWindowEnd": "13:00",
+    "countsAsStandardHours": 8,
+    "outsideWindowMultiplier": 2,
+    "sameAsSaturday": false,
+    "breakPaid": true
+   },
+   "sunday": {
+    "allHoursAtMultiplierMode": true,
+    "allHoursMultiplier": 2,
+    "definedWindowStart": "07:30",
+    "definedWindowEnd": "16:00",
+    "countsAsStandardHours": 8,
+    "outsideWindowMultiplier": 2,
+    "sameAsSaturday": false,
+    "breakPaid": true
+   }
+  }
+ },
+ "roster": [
+  {
+   "id": "BOSS",
+   "email": "pat@site.test",
+   "isActive": true,
+   "passwordSet": true,
+   "role": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": true,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "id": "ADM",
+   "email": "adm@site.test",
+   "isActive": true,
+   "passwordSet": true,
+   "role": {
+    "isSuperAdmin": false,
+    "isAdmin": true,
+    "isManager": false,
+    "isOperativeMode": false
+   }
+  },
+  {
+   "id": "U-1",
+   "email": "ann@site.test",
+   "isActive": true,
+   "passwordSet": true,
+   "role": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": false,
+    "isOperativeMode": true
+   },
+   "assignedManagerUserIds": [
+    "BOSS"
+   ],
+   "formerUserIds": [
+    "old-ann"
+   ],
+   "firstName": "Ann",
+   "surname": "Lee",
+   "employmentType": "paye"
+  },
+  {
+   "id": "CIS",
+   "email": "cis@site.test",
+   "isActive": true,
+   "passwordSet": true,
+   "role": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": false,
+    "isOperativeMode": true
+   },
+   "firstName": "Cy",
+   "surname": "Self",
+   "employmentType": "cis"
+  },
+  {
+   "id": "U-2",
+   "email": "bea@site.test",
+   "isActive": true,
+   "passwordSet": true,
+   "role": {
+    "isSuperAdmin": false,
+    "isAdmin": false,
+    "isManager": false,
+    "isOperativeMode": true
+   },
+   "firstName": "Bea",
+   "surname": "Hill"
+  }
+ ],
+ "operatives": [
+  {
+   "id": "op-ann",
+   "email": "ann@site.test"
+  }
+ ],
+ "job": {
+  "id": "J1",
+  "jobNumber": "C1",
+  "siteName": "Station Rd"
+ },
+ "bookings": {
+  "labour": {
+   "operativeId": "op-ann",
+   "projectId": "J1",
+   "date": {
+    "seconds": 1797897600,
+    "nanoseconds": 0
+   },
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "07:30",
+   "workEndTime": "18:00",
+   "status": "Confirmed"
+  },
+  "site": {
+   "userId": "U-1",
+   "locationType": "project",
+   "locationId": "J1",
+   "date": {
+    "seconds": 1797897600,
+    "nanoseconds": 0
+   },
+   "timeSlot": "CUSTOM_HOURS",
+   "workStartTime": "07:30",
+   "workEndTime": "18:00"
+  }
+ },
+ "reviews": {
+  "labour": {
+   "id": "RV1",
+   "data": {
+    "userId": "U-1",
+    "bookingId": "b9",
+    "collection": "bookings",
+    "decision": "approved",
+    "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+    "requestId": "R1"
+   }
+  },
+  "site": {
+   "id": "RV2",
+   "data": {
+    "userId": "U-1",
+    "bookingId": "b9",
+    "collection": "managerSiteBookings",
+    "decision": "approved",
+    "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+    "requestId": "R1"
+   }
+  },
+  "bea": {
+   "id": "RV3",
+   "data": {
+    "userId": "U-2",
+    "bookingId": "b9",
+    "collection": "bookings",
+    "decision": "approved",
+    "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+    "requestId": "R1"
+   }
+  }
+ },
+ "calls": [
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "op-ann",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "op-ann",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "18:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "dayKeyInOrganizationZone",
+   "args": [
+    "2026-12-22T00:00:00Z",
+    "Europe/London"
+   ],
+   "answer": "2026-12-22"
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "op-ann",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "19:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "op-ann",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "19:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "notificationRecipientAccountId",
+   "args": [
+    "op-ann",
+    [
+     {
+      "id": "BOSS",
+      "email": "pat@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": true,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "ADM",
+      "email": "adm@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": true,
+       "isManager": false,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "U-1",
+      "email": "ann@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "assignedManagerUserIds": [
+       "BOSS"
+      ],
+      "formerUserIds": [
+       "old-ann"
+      ],
+      "firstName": "Ann",
+      "surname": "Lee",
+      "employmentType": "paye"
+     },
+     {
+      "id": "CIS",
+      "email": "cis@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Cy",
+      "surname": "Self",
+      "employmentType": "cis"
+     },
+     {
+      "id": "U-2",
+      "email": "bea@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Bea",
+      "surname": "Hill"
+     }
+    ],
+    [
+     {
+      "id": "op-ann",
+      "email": "ann@site.test"
+     }
+    ]
+   ],
+   "answer": "U-1"
+  },
+  {
+   "function": "securitySwitchOn",
+   "args": [
+    null,
+    "org",
+    "privatePay"
+   ],
+   "answer": false
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "op-ann",
+     "actor": "ADM",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": [
+    "U-1",
+    "BOSS"
+   ]
+  },
+  {
+   "function": "parseOvertimeReviewDocument",
+   "args": [
+    "RV1",
+    {
+     "userId": "U-1",
+     "bookingId": "b9",
+     "collection": "bookings",
+     "decision": "approved",
+     "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+     "requestId": "R1"
+    }
+   ],
+   "answer": {
+    "id": "RV1",
+    "userId": "U-1",
+    "bookingId": "b9",
+    "collection": "bookings",
+    "decision": "approved",
+    "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+    "reviewedBy": null,
+    "reviewedAtMs": null,
+    "requestId": "R1"
+   }
+  },
+  {
+   "function": "overtimeReopenedNotifications",
+   "args": [
+    {
+     "organizationId": "org",
+     "before": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "after": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "19:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "organization": {
+      "countryCode": "GB",
+      "payrollTimePolicy": {
+       "standardDayStart": "07:30",
+       "standardDayEnd": "16:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       }
+      }
+     },
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "users": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "actorUserId": "ADM",
+     "reviews": [
+      {
+       "id": "RV1",
+       "userId": "U-1",
+       "bookingId": "b9",
+       "collection": "bookings",
+       "decision": "approved",
+       "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+       "reviewedBy": null,
+       "reviewedAtMs": null,
+       "requestId": "R1"
+      }
+     ],
+     "requests": []
+    }
+   ],
+   "answer": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22"
+    },
+    {
+     "organizationId": "org",
+     "type": "overtime_request_submitted",
+     "title": "Overtime line reopened",
+     "message": "Ann Lee's booking on Tue 22 Dec (C1) changed after you returned their overtime. They need to check it and send it again.",
+     "userId": "BOSS",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": "U-1",
+     "dayKey": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "function": "notificationDocumentId",
+   "args": [
+    "overtimeReopened|q1|b9|U-1"
+   ],
+   "answer": "B03243BF-D16E-4887-B8FC-629D25C5BC39"
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22",
+     "id": "B03243BF-D16E-4887-B8FC-629D25C5BC39"
+    },
+    "missing"
+   ],
+   "answer": {
+    "ok": true,
+    "documentId": "B03243BF-D16E-4887-B8FC-629D25C5BC39",
+    "set": {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "relatedId": "b9",
+     "requiresPermission": null,
+     "deepLinkUserId": null,
+     "isRead": false,
+     "actorUserId": "ADM",
+     "dayKey": "2026-12-22"
+    },
+    "timestampFields": [],
+    "serverTimeFields": [
+     "createdAt"
+    ],
+    "withWriteMetadata": false
+   }
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22",
+     "id": "B03243BF-D16E-4887-B8FC-629D25C5BC39"
+    },
+    "exists"
+   ],
+   "answer": {
+    "ok": false,
+    "errors": [
+     "already_stored"
+    ]
+   }
+  },
+  {
+   "function": "notificationDocumentId",
+   "args": [
+    "overtimeReopened|q1|b9|BOSS"
+   ],
+   "answer": "A6BE36BA-FA9F-47B7-AB99-24687D7661DA"
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_submitted",
+     "title": "Overtime line reopened",
+     "message": "Ann Lee's booking on Tue 22 Dec (C1) changed after you returned their overtime. They need to check it and send it again.",
+     "userId": "BOSS",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": "U-1",
+     "dayKey": "2026-12-22",
+     "id": "A6BE36BA-FA9F-47B7-AB99-24687D7661DA"
+    },
+    "missing"
+   ],
+   "answer": {
+    "ok": true,
+    "documentId": "A6BE36BA-FA9F-47B7-AB99-24687D7661DA",
+    "set": {
+     "organizationId": "org",
+     "type": "overtime_request_submitted",
+     "title": "Overtime line reopened",
+     "message": "Ann Lee's booking on Tue 22 Dec (C1) changed after you returned their overtime. They need to check it and send it again.",
+     "userId": "BOSS",
+     "relatedId": "b9",
+     "requiresPermission": null,
+     "deepLinkUserId": "U-1",
+     "isRead": false,
+     "actorUserId": "ADM",
+     "dayKey": "2026-12-22"
+    },
+    "timestampFields": [],
+    "serverTimeFields": [
+     "createdAt"
+    ],
+    "withWriteMetadata": false
+   }
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_submitted",
+     "title": "Overtime line reopened",
+     "message": "Ann Lee's booking on Tue 22 Dec (C1) changed after you returned their overtime. They need to check it and send it again.",
+     "userId": "BOSS",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": "U-1",
+     "dayKey": "2026-12-22",
+     "id": "A6BE36BA-FA9F-47B7-AB99-24687D7661DA"
+    },
+    "exists"
+   ],
+   "answer": {
+    "ok": false,
+    "errors": [
+     "already_stored"
+    ]
+   }
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "op-ann",
+     "actor": "BOSS",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": [
+    "U-1"
+   ]
+  },
+  {
+   "function": "overtimeReopenedNotifications",
+   "args": [
+    {
+     "organizationId": "org",
+     "before": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "after": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "19:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "organization": {
+      "countryCode": "GB",
+      "payrollTimePolicy": {
+       "standardDayStart": "07:30",
+       "standardDayEnd": "16:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       }
+      }
+     },
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "users": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "actorUserId": "BOSS",
+     "reviews": [
+      {
+       "id": "RV1",
+       "userId": "U-1",
+       "bookingId": "b9",
+       "collection": "bookings",
+       "decision": "approved",
+       "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+       "reviewedBy": null,
+       "reviewedAtMs": null,
+       "requestId": "R1"
+      }
+     ],
+     "requests": []
+    }
+   ],
+   "answer": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "BOSS",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "BOSS",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22",
+     "id": "B03243BF-D16E-4887-B8FC-629D25C5BC39"
+    },
+    "missing"
+   ],
+   "answer": {
+    "ok": true,
+    "documentId": "B03243BF-D16E-4887-B8FC-629D25C5BC39",
+    "set": {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "relatedId": "b9",
+     "requiresPermission": null,
+     "deepLinkUserId": null,
+     "isRead": false,
+     "actorUserId": "BOSS",
+     "dayKey": "2026-12-22"
+    },
+    "timestampFields": [],
+    "serverTimeFields": [
+     "createdAt"
+    ],
+    "withWriteMetadata": false
+   }
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "BOSS",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22",
+     "id": "B03243BF-D16E-4887-B8FC-629D25C5BC39"
+    },
+    "exists"
+   ],
+   "answer": {
+    "ok": false,
+    "errors": [
+     "already_stored"
+    ]
+   }
+  },
+  {
+   "function": "overtimeReopenedNotifications",
+   "args": [
+    {
+     "organizationId": "org",
+     "before": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "after": null,
+     "organization": {
+      "countryCode": "GB",
+      "payrollTimePolicy": {
+       "standardDayStart": "07:30",
+       "standardDayEnd": "16:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       }
+      }
+     },
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "users": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "actorUserId": "ADM",
+     "reviews": null,
+     "requests": null
+    }
+   ],
+   "answer": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "function": "parseManagerSiteBookingDocument",
+   "args": [
+    "b9",
+    {
+     "userId": "U-1",
+     "locationType": "project",
+     "locationId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "userId": "U-1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "locationType": "project",
+     "isBreakRemoved": false,
+     "locationId": "J1",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00",
+     "jobCollection": "projects"
+    },
+    "repairs": []
+   }
+  },
+  {
+   "function": "parseManagerSiteBookingDocument",
+   "args": [
+    "b9",
+    {
+     "userId": "U-1",
+     "locationType": "project",
+     "locationId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "19:00"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "userId": "U-1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "locationType": "project",
+     "isBreakRemoved": false,
+     "locationId": "J1",
+     "workStartTime": "07:30",
+     "workEndTime": "19:00",
+     "jobCollection": "projects"
+    },
+    "repairs": []
+   }
+  },
+  {
+   "function": "notificationRecipientAccountId",
+   "args": [
+    "U-1",
+    [
+     {
+      "id": "BOSS",
+      "email": "pat@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": true,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "ADM",
+      "email": "adm@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": true,
+       "isManager": false,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "U-1",
+      "email": "ann@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "assignedManagerUserIds": [
+       "BOSS"
+      ],
+      "formerUserIds": [
+       "old-ann"
+      ],
+      "firstName": "Ann",
+      "surname": "Lee",
+      "employmentType": "paye"
+     },
+     {
+      "id": "CIS",
+      "email": "cis@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Cy",
+      "surname": "Self",
+      "employmentType": "cis"
+     },
+     {
+      "id": "U-2",
+      "email": "bea@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Bea",
+      "surname": "Hill"
+     }
+    ],
+    [
+     {
+      "id": "op-ann",
+      "email": "ann@site.test"
+     }
+    ]
+   ],
+   "answer": "U-1"
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "U-1",
+     "actor": "ADM",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": [
+    "U-1",
+    "BOSS"
+   ]
+  },
+  {
+   "function": "parseOvertimeReviewDocument",
+   "args": [
+    "RV2",
+    {
+     "userId": "U-1",
+     "bookingId": "b9",
+     "collection": "managerSiteBookings",
+     "decision": "approved",
+     "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+     "requestId": "R1"
+    }
+   ],
+   "answer": {
+    "id": "RV2",
+    "userId": "U-1",
+    "bookingId": "b9",
+    "collection": "managerSiteBookings",
+    "decision": "approved",
+    "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+    "reviewedBy": null,
+    "reviewedAtMs": null,
+    "requestId": "R1"
+   }
+  },
+  {
+   "function": "overtimeReopenedNotifications",
+   "args": [
+    {
+     "organizationId": "org",
+     "before": {
+      "id": "b9",
+      "collection": "managerSiteBookings",
+      "personId": "U-1",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": null,
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "after": {
+      "id": "b9",
+      "collection": "managerSiteBookings",
+      "personId": "U-1",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "19:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": null,
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "organization": {
+      "countryCode": "GB",
+      "payrollTimePolicy": {
+       "standardDayStart": "07:30",
+       "standardDayEnd": "16:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       }
+      }
+     },
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "users": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "actorUserId": "ADM",
+     "reviews": [
+      {
+       "id": "RV2",
+       "userId": "U-1",
+       "bookingId": "b9",
+       "collection": "managerSiteBookings",
+       "decision": "approved",
+       "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+       "reviewedBy": null,
+       "reviewedAtMs": null,
+       "requestId": "R1"
+      }
+     ],
+     "requests": []
+    }
+   ],
+   "answer": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-1",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22"
+    },
+    {
+     "organizationId": "org",
+     "type": "overtime_request_submitted",
+     "title": "Overtime line reopened",
+     "message": "Ann Lee's booking on Tue 22 Dec (C1) changed after you returned their overtime. They need to check it and send it again.",
+     "userId": "BOSS",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": "U-1",
+     "dayKey": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "op-ann",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00",
+     "status": "Confirmed",
+     "notes": "Bring keys"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "op-ann",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "Bring keys",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "18:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "overtimeReopenedNotifications",
+   "args": [
+    {
+     "organizationId": "org",
+     "before": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "after": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "op-ann",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "organization": {
+      "countryCode": "GB",
+      "payrollTimePolicy": {
+       "standardDayStart": "07:30",
+       "standardDayEnd": "16:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       }
+      }
+     },
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "users": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "actorUserId": "ADM",
+     "reviews": [
+      {
+       "id": "RV1",
+       "userId": "U-1",
+       "bookingId": "b9",
+       "collection": "bookings",
+       "decision": "approved",
+       "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+       "reviewedBy": null,
+       "reviewedAtMs": null,
+       "requestId": "R1"
+      }
+     ],
+     "requests": []
+    }
+   ],
+   "answer": []
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "CIS",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "CIS",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "18:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "CIS",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "19:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "CIS",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "19:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "notificationRecipientAccountId",
+   "args": [
+    "CIS",
+    [
+     {
+      "id": "BOSS",
+      "email": "pat@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": true,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "ADM",
+      "email": "adm@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": true,
+       "isManager": false,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "U-1",
+      "email": "ann@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "assignedManagerUserIds": [
+       "BOSS"
+      ],
+      "formerUserIds": [
+       "old-ann"
+      ],
+      "firstName": "Ann",
+      "surname": "Lee",
+      "employmentType": "paye"
+     },
+     {
+      "id": "CIS",
+      "email": "cis@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Cy",
+      "surname": "Self",
+      "employmentType": "cis"
+     },
+     {
+      "id": "U-2",
+      "email": "bea@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Bea",
+      "surname": "Hill"
+     }
+    ],
+    [
+     {
+      "id": "op-ann",
+      "email": "ann@site.test"
+     }
+    ]
+   ],
+   "answer": "CIS"
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "CIS",
+     "actor": "ADM",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": []
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "gone",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "gone",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "18:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "notificationRecipientAccountId",
+   "args": [
+    "gone",
+    [
+     {
+      "id": "BOSS",
+      "email": "pat@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": true,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "ADM",
+      "email": "adm@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": true,
+       "isManager": false,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "U-1",
+      "email": "ann@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "assignedManagerUserIds": [
+       "BOSS"
+      ],
+      "formerUserIds": [
+       "old-ann"
+      ],
+      "firstName": "Ann",
+      "surname": "Lee",
+      "employmentType": "paye"
+     },
+     {
+      "id": "CIS",
+      "email": "cis@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Cy",
+      "surname": "Self",
+      "employmentType": "cis"
+     },
+     {
+      "id": "U-2",
+      "email": "bea@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Bea",
+      "surname": "Hill"
+     }
+    ],
+    [
+     {
+      "id": "op-ann",
+      "email": "ann@site.test"
+     }
+    ]
+   ],
+   "answer": null
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {},
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": false,
+    "errors": [
+     "missing_operative_id",
+     "missing_project_id",
+     "missing_date",
+     "bad_status"
+    ]
+   }
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "U-2",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "18:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "U-2",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "18:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "parseBookingDocument",
+   "args": [
+    "b9",
+    {
+     "operativeId": "U-2",
+     "projectId": "J1",
+     "date": {
+      "seconds": 1797897600,
+      "nanoseconds": 0
+     },
+     "timeSlot": "CUSTOM_HOURS",
+     "workStartTime": "07:30",
+     "workEndTime": "19:00",
+     "status": "Confirmed"
+    },
+    {
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "ok": true,
+    "booking": {
+     "id": "b9",
+     "operativeId": "U-2",
+     "projectId": "J1",
+     "dateMs": 1797897600000,
+     "timeSlot": "CUSTOM_HOURS",
+     "status": "Confirmed",
+     "bookedBy": "",
+     "notes": "",
+     "isBreakRemoved": false,
+     "operativeIdIsUuid": false,
+     "projectIdIsUuid": false,
+     "workStartTime": "07:30",
+     "workEndTime": "19:00"
+    },
+    "repairs": [
+     "booked_by_missing"
+    ]
+   }
+  },
+  {
+   "function": "notificationRecipientAccountId",
+   "args": [
+    "U-2",
+    [
+     {
+      "id": "BOSS",
+      "email": "pat@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": true,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "ADM",
+      "email": "adm@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": true,
+       "isManager": false,
+       "isOperativeMode": false
+      }
+     },
+     {
+      "id": "U-1",
+      "email": "ann@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "assignedManagerUserIds": [
+       "BOSS"
+      ],
+      "formerUserIds": [
+       "old-ann"
+      ],
+      "firstName": "Ann",
+      "surname": "Lee",
+      "employmentType": "paye"
+     },
+     {
+      "id": "CIS",
+      "email": "cis@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Cy",
+      "surname": "Self",
+      "employmentType": "cis"
+     },
+     {
+      "id": "U-2",
+      "email": "bea@site.test",
+      "isActive": true,
+      "passwordSet": true,
+      "role": {
+       "isSuperAdmin": false,
+       "isAdmin": false,
+       "isManager": false,
+       "isOperativeMode": true
+      },
+      "firstName": "Bea",
+      "surname": "Hill"
+     }
+    ],
+    [
+     {
+      "id": "op-ann",
+      "email": "ann@site.test"
+     }
+    ]
+   ],
+   "answer": "U-2"
+  },
+  {
+   "function": "securitySwitchOn",
+   "args": [
+    {
+     "privatePayOrganizationIds": [
+      "org"
+     ]
+    },
+    "org",
+    "privatePay"
+   ],
+   "answer": true
+  },
+  {
+   "function": "payProfilePath",
+   "args": [
+    "org",
+    "U-2"
+   ],
+   "answer": "organizations/org/payProfiles/U-2"
+  },
+  {
+   "function": "parsePayProfileDocument",
+   "args": [
+    "U-2",
+    {
+     "subjectId": "U-2",
+     "employmentType": "paye"
+    }
+   ],
+   "answer": {
+    "subjectId": "U-2",
+    "fields": {
+     "employmentType": "paye"
+    }
+   }
+  },
+  {
+   "function": "overlayPayProfile",
+   "args": [
+    {
+     "employmentType": null
+    },
+    {
+     "subjectId": "U-2",
+     "fields": {
+      "employmentType": "paye"
+     }
+    }
+   ],
+   "answer": {
+    "employmentType": "paye"
+   }
+  },
+  {
+   "function": "normalizeEmploymentType",
+   "args": [
+    "paye"
+   ],
+   "answer": "paye"
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "U-2",
+     "actor": "ADM",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill",
+       "employmentType": "paye"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": [
+    "U-2"
+   ]
+  },
+  {
+   "function": "parseOvertimeReviewDocument",
+   "args": [
+    "RV3",
+    {
+     "userId": "U-2",
+     "bookingId": "b9",
+     "collection": "bookings",
+     "decision": "approved",
+     "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+     "requestId": "R1"
+    }
+   ],
+   "answer": {
+    "id": "RV3",
+    "userId": "U-2",
+    "bookingId": "b9",
+    "collection": "bookings",
+    "decision": "approved",
+    "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+    "reviewedBy": null,
+    "reviewedAtMs": null,
+    "requestId": "R1"
+   }
+  },
+  {
+   "function": "overtimeReopenedNotifications",
+   "args": [
+    {
+     "organizationId": "org",
+     "before": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "U-2",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "18:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "after": {
+      "id": "b9",
+      "collection": "bookings",
+      "personId": "U-2",
+      "dayKey": "2026-12-22",
+      "timeSlot": "CUSTOM_HOURS",
+      "workStartTime": "07:30",
+      "workEndTime": "19:00",
+      "isBreakRemoved": false,
+      "otMultiplierOverride": null,
+      "status": "Confirmed",
+      "jobId": "J1",
+      "jobNumber": "C1",
+      "jobName": "Station Rd"
+     },
+     "organization": {
+      "countryCode": "GB",
+      "payrollTimePolicy": {
+       "standardDayStart": "07:30",
+       "standardDayEnd": "16:00",
+       "unpaidBreakMinutes": 30,
+       "standardPaidHours": 8,
+       "breakWindowStart": "12:00",
+       "breakWindowEnd": "12:30",
+       "weekdayOutsideStandardMultiplier": 1.5,
+       "saturday": {
+        "allHoursAtMultiplierMode": false,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "13:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       },
+       "sunday": {
+        "allHoursAtMultiplierMode": true,
+        "allHoursMultiplier": 2,
+        "definedWindowStart": "07:30",
+        "definedWindowEnd": "16:00",
+        "countsAsStandardHours": 8,
+        "outsideWindowMultiplier": 2,
+        "sameAsSaturday": false,
+        "breakPaid": true
+       }
+      }
+     },
+     "timeZone": "Europe/London",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill",
+       "employmentType": "paye"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "users": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill",
+       "employmentType": "paye"
+      }
+     ],
+     "actorUserId": "ADM",
+     "reviews": [
+      {
+       "id": "RV3",
+       "userId": "U-2",
+       "bookingId": "b9",
+       "collection": "bookings",
+       "decision": "approved",
+       "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+       "reviewedBy": null,
+       "reviewedAtMs": null,
+       "requestId": "R1"
+      }
+     ],
+     "requests": []
+    }
+   ],
+   "answer": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-2",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22"
+    }
+   ]
+  },
+  {
+   "function": "notificationDocumentId",
+   "args": [
+    "overtimeReopened|q1|b9|U-2"
+   ],
+   "answer": "94871DFC-4708-4CEC-A2E8-0698E759C7E0"
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-2",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22",
+     "id": "94871DFC-4708-4CEC-A2E8-0698E759C7E0"
+    },
+    "missing"
+   ],
+   "answer": {
+    "ok": true,
+    "documentId": "94871DFC-4708-4CEC-A2E8-0698E759C7E0",
+    "set": {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-2",
+     "relatedId": "b9",
+     "requiresPermission": null,
+     "deepLinkUserId": null,
+     "isRead": false,
+     "actorUserId": "ADM",
+     "dayKey": "2026-12-22"
+    },
+    "timestampFields": [],
+    "serverTimeFields": [
+     "createdAt"
+    ],
+    "withWriteMetadata": false
+   }
+  },
+  {
+   "function": "notificationCreateDocument",
+   "args": [
+    {
+     "organizationId": "org",
+     "type": "overtime_request_reviewed",
+     "title": "Overtime line reopened",
+     "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+     "userId": "U-2",
+     "actorUserId": "ADM",
+     "relatedId": "b9",
+     "deepLinkUserId": null,
+     "dayKey": "2026-12-22",
+     "id": "94871DFC-4708-4CEC-A2E8-0698E759C7E0"
+    },
+    "exists"
+   ],
+   "answer": {
+    "ok": false,
+    "errors": [
+     "already_stored"
+    ]
+   }
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "U-2",
+     "actor": "ADM",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": []
+  },
+  {
+   "function": "overtimeReopenedRecipients",
+   "args": [
+    {
+     "bookedId": "U-2",
+     "actor": "U-2",
+     "roster": [
+      {
+       "id": "BOSS",
+       "email": "pat@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": true,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "ADM",
+       "email": "adm@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": true,
+        "isManager": false,
+        "isOperativeMode": false
+       }
+      },
+      {
+       "id": "U-1",
+       "email": "ann@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "assignedManagerUserIds": [
+        "BOSS"
+       ],
+       "formerUserIds": [
+        "old-ann"
+       ],
+       "firstName": "Ann",
+       "surname": "Lee",
+       "employmentType": "paye"
+      },
+      {
+       "id": "CIS",
+       "email": "cis@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Cy",
+       "surname": "Self",
+       "employmentType": "cis"
+      },
+      {
+       "id": "U-2",
+       "email": "bea@site.test",
+       "isActive": true,
+       "passwordSet": true,
+       "role": {
+        "isSuperAdmin": false,
+        "isAdmin": false,
+        "isManager": false,
+        "isOperativeMode": true
+       },
+       "firstName": "Bea",
+       "surname": "Hill",
+       "employmentType": "paye"
+      }
+     ],
+     "operatives": [
+      {
+       "id": "op-ann",
+       "email": "ann@site.test"
+      }
+     ],
+     "returned": true
+    }
+   ],
+   "answer": []
+  }
+ ]
+}

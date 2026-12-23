@@ -59,9 +59,9 @@ sealed interface ClashApprovalResult {
  * (`offlineAvailability('approvals.clash')`, iOS `smartCache.isOnline` guard). Neither sends a notice (iOS
  * `WarningsService.approveWarning` / `unapproveWarning` send none).
  *
- * Not here: the trash on a clash row (delete the booking, then the permanent dismissal, owner Q15). iOS's booking delete
- * sends the overtime reopen notice (`OvertimeReopenNotice` → `notifyOvertimeLineReopened`), so under owner answer Q14
- * it waits for that notice's words (proposal P72, known issue #55).
+ * Not here: the trash on a clash row (delete the booking, then the permanent dismissal, owner Q15). The delete is ready
+ * with its notices, the overtime reopen notice included ([BookingEditor.delete]); the trash itself is not built (known
+ * issue #67).
  */
 class ClashApprovals(
     private val engine: RulebookEngine,

@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.CancelledBooking
+import us.projectplanner.android.data.ChangedBooking
 import us.projectplanner.android.data.LinkedRowInputs
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.cannedEditRules
@@ -49,10 +50,14 @@ class BookingReplayMayDeleteTest {
     /** Each "Booking cancelled" a replay asked for (RULEBOOK §13 1.138.0). */
     private val cancelled = mutableListOf<CancelledBooking>()
 
+    /** Each booking change a replay told the overtime reopen notice of (RULEBOOK §25). */
+    private val reopened = mutableListOf<ChangedBooking>()
+
     private fun TestScope.replayer() = OutboxReplayer(
         store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
         context = context,
         cancelled = { cancelled += it },
+        reopened = { reopened += it },
     ) { 42L }
 
     private fun session(org: String = "o1", uid: String = "u1") = Session(
@@ -93,7 +98,7 @@ class BookingReplayMayDeleteTest {
     @Test fun aManagerOfTheJobMayDeleteAndTheDeleteGoesAhead() = runTest {
         context.opened(Reads(session(), ReplayBookingAccess(viewer(), listOf(job("J-1", listOf("u1"))), emptyList())))
         sink.docs["organizations/o1/bookings/b1"] = labour()
-        store.enqueueBookingDelete(deleteEntry())
+        store.enqueueBookingDelete(deleteEntry(id = "d-told"))
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
         assertEquals(JsonPrimitive(true), mayDeletePassed())
         assertFalse("organizations/o1/bookings/b1" in sink.docs)
@@ -101,6 +106,10 @@ class BookingReplayMayDeleteTest {
         assertEquals(
             listOf(CancelledBooking("o1", "u1", "bookings", "b1", labour(), "Europe/London", SyncWriteTrigger.OFFLINE_REPLAY)),
             cancelled,
+        )
+        assertEquals(
+            listOf(ChangedBooking("o1", "u1", "bookings", "b1", labour(), null, "Europe/London", "d-told", SyncWriteTrigger.OFFLINE_REPLAY)),
+            reopened,
         )
     }
 
@@ -113,6 +122,7 @@ class BookingReplayMayDeleteTest {
         assertEquals(JsonPrimitive(false), mayDeletePassed())
         // Refused: nobody is told.
         assertTrue(cancelled.isEmpty())
+        assertTrue(reopened.isEmpty())
         // The rulebook's refusal: nothing deleted, the person told in its words.
         assertTrue("organizations/o1/bookings/b1" in sink.docs)
         assertEquals(

@@ -541,3 +541,44 @@ suspend fun RulebookEngine.overtimeReopenedMessage(dayKey: String, jobNumber: St
     ))) as? JsonObject ?: return null
     return OvertimeNoticeText(v["title"].asText() ?: return null, v["message"].asText() ?: return null)
 }
+
+/**
+ * `overtimeReopenedNotifications({ organizationId, before, after, organization, timeZone, roster, operatives, users,
+ * actorUserId, reviews, requests })` (1.146.0, P72; RULEBOOK §25 "Who hears that a line reopened"): the inbox rows a
+ * booking change writes when it reopens an overtime line, one `notificationCreateFields` input per person, whole: who,
+ * type, words, `relatedId`, `deepLinkUserId` and `dayKey`. Empty when nothing reopened or nobody is told.
+ *
+ * @param before the booking before the change (`OvertimeBookingInput`); [after] null for a deleted booking.
+ * @param users the users rows, for the person's name.
+ * @param reviews the person's overtime reviews and [requests] their requests; null when the editor may not read them.
+ * @return null without an answer, or when a row does not read. iOS: `NotificationService.notifyOvertimeLineReopened`
+ *   (Swift, over the three rules above, until it syncs 1.146.0).
+ */
+suspend fun RulebookEngine.overtimeReopenedNotifications(
+    organizationId: String,
+    before: JsonObject,
+    after: JsonObject?,
+    organization: JsonObject,
+    timeZone: String,
+    roster: List<JsonObject>,
+    operatives: List<JsonObject>,
+    users: List<JsonObject>,
+    actorUserId: String,
+    reviews: List<JsonObject>?,
+    requests: List<JsonObject>?,
+): List<JsonObject>? {
+    val rows = answer("overtimeReopenedNotifications", JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "before" to before,
+        "after" to (after ?: JsonNull),
+        "organization" to organization,
+        "timeZone" to JsonPrimitive(timeZone),
+        "roster" to JsonArray(roster),
+        "operatives" to JsonArray(operatives),
+        "users" to JsonArray(users),
+        "actorUserId" to JsonPrimitive(actorUserId),
+        "reviews" to (reviews?.let { JsonArray(it) } ?: JsonNull),
+        "requests" to (requests?.let { JsonArray(it) } ?: JsonNull),
+    ))) as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
+}

@@ -86,8 +86,9 @@ sealed interface WarningsUi {
 /**
  * Warnings (wave 4 slice 2, parity A34): clash cards, qualification rows and (wave 8) unverified-account and material
  * cut-off rows from [WarningsData], with
- * "Approve for weekly report" and "Un-approve" ([ClashApprovals]). No trash on a clash row yet: iOS's booking delete
- * sends the overtime reopen notice, which waits for web (owner Q14, P72, known issue #55). Gate:
+ * "Approve for weekly report" and "Un-approve" ([ClashApprovals]). No trash on a clash row yet: the booking delete and
+ * its notices are ready ([us.projectplanner.android.data.BookingEditor.delete]); the button is not built (known issue
+ * #67). Gate:
  * `taskViewerRole` → `canViewStaffWarnings`. The sort is this person's ([WarningsSortPreference], iOS
  * `WarningsSortPreference`); the rows are sorted by the rulebook (`sortWarningsByDate`).
  */
