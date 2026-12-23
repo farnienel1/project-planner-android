@@ -797,6 +797,7 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEETS_HALF_SIGNED_HEADING: () => TIMESHEETS_HALF_SIGNED_HEADING,
     TIMESHEETS_HALF_SIGNED_HELP: () => TIMESHEETS_HALF_SIGNED_HELP,
     TIMESHEETS_HALF_SIGNED_NONE: () => TIMESHEETS_HALF_SIGNED_NONE,
+    TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES: () => TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES,
     TIMESHEET_BOOKINGS_CHANGED_NOTICE_MESSAGE: () => TIMESHEET_BOOKINGS_CHANGED_NOTICE_MESSAGE,
     TIMESHEET_BOOKINGS_CHANGED_NOTICE_TITLE: () => TIMESHEET_BOOKINGS_CHANGED_NOTICE_TITLE,
     TIMESHEET_BOOKINGS_CHANGED_NOTICE_TYPE: () => TIMESHEET_BOOKINGS_CHANGED_NOTICE_TYPE,
@@ -822,6 +823,8 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_DOCUMENT_TOTAL_LABEL: () => TIMESHEET_DOCUMENT_TOTAL_LABEL,
     TIMESHEET_DOWNLOAD_LABEL: () => TIMESHEET_DOWNLOAD_LABEL,
     TIMESHEET_EARLIER_VERSIONS_LABEL: () => TIMESHEET_EARLIER_VERSIONS_LABEL,
+    TIMESHEET_ENTRY_AMOUNT_MAX: () => TIMESHEET_ENTRY_AMOUNT_MAX,
+    TIMESHEET_ENTRY_AMOUNT_TOLERANCE: () => TIMESHEET_ENTRY_AMOUNT_TOLERANCE,
     TIMESHEET_ENTRY_ARRAY_FIELDS: () => TIMESHEET_ENTRY_ARRAY_FIELDS,
     TIMESHEET_ENTRY_DECISIONS: () => TIMESHEET_ENTRY_DECISIONS,
     TIMESHEET_ENTRY_DELETE_CONFIRM_MESSAGE: () => TIMESHEET_ENTRY_DELETE_CONFIRM_MESSAGE,
@@ -2535,6 +2538,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetDocumentSubjectId: () => timesheetDocumentSubjectId,
     timesheetDocumentWriteFields: () => timesheetDocumentWriteFields,
     timesheetEarlierVersions: () => timesheetEarlierVersions,
+    timesheetEntryAmountEdit: () => timesheetEntryAmountEdit,
     timesheetEntryDecision: () => timesheetEntryDecision,
     timesheetEntryEffectiveAmount: () => timesheetEntryEffectiveAmount,
     timesheetEntryEvidenceToDelete: () => timesheetEntryEvidenceToDelete,
@@ -2616,6 +2620,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetReportKeepsSignedFigures: () => timesheetReportKeepsSignedFigures,
     timesheetReportWaiting: () => timesheetReportWaiting,
     timesheetRequiresManagerCounterSign: () => timesheetRequiresManagerCounterSign,
+    timesheetReviewAmountEdit: () => timesheetReviewAmountEdit,
     timesheetReviewBookingAfterEdit: () => timesheetReviewBookingAfterEdit,
     timesheetReviewBookingDelete: () => timesheetReviewBookingDelete,
     timesheetReviewBookingDocument: () => timesheetReviewBookingDocument,
@@ -20087,8 +20092,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.139.0" : "",
-      sha256: true ? "4d1f577969234b4f7f42879296854291ece61505cb5556789683d4d334f38c7e" : ""
+      version: true ? "1.140.0" : "",
+      sha256: true ? "dc06132512562bc096b7048b149485db88d20c7904c7b6f1a5d6846c6e7bda1b" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -43646,6 +43651,91 @@ Add: ${secondBookingTimeLabel(request)}?`
       if (matches.length >= JOB_NUMBER_SUGGESTIONS_MAX) break;
     }
     return matches;
+  }
+
+  // lib/canonical/timesheetAmountEdit.ts
+  var TIMESHEET_ENTRY_AMOUNT_TOLERANCE = 0.01;
+  var TIMESHEET_ENTRY_AMOUNT_MAX = 1e7;
+  function timesheetEntryAmountEdit(input) {
+    const unchanged = Math.abs(input.revisedAmount - input.originalAmount) < TIMESHEET_ENTRY_AMOUNT_TOLERANCE;
+    if (input.priorDecision === "declined" || unchanged) {
+      return { managerDecision: "approved", managerRevisedAmount: unchanged ? null : roundPennies(input.revisedAmount) };
+    }
+    return { managerDecision: "edited", managerRevisedAmount: roundPennies(input.revisedAmount) };
+  }
+  var TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES = {
+    notReviewer: "Only this person's line manager or an admin can change this amount.",
+    exported: "This timesheet has been exported, so its amounts cannot be changed. Create a revision to correct it.",
+    notFound: "This entry is no longer on the timesheet.",
+    notReviewable: "This entry can't be reviewed.",
+    badAmount: "Enter an amount of 0 or more."
+  };
+  function timesheetReviewAmountEdit(input) {
+    const { sheet, list: list3 } = input;
+    const reviews = sheet.extraEntryReviews ?? null;
+    const refused = (refusal) => ({
+      refusal,
+      message: TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES[refusal],
+      entry: null,
+      sheet,
+      reviewWrite: {},
+      entryReviews: reviews,
+      follows: { reapplySignedCopy: false, signOffAgain: false }
+    });
+    if (!input.writerIsReviewer) return refused("notReviewer");
+    const late = list3 === "lateExtras";
+    const storedExported = timesheetSheetStoredExported(sheet);
+    if (!timesheetLineReviewActionsAllowed({ exportedAt: sheet.exportedAt ?? sheet.exportedAtMs ?? null }) || late && storedExported) return refused("exported");
+    const amount = input.newAmount;
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || amount > TIMESHEET_ENTRY_AMOUNT_MAX) return refused("badAmount");
+    const rows3 = Array.isArray(sheet[list3]) ? sheet[list3] : [];
+    const found = rows3.find((row3) => row3.id === input.entryId);
+    if (!found) return refused("notFound");
+    if (late) {
+      const state = found.lateState ?? found.lateDecision?.state ?? "pending";
+      if (!timesheetLateExtraReviewable({ state }, { exported: storedExported })) return refused("notReviewable");
+    }
+    const edit = (row3) => timesheetEntryAmountEdit({
+      priorDecision: row3.managerDecision,
+      originalAmount: Number(row3.amount),
+      revisedAmount: amount
+    });
+    const next = { ...sheet, [list3]: rows3.map((row3) => row3.id === input.entryId ? { ...row3, ...edit(row3) } : row3) };
+    const reviewWrite = timesheetEntryReviewWriteFields({
+      stored: reviews,
+      entries: timesheetSheetReviewEntries(next),
+      reviewedByUserId: input.writerUserId,
+      reviewedAtMs: input.reviewedAtMs,
+      exported: storedExported,
+      sheet: { priceWorkEntries: next.priceWorkEntries, expenseEntries: next.expenseEntries, lateExtras: next.lateExtras ?? [] }
+    });
+    const entryReviews = timesheetEntryReviewsAfterWrite(reviews, reviewWrite);
+    const decided = edit(found);
+    if (late) {
+      const saved = timesheetEntryReviewFor(entryReviews, input.entryId);
+      if (saved?.lateExtra !== true || saved.decision !== decided.managerDecision || !found.reviewFingerprint || saved.reviewedFingerprint !== found.reviewFingerprint) return refused("notReviewable");
+    }
+    const managerSignedAt = timesheetTimestampMs(next.managerSignedAt ?? next.managerSignedAtMs);
+    const rowsOf6 = (value) => Array.isArray(value) ? value : [];
+    const summary = timesheetLateExtrasSummary(
+      { ...next, extraEntryReviews: entryReviews, managerSignedAt },
+      {
+        exportedAtStored: storedExported,
+        entryFingerprints: {
+          ...timesheetEntryFingerprintMap([...rowsOf6(next.priceWorkEntries), ...rowsOf6(next.expenseEntries)]),
+          ...timesheetLateExtraFingerprintMap(rowsOf6(next.lateExtras))
+        }
+      }
+    );
+    return {
+      refusal: null,
+      message: null,
+      entry: decided,
+      sheet: next,
+      reviewWrite,
+      entryReviews,
+      follows: { reapplySignedCopy: managerSignedAt != null, signOffAgain: summary.signedEntriesChanged }
+    };
   }
   return __toCommonJS(bundleEntry_exports);
 })();
