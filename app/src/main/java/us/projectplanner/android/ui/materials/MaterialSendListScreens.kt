@@ -275,6 +275,10 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
             onDeliveryDay = c::setDeliveryDay,
             onDeliveryTime = c::setDeliveryTime,
             onRetryDelivery = c::retryDelivery,
+            onDismissOneWholesaler = c::dismissOneWholesaler,
+            onReviewToggle = c::toggleReviewLine,
+            onReviewCancel = c::cancelReview,
+            onReviewContinue = c::continueReview,
         ),
         online = online,
         delivery = delivery,
@@ -319,6 +323,11 @@ internal data class SendEmailActions(
     val onDeliveryDay: (String) -> Unit = {},
     val onDeliveryTime: (Int) -> Unit = {},
     val onRetryDelivery: () -> Unit = {},
+    /** "Multiple wholesalers" OK; "Review materials" red × / +, Cancel and Continue. */
+    val onDismissOneWholesaler: () -> Unit = {},
+    val onReviewToggle: (String) -> Unit = {},
+    val onReviewCancel: () -> Unit = {},
+    val onReviewContinue: () -> Unit = {},
 )
 
 /** The Send list for one state, with no live data (tests). */
@@ -363,9 +372,8 @@ internal fun MaterialSendListContent(
                     } else stateItems(ui, "materialsSendList") { list ->
                         item { Spacer(Modifier.height(12.dp)) }
                         item { ProjectCard(list, selection, linesOpen, onToggleOpen = { linesOpen = !linesOpen }, onToggleLine = onToggleLine) }
-                        // iOS puts the required delivery under the project card. It is used on orders only, so it shows
-                        // only while Order does (owner 21 Dec 2026: Order ships at launch; flag on once P400 / P401 sync).
-                        if (email.orderShown) item {
+                        // iOS puts the required delivery under the project card, on every Send list (used on orders only).
+                        item {
                             MaterialDeliveryEditor(delivery, onDay = actions.onDeliveryDay, onTime = actions.onDeliveryTime, onRetry = actions.onRetryDelivery)
                         }
                         item {
@@ -406,6 +414,22 @@ internal fun MaterialSendListContent(
                 }
             },
         )
+    }
+    email.oneWholesaler?.let { alert ->
+        // iOS "Multiple wholesalers": the rulebook's title and message (`materialOrderWholesalerCheck`).
+        AlertDialog(
+            onDismissRequest = actions.onDismissOneWholesaler,
+            title = { Text(alert.title, modifier = Modifier.testTag("materialsSendList.oneWholesalerTitle")) },
+            text = { Text(alert.message, modifier = Modifier.testTag("materialsSendList.oneWholesaler")) },
+            confirmButton = {
+                TextButton(onClick = actions.onDismissOneWholesaler, modifier = Modifier.testTag("materialsSendList.ok")) {
+                    Text(stringResource(R.string.materials_send_ok))
+                }
+            },
+        )
+    }
+    email.review?.let { review ->
+        ResendReviewSheet(review, onToggle = actions.onReviewToggle, onCancel = actions.onReviewCancel, onContinue = actions.onReviewContinue)
     }
     email.error?.let { error ->
         AlertDialog(
@@ -574,7 +598,7 @@ private fun SendFooter(
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.materials_email_quote), fontWeight = FontWeight.SemiBold)
             }
-            if (email.orderShown) Button(
+            Button(
                 onClick = actions.onOrder,
                 enabled = mayPress,
                 shape = CircleShape,

@@ -97,6 +97,9 @@
     <string name="materials_send_could_not_send">Could not send</string>
     <string name="materials_send_need_recipient">Select a wholesaler contact or add a one-off recipient first.</string>
     <string name="materials_send_ok">OK</string>
+    <!-- iOS MaterialsResendIncludeExcludeSheet: the red × and the + (accessibility labels). The sheet's other words are the rulebook's MATERIAL_RESEND_REVIEW_COPY. -->
+    <string name="materials_review_exclude">Exclude %1$s</string>
+    <string name="materials_review_include">Include %1$s</string>
 
     <!-- WhatsApp message (iOS MaterialsWhatsAppSheet). The message itself is the rulebook's (materialWhatsAppRows). -->
     <string name="materials_whatsapp_title">WhatsApp message</string>

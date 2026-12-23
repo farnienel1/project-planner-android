@@ -218,6 +218,23 @@ class MaterialRequestSenderTest {
         assertTrue(transport.sent.isEmpty())
     }
 
+    /** iOS `beginSend`'s first checks, asked before the one-wholesaler check and the review: the same answers as [MaterialRequestSender.send]'s, and nothing goes. */
+    @Test fun theCheckGivesSendsRefusalsAndSendsNothing() = runTest {
+        val sink = FakeSink()
+        val transport = FakeTransport(sentAnswer)
+        val s = sender(engine(), sink, transport)
+        assertEquals(null, s.check(session, input()))
+        assertEquals(MaterialSendResult.Refused("Only admins and managers can send quotes and orders."), s.check(operative, input()))
+        assertEquals(
+            MaterialSendResult.Refused("Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."),
+            s.check(session, input(typed = listOf("a@x.test", "b@x.test", "c@x.test", "d@x.test"))),
+        )
+        assertEquals(MaterialSendResult.OnlineOnly("Connect to the internet to change this"), sender(engine(), sink, transport, online = false).check(session, input()))
+        assertEquals(MaterialSendResult.RulesUnavailable, sender(engine(setOf("materialOrderRecipientCheck")), sink, transport).check(session, input()))
+        assertTrue(transport.sent.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
     @Test fun noRulebookAnswerSendsNothing() = runTest {
         for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired")) {
             val transport = FakeTransport(sentAnswer)
