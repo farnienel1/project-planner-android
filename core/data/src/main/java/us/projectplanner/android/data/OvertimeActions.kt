@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
@@ -320,7 +321,7 @@ class OvertimeActions(
     suspend fun generateReport(page: OvertimePage): GeneratedReport {
         if (!page.mine || !page.visible) return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
         blocked(OvertimeOfflineAction.REPORT)?.let { return GeneratedReport(it, null) }
-        val userName = overtimePersonName(engine, page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+        val userName = engine.personSignatureName(page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
         val snapshot = engine.overtimeReportSnapshot(JsonObject(mapOf(
             "userId" to JsonPrimitive(session.uid),
             "userName" to JsonPrimitive(userName),

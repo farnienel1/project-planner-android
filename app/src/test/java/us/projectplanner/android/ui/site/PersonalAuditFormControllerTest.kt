@@ -91,7 +91,7 @@ class PersonalAuditFormControllerTest {
     private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
     private fun s(v: String) = JsonPrimitive(v)
 
-    private val session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to s("u1"), "name" to s("Pat Paye")), obj())
+    private var session = Session("u1", "pat@example.test", "org1", "Acme", "Europe/London", "operative", obj("id" to s("u1"), "firstName" to s("Pat"), "surname" to s("Paye"), "email" to s("pat@example.test")), obj())
     private var allowed = true
     private var uploadRules = true
     private var saveRefusal: String? = null
@@ -108,7 +108,11 @@ class PersonalAuditFormControllerTest {
         "siteAuditFieldCounter" to { a -> val n = a[1].jsonPrimitive.content.length; obj("label" to s("$n / 10"), "over" to JsonPrimitive(n > 10), "blocksSave" to JsonPrimitive(n > 10)) },
         "dayKeyInOrganizationZone" to { _ -> s("2026-12-11") },
         "taskDateText" to { a -> s("text " + a[0].jsonPrimitive.content) },
-        "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: s("") },
+        // timesheetNotices.ts `personSignatureName`: first name and surname, else the email.
+        "personSignatureName" to { a ->
+            fun field(name: String) = (a[0].jsonObject[name] as? JsonPrimitive)?.content.orEmpty()
+            s("${field("firstName")} ${field("surname")}".trim().ifEmpty { field("email") })
+        },
         "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "imageDimensionsFromHeader" to { _ -> JsonNull },
         "photoPrepareRefusal" to { _ -> JsonNull },
@@ -178,6 +182,25 @@ class PersonalAuditFormControllerTest {
         assertEquals("1970-01-01T00:00:01Z", today[0].jsonPrimitive.content)
         assertEquals("Europe/London", today[1].jsonPrimitive.content)
         assertTrue(ui.canSave)
+    }
+
+    /** P79 (a): the author of a person with no name is their email (`personSignatureName`; iOS `fullName`, else email). */
+    @Test
+    fun aPersonWithNoNameSignsWithTheirEmail() = runTest {
+        session = session.copy(user = obj("id" to s("u1"), "firstName" to s(""), "surname" to s(""), "email" to s("pat@example.test")))
+        val r = rig()
+        r.form.open()
+        advanceUntilIdle()
+        assertEquals("pat@example.test", r.form.ui.value!!.draft.authorName)
+    }
+
+    @Test
+    fun withoutTheAuthorsNameTheFormSaysTheRulesDidNotLoad() = runTest {
+        val r = rig(extra = mapOf("personSignatureName" to { _ -> JsonNull }))
+        r.form.open()
+        advanceUntilIdle()
+        assertNull(r.form.ui.value!!.words)
+        assertTrue(r.form.ui.value!!.notice is PersonalAuditNotice.RulesUnavailable)
     }
 
     @Test
