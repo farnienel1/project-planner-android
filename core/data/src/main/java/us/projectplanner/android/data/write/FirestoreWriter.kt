@@ -326,6 +326,8 @@ class FirestoreWriter(
      *   names, RULEBOOK §1).
      * @param serverTimeFields fields written as the server time (`FieldValue.serverTimestamp()`), as iOS adds
      *   `updatedAt` to the builder's answer.
+     * @param onSending called just after the sink took the write (no suspension point between them): from here Firestore
+     *   holds it. Not called when nothing was handed over.
      * The other parameters are [update]'s.
      */
     suspend fun setMerge(
@@ -338,9 +340,11 @@ class FirestoreWriter(
         tokens: Map<String, Any?> = emptyMap(),
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
+        onSending: (() -> Unit)? = null,
     ): WriteResult = writeSet(
         path = path, fields = fields, merge = true, uid = uid, trigger = trigger, withMetadata = withMetadata,
         serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
+        onSending = onSending,
     )
 
     /**

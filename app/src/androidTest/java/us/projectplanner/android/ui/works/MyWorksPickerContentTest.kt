@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.OwnSave
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
@@ -72,6 +74,14 @@ class MyWorksPickerContentTest {
         rule.onNodeWithTag("myWorksPicker.save").assertIsEnabled()
     }
 
+    /** iOS `errorMessage`: a Save nothing took is said in the sheet, with the ticks as they were and Save still on. */
+    @Test fun aSaveNobodyTookIsSaidInTheSheet() {
+        rule.setContent { MyWorksPickerContent(WorksKind.Projects, ready.copy(error = OwnSave.RulesUnavailable), "My Projects") }
+        rule.onNodeWithTag("myWorksPicker.error").assertTextEquals("Couldn't load the rules — try again").assertIsDisplayed()
+        rule.onNodeWithTag("myWorksPicker.row.j1").assertIsSelected()
+        rule.onNodeWithTag("myWorksPicker.save").assertIsEnabled()
+    }
+
     @Test fun nothingFound() {
         rule.setContent { MyWorksPickerContent(WorksKind.SmallWorks, ready.copy(kind = "smallWorks", shown = emptyList()), "My Small works") }
         rule.onNodeWithText("No small works found.").assertIsDisplayed()
@@ -96,7 +106,7 @@ class MyWorksPickerContentTest {
             // The app shows this content inside a ModalBottomSheet, whose surface is the backdrop (dark in dark mode).
             Surface(color = BottomSheetDefaults.ContainerColor) {
                 MyWorksPickerContent(
-                    WorksKind.Projects, ready.copy(startsFromPrefill = true), "My Projects",
+                    WorksKind.Projects, ready.copy(startsFromPrefill = true, error = OwnSave.RulesUnavailable), "My Projects",
                     PickerActions(onToggle = { id, on -> toggles += id to on }, onSave = { saves++ }),
                 )
             }
@@ -106,6 +116,7 @@ class MyWorksPickerContentTest {
             rule.onNodeWithTag("myWorksPicker.search").assertUsable()
             rule.onNodeWithTag("myWorksPicker.intro").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("myWorksPicker.prefillNote").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("myWorksPicker.error").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("myWorksPicker.filter.all").assertUsable()
             // At the largest text on a small phone the row starts below the fold, so the list has not drawn it yet.
             rule.onNodeWithTag("myWorksPicker.list").performScrollToNode(hasTestTag("myWorksPicker.row.j2"))

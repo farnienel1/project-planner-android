@@ -5,29 +5,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Help
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupervisorAccount
-import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Work
-import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Engineering
-import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
@@ -208,8 +200,10 @@ sealed interface MenuTarget {
 }
 
 /**
- * A row of the More sheet. [page] is its `NAVIGATION_PAGE_KEYS` key: the row shows only when the rulebook's
- * `navigationPages` lists it. A row with no key (no rulebook page rule yet) always shows.
+ * A row of the Main Menu and the More sheet. [page] is its `NAVIGATION_PAGE_KEYS` key: the row shows only when the
+ * rulebook's `navigationPages` lists it. A page outside that list has its quick-action tile ids in [tiles]
+ * (`HOME_QUICK_ACTION_TILES`): the row shows only when `homeQuickActionChoices` gives one of them. A row with neither
+ * (Reset password) is everyone's, as iOS.
  */
 data class MenuEntry(
     @StringRes val title: Int,
@@ -229,7 +223,21 @@ data class MenuEntry(
      * is `mainMenuRowDetails`' answer for that id ([detailIn]). Null: the row has no detail, as on iOS.
      */
     val detailId: String? = null,
+    /** The page's `HOME_QUICK_ACTION_TILES` ids (an operative's and everyone else's), for a page with no [page] key. */
+    val tiles: Set<String> = emptySet(),
+    /**
+     * The row's id in `MENU_ITEM_LABELS` (iOS `CanonicalBusinessEngine.mainMenuRowMenuKeys`): the row says the rulebook's
+     * words. Null, or an id the rulebook does not name: [title].
+     */
+    val menuId: String? = null,
 ) {
+    /** The rulebook lets this person open the row's page ([page] or [tiles]); a row with neither is everyone's. */
+    fun shownTo(menu: MenuState.Ready): Boolean = when {
+        page != null -> page in menu.pages
+        tiles.isNotEmpty() -> tiles.any { it in menu.tiles }
+        else -> true
+    }
+
     /**
      * The grey detail on the right of the row (iOS `MainMenuMoreSheet.moreRow`'s `detail: subtitle ?? badge`): the
      * rulebook's words for [detailId] once [details] are ready; nothing while they load, have no answer, or the rulebook
@@ -241,17 +249,19 @@ data class MenuEntry(
 data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
 
 /**
- * iOS `MainMenuCatalog`: the same rows, in the same sections and order.
+ * iOS `MainMenuCatalog`: the same rows, in the same sections and order, on Home's Main Menu and the More sheet.
  *
- * Rows with a page key ([MenuEntry.page], the keys iOS `MainMenuCatalog` and web ask `navigationPages` about: Projects,
- * Small Works, Operatives, Managers, Annual Leave, Wholesalers, Sub Contractors, Settings, Help) show only when the
- * rulebook gives the person that page (RULEBOOK §35, known issue #16). The other rows have no rulebook page rule yet
- * and always show; each page still applies the rulebook's own read and permission rules to what it shows.
+ * Who sees a row is the rulebook's ([MenuEntry.shownTo]): the main pages ask `navigationPages` (RULEBOOK §35, known issue
+ * #16); Site map, Site audit, Timesheets, Qualifications, My qualifications, Material catalogue, Add user and Manage users
+ * ask `homeQuickActionChoices` (§38) about the same page's tile, so the menu and Home's quick actions never disagree.
+ * Their words are `MENU_ITEM_LABELS`' (§35, P155). Where the rulebook and the iPhone's Swift differ (an Operatives
+ * manager's people rows) the rulebook is followed: known issue #530.
  *
- * Projects, Small Works, Operatives, Managers, Annual Leave, Sub Contractors, Settings and Help select their tab, as
+ * Projects, Small works, Operatives, Managers, Annual Leave, Sub contractors, Settings and Help select their tab, as
  * iOS `.selectTab`; Wholesalers opens its page (iOS `.openSurface(.wholesalers)`). Reset password (shown to everyone,
- * iOS `reset_password`) ends the App & account card; [editBar] and [signOut] are drawn on their own, above and below
- * the cards, as iOS `MainMenuMoreSheet`.
+ * iOS `reset_password`) ends the App & account card; [editBar] and [signOut] are drawn on their own, as iOS. Daily
+ * overview, My Schedule, Warnings, Tasks, Weekly report, Notifications and Organisation settings are not menu rows on
+ * the iPhone: Home's tiles, cards and bell, and Settings' Organisation card open them, and Deadlines the job page.
  */
 object MenuCatalog {
     /**
@@ -265,42 +275,37 @@ object MenuCatalog {
     /** iOS `sign_out` (shown to everyone): the button under the cards (`MainMenuMoreSheet.signOutButton`). */
     val signOut = MenuEntry(R.string.menu_sign_out, Icons.AutoMirrored.Rounded.Logout, MenuTarget.SignOut, "menu.signOut", family = PPFamily.System)
 
+    /** Add user's tile (`canAddPeople` behind it): the menu's row and its "User" quick create tile. */
+    const val ADD_USER_TILE = "staff-add-user"
+
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
-            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", detailId = "clients", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects", detailId = "projects", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks", detailId = "small_works", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives", detailId = "operatives", family = PPFamily.People),
-            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers", detailId = "managers", family = PPFamily.People),
-            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave", family = PPFamily.Plan),
-            MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview", family = PPFamily.Plan),
-            MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule", family = PPFamily.Plan),
-            MenuEntry(R.string.menu_warnings, Icons.Rounded.Warning, MenuTarget.Open(Routes.WARNINGS), "menu.warnings", family = PPFamily.Alert),
-            MenuEntry(R.string.menu_tasks, Icons.Rounded.Checklist, MenuTarget.Open(Routes.TASKS), "menu.tasks", family = PPFamily.Plan),
-            MenuEntry(R.string.menu_deadlines, Icons.Rounded.Flag, MenuTarget.Open(Routes.DEADLINES), "menu.deadlines", family = PPFamily.Plan),
-            MenuEntry(R.string.menu_site_map, Icons.Rounded.Map, MenuTarget.Open(Routes.SITE_MAP), "menu.siteMap", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_site_audit, Icons.Rounded.DocumentScanner, MenuTarget.Open(Routes.SITE_AUDIT), "menu.siteAudit", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", family = PPFamily.Plan),
-            MenuEntry(R.string.menu_weekly_report, Icons.Rounded.Summarize, MenuTarget.Open(Routes.WEEKLY_REPORT), "menu.weeklyReport", family = PPFamily.Plan),
+            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", detailId = "clients", family = PPFamily.Sites, menuId = "dashboard_clients", tiles = setOf("staff-clients")),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects", detailId = "projects", family = PPFamily.Sites, menuId = "dashboard_projects"),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks", detailId = "small_works", family = PPFamily.Trade, menuId = "dashboard_small_works"),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives", detailId = "operatives", family = PPFamily.People, menuId = "dashboard_operatives"),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers", detailId = "managers", family = PPFamily.People, menuId = "dashboard_managers"),
+            MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave", family = PPFamily.Plan, menuId = "dashboard_annual_leave"),
+            MenuEntry(R.string.menu_site_map, Icons.Rounded.Map, MenuTarget.Open(Routes.SITE_MAP), "menu.siteMap", family = PPFamily.Sites, menuId = "dashboard_site_map", tiles = setOf("staff-map")),
+            MenuEntry(R.string.menu_site_audit, Icons.Rounded.DocumentScanner, MenuTarget.Open(Routes.SITE_AUDIT), "menu.siteAudit", family = PPFamily.Sites, menuId = "site_audit", tiles = setOf("staff-audit", "op-audit")),
+            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", family = PPFamily.Plan, menuId = "dashboard_timesheets", tiles = setOf("staff-invoicing")),
         )),
         MenuSection(R.string.menu_section_tools, listOf(
-            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications", detailId = "qualifications", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Tab(MainTab.SubContractors.name), "menu.subcontractors", page = "subContractors", family = PPFamily.People),
+            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications", detailId = "qualifications", family = PPFamily.Trade, menuId = "dashboard_qualifications", tiles = setOf("staff-qualifications")),
+            MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications", family = PPFamily.Trade, menuId = "dashboard_my_qualifications", tiles = setOf("staff-my-qualifications")),
+            MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes", family = PPFamily.Trade, menuId = "dashboard_job_types", tiles = setOf("staff-job-types")),
+            MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers", family = PPFamily.Trade, menuId = "dashboard_wholesalers"),
+            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", family = PPFamily.Trade, menuId = "dashboard_materials", tiles = setOf("staff-material-catalogue")),
+            MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Tab(MainTab.SubContractors.name), "menu.subcontractors", page = "subContractors", family = PPFamily.People, menuId = "dashboard_sub_contractors"),
         )),
         MenuSection(R.string.menu_section_team, listOf(
-            MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser", family = PPFamily.People),
-            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers", family = PPFamily.People),
+            MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser", family = PPFamily.People, menuId = "dashboard_add_user", tiles = setOf(ADD_USER_TILE)),
+            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers", family = PPFamily.People, menuId = "dashboard_manage_users", tiles = setOf("staff-manage-users")),
         )),
         MenuSection(R.string.menu_section_app, listOf(
-            MenuEntry(R.string.menu_notifications, Icons.Rounded.Notifications, MenuTarget.Open(Routes.NOTIFICATIONS), "menu.notifications", family = PPFamily.System),
-            MenuEntry(R.string.menu_organisation_settings, Icons.Rounded.Business, MenuTarget.Open(Routes.ORGANISATION_SETTINGS), "menu.organisationSettings", family = PPFamily.System),
-            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings", family = PPFamily.System),
-            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Tab(MainTab.Help.name), "menu.help", page = "help", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_reset_password, Icons.Rounded.Key, MenuTarget.ResetPassword, "menu.resetPassword", family = PPFamily.System),
+            MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings", family = PPFamily.System, menuId = "dashboard_settings"),
+            MenuEntry(R.string.menu_help, Icons.Rounded.Help, MenuTarget.Tab(MainTab.Help.name), "menu.help", page = "help", family = PPFamily.Sites, menuId = "dashboard_help"),
+            MenuEntry(R.string.menu_reset_password, Icons.Rounded.Key, MenuTarget.ResetPassword, "menu.resetPassword", family = PPFamily.System, menuId = "dashboard_reset_password"),
         )),
     )
 
@@ -313,16 +318,11 @@ object MenuCatalog {
     val UNBUILT_ROUTES = setOf(Routes.CLIENTS, Routes.CLIENT, Routes.JOB_TYPES)
 
     /**
-     * The sections as [pages] (the rulebook's `navigationPages` answer) allows: a row with a page key shows only when
-     * [pages] holds it; a row opening an [UNBUILT_ROUTES] page never shows; a section left with no rows is dropped.
-     * Order is the catalogue's.
+     * The sections as the rulebook's answers in [menu] allow ([MenuEntry.shownTo]); a row opening an [UNBUILT_ROUTES] page
+     * never shows; a section left with no rows is dropped. Order is the catalogue's.
      */
-    fun sectionsFor(pages: Set<String>): List<MenuSection> = sections
-        .map { section ->
-            section.copy(
-                entries = section.entries.filter { (it.page == null || it.page in pages) && (it.target as? MenuTarget.Open)?.route !in UNBUILT_ROUTES },
-            )
-        }
+    fun sectionsFor(menu: MenuState.Ready): List<MenuSection> = sections
+        .map { section -> section.copy(entries = section.entries.filter { it.shownTo(menu) && (it.target as? MenuTarget.Open)?.route !in UNBUILT_ROUTES }) }
         .filter { it.entries.isNotEmpty() }
 
     /** The title of a page, for its header while the page itself is not built yet. */

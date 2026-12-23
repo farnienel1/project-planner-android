@@ -16,6 +16,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -110,5 +116,32 @@ class BookingLeaveGateContentTest {
         rule.onNodeWithContentDescription("Confirm Wed 9 Dec for Ollie Op").assertExists()
         rule.onNodeWithTag("leaveGate.row.${approved.id}.drop").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("leaveGate.row.${approved.id}.confirm").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    /** The question is drawn as every other "Check these days" (iOS's one `BookingConflictSheet`): no Replace on leave. */
+    @Test fun leaveRowsNeverOfferReplace() {
+        show(listOf(approved, pending))
+        rule.onNodeWithTag("leaveGate.row.${approved.id}.replace").assertDoesNotExist()
+        rule.onNodeWithTag("leaveGate.row.${pending.id}.replace").assertDoesNotExist()
+    }
+
+    @Test fun staysUsableUnderEachCondition() {
+        val gate = BookingLeaveGate()
+        gate.ask(heading, listOf(approved, pending), "Already booked") {}
+        val shown = gate.ui.value!!
+        val dropped = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            LeaveGateContent(shown, onDecide = { row, decision -> if (decision == LeaveDecision.DROP) dropped += row }, onBook = {}, onCancel = {})
+        }) { condition ->
+            rule.onNodeWithTag("leaveGate.row.${approved.id}").assertUsable()
+            rule.onNodeWithTag("leaveGate.row.${pending.id}.confirm").assertUsable()
+            rule.onNodeWithTag("leaveGate.row.${pending.id}.drop").assertUsable().performClick()
+            rule.assertTextsNotCut("leaveGate")
+            if (condition.dark) {
+                rule.textOf("leaveGate.row.${approved.id}.title").assertStandsOutInDark()
+                rule.textOf("leaveGate.row.${pending.id}.detail").assertStandsOutInDark()
+            }
+        }
+        assertEquals(List(PhoneCondition.entries.size) { pending.id }, dropped)
     }
 }

@@ -53,6 +53,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
+import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingModel
 import us.projectplanner.android.ui.schedulewizard.WizardBlock
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
@@ -248,6 +249,8 @@ class BookLabourModel(
         val decisions: Map<String, String> = emptyMap(),
         val plan: BookingSavePlan? = null,
         val existing: List<BookingSaveExisting> = emptyList(),
+        /** This save's unpaid-break prompt already played `warningShown` ([WizardHoursSheet.warnedThisSave]). */
+        val warned: Boolean = false,
     )
 
     private val draft = MutableStateFlow(Draft(step = if (selfBooking) BookLabourStep.Destination else BookLabourStep.People))
@@ -556,8 +559,9 @@ class BookLabourModel(
                 personName = party.singleOrNull()?.name,
             )
             _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
+                val warned = _sheet.value?.warnedThisSave == true
                 _sheet.value = null
-                if (chosen != null) book(step.place, chosen)
+                if (chosen != null) book(step.place, chosen, warned = warned)
             }
         }
     }
@@ -578,7 +582,7 @@ class BookLabourModel(
      * The party booked at [place] for [hours] (iOS `savePartyBookings`): the multi-person check again (a booking may have
      * arrived since Continue), then the save plan; rows to decide open "Check these days", else it saves.
      */
-    private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice, namedSlot: String? = null) {
+    private fun book(place: BookLabourPlace, hours: ScheduleHoursChoice, namedSlot: String? = null, warned: Boolean = false) {
         val snap = snapshot ?: return
         if (draft.value.saving) return
         val party = partyOf(snap, draft.value)
@@ -612,7 +616,7 @@ class BookLabourModel(
             val input = source.input(snap, session, party, place, hours, emptyMap(), saver) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
             val plan = saver.plan(input, session.timeZone) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
             if (plan.blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
-            val asked = Pending(place, hours, plan = plan, existing = input.existing)
+            val asked = Pending(place, hours, plan = plan, existing = input.existing, warned = warned)
             // Book yourself in on one day that already holds one of the viewer's manager schedule bookings: asked first
             // (iOS `runBookingFlow`; the rulebook's `secondBookingPrompt` decides, and says no when the plan already
             // shows the day as an orange row or an exact repeat). Before the leave rows, as iOS asks before its leave gate.
@@ -640,6 +644,9 @@ class BookLabourModel(
         if (asked.plan?.unresolvedRequestIds?.isNotEmpty() == true) {
             draft.update { it.copy(saving = false) }
             pending.value = asked
+            // Feedback guide §4 `warningShown` (iOS `BookingConflictGate.runChoices`): the list stops this save, one
+            // haptic a save.
+            if (!asked.warned) Feedback.play(FeedbackEvent.WARNING_SHOWN)
             return
         }
         draft.update { it.copy(saving = true) }
