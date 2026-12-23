@@ -30,6 +30,7 @@ import us.projectplanner.android.data.ProfileQualification
 import us.projectplanner.android.data.RosterRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserAdder
+import us.projectplanner.android.data.UserDeleter
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
@@ -251,6 +252,7 @@ class ManageUsersViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     connectivity: Connectivity,
     private val deleteNotices: UserDeleteNotices,
+    private val deleter: UserDeleter,
 ) : ViewModel() {
     /** The organisation this page was opened for ([open]); a delete's notice is read only for it. */
     private val organizationId = MutableStateFlow<String?>(null)
@@ -270,6 +272,16 @@ class ManageUsersViewModel @Inject constructor(
     private val data = MutableStateFlow<PeopleData?>(null)
     private val addEntry = MutableStateFlow<Flow<Boolean>?>(null)
 
+    /** A row's long-press Delete (iOS `ManageUsersView` `.contextMenu` "Delete"), set up in [open]. */
+    private val rowDelete = MutableStateFlow<ManageUsersDeleteController?>(null)
+
+    /** The row Delete's menu, alert and "Could not delete" ([ManageUsersDeleteController]). */
+    val deleteUi: StateFlow<RowDeleteUi> = rowDelete.flatMapLatest { it?.ui ?: flowOf(RowDeleteUi()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RowDeleteUi())
+
+    /** The row Delete's actions; null until [open]. */
+    val deleteActions: ManageUsersDeleteController? get() = rowDelete.value
+
     /** "Add" shows ([addEntryAvailable]). */
     val canAdd: StateFlow<Boolean> = addEntry.flatMapLatest { it ?: flowOf(false) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -285,8 +297,11 @@ class ManageUsersViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         organizationId.value = session.organizationId
-        data.value = peopleData(session, shared, config, this)
+        val people = peopleData(session, shared, config, this)
+        data.value = people
         addEntry.value = addEntryAvailable(session, shared, config)
+        val editData = EditUserData(shared.engine, shared.listener, session, people, shared.organization(session))
+        rowDelete.value = ManageUsersDeleteController(viewModelScope, session, editData::state, deleter, deleteNotices, online)
     }
 
     /** iOS: changing tab resets the segment to Active. */
