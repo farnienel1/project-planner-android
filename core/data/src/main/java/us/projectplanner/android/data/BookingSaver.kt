@@ -582,6 +582,8 @@ class BookingSaver(
                 "timeSlot" to JsonPrimitive(request.timeSlot),
                 "status" to JsonPrimitive(NEW_BOOKING_STATUS),
                 "bookedBy" to JsonPrimitive(plan.bookedBy),
+                // RULEBOOK §1 1.138.0: the signed-in account that booked it, beside the name (the builder writes it).
+                "bookedByUserId" to JsonPrimitive(session.uid),
                 "notes" to request.notes?.let(::JsonPrimitive),
                 "workStartTime" to request.workStartTime?.let(::JsonPrimitive),
                 "workEndTime" to request.workEndTime?.let(::JsonPrimitive),
@@ -595,6 +597,7 @@ class BookingSaver(
                 "id" to JsonPrimitive(id),
                 "organizationId" to JsonPrimitive(session.organizationId),
                 "userId" to JsonPrimitive(personId),
+                "bookedByUserId" to JsonPrimitive(session.uid),
                 "dateMs" to JsonPrimitive(dateMs),
                 "createdAtMs" to JsonPrimitive(createdAtMs),
                 "timeSlot" to JsonPrimitive(request.timeSlot),

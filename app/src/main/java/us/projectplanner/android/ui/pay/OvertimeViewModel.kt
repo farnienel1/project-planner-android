@@ -3,10 +3,12 @@ package us.projectplanner.android.ui.pay
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import us.projectplanner.android.data.BookingCancelledNotifier
 import us.projectplanner.android.data.OvertimeActions
 import us.projectplanner.android.data.OvertimeChoices
 import us.projectplanner.android.data.OvertimeWork
@@ -16,7 +18,6 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import javax.inject.Inject
 
 /**
  * One overtime page (one person, one range): the live page ([OvertimeWork]), the choices ([OvertimeChoices]) and the
@@ -27,6 +28,7 @@ class OvertimeViewModel @Inject constructor(
     private val writer: FirestoreWriter,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
+    private val cancelled: BookingCancelledNotifier,
 ) : ViewModel() {
     private var opened: String? = null
     private var made: OvertimeController? = null
@@ -44,7 +46,7 @@ class OvertimeViewModel @Inject constructor(
         val org = shared.organization(session)
         val pay = PayData(engine, org, shared.listener, session, scope)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
-        val actions = OvertimeActions(engine, session, writer, offlineGate, connectivity.isOnline)
+        val actions = OvertimeActions(engine, session, writer, offlineGate, connectivity.isOnline, cancelled = cancelled)
         return OvertimeController(engine, OvertimeChoices(engine), actions, scope, work.page(person, start, end), connectivity.isOnline)
             .also {
                 opened = key
