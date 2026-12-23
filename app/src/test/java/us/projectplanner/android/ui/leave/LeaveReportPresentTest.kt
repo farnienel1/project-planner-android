@@ -14,16 +14,18 @@ class LeaveReportPresentTest {
     private fun year(start: String, end: String) = JsonObject(mapOf("startDayKey" to JsonPrimitive(start), "endDayKey" to JsonPrimitive(end)))
     private val user = JsonObject(mapOf("id" to JsonPrimitive("ollie"), "displayName" to JsonPrimitive("Ollie Op"), "email" to JsonPrimitive("ollie@example.test")))
 
-    private fun row(days: JsonPrimitive?) = JsonObject(mapOf(
+    private val row = JsonObject(mapOf(
         "id" to JsonPrimitive("h1"), "startDayKey" to JsonPrimitive("2026-12-11"), "endDayKey" to JsonPrimitive("2026-12-15"),
-        "days" to (days ?: JsonNull),
+        "days" to JsonPrimitive(3),
     ))
 
-    private fun state(days: JsonPrimitive?, total: JsonPrimitive = JsonPrimitive(3)) = LeaveReportState.Ready(
+    private fun state(rowDaysTexts: List<String> = listOf("3 days"), row: JsonObject = this.row) = LeaveReportState.Ready(
         user = user,
         years = listOf(year("2026-01-01", "2026-12-31"), year("2025-04-01", "2026-03-31")),
         selected = year("2026-01-01", "2026-12-31"),
-        report = JsonObject(mapOf("rows" to JsonArray(listOf(row(days))), "totalDays" to total)),
+        report = JsonObject(mapOf("rows" to JsonArray(listOf(row)), "totalDays" to JsonPrimitive(3))),
+        totalText = "3 days",
+        rowDaysTexts = rowDaysTexts,
         fromCache = false,
         failedSources = 0,
     )
@@ -34,26 +36,27 @@ class LeaveReportPresentTest {
     }
 
     @Test fun theRulebooksRowsAreShown() {
-        val page = (LeaveReportViewModel.present(state(JsonPrimitive(3))) as PageState.Ready).value as LeaveReportPage.Shown
+        val page = (LeaveReportViewModel.present(state()) as PageState.Ready).value as LeaveReportPage.Shown
         assertEquals("Ollie Op", page.name)
         assertEquals(listOf("2026", "2025/26"), page.years.map { it.title })
-        assertEquals(listOf(ReportRow("h1", "11 Dec 2026 – 15 Dec 2026", 3.0)), page.rows)
-        assertEquals(3.0, page.totalDays, 0.0)
+        assertEquals(listOf(ReportRow("h1", "11 Dec 2026 – 15 Dec 2026", "3 days")), page.rows)
+        assertEquals("3 days", page.totalText)
     }
 
     /** Known issue #95: while the year's bank holidays load the report waits; without them it says so. */
     @Test fun theBankHolidayStatesAreShown() {
         assertEquals(PageState.Loading, LeaveReportViewModel.present(LeaveReportState.Loading))
-        val counted = (LeaveReportViewModel.present(state(JsonPrimitive(3))) as PageState.Ready).value as LeaveReportPage.Shown
+        val counted = (LeaveReportViewModel.present(state()) as PageState.Ready).value as LeaveReportPage.Shown
         assertEquals(false, counted.holidaysMissing)
-        val missing = (LeaveReportViewModel.present(state(JsonPrimitive(3)).copy(holidaysMissing = true)) as PageState.Ready).value as LeaveReportPage.Shown
+        val missing = (LeaveReportViewModel.present(state().copy(holidaysMissing = true)) as PageState.Ready).value as LeaveReportPage.Shown
         assertEquals(true, missing.holidaysMissing)
         // The rulebook's figures are still shown, counted without the bank holidays that did not load.
-        assertEquals(3.0, missing.totalDays, 0.0)
+        assertEquals("3 days", missing.totalText)
     }
 
     @Test fun aMissingFigureIsNeverGuessed() {
-        assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(null)))
-        assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(JsonPrimitive(1), total = JsonPrimitive("x"))))
+        // A row whose days the rulebook gave no words for (`leaveDaysText`), or with no date.
+        assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(rowDaysTexts = emptyList())))
+        assertEquals(PageState.RulesUnavailable, LeaveReportViewModel.present(state(row = JsonObject(row + ("startDayKey" to JsonNull)))))
     }
 }

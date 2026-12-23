@@ -29,6 +29,14 @@ class ReadPlanEngineTest {
         )
     }
 
+    /** Several accounts in one trip: the ids of each, in order. */
+    @Test fun theIdsOfSeveralAccounts() = runTest {
+        val operatives = arrOf("""[{"id":"op7","email":"SAM@example.test"},{"id":"op8","email":"lee@example.test"}]""")
+        val accounts = listOf(objOf("""{"id":"u1","email":"sam@example.test"}"""), objOf("""{"id":"u2","email":"kim@example.test"}"""), objOf("""{"id":"u3","email":"lee@example.test"}"""))
+        assertEquals(listOf(listOf("u1", "op7"), listOf("u2"), listOf("u3", "op8")), engine.bookingIdsForAccounts(accounts, operatives))
+        assertEquals(emptyList<List<String>>(), engine.bookingIdsForAccounts(emptyList(), operatives))
+    }
+
     @Test fun switchesAreOnForEveryoneOrTheListedOrganisations() = runTest {
         assertEquals(true, engine.securitySwitchOn(objOf("""{"enforcedReads":false,"enforcedReadsOrganizationIds":["org1"]}"""), "org1", "enforcedReads"))
         assertEquals(false, engine.securitySwitchOn(objOf("""{"privatePay":false}"""), "org1", "privatePay"))

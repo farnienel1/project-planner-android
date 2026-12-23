@@ -61,6 +61,13 @@ suspend fun RulebookEngine.personIdSet(person: JsonObject, roster: JsonArray): L
 suspend fun RulebookEngine.bookingIdsForAccount(account: JsonObject, operatives: JsonArray): List<String>? =
     call("bookingIdsForAccount", args(account, operatives)).valueOrNull().asStrings()
 
+/** [bookingIdsForAccount] for each of [accounts], in order (every call carries the operatives: [tripSizeCarrying]). Null when any had no answer. */
+suspend fun RulebookEngine.bookingIdsForAccounts(accounts: List<JsonObject>, operatives: JsonArray): List<List<String>>? {
+    if (accounts.isEmpty()) return emptyList()
+    return batchInTrips(accounts.map { RuleCall("bookingIdsForAccount", args(it, operatives)) }, tripSizeCarrying(operatives))
+        .map { it.valueOrNull().asStrings() ?: return null }
+}
+
 // MARK: - Security switches (rulebook §17, platformConfig/app)
 
 /** `securitySwitchOn(config, organizationId, name)`. iOS: `SecuritySwitchContext.switches`. */

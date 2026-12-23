@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,8 +50,17 @@ class PersonLeaveContentTest {
         )
     }
 
-    private fun person(canOpenReport: Boolean = true, records: List<LeaveRow> = listOf(LeaveRow("h1", null, "11 Dec 2026 – 15 Dec 2026", "FULL DAY", "approved", 3.0))) =
-        PageState.Ready(PersonLeavePage.Shown("ollie", "Ollie Op", "ollie@example.test", canOpenReport, "December 2026", 1, days, records))
+    private fun person(canOpenReport: Boolean = true, records: List<LeaveListRow> = listOf(LeaveListRow("h1", "11 Dec 2026 – 15 Dec 2026", "Full day · 3 days", "approved", "Approved", "green"))) =
+        PageState.Ready(
+            PersonLeavePage.Shown(
+                "ollie", "Ollie Op", "ollie@example.test", canOpenReport, "December 2026", 1, days,
+                requests = if (records.isEmpty()) emptyList() else listOf(asked), upcoming = if (records.isEmpty()) emptyList() else listOf(coming, asked), records = records,
+            ),
+        )
+
+    /** `leaveRowsForPerson`'s rows, as node printed them for these records (rulebook 1.145.0). */
+    private val coming = LeaveListRow("h1", "Fri 11 Dec – Tue 15 Dec · 3 days", "Full day", "approved", "Approved", "green")
+    private val asked = LeaveListRow("h2", "Fri 18 Dec", "AM", "pending", "Awaiting approval", "amber")
 
     private val months = mutableListOf<Int>()
     private val reports = mutableListOf<String>()
@@ -158,7 +168,40 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("December 2026").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.record.h1"))
-        rule.onNodeWithText("FULL DAY · 3 days").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.record.h1.title").assertTextEquals("11 Dec 2026 – 15 Dec 2026")
+        rule.onNodeWithTag("personLeave.record.h1.slot").assertTextEquals("Full day · 3 days")
+        rule.onNodeWithTag("personLeave.record.h1.status").assertTextEquals("Approved")
+    }
+
+    /** iOS `pendingLeaveCard` above the calendar and the upcoming list under it, in the rulebook's words. */
+    @Test fun thePersonsPendingAndUpcomingLeave() {
+        show(person())
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Pending requests"))
+        rule.onNodeWithText("Pending requests").assertIsDisplayed()
+        scrollTo("personLeave.request.h2")
+        rule.onNodeWithTag("personLeave.request.h2.title").assertTextEquals("Fri 18 Dec")
+        rule.onNodeWithTag("personLeave.request.h2.status").assertTextEquals("Awaiting approval")
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasText("Upcoming leave"))
+        rule.onNodeWithText("Upcoming leave").assertIsDisplayed()
+        scrollTo("personLeave.upcoming.h1")
+        rule.onNodeWithTag("personLeave.upcoming.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
+    }
+
+    /** iOS `leaveListCard`: a cancellation waiting is told by its status word; the line for the person who asked is My leave's. */
+    @Test fun aWaitingCancellationHasNoLineForThePersonWhoAsked() {
+        val waiting = LeaveListRow("h3", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
+        show(PageState.Ready(person().value.copy(requests = listOf(waiting))))
+        scrollTo("personLeave.request.h3")
+        rule.onNodeWithTag("personLeave.request.h3.status").assertTextEquals("Cancellation pending")
+        rule.onNodeWithTag("personLeave.request.h3.cancellationWaiting").assertDoesNotExist()
+    }
+
+    @Test fun nothingPendingOrUpcomingSaysSo() {
+        show(person(records = emptyList()))
+        scrollTo("personLeave.requests.empty")
+        rule.onNodeWithText("No pending requests.").assertIsDisplayed()
+        scrollTo("personLeave.upcoming.empty")
+        rule.onNodeWithText("No upcoming leave for this person.").assertIsDisplayed()
     }
 
     @Test fun theMonthButtonsMoveTheMonth() {
@@ -215,7 +258,7 @@ class PersonLeaveContentTest {
     private val y2026 = ReportYear("2026-01-01", "2026")
     private val y2025 = ReportYear("2025-01-01", "2025")
 
-    private fun report(rows: List<ReportRow> = listOf(ReportRow("h1", "11 Dec 2026 – 15 Dec 2026", 3.0)), total: Double = 3.0) =
+    private fun report(rows: List<ReportRow> = listOf(ReportRow("h1", "11 Dec 2026 – 15 Dec 2026", "3 days")), total: String = "3 days") =
         PageState.Ready(LeaveReportPage.Shown("Ollie Op", "ollie@example.test", listOf(y2026, y2025), y2026, total, rows))
 
     @Test fun theReportShowsTheYearsTotalAndRows() {
@@ -234,13 +277,13 @@ class PersonLeaveContentTest {
     }
 
     @Test fun anEmptyYearSaysSo() {
-        showReport(report(rows = emptyList(), total = 0.0))
+        showReport(report(rows = emptyList(), total = "0 days"))
         rule.onNodeWithText("0 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithText("No approved annual leave for 2026.").assertIsDisplayed()
     }
 
     @Test fun halfAndOneDay() {
-        showReport(report(rows = listOf(ReportRow("h2", "2 Jun 2025 – 2 Jun 2025", 1.0)), total = 1.5))
+        showReport(report(rows = listOf(ReportRow("h2", "2 Jun 2025 – 2 Jun 2025", "1 day")), total = "1.5 days"))
         rule.onNodeWithText("1.5 days approved in 2026").assertIsDisplayed()
         rule.onNodeWithText("1 day").assertIsDisplayed()
     }
@@ -292,9 +335,11 @@ class PersonLeaveContentTest {
                 rule.assertTextsNotCut("personLeave.day.$day")
             }
             if (condition.dark) rule.textOf("personLeave.day.2026-12-01").assertStandsOutInDark()
-            scrollTo("personLeave.record.h1")
-            rule.onNodeWithTag("personLeave.record.h1").assertUsable()
-            rule.assertTextsNotCut("personLeave.record.h1")
+            listOf("personLeave.request.h2", "personLeave.upcoming.h1", "personLeave.record.h1").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
             scrollTo("personLeave.report")
             rule.onNodeWithTag("personLeave.report").assertUsable().performClick()
             rule.assertTextsNotCut("personLeave.report")

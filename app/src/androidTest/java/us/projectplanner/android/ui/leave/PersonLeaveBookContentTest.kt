@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,7 +47,7 @@ class PersonLeaveBookContentTest {
 
     private fun page(panel: BookPanelUi? = BookPanelUi("Ollie Op", mayBook = true)) = PageState.Ready(
         PersonLeavePage.Shown(
-            "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(),
+            "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
             approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM")),
             bookPanel = panel,
         ),
@@ -74,6 +75,8 @@ class PersonLeaveBookContentTest {
     @Test fun aFreeDayBooksLeaveAfterTheConfirm() {
         show(page())
         tapDay("2026-12-22")
+        // TalkBack: the open day is "…, selected", with no slot (iOS `personDayAccessibility`).
+        rule.onNode(hasTestTag("personLeave.day.2026-12-22") and hasContentDescription("2026-12-22, selected")).assertExists()
         scrollTo("personLeave.book")
         rule.onNodeWithText("Book annual leave for Ollie Op").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.book.day").assertTextEquals("22 Dec 2026")
@@ -208,7 +211,7 @@ class PersonLeaveBookContentTest {
     private fun removablePage(panel: BookPanelUi = BookPanelUi("Ollie Op", mayBook = true, removeCopy = removeCopy), removable: Boolean = true) =
         PageState.Ready(
             PersonLeavePage.Shown(
-                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(),
+                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
                 approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM", removable = removable)),
                 bookPanel = panel,
             ),

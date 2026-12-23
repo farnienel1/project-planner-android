@@ -29,9 +29,11 @@ import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRecordRow
+import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
+import us.projectplanner.android.data.leavePersonName
 import us.projectplanner.android.data.OwnLeaveChanger
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxStore
@@ -40,6 +42,7 @@ import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
 import us.projectplanner.android.rulebook.LeavePersonRow
 import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
@@ -70,7 +73,7 @@ data class LeaveDayCell(
     val isSelected: Boolean = false,
     /** The day in words for TalkBack ("14 December 2026", `englishDayKeyText`), or null without an answer. */
     val spokenDate: String? = null,
-    /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected]. */
+    /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected] for Book time off; null on a person's page, whose open day has none. */
     val selectedSlot: String? = null,
     /** `leaveDayKind`'s `recordId`: the person's record on this day (a half day opens its slot editor), or null. */
     val recordId: String? = null,
@@ -178,15 +181,16 @@ data class LeaveListRow(
     val pendingSync: String? = null,
 )
 
-/** One leave record on "Waiting for you" and on a Team person's page. Display only. */
+/** One request on "Waiting for you" (iOS `teamRequestCard`). Display only. */
 data class LeaveRow(
     val id: String,
     val name: String?,
+    /** Its days in the rulebook's words: "Mon 8 Dec – Fri 12 Dec · 5 days", or "Mon 8 Dec · AM · 0.5 days". */
     val dates: String,
-    val timeSlot: String,
-    /** The rulebook's status (`pending`, `approved`, `rejected`), or `cancellation` when one was asked for. */
-    val status: String,
-    val days: Double?,
+    /** The rulebook's `leaveRowStatus` says a cancellation is waiting: the violet tag and stripe. */
+    val cancellation: Boolean,
+    /** "Also off: Bob Fox" (`leaveAlsoOff`, 1.144.0 P20); null when nobody is. */
+    val alsoOff: String? = null,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -196,11 +200,12 @@ data class TeamOff(val name: String, val slot: String, val pending: Boolean)
 data class TeamDayCell(
     val dayKey: String,
     val day: Int,
+    /** "Mon 8 Dec", for the day opened. */
     val title: String,
     val off: List<TeamOff>,
     val isToday: Boolean,
-    val isWeekend: Boolean,
-    val bankHoliday: String? = null,
+    /** What the day is coloured (`leaveCalendarDayColour`, 1.144.0 P20): one of [us.projectplanner.android.rulebook.LeaveCalendarColour]. */
+    val colour: String,
 )
 
 /**
@@ -273,7 +278,6 @@ sealed interface LeaveUi {
         /** Blank cells before the 1st (weeks start on Monday, as the iPhone's UK calendar). */
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
-        val yearTitle: String,
         /** "Upcoming leave": `leaveRowsForPerson`'s `upcoming`, in its order. */
         val upcoming: List<LeaveListRow>,
         /** "Your requests": `leaveRowsForPerson`'s `requests`, then its `declined`, each in its order. */
@@ -284,7 +288,12 @@ sealed interface LeaveUi {
         val teamMonthTitle: String,
         val teamLeadingBlanks: Int,
         val teamDays: List<TeamDayCell>,
+        /** The leave year on the team hero, "Jan 2026 – Dec 2026" (iOS `teamLeaveYearLabel`). */
+        val teamYearLabel: String,
+        /** Team people away today (`teamLeaveSoon`). */
         val awayToday: Int,
+        /** "3 soon": those away today or in the next days (`teamLeaveSoon`). */
+        val soonText: String,
         val offline: Boolean,
         val balance: BalanceUi? = null,
         /** Some bank holidays did not load: a small notice under the calendar. */
@@ -480,17 +489,21 @@ class AnnualLeaveViewModel @Inject constructor(
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
                 days = dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
-                yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
                 upcoming = upcoming(state),
                 requests = requests(state),
-                waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
+                waiting = state.waiting.map { record ->
+                    val id = record.text("id").orEmpty()
+                    row(record, names[record.text("userId")] ?: names[record.text("operativeId")], state.waitingWords.getValue(id), state.alsoOff.getValue(id))
+                },
                 waitingRecords = state.waiting.associateBy { it.text("id").orEmpty() },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
                 teamEmptyMessage = state.teamEmptyMessage,
                 teamMonthTitle = YearMonth.parse(state.teamMonthKey).format(monthFormat),
                 teamLeadingBlanks = YearMonth.parse(state.teamMonthKey).atDay(1).dayOfWeek.value - 1,
                 teamDays = teamCells(state),
-                awayToday = state.awayToday,
+                teamYearLabel = state.yearLabel,
+                awayToday = state.teamSoon.awayTodayCount,
+                soonText = state.teamSoon.soonText,
                 offline = state.failedSources > 0,
                 balance = balance(state.balance),
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
@@ -605,9 +618,8 @@ class AnnualLeaveViewModel @Inject constructor(
         internal val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
         private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
-        /** A user's `displayName`, a catalogue operative's `name`, else the email (as iOS's Team rows). */
-        internal fun nameOf(person: JsonObject): String? =
-            listOf("displayName", "name", "email").firstNotNullOfOrNull { person.text(it)?.takeIf(String::isNotBlank) }
+        /** The name shown for a person ([leavePersonName]). */
+        internal fun nameOf(person: JsonObject): String? = leavePersonName(person)
 
         private val yearMonthFormat = DateTimeFormatter.ofPattern("MMM yyyy", Locale.UK)
 
@@ -688,35 +700,32 @@ class AnnualLeaveViewModel @Inject constructor(
             )
         }
 
-        /** The Team month's cells: who is off each day, and the rulebook's weekend days ([AnnualLeaveState.Ready.weekendDayKeys]) for shading. */
+        /** The Team month's cells: who is off each day, its colour and its words, all the rulebook's. */
         internal fun teamCells(state: AnnualLeaveState.Ready): List<TeamDayCell> = state.teamDays.map { (key, entries) ->
             val date = LocalDate.parse(key)
             TeamDayCell(
                 dayKey = key,
                 day = date.dayOfMonth,
-                title = date.format(dayFormat),
+                title = state.teamDayTitles.getValue(key),
                 off = entries.map { entry ->
                     val full = entry.kind == "approvedFull" || entry.kind == "pendingFull"
                     // As iOS: a half day shows its record's own slot, PM or else AM.
-                    TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.kind.startsWith("pending"))
+                    TeamOff(nameOf(entry.person).orEmpty(), if (full) "Full day" else if (entry.timeSlot.equals("PM", ignoreCase = true)) "PM" else "AM", entry.pending)
                 },
                 isToday = key == state.todayKey,
-                isWeekend = key in state.weekendDayKeys,
-                bankHoliday = state.bankHolidays[key],
+                colour = state.teamDayColours.getValue(key),
             )
         }
 
-        internal fun row(record: JsonObject, name: String?, days: Double?): LeaveRow {
-            val start = day(record.text("startDayKey"))
-            val end = day(record.text("endDayKey"))
-            val cancellation = (record["cancellationRequested"] as? JsonPrimitive)?.content == "true"
+        /** A "Waiting for you" card in the rulebook's words, put together as iOS `teamRequestCard`: a half day names its slot. */
+        internal fun row(record: JsonObject, name: String?, words: LeaveRecordWords, alsoOff: String): LeaveRow {
+            val half = record.text("timeSlot")?.takeIf { it == HolidayTimeSlot.AM || it == HolidayTimeSlot.PM }
             return LeaveRow(
                 id = record.text("id").orEmpty(),
                 name = name,
-                dates = if (start == end) start else "$start – $end",
-                timeSlot = record.text("timeSlot").orEmpty(),
-                status = if (cancellation) "cancellation" else record.text("status").orEmpty(),
-                days = days,
+                dates = listOfNotNull(words.spanText, half, words.daysText).joinToString(" · "),
+                cancellation = words.status.status == LeaveRowStatus.CANCELLING,
+                alsoOff = alsoOff.ifEmpty { null },
             )
         }
     }

@@ -40,6 +40,8 @@ import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.leaveRowsForPerson
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
@@ -100,6 +102,10 @@ sealed interface PersonLeaveState {
         val book: PersonLeaveBookBasis? = null,
         /** What each day of [monthKey] is coloured, plain and once opened ([LeaveDayColours]). */
         val dayColours: Map<String, LeaveDayColours>,
+        /** `leaveRowsForPerson` over [records] from the organisation's today (1.144.0, P20): "Pending requests" and "Upcoming leave". */
+        val lists: LeavePersonRows,
+        /** Each of [records] in the rulebook's words, by record id. */
+        val recordWords: Map<String, LeaveRecordWords>,
     ) : PersonLeaveState
 }
 
@@ -311,17 +317,10 @@ class PersonLeaveData(
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val month = runCatching { YearMonth.from(LocalDate.parse(today)).plusMonths(monthOffset.toLong()) }.getOrNull() ?: return unavailable
 
-        // The bank holidays the page counts with: the month shown and the calendar years of each record's first and last
-        // day (its own day keys, as the rulebook read them). Only those two per record, never every year in between, so a
-        // record with a wrong end (say 2099) asks for one more year, not dozens; a record running through three or more
-        // calendar years is counted without its middle years' holidays (known issue #95). Asked for here and loaded on
-        // their own; until they arrive the days are counted with those already loaded, then again (iOS redraws on
-        // `holidaysByDayKey`).
-        val recordYears = records.flatMap { record ->
-            val start = record.text("startDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
-            val end = record.text("endDayKey")?.take(4)?.toIntOrNull() ?: return unavailable
-            listOf(start, end)
-        }
+        // The bank holidays the page counts with: the month shown and each record's years ([leaveRecordYears]). Asked for
+        // here and loaded on their own; until they arrive the days are counted with those already loaded, then again (iOS
+        // redraws on `holidaysByDayKey`).
+        val recordYears = leaveRecordYears(records) ?: return unavailable
         // The balance's inputs, as iOS `annualLeaveSummary` passes them: the person's users row as the reader gave it
         // with the organisation's leave defaults (`OrganizationData.users`, known issue #119), the organisation's
         // defaults (the document's top-level map, #103), the employment type from their pay record.
@@ -338,7 +337,7 @@ class PersonLeaveData(
         // The balance's leave years' bank holidays (`annualLeaveBankHolidayRange`, the previous year too for carry-over).
         val rangeYears = balanceBase?.let { LeaveBalanceInputs.rangeYears(engine, it) ?: return unavailable }
 
-        val neededYears = recordYears.toSet() + month.year
+        val neededYears = recordYears + month.year
         holidayYears.update { it + neededYears + rangeYears.orEmpty() }
         val nonWorking = holidays.dayKeys
 
@@ -352,6 +351,8 @@ class PersonLeaveData(
         // Which cells are shaded as a weekend is the rulebook's answer; none, no page (as every other rule here).
         val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
         val dayColours = engine.leaveDayColours(dayKinds, nonWorking.toSet(), weekend) ?: return unavailable
+        val personLists = engine.leaveRowsForPerson(records, today, zone, nonWorking) ?: return unavailable
+        val recordWords = engine.leaveRecordWords(records, zone, nonWorking) ?: return unavailable
 
         // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
@@ -382,6 +383,8 @@ class PersonLeaveData(
             adjust = adjust.value,
             book = book,
             dayColours = dayColours,
+            lists = personLists,
+            recordWords = recordWords,
         )
     }
 

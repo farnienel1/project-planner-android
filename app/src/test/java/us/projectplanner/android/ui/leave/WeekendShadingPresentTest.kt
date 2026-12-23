@@ -14,6 +14,7 @@ import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.TeamDayEntry
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.TeamLeaveSoon
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 
 /**
@@ -29,6 +30,8 @@ class WeekendShadingPresentTest {
 
     /** The colours `leaveCalendarDayColour` gave for [canned]: the shading is this answer (1.144.0, P20). */
     private val colours = december.keys.associateWith { LeaveDayColours(if (it in canned) "weekend" else "none", "selected") }
+
+    private val noLists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList())
 
     @Test fun myLeaveCellsAreShadedFromTheRulebooksDays() {
         val cells = AnnualLeaveViewModel.dayCells(december, "2026-12-08", colours, weekendDayKeys = canned)
@@ -54,7 +57,6 @@ class WeekendShadingPresentTest {
             teamEmptyMessage = "",
             teamMonthKey = "2026-12",
             teamDays = december.keys.associateWith { emptyList<TeamDayEntry>() },
-            awayToday = 0,
             users = emptyList(),
             balance = LeaveBalance.Loading,
             bankHolidays = emptyMap(),
@@ -62,11 +64,19 @@ class WeekendShadingPresentTest {
             fromCache = false,
             failedSources = 0,
             weekendDayKeys = canned,
-            lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()),
+            lists = noLists,
             dayColours = colours,
+            teamDayColours = colours.mapValues { it.value.plain },
+            teamDayTitles = december.keys.associateWith { it },
+            teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, "0 soon"),
+            yearLabel = "",
+            waitingWords = emptyMap(),
+            alsoOff = emptyMap(),
         )
-        assertEquals(canned, AnnualLeaveViewModel.teamCells(state).filter { it.isWeekend }.map { it.dayKey }.toSet())
-        assertEquals(emptyList<String>(), AnnualLeaveViewModel.teamCells(state.copy(weekendDayKeys = emptySet())).filter { it.isWeekend }.map { it.dayKey })
+        assertEquals(canned, AnnualLeaveViewModel.teamCells(state).filter { it.colour == "weekend" }.map { it.dayKey }.toSet())
+        // The colour is the rulebook's answer for the day, not the weekend days read beside it.
+        val none = state.copy(teamDayColours = december.keys.associateWith { "none" })
+        assertEquals(emptyList<String>(), AnnualLeaveViewModel.teamCells(none).filter { it.colour == "weekend" }.map { it.dayKey })
     }
 
     @Test fun aTeamPersonsCellsAreShadedFromTheRulebooksDays() {
@@ -81,6 +91,8 @@ class WeekendShadingPresentTest {
             failedSources = 0,
             weekendDayKeys = canned,
             dayColours = colours,
+            lists = noLists,
+            recordWords = emptyMap(),
         )
         val page = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
         assertEquals(canned, page.days.filter { it.isWeekend }.map { it.dayKey }.toSet())

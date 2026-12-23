@@ -1,12 +1,14 @@
 package us.projectplanner.android.ui.leave
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlin.math.abs
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -58,18 +61,24 @@ class AnnualLeaveContentTest {
     private val asked = LeaveListRow("h2", "Fri 18 Dec", "AM", "pending", "Awaiting approval", "amber")
     private val declined = LeaveListRow("h3", "Mon 21 Dec", "Full day", "rejected", "Declined", "red", note = "Manager note: Too many off that week")
     private val cancelling = LeaveListRow("h4", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
-    private val waiting = LeaveRow("h2", "Ollie Op", "18 Dec 2026", "AM", "pending", 0.5)
+    private val waiting = LeaveRow("h2", "Ollie Op", "Fri 18 Dec · AM · 0.5 days", cancellation = false, alsoOff = "Also off: Bob Fox")
 
     private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(TeamPersonRow("ollie", "Ollie Op", "operative"))) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = listOf(mine, asked), requests = listOf(asked, declined), waiting = listOf(waiting), people = people,
+        teamYearLabel = "Jan 2026 – Dec 2026", upcoming = listOf(mine, asked), requests = listOf(asked, declined), waiting = listOf(waiting), people = people,
         teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.",
         teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
         teamDays = (1..31).map { d ->
             val key = "2026-12-%02d".format(d)
-            TeamDayCell(key, d, "$d Dec 2026", if (d == 11) listOf(TeamOff("Ollie Op", "Full day", false)) else emptyList(), isToday = d == 8, isWeekend = false)
+            when (d) {
+                11 -> TeamDayCell(key, d, "Fri 11 Dec", listOf(TeamOff("Ollie Op", "Full day", false)), isToday = false, colour = "teamOne")
+                14 -> TeamDayCell(key, d, "Mon 14 Dec", listOf(TeamOff("Ollie Op", "Full day", false), TeamOff("Bob Fox", "AM", true)), isToday = false, colour = "teamManyPending")
+                25 -> TeamDayCell(key, d, "Fri 25 Dec", emptyList(), isToday = false, colour = "bankHoliday")
+                26 -> TeamDayCell(key, d, "Sat 26 Dec", emptyList(), isToday = false, colour = "weekend")
+                else -> TeamDayCell(key, d, "$d Dec", emptyList(), isToday = d == 8, colour = "none")
+            }
         },
-        awayToday = 2, offline = false,
+        awayToday = 2, soonText = "3 soon", offline = false,
     )
 
     private val pages = mutableListOf<LeavePage>()
@@ -167,15 +176,22 @@ class AnnualLeaveContentTest {
         show(ready(page = LeavePage.Team))
         rule.onNodeWithText("Waiting for you").assertIsDisplayed()
         rule.onNodeWithTag("leave.waiting.h2").assertIsDisplayed()
-        // iOS `teamRequestCard`: the dates, slot and day count (`leaveDaysInRange`) in the soft box; no status word.
-        rule.onNodeWithTag("leave.waiting.h2.dates", useUnmergedTree = true).assertTextEquals("18 Dec 2026 · AM · 0.5 days")
+        // iOS `teamRequestCard`: the dates, slot and day count in the soft box, then who else is off; no status word.
+        rule.onNodeWithTag("leave.waiting.h2.dates", useUnmergedTree = true).assertTextEquals("Fri 18 Dec · AM · 0.5 days")
+        rule.onNodeWithTag("leave.waiting.h2.alsoOff", useUnmergedTree = true).assertTextEquals("Also off: Bob Fox")
         rule.onNodeWithTag("leave.waiting.h2.cancellation", useUnmergedTree = true).assertDoesNotExist()
         scrollTo("leave.person.ollie")
         rule.onNodeWithTag("leave.person.ollie").assertIsDisplayed()
     }
 
+    @Test fun withNobodyElseOffThereIsNoLine() {
+        show(ready(page = LeavePage.Team).copy(waiting = listOf(waiting.copy(alsoOff = null))))
+        rule.onNodeWithTag("leave.waiting.h2.dates", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("leave.waiting.h2.alsoOff", useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun aCancellationRequestIsTaggedAsOne() {
-        show(ready(page = LeavePage.Team).copy(waiting = listOf(waiting.copy(status = "cancellation"))))
+        show(ready(page = LeavePage.Team).copy(waiting = listOf(waiting.copy(cancellation = true))))
         rule.onNodeWithTag("leave.waiting.h2.cancellation", useUnmergedTree = true).assertTextEquals("Cancellation")
     }
 
@@ -207,10 +223,35 @@ class AnnualLeaveContentTest {
     @Test fun theTeamHeroAndCalendarShowWhoIsOff() {
         show(ready(page = LeavePage.Team))
         rule.onNodeWithTag("leave.awayToday").assertTextEquals("2")
+        rule.onNodeWithTag("leave.teamHero.soon").assertTextEquals("3 soon")
+        rule.onNodeWithText("TEAM · Jan 2026 – Dec 2026").assertIsDisplayed()
         scrollTo("leave.teamCalendar")
         rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
+        scrollTo("leave.teamDaySummary")
         rule.onNodeWithTag("leave.teamDaySummary").assertIsDisplayed()
+        rule.onNodeWithText("Fri 11 Dec").assertExists()
         rule.onNodeWithText("Full day").assertExists()
+    }
+
+    /** The colour is the one the rulebook gave the day (`leaveCalendarDayColour`), and the legend names every one. */
+    @Test fun aTeamDayIsDrawnInTheRulebooksColour() {
+        show(ready(page = LeavePage.Team))
+        scrollTo("leave.teamCalendar")
+        val expected = mapOf("2026-12-11" to LeavePalette.ApprovedFill, "2026-12-14" to LeavePalette.ManyAway, "2026-12-25" to LeavePalette.VioletTint, "2026-12-26" to LeavePalette.Weekend, "2026-12-29" to LeavePalette.Card)
+        for ((day, colour) in expected) {
+            scrollTo("leave.teamDay.$day")
+            val px = rule.onNodeWithTag("leave.teamDay.$day").captureToImage().toPixelMap()
+            // Above the day's number, inside its edge: the fill alone.
+            val got = px[px.width / 2, px.height / 10]
+            val off = maxOf(abs(colour.red - got.red), abs(colour.green - got.green), abs(colour.blue - got.blue))
+            assertTrue("$day is $got, not $colour", off <= 6f / 255f)
+        }
+        scrollTo("leave.teamDay.2026-12-25")
+        rule.onNodeWithTag("leave.teamDay.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
+        scrollTo("leave.team.legend")
+        listOf("Approved", "Half day", "Pending", "Bank holiday", "Weekend", "Two or more on leave").forEach { word ->
+            rule.onNode(hasText(word) and hasAnyAncestor(hasTestTag("leave.team.legend")), useUnmergedTree = true).assertExists()
+        }
     }
 
     @Test fun anEmptyTeamShowsTheRulebooksMessage() {

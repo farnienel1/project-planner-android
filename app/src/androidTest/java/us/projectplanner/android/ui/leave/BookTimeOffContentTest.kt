@@ -62,9 +62,9 @@ class BookTimeOffContentTest {
 
     private fun ready(book: BookTimeOffUi? = book()) = LeaveUi.Ready(
         page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = emptyList(), people = emptyList(),
+        teamYearLabel = "Jan 2026 – Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = emptyList(), people = emptyList(),
         teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(),
-        awayToday = 0, offline = false, book = book,
+        awayToday = 0, soonText = "0 soon", offline = false, book = book,
     )
 
     private val tapped = mutableListOf<String>()
