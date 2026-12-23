@@ -82,7 +82,11 @@ class BookingSaverTest {
 
     /** The bookings each Replace removed, as its follow-ups heard them (iOS `reopenOvertime`). */
     private val followedUp = mutableListOf<List<String>>()
-    private val followUps = BookingReplaceFollowUps { _, replaced -> followedUp += replaced.map { it.id } }
+    private val followedUpCopies = mutableListOf<JsonObject?>()
+    private val followUps = BookingReplaceFollowUps { _, replaced ->
+        followedUp += replaced.map { it.id }
+        followedUpCopies += replaced.map { it.stored }
+    }
     private var openOrganization: String? = "o1"
 
     private fun TestScope.saver(
@@ -199,6 +203,18 @@ class BookingSaverTest {
         assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"))), told.single().people)
         testScheduler.runCurrent()
         assertEquals(listOf(listOf("B-9")), followedUp)
+    }
+
+    @Test fun aReplaceHandsItsFollowUpsTheServerCopyItsTransactionRead() = runTest {
+        // The server's copy carries a field the screen's copy (`input`) does not: the follow-up gets the server's.
+        sink.docs["organizations/o1/bookings/B-9"] =
+            JsonObject(mapOf("fp" to JsonPrimitive("fp-B-9"), "bookedByUserId" to JsonPrimitive("U-SERVER")))
+        val (saver, _) = saver(engine())
+        val report = saver.save(session, input("CLASH_REPLACE"))
+        assertOutcome(CONFIRMED, report.outcome)
+        testScheduler.runCurrent()
+        assertEquals(listOf(listOf("B-9")), followedUp)
+        assertEquals("U-SERVER", followedUpCopies.single()!!["bookedByUserId"]?.jsonPrimitive?.content)
     }
 
     @Test fun anOvernightBookingIsReplacedOnceAcrossTheTwoDaysItReaches() = runTest {

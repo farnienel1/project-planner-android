@@ -212,8 +212,8 @@ class BookingCancelledNotifier(
 
 /**
  * The online Replace's follow-up ([BookingSaver]): "Booking cancelled" for each booking the committed Replace deleted,
- * as the booker's screen held it (web `bookingReplaceWrite.ts` passes its rows the same way). Rows with no stored copy
- * tell nobody.
+ * with the copy its transaction read from the server ([BookingSaveExisting.stored] is replaced by that read before this
+ * is called), as every other delete path passes it. Rows with no server copy tell nobody.
  */
 fun BookingCancelledNotices.replaceFollowUps(): BookingReplaceFollowUps = BookingReplaceFollowUps { session, replaced ->
     for (row in replaced) {
