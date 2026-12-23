@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLineDisplayOrder
 import us.projectplanner.android.rulebook.timesheetLineDisplays
+import us.projectplanner.android.rulebook.timesheetLineIsEmptyStandardParts
 import us.projectplanner.android.rulebook.timesheetPayrollLines
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotals
@@ -56,26 +57,22 @@ data class SheetLabourLine(
     val rateHighlighted: Boolean,
     val overlapping: Boolean,
     val amount: String,
-    /** What the line manager's labour review pays ([decision] not approved / pending and a different amount), else null. */
-    val adjustedAmount: String?,
-    /** `payrollLineReview` decision once the line manager signed, else "approved". */
-    val decision: String,
-    /** Struck through: the line manager declined it. */
+    /**
+     * Struck through: a 0h / £0 standard part kept beside its booking's declined overtime line (`timesheetLineShownDeclined`,
+     * owner choice 6). How a line the line manager adjusted or declined is shown has no rulebook answer yet (known
+     * issue #403, P494): Android shows none.
+     */
     val removed: Boolean,
 )
 
 /** The "This period" figures (`timesheetTotals`), formatted. */
 data class SheetLabourTotals(
     val labour: String,
-    /** Null when the sheet has no extras ([SheetLabourTotals.extras] and the submitted extras both 0). */
+    /** Null when the rulebook's extras and submitted extras are both 0. */
     val extras: String?,
-    /** The extras as entered, shown struck through above [extras] when the review changed them; else null. */
-    val submittedExtras: String?,
     val total: String,
-    /** The line manager has signed: "Approved extras", and [includesAdjustments] may show. */
+    /** The line manager has signed: "Approved extras". */
     val managerSigned: Boolean,
-    /** "Includes line manager adjustments" under the total. */
-    val includesAdjustments: Boolean,
 )
 
 /** A notes-card row of the person's sheet (iOS `TimesheetNoticeRow`, amber). */
@@ -132,7 +129,7 @@ data class OwnLabourInputs(
  *
  * - Lines: `timesheetPayrollLines` (1.136.0, P232), shown in `timesheetLineDisplayOrder`, worded by `timesheetLineDisplay`.
  * - Reviews: once the line manager signed, `payrollLineReview` and `timesheetEntryEffectiveAmount` per line.
- * - Totals: `timesheetTotals` (`decided` once signed off or on a revision, else `raw`), with `timesheetDaysForPerson`
+ * - Totals: `timesheetTotals` (`decided` once the line manager signed, else `raw`: RULEBOOK §8), with `timesheetDaysForPerson`
  *   and `timesheetEntryFingerprintMap`; a sheet whose bookings changed since signing is priced live (iOS `draftForFigures`).
  * - Changed since signed: `signedTimesheetChangeForPeriod`; overlaps: `overlappingBookingNote(false)`.
  */
@@ -140,8 +137,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
 
     /**
      * [sheet] is the stored sheet with its entries as `parseTimesheetEntries` reads them; [start] / [end] the pay run.
-     * [managerSigned], [selfSigned] and [revision] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`,
-     * the revision number).
+     * [managerSigned] and [selfSigned] are the sheet's (`isTimesheetManagerSigned`, `timesheetSelfSigned`).
      */
     suspend fun build(
         inputs: OwnLabourInputs,
@@ -152,7 +148,6 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         managerSigned: Boolean,
         operativeSigned: Boolean,
         selfSigned: Boolean,
-        revision: Int,
     ): SheetLabour? {
         val ready = engine.timesheetSnapshotReady(
             bookingsLoaded = inputs.bookingsLoaded,
@@ -203,17 +198,23 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             engine.timesheetEntryEffectiveAmount(decision, review.number("revisedAmount"), amount) ?: return null
         }
 
-        // Display order: an edited review that pays more keeps its 0h / £0 standard line (iOS `payrollLines(_:draft:)`).
-        val orderRows = lines.mapIndexed { i, line ->
-            val amount = line.number("amount") ?: 0.0
-            val review = reviews[i] as? JsonObject
-            val revised = review?.number("revisedAmount")
-            if (line.flag("isOvertimeLine") != true && review?.text("decision") == "edited" && revised != null && revised > amount) {
-                JsonObject(line + ("amount" to JsonPrimitive(revised)))
-            } else line
+        // Display order with each line at the rulebook's effective amount (`timesheetEntryEffectiveAmount`). Empty
+        // standard parts are kept back first, then dropped unless their booking's overtime line was declined
+        // (`timesheetLineShownDeclined`: empty among every line, not empty once the declined overtime lines are left out).
+        val declined = reviews.map { (it as? JsonObject)?.text("decision") == "declined" }
+        val orderRows = lines.mapIndexed { i, line -> effective[i]?.let { JsonObject(line + ("amount" to JsonPrimitive(it))) } ?: line }
+        val ordered = engine.timesheetLineDisplayOrder(orderRows, hideEmptyStandardParts = false) ?: return null
+        val standard = ordered.filter { lines[it].flag("isOvertimeLine") != true }
+        val emptyAmongAll = engine.timesheetLineIsEmptyStandardParts(standard, orderRows) ?: return null
+        val keptRows = orderRows.filterIndexed { i, line -> !(declined[i] && line.flag("isOvertimeLine") == true) }
+        val keptIndex = orderRows.indices.filter { i -> !(declined[i] && orderRows[i].flag("isOvertimeLine") == true) }
+        val emptyIgnoringDeclined = engine.timesheetLineIsEmptyStandardParts(standard.map { keptIndex.indexOf(it) }, keptRows) ?: return null
+        val shownDeclined = mutableSetOf<Int>()
+        val hidden = mutableSetOf<Int>()
+        standard.forEachIndexed { k, index ->
+            if (emptyAmongAll[k]) { if (emptyIgnoringDeclined[k]) hidden += index else shownDeclined += index }
         }
-        val order = engine.timesheetLineDisplayOrder(orderRows) ?: return null
-        val shown = order.map { lines[it] to it }
+        val shown = ordered.filter { it !in hidden }.map { lines[it] to it }
 
         val displays = engine.timesheetLineDisplays(
             shown.map { (line, _) ->
@@ -242,35 +243,29 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         // Money, formatted in one trip: each line's amount, rate and adjusted amount.
         val amounts = mutableListOf<Double>()
         fun slot(value: Double): Int { amounts += value; return amounts.size - 1 }
-        data class Slots(val amount: Int, val rate: Int?, val effective: Int?)
+        data class Slots(val amount: Int, val rate: Int?)
         val slots = shown.map { (line, index) ->
             val hourly = line.text("payrollBasis") == "hourly"
             val rate = if (hourly) line.number("hourlyRate") else line.number("dayRate")
-            Slots(slot(line.number("amount") ?: 0.0), rate?.let(::slot), effective[index]?.let(::slot))
+            Slots(slot(line.number("amount") ?: 0.0), rate?.let(::slot))
         }
 
         // Totals: `timesheetTotals` as iOS `TimesheetTotalsSource.totals` (owner totals and the as-entered figures).
         val days = engine.timesheetDaysForPerson(timesheetPerson(inputs.person), start, end, timeZone) ?: return null
         val entries: List<JsonElement> = (sheet["priceWorkEntries"] as? JsonArray ?: JsonArray(emptyList())) + (sheet["expenseEntries"] as? JsonArray ?: JsonArray(emptyList()))
         val fingerprints = engine.timesheetEntryFingerprintMap(entries.mapNotNull { it as? JsonObject }) ?: return null
-        val decided = managerSigned || revision > 0
-        val owner = totals(figuresSheet, lines, decided, days, fingerprints) ?: return null
-        val unreviewed = JsonObject(figuresSheet + ("payrollLineReviews" to JsonObject(emptyMap())))
-        val submitted = totals(if (revision > 0) figuresSheet else unreviewed, lines, revision > 0, days, fingerprints) ?: return null
+        // RULEBOOK §8 "Timesheet totals": `decided` once the line manager signed (or while the viewer reviews), else `raw`.
+        val owner = totals(figuresSheet, lines, managerSigned, days, fingerprints) ?: return null
         val labour = owner.number("labour") ?: return null
         val extras = owner.number("extras") ?: return null
         val submittedExtras = owner.number("submittedExtras") ?: return null
         val total = owner.number("total") ?: return null
-        val submittedTotal = submitted.number("total") ?: return null
         val labourSlot = slot(labour)
         val extrasSlot = slot(extras)
-        val submittedExtrasSlot = slot(submittedExtras)
         val totalSlot = slot(total)
         val money = engine.formatMoneyEach(amounts, currency) ?: return null
 
         val shownLines = shown.mapIndexed { i, (line, index) ->
-            val review = reviews[index] as? JsonObject
-            val decision = review?.text("decision") ?: "approved"
             val hasRate = line.flag("hasRate") == true
             val paye = line.flag("isPayeDay") == true
             val rateSlot = slots[i].rate
@@ -280,11 +275,6 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 line.text("payrollBasis") == "hourly" -> SheetLineRate.PerHour(money[rateSlot])
                 else -> SheetLineRate.PerDay(money[rateSlot])
             }
-            val original = line.number("amount") ?: 0.0
-            val adjusted = effective[index]
-            // iOS `TimesheetAdjustedAmountText.showsAdjustment`: signed, not approved / pending, and a different amount (or declined).
-            val showsAdjustment = adjusted != null && decision != "approved" && decision != "pending" &&
-                (original != adjusted || decision == "declined")
             SheetLabourLine(
                 id = line.text("id").orEmpty(),
                 dayKey = line.text("dayKey").orEmpty(),
@@ -296,9 +286,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
                 rateHighlighted = paye || !hasRate,
                 overlapping = line.flag("isOverlapping") == true,
                 amount = money[slots[i].amount],
-                adjustedAmount = if (showsAdjustment) slots[i].effective?.let { money[it] } else null,
-                decision = decision,
-                removed = managerSigned && decision == "declined",
+                removed = index in shownDeclined,
             )
         }
 
@@ -313,11 +301,9 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             lines = shownLines,
             totals = SheetLabourTotals(
                 labour = money[labourSlot],
-                extras = if (extras > 0 || submittedExtras > 0) money[extrasSlot] else null,
-                submittedExtras = if (managerSigned && kotlin.math.abs(extras - submittedExtras) >= 0.005) money[submittedExtrasSlot] else null,
+                extras = if (extras != 0.0 || submittedExtras != 0.0) money[extrasSlot] else null,
                 total = money[totalSlot],
                 managerSigned = managerSigned,
-                includesAdjustments = managerSigned && kotlin.math.abs(total - submittedTotal) >= 0.005,
             ),
             notices = notices,
             mustSignAgain = mustSignAgain,

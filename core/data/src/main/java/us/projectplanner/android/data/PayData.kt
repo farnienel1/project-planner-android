@@ -728,7 +728,9 @@ class PayData(
         val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val who = SheetReviewer(reviewer, selfSigned)
         // The person's own sheet shows its labour lines (iOS `MyTimesheetView`); a reviewer's page does not yet (A67).
-        val own = personId.equals(session.uid, ignoreCase = true) && !reviewer && payVisible
+        // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
+        val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val own = myIds.contains(personId) && !reviewer && payVisible
         val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person, platformConfig) else flowOf(null)
         combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
@@ -772,11 +774,9 @@ class PayData(
     ): Flow<OwnLabourRead> {
         val privatePay = profiles !is RosterPayProfiles.Off
         val profileLoaded = profiles is RosterPayProfiles.Off || profiles is RosterPayProfiles.Read
-        val profile = (profiles as? RosterPayProfiles.Read)?.bySubject?.let { by ->
-            // Their own id first, then a former id (iOS / web read `payProfiles/{id}` the same way).
-            (listOf(session.uid) + ((person["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()))
-                .firstNotNullOfOrNull { by[it] }
-        }
+        // `payProfiles/{uid}` of the signed-in person only (`payProfilePath`). Which profile counts when one is stored
+        // only under a former id has no rulebook answer (known issue #404, P495), so none is picked here.
+        val profile = (profiles as? RosterPayProfiles.Read)?.bySubject?.get(session.uid)
         val plan = engine.rateHistoryQueryPlan(viewer, listOf(viewer), people, privatePay) ?: return flowOf(OwnLabourRead.RulesUnavailable)
         val historyQueries = when (plan.text("kind")) {
             "all" -> listOf(PlannedQuery.All(RATE_HISTORY))
@@ -812,11 +812,12 @@ class PayData(
                     jobs = jobRows.orEmpty(),
                     payRateHistory = parsedRates,
                     organization = b.organization,
-                    bookingsLoaded = (fromServer || waited) && operativeRows != null && jobRows != null,
+                    // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
+                    bookingsLoaded = fromServer && jobRows != null,
                     bookingsFailed = failed,
                     bookingsFromServer = fromServer,
                     payProfileLoaded = profileLoaded,
-                    rateHistoryLoaded = (!rates.fromCache && rates.failedSources == 0) || waited,
+                    rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
                 ),
                 offline = failed || rates.failedSources > 0 || (waited && !fromServer),
             )
@@ -920,7 +921,7 @@ class PayData(
                     ))
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
-                        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned, revision = revision,
+                        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
                     ) ?: return unavailable
                 }
             }

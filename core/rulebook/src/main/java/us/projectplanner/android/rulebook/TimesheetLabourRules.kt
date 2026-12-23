@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 // The person's own timesheet (parity A65): its labour lines, their order and wording, its totals and whether it changed
@@ -60,14 +61,16 @@ suspend fun RulebookEngine.timesheetTotals(input: JsonObject): JsonObject? =
 
 /**
  * `timesheetLineDisplayOrder(lines)`: the positions of [lines] in the order a timesheet shows them (booking by booking,
- * each standard line then its overtime), a booking's empty 0h / £0 standard part left out. Each row is sent with its
+ * each standard line then its overtime), a booking's empty 0h / £0 standard part left out unless
+ * [hideEmptyStandardParts] is false. Each row is sent with its
  * position as `__index` and read back from it, as iOS `CanonicalBusinessEngine.timesheetLineDisplayOrder`
  * (`Rulebook+TimesheetReviewerEdits.swift` :114). Null when the engine had no answer.
  */
-suspend fun RulebookEngine.timesheetLineDisplayOrder(lines: List<JsonObject>): List<Int>? {
+suspend fun RulebookEngine.timesheetLineDisplayOrder(lines: List<JsonObject>, hideEmptyStandardParts: Boolean = true): List<Int>? {
     if (lines.isEmpty()) return emptyList()
     val rows = lines.mapIndexed { i, line -> JsonObject(line + ("__index" to JsonPrimitive(i))) }
-    val ordered = call("timesheetLineDisplayOrder", args(JsonArray(rows))).valueOrNull() as? JsonArray ?: return null
+    val options = JsonObject(mapOf("hideEmptyStandardParts" to JsonPrimitive(hideEmptyStandardParts)))
+    val ordered = call("timesheetLineDisplayOrder", args(JsonArray(rows), options)).valueOrNull() as? JsonArray ?: return null
     val indexes = ordered.map { ((it as? JsonObject)?.get("__index") as? JsonPrimitive)?.intOrNull ?: return null }
     return indexes.takeIf { it.all { i -> i in lines.indices } }
 }
@@ -185,3 +188,16 @@ suspend fun RulebookEngine.parsePayRateHistoryDocuments(documents: List<StoredDo
  */
 suspend fun RulebookEngine.parsePayrollTimePolicyState(organization: JsonObject, timeZone: String): JsonObject? =
     call("parsePayrollTimePolicyState", args(organization, JsonPrimitive(timeZone))).valueOrNull() as? JsonObject
+
+/**
+ * `timesheetLineIsEmptyStandardPart(line, lines)` for each of [asked] (positions in [lines]): the 0h / £0 standard part
+ * of a booking that has an overtime line among [lines]. The engine cannot pass the rule's `isDeclined` function, so, as
+ * iOS `CanonicalBusinessEngine.timesheetLineIsEmptyStandardPart` (`Rulebook+TimesheetReviewerEdits.swift` :123), a
+ * caller passes [lines] without the declined overtime lines for the declined-aware answer. Null without an answer.
+ */
+suspend fun RulebookEngine.timesheetLineIsEmptyStandardParts(asked: List<Int>, lines: List<JsonObject>): List<Boolean>? {
+    if (asked.isEmpty()) return emptyList()
+    val all = JsonArray(lines)
+    return eachAnswer("timesheetLineIsEmptyStandardPart", asked.map { args(lines[it], all) }, tripSizeCarrying(all))
+        ?.map { (it as? JsonPrimitive)?.booleanOrNull ?: return null }
+}

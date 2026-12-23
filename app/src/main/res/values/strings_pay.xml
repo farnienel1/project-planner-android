@@ -62,7 +62,6 @@
     <string name="pay_no_bookings_period">No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically.</string>
     <string name="pay_overlaps_booking">Overlaps another booking</string>
     <string name="pay_extras_unreviewed">Extras (price work &amp; expenses)</string>
-    <string name="pay_includes_adjustments">Includes line manager adjustments</string>
     <string name="pay_rate_paye">PAYE</string>
     <string name="pay_rate_not_set">rate not set</string>
     <string name="pay_rate_per_day">%1$s/day</string>

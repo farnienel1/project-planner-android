@@ -74,13 +74,10 @@ private fun answers(
     "timesheetPayrollLines" to { _ -> json(lines) },
     "signedTimesheetChangeForPeriod" to { _ -> change },
     "payrollLineReview" to { a -> review(a[1].jsonPrimitive.content) },
-    "timesheetEntryEffectiveAmount" to { a ->
-        when (a[0].jsonPrimitive.content) {
-            "declined" -> JsonPrimitive(0.0)
-            "edited" -> a[1]
-            else -> a[2]
-        }
-    },
+    // The packed rule's answer for the one review the tests make (declined, no revised amount, £255): 0.
+    "timesheetEntryEffectiveAmount" to { a -> if (a[0].jsonPrimitive.content == "declined" && a[2].jsonPrimitive.doubleOrNull == 255.0) JsonPrimitive(0) else null },
+    // None of the canned lines is a 0h standard part.
+    "timesheetLineIsEmptyStandardPart" to { _ -> JsonPrimitive(false) },
     // The canned lines are already in the rulebook's order.
     "timesheetLineDisplayOrder" to { a -> a[0] },
     "timesheetLineDisplay" to { a ->
@@ -131,10 +128,9 @@ class OwnTimesheetLabourTest {
         sheet: JsonObject = unsigned,
         managerSigned: Boolean = false,
         operativeSigned: Boolean = false,
-        revision: Int = 0,
     ) = OwnTimesheetLabour(engine, "Europe/London").build(
         inputs, sheet, "2026-11-01", "2026-11-15", "GBP",
-        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false, revision = revision,
+        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = false,
     )
 
     @Test fun whileThePayInputsLoadTheCardSaysSoAndNothingIsPriced() = runTest {
@@ -174,7 +170,7 @@ class OwnTimesheetLabourTest {
         assertEquals(OT_TEXT, ready.lines[2].overtimeText)
         assertTrue(ready.lines[3].overlapping)
         assertEquals(listOf(SheetNotice("overlap", "Overlaps another booking — check with your manager")), ready.notices)
-        assertEquals(SheetLabourTotals("£997.50", null, null, "£997.50", managerSigned = false, includesAdjustments = false), ready.totals)
+        assertEquals(SheetLabourTotals("£997.50", null, "£997.50", managerSigned = false), ready.totals)
         // Nobody signed: no change check; the owner's totals are the raw ones.
         assertTrue(engine.argsOf("signedTimesheetChangeForPeriod").isEmpty())
         assertEquals("raw", engine.argsOf("timesheetTotals").first()[0].jsonObject["extrasMode"]?.jsonPrimitive?.content)
@@ -212,31 +208,63 @@ class OwnTimesheetLabourTest {
         val engine = LabourCanned(answers())
         OwnTimesheetLabour(engine, "Europe/London").build(
             inputs.copy(bookingsFromServer = false), json("""{"operativeSignedAt":1}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
-            managerSigned = false, operativeSigned = true, selfSigned = false, revision = 0,
+            managerSigned = false, operativeSigned = true, selfSigned = false,
         )
         assertEquals(JsonPrimitive(false), engine.argsOf("signedTimesheetChangeForPeriod").single()[0].jsonObject["liveLoaded"])
     }
 
-    @Test fun onceTheLineManagerSignedTheirLabourDecisionsShow() = runTest {
+    @Test fun onceTheLineManagerSignedTheTotalsAreTheDecidedOnes() = runTest {
         val engine = LabourCanned(answers(
             review = { id -> if (id == "op-B-1-normal") json("""{"decision":"declined","revisedAmount":null}""") else JsonNull },
             owner = { totals(742.5, 12.0, 20.0, 754.5, "override") },
         ))
         val sheet = json("""{"managerSignedAt":1,"payrollLineReviews":{"op-B-1-normal":{"decision":"declined"}}}""").jsonObject
         val ready = build(engine, sheet = sheet, managerSigned = true, operativeSigned = true) as SheetLabour.Ready
-        val declined = ready.lines.first()
-        assertTrue(declined.removed)
-        assertEquals("declined", declined.decision)
-        assertEquals("£0.00", declined.adjustedAmount)
-        assertEquals("£255.00", declined.amount)
-        assertNull(ready.lines[1].adjustedAmount)
-        assertEquals("£12.00", ready.totals.extras)
-        assertEquals("£20.00", ready.totals.submittedExtras)
-        assertTrue(ready.totals.managerSigned)
-        // The as-entered figures are asked with no labour reviews; both totals came back the same canned answer here.
-        val submitted = engine.argsOf("timesheetTotals")[1][0].jsonObject
-        assertEquals(JsonObject(emptyMap()), submitted["sheet"]!!.jsonObject["payrollLineReviews"])
-        assertEquals("decided", engine.argsOf("timesheetTotals")[0][0].jsonObject["extrasMode"]?.jsonPrimitive?.content)
+        assertEquals(SheetLabourTotals("£742.50", "£12.00", "£754.50", managerSigned = true), ready.totals)
+        assertEquals("decided", engine.argsOf("timesheetTotals").single()[0].jsonObject["extrasMode"]?.jsonPrimitive?.content)
+        // The display order gets each line at the rulebook's effective amount: the declined line at £0.
+        val ordered = engine.argsOf("timesheetLineDisplayOrder").single()[0] as JsonArray
+        assertEquals(0.0, ordered[0].jsonObject["amount"]?.jsonPrimitive?.doubleOrNull)
+        assertEquals(JsonPrimitive(270), ordered[1].jsonObject["amount"])
+        // How a declined line is drawn has no rulebook answer yet (known issue #403): not struck through.
+        assertFalse(ready.lines.first().removed)
+    }
+
+    /** RULEBOOK §8 "Timesheet totals": a revision the line manager has not signed is priced raw (iOS used `decided`). */
+    @Test fun anUnsignedRevisionIsPricedRaw() = runTest {
+        val engine = LabourCanned(answers())
+        OwnTimesheetLabour(engine, "Europe/London").build(
+            inputs, json("""{"revision":1,"revisionOf":"timesheet_u-1_1"}""").jsonObject, "2026-11-01", "2026-11-15", "GBP",
+            managerSigned = false, operativeSigned = false, selfSigned = false,
+        )
+        assertEquals(listOf("raw"), engine.argsOf("timesheetTotals").map { it[0].jsonObject["extrasMode"]?.jsonPrimitive?.content })
+    }
+
+    /** Owner choice 6 (`timesheetLineShownDeclined`): a £0 standard part beside its declined overtime line stays, struck through. */
+    @Test fun anEmptyStandardPartBesideADeclinedOvertimeLineStaysStruckThrough() = runTest {
+        val lines = """{"lines":[{"id":"a-std","dayKey":"2026-11-07","jobNumber":"J-1","projectName":"Station Rd","details":"07:30–16:00","paidHours":0,"payrollBasis":"dayRate","dayRate":270,"amount":0,"isOvertimeLine":false,"hasRate":true,"isOverlapping":false},{"id":"a-ot","dayKey":"2026-11-07","jobNumber":"J-1","projectName":"Station Rd (Overtime)","details":"16:00–19:00","paidHours":3,"payrollBasis":"dayRate","dayRate":540,"amount":202.5,"isOvertimeLine":true,"hasRate":true,"isOverlapping":false},{"id":"b-std","dayKey":"2026-11-08","jobNumber":"J-1","projectName":"Station Rd","details":"07:30–16:00","paidHours":0,"payrollBasis":"dayRate","dayRate":270,"amount":0,"isOvertimeLine":false,"hasRate":true,"isOverlapping":false},{"id":"b-ot","dayKey":"2026-11-08","jobNumber":"J-1","projectName":"Station Rd (Overtime)","details":"16:00–19:00","paidHours":3,"payrollBasis":"dayRate","dayRate":540,"amount":202.5,"isOvertimeLine":true,"hasRate":true,"isOverlapping":false}],"calculationFailed":false}"""
+        val base = answers(
+            lines = lines,
+            review = { id -> if (id == "a-ot") json("""{"decision":"declined","revisedAmount":null}""") else JsonNull },
+        )
+        val engine = LabourCanned(base + mapOf(
+            "timesheetEntryEffectiveAmount" to { a -> if (a[0].jsonPrimitive.content == "declined" && a[2].jsonPrimitive.doubleOrNull == 202.5) JsonPrimitive(0) else null },
+            "timesheetLineDisplay" to { _ -> json("""{"title":"J-1 · Station Rd","times":"07:30–16:00"}""") },
+            // The packed rule's answers: both standard parts are empty among every line; once the declined overtime line
+            // is left out, a-std is no longer one (its booking has no other overtime line), b-std still is.
+            "timesheetLineIsEmptyStandardPart" to { a ->
+                val others = (a[1] as JsonArray).map { it.jsonObject["id"]?.jsonPrimitive?.content }
+                when (a[0].jsonObject["id"]?.jsonPrimitive?.content) {
+                    "a-std" -> JsonPrimitive("a-ot" in others)
+                    else -> JsonPrimitive(true)
+                }
+            },
+        ))
+        val sheet = json("""{"managerSignedAt":1,"payrollLineReviews":{"a-ot":{"decision":"declined"}}}""").jsonObject
+        val ready = build(engine, sheet = sheet, managerSigned = true, operativeSigned = true) as SheetLabour.Ready
+        assertEquals(listOf("a-std" to true, "a-ot" to false, "b-ot" to false), ready.lines.map { it.id to it.removed })
+        // The order is asked with every line kept, so the rule's own hiding never drops the declined booking's part.
+        assertEquals(JsonPrimitive(false), engine.argsOf("timesheetLineDisplayOrder").single()[1].jsonObject["hideEmptyStandardParts"])
     }
 
     @Test fun hoursReadWithoutTrailingZeros() {
