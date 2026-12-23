@@ -576,6 +576,7 @@ private fun MoreSheet(
                             subtitle = entry.subtitle?.let { stringResource(it) },
                             onClick = { rowClick(entry) },
                             family = entry.family,
+                            titleWeight = FontWeight.Normal,
                         )
                     }
                 }
@@ -632,6 +633,7 @@ private fun MoreSheet(
                                 detail = entry.detailIn(details),
                                 onClick = { rowClick(entry) },
                                 family = entry.family,
+                                titleWeight = FontWeight.Normal,
                             )
                         }
                     }

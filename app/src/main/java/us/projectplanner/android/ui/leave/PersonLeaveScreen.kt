@@ -49,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
@@ -243,8 +244,11 @@ internal fun PersonLeaveContent(
                                     icon = Icons.Rounded.ShowChart,
                                     tag = "personLeave.report",
                                     onClick = { onReport(page.id) },
-                                    // iOS `ManageUserAccountActionButton`: a purple tint, not a family tile.
+                                    // iOS `ManageUserAccountActionButton`: a purple tint, not a family tile; 13 semibold
+                                    // (ManageUserProfileChrome.swift:441).
                                     family = null,
+                                    titleWeight = FontWeight.SemiBold,
+                                    titleSize = 13.sp,
                                     tint = PPInk.Violet,
                                     tile = PPInk.VioletTint,
                                 )

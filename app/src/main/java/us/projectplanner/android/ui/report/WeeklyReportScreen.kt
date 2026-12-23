@@ -134,6 +134,7 @@ internal fun WeeklyReportContent(ui: WeeklyReportUi, onClose: () -> Unit, onPick
                         onClick = onPayrun,
                         subtitle = stringResource(R.string.payrun_subtitle),
                         family = PPFamily.Plan,
+                        titleWeight = FontWeight.Normal,
                     )
                 }
             }

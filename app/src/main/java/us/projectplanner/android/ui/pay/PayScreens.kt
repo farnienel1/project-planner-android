@@ -389,6 +389,9 @@ internal fun TimesheetsLandingContent(
             item {
                 PPCard(tag = "pay.landing.tiles") {
                     var first = true
+                    // iOS: a manager's landing uses `managerTile` (semibold, InvoicingView.swift:533), an operative's
+                    // `timesheetEntryCard` (`PPMenuRowLabel`, regular, :310).
+                    val titleWeight = if (landing.showsUsers) FontWeight.SemiBold else FontWeight.Normal
                     if (landing.showsMine) {
                         MenuRow(
                             stringResource(R.string.pay_my_timesheets),
@@ -396,6 +399,7 @@ internal fun TimesheetsLandingContent(
                             "pay.landing.mine",
                             onMine,
                             family = PPFamily.Plan,
+                            titleWeight = titleWeight,
                             subtitle = stringResource(if (landing.showsUsers) R.string.pay_my_timesheets_subtitle else R.string.pay_my_timesheets_operative_subtitle),
                         )
                         first = false
@@ -408,6 +412,7 @@ internal fun TimesheetsLandingContent(
                             "pay.landing.overtime",
                             onOvertime,
                             family = PPFamily.Plan,
+                            titleWeight = titleWeight,
                             subtitle = stringResource(
                                 when {
                                     landing.overtimeMine && landing.overtimeUsers -> R.string.pay_overtime_mine_and_team
@@ -429,6 +434,7 @@ internal fun TimesheetsLandingContent(
                             // iOS draws the count as a white caption on a brand capsule (InvoicingView.swift:546–553).
                             badge = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
                             family = PPFamily.People,
+                            titleWeight = titleWeight,
                         )
                     }
                 }
@@ -475,6 +481,8 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                         "pay.mine.current.open",
                         { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) },
                         family = PPFamily.Plan,
+                        // iOS `hubCard`: `.body` semibold (InvoicingView.swift:2682).
+                        titleWeight = FontWeight.SemiBold,
                         subtitle = "${mine.run.label}\n${stringResource(R.string.pay_current_period_detail)}",
                     )
                 }
@@ -750,6 +758,9 @@ private fun DecisionLabel(decision: String) {
 
 // MARK: - A68 Overtime
 
+/** iOS `OvertimeTile`'s title: `.body` semibold (OvertimeViews.swift:123). */
+private val OvertimeTileWeight = FontWeight.SemiBold
+
 @Composable
 internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Unit, onMine: () -> Unit, onUsers: () -> Unit) {
     val ready = (state as? PageState.Ready)?.value
@@ -762,13 +773,13 @@ internal fun OvertimeHubContent(state: PageState<OvertimeHub>, onBack: () -> Uni
             }
             item {
                 PPCard(tag = "pay.overtime.tiles") {
-                    if (hub.mine) MenuRow(hub.mineLabel, Icons.Rounded.Person, "pay.overtime.mine", onMine, subtitle = stringResource(R.string.pay_overtime_mine_subtitle), family = null)
+                    if (hub.mine) MenuRow(hub.mineLabel, Icons.Rounded.Person, "pay.overtime.mine", onMine, subtitle = stringResource(R.string.pay_overtime_mine_subtitle), family = null, titleWeight = OvertimeTileWeight)
                     if (hub.mine && hub.users) RowDivider()
                     if (hub.users) MenuRow(
                         hub.usersLabel, Icons.Rounded.Groups, "pay.overtime.users", onUsers,
                         // As iOS and web: a viewer with their own overtime manages people; otherwise they see everyone (`access.mine`).
                         subtitle = stringResource(if (hub.mine) R.string.pay_overtime_users_subtitle_manager else R.string.pay_overtime_users_subtitle_admin),
-                        family = null,
+                        family = null, titleWeight = OvertimeTileWeight,
                     )
                 }
             }
@@ -811,11 +822,11 @@ internal fun OvertimePersonContent(state: PageState<PayRanges>, mineTitle: Strin
             }
             item {
                 PPCard(tag = "pay.overtimePerson.tiles") {
-                    MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") }, family = null)
+                    MenuRow(stringResource(R.string.pay_overtime), Icons.Rounded.AccessTime, "overtime.person.overtime", { onKind("overtime") }, family = null, titleWeight = OvertimeTileWeight)
                     RowDivider()
-                    MenuRow(stringResource(R.string.pay_expenses), Icons.Rounded.Receipt, "overtime.person.expenses", { onKind("expense") }, family = null, tint = PPInk.Amber, tile = PPInk.AmberTint)
+                    MenuRow(stringResource(R.string.pay_expenses), Icons.Rounded.Receipt, "overtime.person.expenses", { onKind("expense") }, family = null, titleWeight = OvertimeTileWeight, tint = PPInk.Amber, tile = PPInk.AmberTint)
                     RowDivider()
-                    MenuRow(stringResource(R.string.pay_price_work_tile), Icons.Rounded.Bolt, "overtime.person.priceWork", { onKind("priceWork") }, family = null, tint = PPInk.Violet, tile = PPInk.VioletTint)
+                    MenuRow(stringResource(R.string.pay_price_work_tile), Icons.Rounded.Bolt, "overtime.person.priceWork", { onKind("priceWork") }, family = null, titleWeight = OvertimeTileWeight, tint = PPInk.Violet, tile = PPInk.VioletTint)
                 }
             }
         }
@@ -878,7 +889,7 @@ internal fun PayRangesContent(
                         "overtime.range.current",
                         { if (current != null) onRange(current.start, current.end) },
                         titleColor = if (current == null) PPInk.Ink2 else PPInk.Ink,
-                        family = null,
+                        family = null, titleWeight = OvertimeTileWeight,
                     )
                     RowDivider()
                     val noPast = current == null && ranges.past.isEmpty()
@@ -888,10 +899,10 @@ internal fun PayRangesContent(
                         "overtime.range.past",
                         onPast, // iOS: greyed (opacity 0.55) but still a NavigationLink (OvertimeViews.swift:435)
                         titleColor = if (noPast) PPInk.Ink2 else PPInk.Ink,
-                        family = null,
+                        family = null, titleWeight = OvertimeTileWeight,
                     )
                     RowDivider()
-                    MenuRow(stringResource(R.string.pay_custom_date_range), Icons.Rounded.DateRange, "overtime.range.custom", onCustom, family = null)
+                    MenuRow(stringResource(R.string.pay_custom_date_range), Icons.Rounded.DateRange, "overtime.range.custom", onCustom, family = null, titleWeight = OvertimeTileWeight)
                 }
             }
         }
@@ -935,7 +946,7 @@ internal fun PastPayrunsContent(
                                 "overtime.range.past.${run.start}",
                                 { onRange(run.start, run.end) },
                                 subtitle = stringResource(R.string.pay_paid_on, run.paidDay),
-                                family = null,
+                                family = null, titleWeight = OvertimeTileWeight,
                             )
                         }
                     }
@@ -997,7 +1008,7 @@ internal fun LazyListScope.overtimeReportItems(
                                 { if (!busy) onShare(report.rows) },
                                 subtitle = listOf(report.rows.text("total").orEmpty(), report.rows.text("generated").orEmpty(), stringResource(R.string.ot_share_pdf))
                                     .filter(String::isNotBlank).joinToString(" · "),
-                                family = null,
+                                family = null, titleWeight = OvertimeTileWeight,
                             )
                         }
                     }

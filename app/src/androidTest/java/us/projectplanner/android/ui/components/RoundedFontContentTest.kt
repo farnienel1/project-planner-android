@@ -72,7 +72,7 @@ class RoundedFontContentTest {
         rule.setContent {
             Column {
                 GroupTitle("Navigate")
-                MenuRow("Projects", Icons.Rounded.Folder, "sizes.row", onClick = {}, subtitle = "Every project", family = PPFamily.Sites)
+                MenuRow("Projects", Icons.Rounded.Folder, "sizes.row", onClick = {}, subtitle = "Every project", family = PPFamily.Sites, titleWeight = FontWeight.Normal)
             }
         }
         val name = layoutOf("Projects").layoutInput.style
