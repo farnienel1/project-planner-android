@@ -50,7 +50,7 @@ class SubcontractorPeopleRulesTest {
     /** The two go together: the reader's firm in, the edit builder's partial update out, and who then shows. */
     @Test fun theReadersFirmTheUpdateAndTheNamesShownAgree() = runTest {
         val firm = engine.parseSubcontractors(listOf(StoredDocument("F1", Json.parseToJsonElement(
-            """{"name":"Acme Sparks","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]}""",
+            """{"name":"Acme Sparks","subcontractorType":"Electrical","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]}""",
         ).jsonObject)))!!.single()
         val stored = Json.parseToJsonElement("""{"subcontractorId":"F1","timeSlot":"FULL DAY","bookedContactIds":["c1"],"bookedOperativeNames":["Sam Steele"]}""").jsonObject
         val people = engine.subcontractorBookingPeopleWriteFields(listOf("c1", "c2"), firm)!!

@@ -148,7 +148,7 @@ class ScheduleDataTest {
     /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */
     @Test fun aFirmsBookingNamesItsPeople() = runTest(timeout = 120.seconds) {
         val docs = stored + mapOf(
-            "subcontractors" to listOf(doc("f1", "name" to "Steele Roofing", "contacts" to listOf(mapOf("id" to "C1", "name" to "Sam Steele"), mapOf("id" to "c2", "name" to "Ann Steele")))),
+            "subcontractors" to listOf(doc("f1", "name" to "Steele Roofing", "subcontractorType" to "Roofing", "contacts" to listOf(mapOf("id" to "C1", "name" to "Sam Steele"), mapOf("id" to "c2", "name" to "Ann Steele")))),
             "subcontractorBookings" to listOf(
                 // Its stored names show first; ids alone are looked up on the firm, without letter case.
                 doc("s1", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY", "bookedContactIds" to listOf("C1"), "bookedOperativeNames" to listOf("Samuel Steele")),

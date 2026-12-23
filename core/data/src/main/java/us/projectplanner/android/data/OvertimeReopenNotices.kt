@@ -164,11 +164,12 @@ class OvertimeReopenNotifier(
         val after = change.after?.let { booking(change, id, it, jobs) ?: return NoticeReport(rulesUnavailable = true) }
         val bookedId = before.text("personId")?.takeIf { it.isNotBlank() } ?: return NoticeReport()
 
-        // Nothing is sent while the people or the organisation (its hours and overtime rules) cannot be read.
+        // Nothing is sent while the people, the organisation (its hours and overtime rules) or the Operatives list (whose
+        // rows say whose booking it is) cannot be read.
         val roster = rosters.roster(org) ?: return NoticeReport(notWritten = 1)
         val organization = (reader.serverThenCache("organizations/$org") as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
             ?: return NoticeReport(notWritten = 1)
-        val operatives = reads.operatives().orEmpty()
+        val operatives = reads.operatives() ?: return NoticeReport(notWritten = 1)
 
         val account = engine.notificationRecipientAccountId(bookedId, roster, operatives) ?: return NoticeReport(rulesUnavailable = true)
         val accountId = account.value ?: return NoticeReport()

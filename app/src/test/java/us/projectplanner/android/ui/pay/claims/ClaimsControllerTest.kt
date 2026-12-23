@@ -98,7 +98,7 @@ class ClaimsControllerTest {
     private val claims = PayeClaims(
         "Sam", true, true, emptyList(), "£10.00", "1 Dec – 24 Dec",
         items = listOf(item), personIds = listOf("u2"), subject = obj("id" to s("u2")),
-        approverRoster = listOf(obj("id" to s("u1"), "name" to s("Pat Paye"))), currency = "GBP", defaultDay = "2026-12-11",
+        approverRoster = listOf(obj("id" to s("u1"), "firstName" to s("Pat"), "surname" to s("Paye"))), currency = "GBP", defaultDay = "2026-12-11",
     )
 
     private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(

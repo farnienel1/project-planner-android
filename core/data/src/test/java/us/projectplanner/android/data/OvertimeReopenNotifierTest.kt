@@ -101,11 +101,14 @@ class OvertimeReopenNotifierTest {
         permissionLevel = "admin", user = JsonObject(mapOf("id" to JsonPrimitive(uid))), userDocument = JsonObject(emptyMap()),
     )
 
+    /** The open session's Operatives list: null when it could not be read. */
+    private var operatives: List<JsonObject>? = rows("operatives")
+
     private inner class Open(uid: String) : OpenSessionReads {
         override val session: Session = sessionOf(uid)
         override suspend fun bookingAccess() = ReplayBookingAccess(JsonObject(emptyMap()), listOf(canned.getValue("job").jsonObject), emptyList())
         override suspend fun linkedRowInputs(): LinkedRowInputs? = null
-        override suspend fun operatives(): List<JsonObject> = rows("operatives")
+        override suspend fun operatives(): List<JsonObject>? = this@OvertimeReopenNotifierTest.operatives
     }
 
     private fun TestScope.notifier(): OvertimeReopenNotifier {
@@ -250,7 +253,7 @@ class OvertimeReopenNotifierTest {
         assertTrue(reads.isEmpty() && sink.written.isEmpty())
     }
 
-    @Test fun withoutThePeopleTheOrganisationOrAnAnswerNothingIsWritten() = runTest {
+    @Test fun withoutThePeopleTheOrganisationTheOperativesOrAnAnswerNothingIsWritten() = runTest {
         context.opened(Open("ADM"))
         records = reviews("labour")
         val people = roster
@@ -260,6 +263,11 @@ class OvertimeReopenNotifierTest {
         val organisation = stored.remove("organizations/org")!!
         assertEquals(NoticeReport(notWritten = 1), notifier().send(change()))
         stored["organizations/org"] = organisation
+        // An Operatives list that could not be read is not an empty one.
+        val catalogue = operatives
+        operatives = null
+        assertEquals(NoticeReport(notWritten = 1), notifier().send(change()))
+        operatives = catalogue
         for (rule in listOf(
             "parseBookingDocument", "dayKeyInOrganizationZone", "notificationRecipientAccountId", "securitySwitchOn",
             "overtimeReopenedRecipients", "parseOvertimeReviewDocument", "overtimeReopenedNotifications", "notificationDocumentId",

@@ -89,7 +89,8 @@ sealed interface OvertimeWriteResult {
  * - **Generate overtime report** ([generateReport], the person, `overtime.report`): `overtimeReportSnapshot` + server
  *   `generatedAt` as a new `overtimeReports/{id}`; the PDF is drawn from `overtimeReportRows`.
  *
- * Names (`requesterName`, `deciderName`, `userName`) are `rosterPersonName`, else the email (P79(a)).
+ * Names: the two notices' `requesterName` and `deciderName` are `rosterPersonName`, else the email; the report's
+ * `userName` is `personSignatureName` (P79 (a)).
  *
  * Not here: the PAYE admin's or manager's own direct ✓ ✕ ⚙ changes (`overtimeDirectWrites`, iOS `applyDirectOvertime`),
  * whose notice iOS words in Swift ("Hours changed"): they wait for P87 (owner Q38). A `direct` line is read only.
