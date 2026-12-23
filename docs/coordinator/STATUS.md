@@ -1,7 +1,7 @@
 # Coordinator status (latest note first)
 
 **Goal (owner, 20 Dec):**
-- Android fully usable at iPhone parity, built by **27 Dec**.
+- Android fully usable at iPhone parity, built by **24 Dec** (moved from 27 Dec by the owner on 23 Dec).
 - Launch on **1 Jan** on Google Play, the App Store and web.
 - No iOS or web code changes; gaps go to the rulebook as proposals.
 - Question everything built: no errors coded in.
@@ -11,7 +11,12 @@
 - Work autonomously with few questions.
 - Send a push notification only for an owner action, a milestone or a date risk.
 
-## 22 Dec, morning — coordinator (latest; read this first)
+## 23 Dec, evening: the current state is at the top of `docs/HANDOVER.md`
+
+It lists every open PR, what each waits on, the next steps, the owner's decisions and open questions. What web is building
+is in `WEB_NEXT.md`, and the list for the next docs PR in `DOCS_TODO.md`. The notes below are history.
+
+## 22 Dec, morning — coordinator
 
 - **21 Dec: 23 PRs merged**, the whole of Part B: #274, #290, #301, #302, #305, #307, #308, #306, #309, #321, #318, #313,
   #317, #320, #304, #315, #312, #303, #319, #310, #311, #314, #316. Main at 5b50ad06, no PR left open.
