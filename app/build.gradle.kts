@@ -1,3 +1,5 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -6,6 +8,8 @@ plugins {
     alias(libs.plugins.hilt)
     // Reads app/google-services.json (Firebase project project-planner-f986c, owner step P6).
     alias(libs.plugins.google.services)
+    // Crash reports (owner's request of 23 Dec 2026): collected from release builds only, with no personal data.
+    alias(libs.plugins.firebase.crashlytics)
 }
 
 // Upload key (wave 8 slice 1, owner step O2). Read from the owner's own ~/.gradle/gradle.properties or the
@@ -63,6 +67,8 @@ android {
         // Stays "0.x" while Android is behind the iPhone; takes the iPhone's marketing version at public launch (Q115).
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Crashlytics collects nothing unless a build type below turns it on (AndroidManifest.xml reads this).
+        manifestPlaceholders["crashlyticsCollection"] = "false"
     }
 
     signingConfigs {
@@ -82,6 +88,11 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasUploadKey) signingConfig = signingConfigs.getByName("upload")
+            // Crash reports: on in release builds only.
+            manifestPlaceholders["crashlyticsCollection"] = "true"
+            // The shrinking map goes to Crashlytics only from a signed (uploadable) build, so CI and unsigned local
+            // builds send nothing anywhere.
+            configure<CrashlyticsExtension> { mappingFileUploadEnabled = hasUploadKey }
         }
         // The shrunk release build signed with the debug key, only for the owner's emulator check (Q116). Never
         // uploaded: Play refuses a debug-signed build. Same application id as debug, so it replaces a debug install.
@@ -90,6 +101,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             // core:rulebook and core:data have no releaseCheck variant; use their release one.
             matchingFallbacks += "release"
+            // An emulator check build, never a user's: no crash reports and no map upload.
+            manifestPlaceholders["crashlyticsCollection"] = "false"
+            configure<CrashlyticsExtension> { mappingFileUploadEnabled = false }
         }
     }
 
@@ -133,6 +147,9 @@ dependencies {
     "releaseCheckImplementation"(libs.firebase.appcheck.playintegrity)
     // Push (wave 1 slice 6): shows pushes on the default channel and hands a tapped push's data to the app.
     implementation(libs.firebase.messaging)
+    // Crash reports (owner's request of 23 Dec 2026). Release builds only (manifestPlaceholders above); no user id,
+    // email or name is ever set.
+    implementation(libs.firebase.crashlytics)
 
     implementation(libs.androidx.core.ktx)
     // App lock (parity A6, iOS `AppLockService`): BiometricPrompt with the screen lock as fallback.

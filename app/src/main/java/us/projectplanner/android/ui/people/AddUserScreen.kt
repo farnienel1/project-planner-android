@@ -395,7 +395,7 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
     // The rate shows only to an adder who may set this person's pay (`canChangePersonPay`); otherwise none is sent.
     if (ui.maySetPay) {
         Label(stringResource(if (ui.rateRequired) R.string.add_user_day_rate_required else R.string.add_user_day_rate_optional))
-        RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250") { v ->
+        RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v ->
             actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
         }
         f.rateFieldError?.let { Text(it, fontSize = 12.sp, color = PPInk.Red, modifier = Modifier.testTag("$TAG.payRateRequired")) }
@@ -429,9 +429,9 @@ private fun GhostPay(ui: AddUserUi, actions: AddUserActions) {
         f.ghostBasis, "$TAG.ghostPayBasis",
     ) { v -> actions.update { it.copy(ghostBasis = v) } }
     if (hourly) {
-        RateField(f.ghostHourly, stringResource(R.string.add_user_rate_hour_hint), stringResource(R.string.add_user_per_hour), "$TAG.ghostHourlyRate") { v -> actions.update { it.copy(ghostHourly = v) } }
+        RateField(f.ghostHourly, stringResource(R.string.add_user_rate_hour_hint), stringResource(R.string.add_user_per_hour), "$TAG.ghostHourlyRate", ui.context.currencySymbol) { v -> actions.update { it.copy(ghostHourly = v) } }
     } else {
-        RateField(f.operativeRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250") { v -> actions.update { it.copy(operativeRate = v) } }
+        RateField(f.operativeRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v -> actions.update { it.copy(operativeRate = v) } }
     }
     Text(ui.ghostWords.rateRequired, fontSize = 12.sp, color = PPInk.Ink2)
 }
@@ -703,12 +703,18 @@ private fun Input(value: String, hint: String, tag: String, keyboard: KeyboardTy
     }
 }
 
+/**
+ * A rate box with the organisation's currency sign before it ([symbol], `currencySymbol` of
+ * `resolveOrganizationCurrency`); no sign at all while the rulebook has not answered, never a guessed one.
+ */
 @Composable
-private fun RateField(value: String, hint: String, unit: String, tag: String, onChange: (String) -> Unit) {
+private fun RateField(value: String, hint: String, unit: String, tag: String, symbol: String, onChange: (String) -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(Modifier.fillMaxWidth().clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("£", color = PPInk.Ink2)
-        Spacer(Modifier.width(6.dp))
+        if (symbol.isNotEmpty()) {
+            Text(symbol, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.currency"))
+            Spacer(Modifier.width(6.dp))
+        }
         Box(Modifier.weight(1f)) { Input(value, hint, tag, KeyboardType.Decimal, onChange = onChange) }
         Text(unit, fontSize = 12.sp, color = PPInk.Ink2)
     }

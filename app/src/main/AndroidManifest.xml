@@ -17,6 +17,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.ProjectPlanner">
+        <!-- Crash reports (owner's request of 23 Dec 2026): on in release builds only, off in debug and releaseCheck
+             (app/build.gradle.kts, crashlyticsCollection). No user id, email or name is set. -->
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="${crashlyticsCollection}" />
         <!-- The push function sends no Android block, so pushes use this channel (created in ProjectPlannerApp). -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
