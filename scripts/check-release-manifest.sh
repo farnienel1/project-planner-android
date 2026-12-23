@@ -6,7 +6,8 @@
 #   - it holds com.google.android.gms.permission.AD_ID (the Play Data safety answer is "no advertising ID", owner step O1),
 #   - android:allowBackup is not "false", android:dataExtractionRules is missing, or android:fullBackupContent is set
 #     to anything but an XML rules file (backups and device transfer are off: PLAY_DATA_SAFETY.md section 3),
-#   - android:usesCleartextTraffic="true" or android:debuggable="true" is set.
+#   - android:usesCleartextTraffic="true" or android:debuggable="true" is set,
+#   - crash reports (firebase_crashlytics_collection_enabled) are not on.
 #
 # A new permission is added to APPROVED only in the PR that needs it, with its reason, and to the list in
 # docs/release/RELEASE_GUIDE.md, section "Release checks in CI"
@@ -94,6 +95,10 @@ else
   fi
   if grep -q 'android:usesCleartextTraffic="true"' <<<"$application"; then fail "android:usesCleartextTraffic is true."; fi
   if grep -q 'android:debuggable="true"' <<<"$application"; then fail "android:debuggable is true in a release build."; fi
+fi
+# Crash reports are on in the release build (owner's request of 23 Dec 2026; PLAY_DATA_SAFETY.md "Crash logs").
+if ! grep -qE 'android:name="firebase_crashlytics_collection_enabled"[[:space:]]+android:value="true"' <<<"$flat"; then
+  fail "crash reports (firebase_crashlytics_collection_enabled) are not on in the release build."
 fi
 
 if [[ $failed -ne 0 ]]; then

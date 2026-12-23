@@ -120,11 +120,11 @@ Each row also says whether it matches the iPhone's privacy manifest. The iPhone 
 
 | Play type | Answer | Evidence | Tag | Same as iOS? |
 |---|---|---|---|---|
-| Crash logs | **Not collected today.** Collected, required, once P8 and slice 7 ship (see below) | No crash library (no Crashlytics, owner decision `docs/ANDROID_DECISIONS.md` :10), and no `clientErrors` writer yet. Crashes from Play installs show in Play Console's Android vitals, which Google collects, not our app | [Certain] for today | **Differs once P8 ships:** iOS already sends the same reports (`Project Planner/Core/ClientErrorReporter.swift` :5) but does not declare them. **P146** |
-| Diagnostics | Same as Crash logs | Slice 7 sends `clientErrors` with the kind, code, route, build and a hash of the message, never the text (plan "Client errors") | [Certain] for today | Same as above, **P146** |
+| Crash logs | **Collected, not shared, required**, not linked to the user's identity; purpose **App functionality** | Firebase Crashlytics (owner's choice, 23 Dec 2026), release builds only (`app/build.gradle.kts`, `crashlyticsCollection`; `scripts/check-release-manifest.sh` checks it is on). A report holds the error's class names and stack trace (no message: `CrashReportScrub`), the device model, Android version, app version and a random install id. No user id, email or name is set. People can't turn it off in the app | [Certain] | **Differs:** iOS sends its own reports (`Project Planner/Core/ClientErrorReporter.swift` :5) but does not declare them. **P146** |
+| Diagnostics | **Collected, not shared, required**, not linked to the user's identity; purpose **App functionality** | Crashlytics records each crash's state with it (free memory and disk, orientation, whether the app was in front) | [Likely] that Play counts this as Diagnostics | Same as above, **P146** |
 | Other app performance data | **Not collected** | None | [Certain] | Yes |
 
-**When slice 7 ships:** tick Crash logs and Diagnostics as **Collected, not shared, required** (people can't turn them off, as on iOS) [Likely], purpose **App functionality** (plan O5 step 3; you may add Analytics, but we suggest not).
+**Now (Crashlytics):** tick Crash logs and Diagnostics as **Collected, not shared, required** (people can't turn them off, as on iOS) [Likely], purpose **App functionality** (you may add Analytics, but we suggest not). Data is not linked to the user's identity: no user id is sent.
 
 ### Device or other IDs
 
@@ -156,7 +156,7 @@ Backups are off: `android:allowBackup="false"` (`AndroidManifest.xml` :12), and 
 |---|---|---|---|
 | Location › Precise location | Declared (optional) until P92 or a HEIC refusal | Not declared | Android uploads HEIC photos as picked, with their location tags; iOS redraws them (known issue #71 (3), P92) |
 | Financial info › Other financial info | Declared | Not declared | Both apps save VAT / UTR numbers and pay data. iOS should add it (P146, iOS part) |
-| Crash logs / Diagnostics | Declared once P8 and slice 7 ship | Not declared | iOS already sends `clientErrors` (`ClientErrorReporter.swift`). iOS should add it (P146) |
+| Crash logs / Diagnostics | Declared (Firebase Crashlytics, release builds) | Not declared | iOS already sends `clientErrors` (`ClientErrorReporter.swift`). iOS should add it (P146) |
 | Device or other IDs | Declared | Not declared | The push token and installation id. Apple's list has "Device ID" too; P146 asks web to settle one shared list |
 | Files and docs | Declared separately | Inside "Other user content" | Play has a separate type for it; Apple has none |
 | Photos vs videos | Photos only | "Photos or videos" (one type) | Play splits them; neither app takes videos |

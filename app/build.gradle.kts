@@ -8,7 +8,8 @@ plugins {
     alias(libs.plugins.hilt)
     // Reads app/google-services.json (Firebase project project-planner-f986c, owner step P6).
     alias(libs.plugins.google.services)
-    // Crash reports (owner's request of 23 Dec 2026): collected from release builds only, with no personal data.
+    // Crash reports (owner's request of 23 Dec 2026): collected from release builds only, with no personal data (no
+    // user id; errors without their messages, CrashReportScrub).
     alias(libs.plugins.firebase.crashlytics)
 }
 
@@ -148,7 +149,7 @@ dependencies {
     // Push (wave 1 slice 6): shows pushes on the default channel and hands a tapped push's data to the app.
     implementation(libs.firebase.messaging)
     // Crash reports (owner's request of 23 Dec 2026). Release builds only (manifestPlaceholders above); no user id,
-    // email or name is ever set.
+    // email or name is ever set, and errors go without their messages (CrashReportScrub).
     implementation(libs.firebase.crashlytics)
 
     implementation(libs.androidx.core.ktx)

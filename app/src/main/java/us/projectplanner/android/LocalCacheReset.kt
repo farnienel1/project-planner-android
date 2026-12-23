@@ -8,10 +8,10 @@ import us.projectplanner.android.data.CacheClearMarker
 class SharedPreferencesCacheClearMarker(context: Context) : CacheClearMarker {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    override fun requested(): Boolean = prefs.getBoolean(KEY, false)
+    override fun requested(): String? = prefs.getString(KEY, null)
 
-    override fun request() {
-        prefs.edit().putBoolean(KEY, true).commit()
+    override fun request(uid: String) {
+        prefs.edit().putString(KEY, uid).commit()
     }
 
     override fun done() {
@@ -20,7 +20,7 @@ class SharedPreferencesCacheClearMarker(context: Context) : CacheClearMarker {
 
     private companion object {
         const val FILE = "local_cache_reset"
-        const val KEY = "clearFirestoreCacheAtStart"
+        const val KEY = "clearCachesAfterSignOutOf"
     }
 }
 

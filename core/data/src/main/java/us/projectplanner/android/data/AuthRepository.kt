@@ -130,10 +130,9 @@ class AuthRepository(
         val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
         uid?.let { signOutCleanup(it) }
         // Asked while the account is still signed in: Firestore sends a waiting write only for the account it belongs to.
-        // Marked before Firebase Auth signs out, so the session's sign-out step (which restarts the app) always sees it;
-        // with nothing waiting, a cache cleared at the next start loses nothing even if the process ended right here.
-        if (uid != null && cacheClear?.mayClear() == true) cacheClear.request()
-        auth.signOut()
+        // Marked (or an old mark removed) before Firebase Auth signs out, so the session's sign-out step (which restarts
+        // the app) always sees it; with nothing waiting, a cache cleared at the next start loses nothing.
+        if (uid != null && cacheClear != null) cacheClear.signOut(uid) { auth.signOut() } else auth.signOut()
     }
 
     private suspend fun guard(fallback: String, block: suspend () -> AuthResult): AuthResult = try {

@@ -20,16 +20,25 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The real Firestore SDK clearing its on-phone cache at the start after a sign-out (owner's request of 23 Dec 2026):
- * a document kept in the cache is gone once [FirestoreCacheClearAtStart] ran on a Firestore not yet used. Offline only
+ * a document kept in the cache is gone once [CacheClearAtStart] ran on a Firestore not yet used. Offline only
  * (the network is turned off), so no emulator is needed.
  */
 @RunWith(AndroidJUnit4::class)
 class FirestoreCacheClearAtStartTest {
-    private class MemoryMarker(var set: Boolean) : CacheClearMarker {
-        override fun requested() = set
-        override fun request() { set = true }
-        override fun done() { set = false }
+    private class MemoryMarker(var mark: String?) : CacheClearMarker {
+        override fun requested() = mark
+        override fun request(uid: String) { mark = uid }
+        override fun done() { mark = null }
     }
+
+    /** At a start with nobody signed in. */
+    private fun runAtStart(marker: CacheClearMarker, db: FirebaseFirestore) = CacheClearAtStart.runIfRequested(
+        marker,
+        signedInUid = { null },
+        signOut = {},
+        clearFiles = {},
+        clearFirestore = CacheClearAtStart.firestoreClear { db },
+    )
 
     private val app: FirebaseApp = FirebaseApp.initializeApp(
         InstrumentationRegistry.getInstrumentation().targetContext,
@@ -63,17 +72,17 @@ class FirestoreCacheClearAtStartTest {
 
     @Test fun aSignOutsMarkClearsTheCacheAtTheNextStart() {
         cacheADocumentAndClose()
-        val marker = MemoryMarker(set = true)
+        val marker = MemoryMarker("u1")
         val next = FirebaseFirestore.getInstance(app)
-        assertTrue(FirestoreCacheClearAtStart.runIfRequested(marker) { next })
-        assertFalse("the mark is done", marker.set)
+        assertTrue(runAtStart(marker, next))
+        assertEquals("the mark is done", null, marker.mark)
         assertEquals(null, cachedName(next))
     }
 
     @Test fun noMarkKeepsTheCache() {
         cacheADocumentAndClose()
         val next = FirebaseFirestore.getInstance(app)
-        assertFalse(FirestoreCacheClearAtStart.runIfRequested(MemoryMarker(set = false)) { next })
+        assertFalse(runAtStart(MemoryMarker(null), next))
         assertEquals("Previous person", cachedName(next))
     }
 
@@ -81,9 +90,9 @@ class FirestoreCacheClearAtStartTest {
         val db = FirebaseFirestore.getInstance(app)
         Tasks.await(db.disableNetwork(), WAIT, TimeUnit.SECONDS)
         db.document(PATH).set(mapOf("name" to "Previous person"))
-        val marker = MemoryMarker(set = true)
-        if (FirestoreCacheClearAtStart.runIfRequested(marker) { db }) fail("Firestore refuses to clear while it is running")
-        assertTrue("tried again at the next start", marker.set)
+        val marker = MemoryMarker("u1")
+        if (runAtStart(marker, db)) fail("Firestore refuses to clear while it is running")
+        assertEquals("tried again at the next start, for nobody signed in", CacheClearMarker.SIGNED_OUT, marker.mark)
         assertEquals("Previous person", cachedName(db))
     }
 

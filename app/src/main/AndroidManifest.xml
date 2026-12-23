@@ -18,7 +18,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ProjectPlanner">
         <!-- Crash reports (owner's request of 23 Dec 2026): on in release builds only, off in debug and releaseCheck
-             (app/build.gradle.kts, crashlyticsCollection). No user id, email or name is set. -->
+             (app/build.gradle.kts, crashlyticsCollection). No user id, email or name is set, and errors are sent without
+             their messages (CrashReportScrub). -->
         <meta-data
             android:name="firebase_crashlytics_collection_enabled"
             android:value="${crashlyticsCollection}" />
