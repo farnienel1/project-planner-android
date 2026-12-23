@@ -17,8 +17,8 @@
     <string name="pay_overtime_team">Your team\'s overtime, expenses and price work</string>
     <string name="pay_user_timesheets">User Timesheets</string>
     <string name="pay_operative_timesheets">Operative Timesheets</string>
-    <string name="pay_user_timesheets_subtitle_admin">Review, sign off and export company timesheets</string>
-    <string name="pay_user_timesheets_subtitle_manager">Review, sign off and export your team\'s sheets</string>
+    <string name="pay_user_timesheets_subtitle_admin">Review company timesheets and change amounts</string>
+    <string name="pay_user_timesheets_subtitle_manager">Review your team\'s sheets and change amounts</string>
     <string name="pay_new_count" tools:ignore="PluralsCandidate">%1$d new</string>
     <string name="pay_awaiting_sign_off">Awaiting sign-off</string>
     <string name="pay_signed_off">Signed off</string>

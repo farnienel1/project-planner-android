@@ -425,6 +425,8 @@ internal fun TimesheetsLandingContent(
                             Icons.Rounded.Groups,
                             "pay.landing.users",
                             onUsers,
+                            // iOS says "Review, sign off and export …" (InvoicingView.swift:500–501). Android says only what it
+                            // does today (review, ✓ / ✕, a new amount): sign-off and export are not built (known issue #410).
                             subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
                             // iOS draws the count as a white caption on a brand capsule (InvoicingView.swift:546–553).
                             badge = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
