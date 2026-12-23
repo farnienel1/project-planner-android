@@ -2,11 +2,13 @@ package us.projectplanner.android.ui.tasks
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,19 +42,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -64,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.StoredLink
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.components.AttachedRow
 import us.projectplanner.android.ui.components.EmptyCard
@@ -86,8 +95,10 @@ import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
+import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
+import us.projectplanner.android.ui.settings.loadRemoteImage
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
@@ -634,11 +645,8 @@ internal fun TaskDetailContent(
                         // iOS `completionSummarySection`: each proof photo opens `TaskAttachmentViewerItem(url:, title: "Proof
                         // photo")` and each file the viewer too, with `completionReportTarget(url)` (surface "task_attachment",
                         // no file name). Only a link `safeExternalUrl` accepted opens; a refused one shows no link.
-                        val proofTitle = stringResource(R.string.task_proof_photo)
-                        task.completionPhotos.forEachIndexed { index, photo ->
-                            val label = stringResource(R.string.task_photo, index + 1)
-                            val report = FileReportTarget(TASK_ATTACHMENT_SURFACE, card.id, photo.ref)
-                            AttachmentRow(photo.link, proofTitle, label, Icons.Rounded.Image, "task.completion.image.${index + 1}", onOpenAttachment, report, onReportFile)
+                        if (task.completionPhotos.isNotEmpty()) {
+                            ProofPhotoGrid(task.completionPhotos, card.id, onOpenAttachment, onReportFile)
                         }
                         // The rulebook's reader gives no file name for a completion file, so the row says the app's "File"
                         // (iOS names it from the link's last part in Swift, `completionFileLabel`; not copied).
@@ -677,6 +685,71 @@ private fun AttachmentRow(
         FileReportMenu(menu, tag, onReport)
     }
 }
+
+/**
+ * iOS `completionSummarySection`'s proof photos: `LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)],
+ * spacing: 8)` of 90-point tall thumbnails with 10-point corners (`TaskCompletionImageView`), as many columns of at least
+ * 90 dp as fit. Each opens the attachment viewer titled "Proof photo"; a long press offers "Report a problem with this
+ * file" (`completionReportTarget(url)`: surface "task_attachment", no file name).
+ */
+@Composable
+private fun ProofPhotoGrid(photos: List<StoredLink>, taskId: String, onOpen: (String, String) -> Unit, onReport: (FileReportTarget) -> Unit) {
+    val spacing = 8.dp
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("task.completion.images")) {
+        val columns = ((maxWidth + spacing) / (PROOF_PHOTO_MIN + spacing)).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+            photos.withIndex().chunked(columns).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    line.forEach { (index, photo) -> ProofPhotoTile(photo, index + 1, taskId, onOpen, onReport, Modifier.weight(1f)) }
+                    repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One proof photo (iOS `TaskCompletionImageView`): the picture filling the tile once loaded, a spinner on grey while it
+ * loads, and the photo symbol with "Failed to load" when it can't be read. Only a link `safeExternalUrl` accepted is
+ * loaded or opened; a refused one shows the photo symbol on grey, with nothing to open (known issue #64 (7)).
+ */
+@Composable
+private fun ProofPhotoTile(photo: StoredLink, number: Int, taskId: String, onOpen: (String, String) -> Unit, onReport: (FileReportTarget) -> Unit, modifier: Modifier) {
+    val tag = "task.completion.image.$number"
+    val title = stringResource(R.string.task_proof_photo)
+    val label = stringResource(R.string.task_photo, number)
+    val menu = rememberFileReportMenu(FileReportTarget(TASK_ATTACHMENT_SURFACE, taskId, photo.ref))
+    var image by remember(photo.link) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(photo.link) { mutableStateOf(false) }
+    LaunchedEffect(photo.link) {
+        val link = photo.link ?: return@LaunchedEffect
+        val loaded = loadRemoteImage(link)
+        if (loaded == null) failed = true else image = loaded
+    }
+    Box(modifier) {
+        Box(
+            Modifier.fillMaxWidth().height(PROOF_PHOTO_HEIGHT).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .reportableClickable(menu, photo.link?.let { link -> { onOpen(link, title) } })
+                .semantics { contentDescription = label }
+                .testTag(tag),
+            contentAlignment = Alignment.Center,
+        ) {
+            val shown = image
+            when {
+                shown != null -> Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                failed || photo.link == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = PPInk.Ink2)
+                    if (failed) Text(stringResource(R.string.task_proof_photo_failed), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.failed"))
+                }
+                else -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
+        }
+        FileReportMenu(menu, tag, onReport)
+    }
+}
+
+private val PROOF_PHOTO_MIN = 90.dp
+private val PROOF_PHOTO_HEIGHT = 90.dp
 
 /** iOS `FileReportTarget(surface: "task_attachment", …)`: the rulebook's `FILE_REPORT_SURFACES` code for a task's files. */
 private const val TASK_ATTACHMENT_SURFACE = "task_attachment"

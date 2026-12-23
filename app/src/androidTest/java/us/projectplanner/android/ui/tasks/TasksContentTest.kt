@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -166,7 +169,8 @@ class TasksContentTest {
             )
         }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
-        rule.onNodeWithText("Photo 1").assertIsDisplayed()
+        // iOS `TaskCompletionImageView`: a thumbnail, named "Photo 1" for TalkBack.
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertIsDisplayed().assert(hasContentDescription("Photo 1"))
         rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).performClick()
         rule.onNodeWithTag("task.completion.file.1", useUnmergedTree = true).performClick()
         // iOS `TaskAttachmentViewerItem(url:, title: "Proof photo")`; a file is titled with the app's generic "File".
@@ -201,8 +205,9 @@ class TasksContentTest {
             )
         }
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
-        rule.onNodeWithTag("task.completion.image.1.chevron", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag("task.completion.image.2.chevron", useUnmergedTree = true).assertDoesNotExist()
+        // Proof photos are thumbnails (iOS `LazyVGrid`): only one with a link can be opened.
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertHasClickAction()
+        rule.onNodeWithTag("task.completion.image.2", useUnmergedTree = true).assertHasNoClickAction()
         rule.onNodeWithTag("task.completion.file.1.chevron", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("task.completion.file.2.chevron", useUnmergedTree = true).assertExists()
     }
@@ -255,7 +260,7 @@ class TasksContentTest {
         rule.onNodeWithTag("task.attachment.file.value", useUnmergedTree = true).assertTextEquals("File")
         rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.attachments")), useUnmergedTree = true).assertCountEquals(0)
         rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
-        rule.onNodeWithTag("task.completion.image.1.value", useUnmergedTree = true).assertTextEquals("Photo 1")
+        rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assert(hasContentDescription("Photo 1"))
         rule.onNodeWithTag("task.completion.file.1.value", useUnmergedTree = true).assertTextEquals("File")
         rule.onAllNodes(hasText("—") and hasAnyAncestor(hasTestTag("task.completion")), useUnmergedTree = true).assertCountEquals(0)
     }
@@ -361,6 +366,50 @@ class TasksContentTest {
             val input = layouts.first().layoutInput
             val drawn = input.style.fontSize.value * input.density.fontScale
             assertEquals("\"${input.text}\" drawn at $drawn dp, iOS $points pt", points, drawn, 0.01f)
+        }
+    }
+
+    /**
+     * iOS `completionSummarySection`: proof photos in a grid of columns at least 90 points wide, 90 points tall, so on a
+     * phone several sit side by side; a photo whose link the rulebook refused shows the photo symbol and opens nothing.
+     */
+    @Test fun proofPhotosAreThumbnailsSideBySide() {
+        rule.setContent {
+            TaskDetailContent(
+                completed(
+                    photos = listOf(
+                        StoredLink("https://files.test/a.jpg", "https://files.test/a.jpg"),
+                        StoredLink("https://files.test/b.jpg", "https://files.test/b.jpg"),
+                        StoredLink("http://files.test/old.jpg", null),
+                    ),
+                    files = emptyList(),
+                ),
+                onBack = {},
+            )
+        }
+        rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion"))
+        val first = rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val second = rule.onNodeWithTag("task.completion.image.2", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(first.top, second.top, 0.5f)
+        assertTrue(second.left > first.right)
+        val ninety = with(rule.density) { 90.dp.toPx() }
+        assertEquals(ninety, first.height, 1f)
+        assertTrue(first.width >= ninety - 1f)
+        rule.onNodeWithTag("task.completion.image.3", useUnmergedTree = true).assertIsDisplayed().assertHasNoClickAction()
+    }
+
+    /** The proof photos under each phone condition: each thumbnail reachable, on screen and pressable. */
+    @Test fun proofPhotosStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            TaskDetailContent(
+                completed(photos = List(4) { StoredLink("https://files.test/$it.jpg", "https://files.test/$it.jpg") }, files = emptyList()),
+                onBack = {},
+            )
+        }) { _ ->
+            (1..4).forEach { n ->
+                rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion.image.$n"))
+                rule.onNodeWithTag("task.completion.image.$n", useUnmergedTree = true).assertUsable().assertHasClickAction()
+            }
         }
     }
 }
