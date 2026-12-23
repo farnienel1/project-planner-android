@@ -226,7 +226,8 @@ class PersonLeaveContentTest {
 
     /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page says so. */
     @Test fun theBankHolidaysOnThePersonsCalendar() {
-        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        // The day's colour is the rulebook's (`leaveCalendarDayColour`, "bankHoliday"), and the violet dot goes with it.
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day", colours = LeaveDayColours("bankHoliday", "selected")) else it }
         val shown = person().value
         show(PageState.Ready(shown.copy(days = withHoliday)))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-25"))
