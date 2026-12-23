@@ -582,6 +582,8 @@ class BookingSaver(
                 "timeSlot" to JsonPrimitive(request.timeSlot),
                 "status" to JsonPrimitive(NEW_BOOKING_STATUS),
                 "bookedBy" to JsonPrimitive(plan.bookedBy),
+                // RULEBOOK §1 1.138.0: the signed-in account that booked it, beside the name (the builder writes it).
+                "bookedByUserId" to JsonPrimitive(session.uid),
                 "notes" to request.notes?.let(::JsonPrimitive),
                 "workStartTime" to request.workStartTime?.let(::JsonPrimitive),
                 "workEndTime" to request.workEndTime?.let(::JsonPrimitive),
@@ -595,6 +597,7 @@ class BookingSaver(
                 "id" to JsonPrimitive(id),
                 "organizationId" to JsonPrimitive(session.organizationId),
                 "userId" to JsonPrimitive(personId),
+                "bookedByUserId" to JsonPrimitive(session.uid),
                 "dateMs" to JsonPrimitive(dateMs),
                 "createdAtMs" to JsonPrimitive(createdAtMs),
                 "timeSlot" to JsonPrimitive(request.timeSlot),
@@ -754,7 +757,7 @@ class BookingSaver(
                                 create(d.tombstonePath, d.tombstone, withMetadata = false, serverTimeFields = listOf(BookingReplay.TOMBSTONE_DELETED_AT))
                             }
                     }
-                    decision
+                    ReplaceCommit(decision, rows)
                 }
                 if (result is TransactionResult.Failed) {
                     val refusal = engine.offlineReplaceRefusalDecision(result.code)
@@ -776,7 +779,7 @@ class BookingSaver(
         followUps(session, targets, result)
         return when (result) {
             is ReplaceOnline.Done -> when (val r = result.result) {
-                is TransactionResult.Committed -> when (r.value.decision) {
+                is TransactionResult.Committed -> when (r.value.decision.decision) {
                     OfflineReplaceDecision.APPLY, OfflineReplaceDecision.CREATE_ONLY, OfflineReplaceDecision.ALREADY_APPLIED -> BookingRequestResult.Saved
                     OfflineReplaceDecision.REFUSE_CHANGED -> BookingRequestResult.NotSaved(words.replaceChanged)
                     OfflineReplaceDecision.REFUSE_PERMISSION -> BookingRequestResult.NotSaved(words.replaceRefused)
@@ -800,15 +803,24 @@ class BookingSaver(
 
     /** What the online Replace's transaction (and its one retry) came to. */
     private sealed interface ReplaceOnline {
-        data class Done(val result: TransactionResult<OfflineReplaceResult>) : ReplaceOnline
+        data class Done(val result: TransactionResult<ReplaceCommit>) : ReplaceOnline
         data class Refused(val refusal: String?, val failure: TransactionResult.Failed) : ReplaceOnline
     }
 
-    /** After a committed Replace (now or late): the follow-ups for the bookings it deleted, if any. */
+    /** The Replace transaction's decision and the bookings it read (the server's copies) to reach it. */
+    private data class ReplaceCommit(val decision: OfflineReplaceResult, val read: List<ReplaceLiveTarget>)
+
+    /**
+     * After a committed Replace (now or late): the follow-ups for the bookings it deleted, if any, each with the copy the
+     * transaction read from the server (as every other delete path passes it), not the screen's.
+     */
     private suspend fun followUps(session: Session, targets: List<Target>, outcome: ReplaceOnline) {
         val committed = ((outcome as? ReplaceOnline.Done)?.result as? TransactionResult.Committed)?.value ?: return
-        val deleted = targets.map { it.row }.filter { row ->
-            committed.deletes.any { it.collection == row.collection && it.bookingId.equals(row.id, ignoreCase = true) }
+        val deleted = targets.map { it.row }.mapNotNull { row ->
+            val decided = committed.decision.deletes.any { it.collection == row.collection && it.bookingId.equals(row.id, ignoreCase = true) }
+            if (!decided) return@mapNotNull null
+            val live = committed.read.firstOrNull { it.collection == row.collection && it.bookingId.equals(row.id, ignoreCase = true) }?.live
+            row.copy(stored = live)
         }
         if (deleted.isNotEmpty()) scope.launch { replaceFollowUps.replaced(session, deleted) }
     }

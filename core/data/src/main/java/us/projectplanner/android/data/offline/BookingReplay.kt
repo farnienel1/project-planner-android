@@ -3,6 +3,8 @@ package us.projectplanner.android.data.offline
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.BookingCancelledNotices
+import us.projectplanner.android.data.CancelledBooking
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.bookingPermissionRef
 import us.projectplanner.android.data.write.CreateDocumentFields
@@ -25,10 +27,10 @@ import us.projectplanner.android.rulebook.ReplaceLiveTarget
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingReplayRefusedIsFinal
 import us.projectplanner.android.rulebook.bookingTombstonePath
-import us.projectplanner.android.rulebook.bookingJobId
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
 import us.projectplanner.android.rulebook.canDeleteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
@@ -78,6 +80,8 @@ internal class BookingReplay(
     private val results: OfflineSyncResultStore?,
     private val now: () -> Long,
     private val context: ReplaySessionContext? = null,
+    /** "Booking cancelled" for a booking the replay deleted, with the copy it read (RULEBOOK §13 1.138.0). */
+    private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
 ) {
     /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
     suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
@@ -150,6 +154,13 @@ internal class BookingReplay(
         return ReplayOutcome.Refused(message)
     }
 
+    /** "Booking cancelled" for a booking this replay deleted ([BookingCancelledNotices]); returns at once. */
+    private fun told(entry: OutboxEntry, collection: String, bookingId: String, stored: JsonObject, timeZone: String) {
+        cancelled.bookingCancelled(
+            CancelledBooking(entry.organizationId, entry.userId, collection, bookingId, stored, timeZone, SyncWriteTrigger.OFFLINE_REPLAY),
+        )
+    }
+
     /** A queued delete with its tombstone. */
     suspend fun delete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
@@ -180,7 +191,12 @@ internal class BookingReplay(
         }
         return when (result) {
             is TransactionResult.Committed -> when (result.value) {
-                OfflineDeleteDecision.APPLY, OfflineDeleteDecision.ALREADY_GONE, OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
+                OfflineDeleteDecision.APPLY -> {
+                    // Deleted now, by this phone: the booker and the job's managers are told. Already gone: nobody.
+                    live?.let { told(entry, payload.collection, payload.documentId, it, payload.timeZone) }
+                    ReplayOutcome.Sent
+                }
+                OfflineDeleteDecision.ALREADY_GONE, OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
                 OfflineDeleteDecision.REFUSE_CHANGED -> {
                     val message = engine.textConstant("OFFLINE_DELETE_CHANGED_MESSAGE") ?: return ReplayOutcome.NoRules
                     val liveCopy = live?.let { liveSummary(payload.collection, payload.documentId, it, payload.timeZone) }
@@ -319,7 +335,17 @@ internal class BookingReplay(
                 decision
             }
             when (result) {
-                is TransactionResult.Committed -> return replaceDecided(entry, payload, result.value, reads)
+                is TransactionResult.Committed -> {
+                    val decided = result.value
+                    if (decided.decision == OfflineReplaceDecision.APPLY || decided.decision == OfflineReplaceDecision.CREATE_ONLY) {
+                        // Each booking this Replace deleted, as the transaction read it (one already gone is not listed).
+                        for (d in decided.deletes) {
+                            val read = reads.firstOrNull { it.collection == d.collection && it.bookingId.equals(d.bookingId, ignoreCase = true) }
+                            read?.live?.let { told(entry, read.collection, read.bookingId, it, newBooking.timeZone) }
+                        }
+                    }
+                    return replaceDecided(entry, payload, decided, reads)
+                }
                 // An unwritable new booking is a failed try (never the whole pass stopped); otherwise no rulebook answer.
                 TransactionResult.RulesUnavailable -> return if (unwritable) newCreateHeld!! else ReplayOutcome.NoRules
                 // A create the guard holds back: kept, not a try. A trigger the rulebook refused (`syncWriteAllowed`

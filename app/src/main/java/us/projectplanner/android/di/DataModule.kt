@@ -25,6 +25,7 @@ import us.projectplanner.android.data.listenerReattachTriggers
 import us.projectplanner.android.data.FirebaseIdTokenSource
 import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
+import us.projectplanner.android.data.BookingCancelledNotifier
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
@@ -122,8 +123,8 @@ import us.projectplanner.android.data.offline.AtomicOutboxFile
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.offline.OutboxReplayer
 import us.projectplanner.android.data.offline.OutboxStore
-import us.projectplanner.android.data.BookingReplaceFollowUps
 import us.projectplanner.android.data.BookingSaver
+import us.projectplanner.android.data.replaceFollowUps
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.offline.OutboxSync
@@ -273,6 +274,7 @@ object DataModule {
         replayContext: ReplaySessionContext,
         rowCopier: LinkedRowCopier,
         notices: BookingLeaveNotices,
+        cancelled: BookingCancelledNotifier,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
@@ -281,6 +283,8 @@ object DataModule {
         rowCopier = rowCopier,
         // A leave request queued offline tells its approvers once the server confirms it (iOS `DeferredLeaveNoticeQueue`).
         followUps = notices,
+        // A queued delete or Replace tells the booker and the job's managers once its replay is applied (RULEBOOK §13).
+        cancelled = cancelled,
     )
 
     /**
@@ -302,6 +306,27 @@ object DataModule {
         DeferredLeaveNoticeQueue(AtomicOutboxFile(File(context.filesDir, "deferred-leave-notices.json"))),
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
         { auth.currentUid },
+    )
+
+    /**
+     * "Booking cancelled" (RULEBOOK §13 1.138.0 / 1.138.1; web `notifyBookingCancelled`): after a confirmed delete or
+     * Replace, the rows `bookingCancelledNotices` gives, written as every other notice ([BookingLeaveNotices]), from the
+     * app's scope so a closing screen never stops them.
+     */
+    @Provides @Singleton
+    fun provideBookingCancelledNotifier(
+        engine: RulebookEngine,
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): BookingCancelledNotifier = BookingCancelledNotifier(
+        engine = engine,
+        context = replayContext,
+        rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        reader = reader,
+        rows = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
 
     /**
@@ -373,6 +398,7 @@ object DataModule {
         sheets: SignedTimesheetSheets,
         replayContext: ReplaySessionContext,
         lateRefusals: LateRefusals,
+        cancelled: BookingCancelledNotifier,
     ): BookingSaver = BookingSaver(
         engine = engine,
         writer = writer,
@@ -381,7 +407,8 @@ object DataModule {
         online = connectivity.isOnline,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         signedSheets = sheets,
-        replaceFollowUps = BookingReplaceFollowUps.None,
+        // "Booking cancelled" for each booking a Replace deletes (RULEBOOK §13 1.138.0); no overtime reopen yet (P72).
+        replaceFollowUps = cancelled.replaceFollowUps(),
         openOrganizationId = replayContext::openOrganizationId,
         lateRefusal = lateRefusals::refused,
     )
@@ -461,7 +488,8 @@ object DataModule {
         writer: FirestoreWriter,
         store: OutboxStore,
         connectivity: Connectivity,
-    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline)
+        cancelled: BookingCancelledNotifier,
+    ): BookingEditor = BookingEditor(engine, writer, store, connectivity.isOnline, cancelled = cancelled)
 
     /**
      * The material catalogue editor (wave 4 slice 3; parity A50): New item, Edit item and Remove, admins only

@@ -238,7 +238,8 @@ class BookingLeaveNotices(
      * the account that asked is still signed in ([settled]); queued entries are checked by the replayer itself.
      */
     private val signedInUid: () -> String?,
-) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices, AnnualLeaveAdjustedNotices, CompanyActivityNotices, JobCreatedNotices {
+) : OutboxFollowUps, LeaveRequestNotices, BookingCreatedNotices, AnnualLeaveAdjustedNotices, CompanyActivityNotices, JobCreatedNotices,
+    NoticeRowWriter {
 
     // MARK: - Bookings
 
@@ -459,6 +460,18 @@ class BookingLeaveNotices(
         val rows = engine.jobCreatedNotices(job, context) ?: return NoticeReport(rulesUnavailable = true)
         var report = NoticeReport()
         for (row in rows) report += writeRow(notice.organizationId, notice.actorUid, row, SyncWriteTrigger.USER_ACTION)
+        return report
+    }
+
+    // MARK: - Rows given whole
+
+    /**
+     * Rows a rulebook builder gave whole (`bookingCancelledNotices`, [BookingCancelledNotifier]): each [inputs] row is a
+     * `notificationCreateDocument` input with its id, written in [organizationId] as [writeRow] describes.
+     */
+    override suspend fun rows(organizationId: String, actorUid: String, inputs: List<JsonObject>, trigger: String): NoticeReport {
+        var report = NoticeReport()
+        for (input in inputs) report += writeRow(organizationId, actorUid, input, trigger)
         return report
     }
 
