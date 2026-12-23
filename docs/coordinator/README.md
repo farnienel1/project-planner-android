@@ -13,6 +13,7 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 | `land-after.sh FIRST N SHA [checks]` | Starts `autoland.sh` for N once PR FIRST has merged. |
 | `ci-build.sh ["title" body-file]` | Run in a committed worktree, in the background. Pushes the branch, opens a draft PR if there is none, waits for GitHub's Build and prints PASSED or the errors. It stops that PR's own App UI and Firebase runs: they run once, in the combined PR. |
 | `local-build/setup.sh`, `local-build/build.sh` | Compile the app and run every unit test in the container (see "Building here" below). |
+| `local-build/screen-tests.sh` | Run the screen tests in the container, with no phone (see "Screen tests here" below). |
 | `refresh-pr.sh N SHA` | Merges main into a reviewed PR with a normal push. |
 | `wait-merge.sh N...` | Ends when one of them merges, closes, or loses its merge script. |
 | `refresh-asks.py` | Moves the web requests shipped in 1.144.0-1.147.0 out of `docs/reports/WEB_ASKS_FOR_LAUNCH.md`. Not run yet: run it with the batch docs PR, and add what 1.148.0 and 1.149.0 shipped. |
@@ -53,8 +54,26 @@ docs/coordinator/local-build/build.sh
 - One build runs at a time; a second one waits its turn. Two together ran out of memory.
 - `cloud.init.gradle.kts` takes the libraries from Google's own copy of Maven Central. Maven Central itself limits the containers' shared address and
   answers "not found" for files that exist, which is why building here kept failing before.
-- Not possible here: the emulator tests (screen tests, Firebase rules tests, Rulebook tests against the real engine). They run on GitHub.
+- Not possible here: the Firebase rules tests and the Rulebook tests against the real engine. They run on GitHub.
   `build.sh` compiles them, so an error in one still shows here.
+
+## Screen tests here
+
+The screen tests in `app/src/androidTest` also run in the container, with Robolectric in place of a phone. Run the classes your change touches before every
+push, and all of them before a combined run. Run `setup.sh` first, then from the worktree:
+
+```bash
+docs/coordinator/local-build/screen-tests.sh
+```
+
+- That runs every one: about 1,500 tests in 8 minutes on 23 Dec, where GitHub needs up to an hour with its queue. Name classes to run only those:
+  `screen-tests.sh VariationEditorContentTest JobDayCardTest` (about a minute).
+- It prints how many passed and lists each failure with its reason. If the build or the run was cut short it says so and fails, whatever the list shows.
+- **GitHub's emulator still decides.** This is a rehearsal: text is measured slightly differently, and the rulebook, PDF pages and rotation don't work in it.
+  The tests that fail only for those reasons are in `screen-tests/only-here.txt` and are listed apart, each with its reason: check that it is still the same one. Add one only when GitHub's run of
+  the same commit shows it green; never to get past a real failure.
+- Nothing can reach the live Firebase: the tests get a project that does not exist and a dead network address.
+- It changes no build file of the app; the pieces are in `local-build/screen-tests/`.
 
 ## Combined runs (since 23 Dec)
 

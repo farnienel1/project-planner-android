@@ -1,17 +1,17 @@
-# What the web chat is building, and where Android uses it (23 Dec 2026, 19:25 UTC)
+# What the web chat is building, and where Android uses it (23 Dec 2026, 20:15 UTC)
 
 For planning only. Never call or build on a function until its version is in Android's mirror (`docs/RULEBOOK.md`'s
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.151.0** (e3a50f0f, 23 Dec 19:20 UTC, checked there). Android's sync of 1.150.0 is #386; nobody has started 1.151.0's.
+**Merged on web `main`:** up to **1.157.0** (efde2c3b, 23 Dec, checked there). Android has 1.150.0; 1.151.0's sync is #390 and 1.157.0's is #393.
 
 | Release, in merge order | What | Android work it unblocks |
 |---|---|---|
 | **1.149.0**, merged (Android: #380) | P63 dismissing warnings, P64 card words, P157 job day list, P73 PAYE note | P157 and P73 are in #383, the wrappers for P63 / P64 in #384. Clash cards wait for P544 |
-| **1.150.0** = D, merged (Android: #386) | P542 weekly report figures | Weekly report: totals and files |
-| **1.151.0** = B, merged (Android: sync it next) | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
-| **1.152.0 to 1.157.0**, in one web pull request (the web chat, 19:20 UTC: all reviewed, waiting for GitHub's checks) | G, E, F, I, K and J, the rows below | See each row |
+| **1.150.0** = D, merged (Android: in) | P542 weekly report figures | Weekly report: totals and files |
+| **1.151.0** = B, merged (Android: #390) | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
+| **1.152.0 to 1.157.0**, merged together (Android: #393) | G, E, F, I, K and J, the rows below. Exact shapes: web's `docs/ios-handoff/notes/v1.152.0.md` to `v1.157.0.md`, each with an "Android" part | See each row |
 | **I** | P241, P242, P238-P240, P13, P113 | Deadlines (changing them) and tasks; the rest is per proposal in `docs/reports/` |
 | **G** | P482, P20, P500, P360, P472 | Leave remainders and issuing toolbox talks |
 | **E** | P430 calendar export | My Schedule's "Add to calendar": share the .ics file (owner: .ics, P431) |
@@ -59,7 +59,25 @@ invoicing, range, timeZone, bookingsCoverFromDayKey, nowMs })`, and give its `we
 `weeklyReportTimesheetInputs` also stops the report; it is never shown with gaps. These reads come from the server, not the phone's saved copy.
 The exact shapes are in `docs/RULEBOOK.md` §7 and §8 and in the contract samples.
 
-## Release E, as described (may change)
+## 1.152.0 to 1.157.0 (merged): what to know before building
 
-`scheduleCalendarEvents`, `scheduleCalendarIcs`, `scheduleCalendarName`, `scheduleCalendarFileName`,
-`SCHEDULE_CALENDAR_COPY`, `scheduleCalendarResultMessage`.
+Names below are in web's manifest at efde2c3b. The rest is what the web chat said on 23 Dec: check it in the notes.
+
+- **Toolbox talks (1.152.0):** `toolboxTalkReminder` returns `fieldWrites` (`{ fieldPath, value }`) and `arrayRows`, written in one update. Pass it parsed rows.
+  `reminderSentAt` is stored as a Timestamp in both. Never write a reminder with `healthSafetySignatureWriteFields`: it replaces the whole entry.
+- **Leave lists (1.152.0):** `leavePhoneLists`, `leavePersonPageLists`, `teamLeaveHero`. Today back-to-back records join into one row. The owner has since
+  chosen one row per booking, which comes in 1.160.0 with the same name and shape. Do not build on the join.
+- **Leave notices (1.152.0):** the three Android already calls also take the person's record (`decidedBy`, `bookedBy`, `manager`), with better fallback names; the names Android passes still work.
+- **Your requests (1.152.0):** `leaveRowsForPerson` now gives the latest start first. The comment at `LeaveDisplayRules.kt:95` still says "in the order given": correct it with the leave work.
+- **Calendar (1.153.0):** `scheduleCalendarEvents`, `scheduleCalendarIcs`, `scheduleCalendarPackedEvent`, `scheduleCalendarName`, `scheduleCalendarFileName`,
+  `scheduleCalendarLeftOutMessage`, `scheduleCalendarResultMessage`, `scheduleCalendarFileMessage`, `SCHEDULE_CALENDAR_COPY`. Its `destinations` subtitles say "on this iPhone": don't show those.
+- **Payrun Snapshot and PAYE (1.154.0):** `payrunSnapshotBookingChanges` needs `nowMs`, and each roster person needs `organizationSuperAdmin`
+  (`isOrganizationSuperAdmin`), or a founder's own sheet reads as waiting for a line manager; `payrunSnapshotRowHasUnreadSheet` and the two messages serve known issue #570.
+- **Deadlines (1.155.0):** `deadlineRescheduled`, `deadlineProgressed`, `deadlineCompleted`, `deadlineReopened`, `deadlineFormSave`, `deadlineFileAttached`, then
+  `deadlineListSavePlan` in one Firestore transaction. When a second press finds the deadline already stored, still write the assignments.
+- **Sub contractors and wholesalers (1.156.0):** keep one new id for as long as a firm or operative sheet is open, so a retry never makes a second record.
+  `wholesalerFields` also takes `wholesalerId`; the stored contacts go in as stored.
+- **Site map, audits, H&S hub, sign-in, reminders (1.157.0):** `materialCutOffReminderPlan` takes null when the settings did not load and `{}` when none are stored.
+
+**Not merged, each waits for the owner's yes in the web chat:** 1.158.0 Clients and Job types (P561-P568); 1.159.0 clash cards in one call (P544), erased people
+out of the clash rows (P598, he said yes here), P573, P580, P583, P585, P597; then 1.160.0 (a saved booking keeps unchanged hours, Active users, one leave row per record).

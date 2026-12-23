@@ -15,9 +15,10 @@ Core flows first: Home, schedule, warnings, H&S signing, leave, timesheets.
 **Where the count stands:** 7 of 82 checklist rows are ✅ (A3, A5, A8, A17, A20, A21, A23), 9%, counting the rows in `docs/rows/` that are not in the table yet. None of the seven core flows
 is marked tested by the owner on his phone.
 
-### Every open change (checked against GitHub 23 Dec, 19:23 UTC)
+### Every open change (checked against GitHub 23 Dec, 20:10 UTC)
 
-"stopped" or a red `app-ui-tests` on these is on purpose: their tests run in combined run 4 (#388). "Second look" means a
+The rows for #368, #371, #372, #374 to #379 and #382 to #384 show how each stood before #388; **all of them are now merged**.
+"stopped" or a red `app-ui-tests` on these is on purpose: their tests ran in combined run 4 (#388), which was green. "Second look" means a
 check, by somebody else, of a fix made after the review.
 
 | PR and branch | Head | GitHub | What it is, and what is left |
@@ -26,9 +27,13 @@ check, by somebody else, of a fix made after the review.
 | [#380](https://github.com/farnienel1/project-planner-android/pull/380) `sync-rulebook-1.149.0` | ede601da | **Merged** as c05a88e5 | Rulebook 1.149.0. Reviewed. |
 | [#381](https://github.com/farnienel1/project-planner-android/pull/381) `train3-23dec` | 5bfdd7bf | **Merged** as 27bb0404 | Combined run 3: #369, #370, #373, and the Warnings card's large-text layout; every check green. |
 | [#385](https://github.com/farnienel1/project-planner-android/pull/385) `handover-23dec` | 4cdd1223 | **Merged** as 8b11f109 | This handover. |
-| [#389](https://github.com/farnienel1/project-planner-android/pull/389) `local-build-recipe` | its newest commit | Waiting for a machine | Compile and run the unit tests in the container, and this update. Scripts and documents only. Merge it when green. |
-| [#386](https://github.com/farnienel1/project-planner-android/pull/386) `sync-rulebook-1.150.0` | 10e173cd | Everything green but one screen-test part, in its one re-run | Rulebook 1.150.0 (Weekly report). **Reviewed**: the copy is exact. Part 0 failed before any test ran (the runner's download of the phone image was damaged). Its one re-run is used: if it fails again, find out why. It merges when green; #388 holds it too. |
-| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | 06b88055 | Build and Rulebook passed; release build and screen tests running | **Combined run 4**: every reviewed change below except #387, with #381 and #386 inside. The joins were looked at by somebody else and are clean. All its unit tests also passed in the container. |
+| [#389](https://github.com/farnienel1/project-planner-android/pull/389) `local-build-recipe` | ae32cb9e | **Merged** as adf5c877 | Compile and run the unit tests in the container. |
+| [#386](https://github.com/farnienel1/project-planner-android/pull/386) `sync-rulebook-1.150.0` | 10e173cd | **Merged** as 6ac3e066 | Rulebook 1.150.0 (Weekly report); every check green. |
+| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | e5e25217 | **Merged** as e4e0e51e, 20:10 UTC | **Combined run 4**: every change below except #387, so those pull requests are in and show as merged. All 18 checks green. Its first run failed 20 screen tests: two were real faults (a long job number and a long name split at the largest text on a small phone), the others were how the tests looked; all fixed and reviewed. |
+| [#390](https://github.com/farnienel1/project-planner-android/pull/390) `sync-rulebook-1.151.0` | 0a75cb21 | Checks started | Rulebook 1.151.0 (signing your own timesheet). Copy made and compared with web `main` e3a50f0f. **Reviewed clean.** Merge when green. |
+| [#391](https://github.com/farnienel1/project-planner-android/pull/391) `container-screen-tests` | its newest commit | Checks started | Screen tests in the container, and this update. Scripts and documents only. **Reviewed**, every finding fixed. Merge when green. |
+| [#392](https://github.com/farnienel1/project-planner-android/pull/392) `ci-phone-log-not-fatal` | 121798aa | Checks started | One line of the screen-test workflow: a part whose tests all passed no longer goes red because saving the phone's log failed. That happened to #390's part 5 (163 run, 0 failed), whose one re-run is now used: if it fails again, find the cause. **Reviewed clean.** |
+| [#393](https://github.com/farnienel1/project-planner-android/pull/393) `sync-rulebook-1.157.0` | c87c751c | Checks started | Rulebook 1.157.0: six web releases, 1.152.0 to 1.157.0, web `main` efde2c3b. It contains #390 and `main` with #388. **Reviewed**: the copy is exact, no High; its description was corrected. Three small changes people will see are listed there ("Your requests" is now latest first). Merge when green. |
 | [#376](https://github.com/farnienel1/project-planner-android/pull/376) `menu-offline-lock-rows` | 4d439ec8 | Build passed, release build passed, Rulebook passed | Sign-out question, app lock, offline list, menu rows (A7, A16, A80). **Reviewed clean, Build and Rulebook green.** Its screen tests have only the combined run left. |
 | [#382](https://github.com/farnienel1/project-planner-android/pull/382) `leave-rows-deadlines-148` | 344792e7 | Build passed, release build passed, Rulebook passed | Annual leave rows on Warnings, Home's real figure, operatives' deadlines. Built on #373. **Reviewed clean** at 344792e7, all builds green. |
 | [#384](https://github.com/farnienel1/project-planner-android/pull/384) `warnings-dismiss-149` | 92291012 | Build passed, release build passed, Rulebook passed | The rulebook's Dismiss and card words, wrapped and tested; nothing on screen yet. Built on #382. **Reviewed clean** at 92291012. Screen work: its "Not done" list. |
@@ -66,23 +71,22 @@ copied to `core/data/src/test/resources` and `core/rulebook/src/androidTest/asse
 left out by name. After that, work only on the seven core flows (Home, Schedule, Warnings, H&S signing, Annual leave, Timesheets, and hiding what
 isn't ready) until each is on `main`. Report to him by finished screens, never by work in progress.
 
+0. **Run the screen tests in your own container before every push** (`docs/coordinator/README.md`, "Screen tests here"): all of them in about 8 minutes,
+   one class in about a minute. New on 23 Dec. #388 lost an hour to 20 failures this would have shown before the push.
 1. **Set up the tools** (`docs/coordinator/README.md`): copy them to a folder, set `COORD_TMP`, clone the web and iPhone repos read
    only at `/home/user/farnienel1/project-planner-web` and `/home/user/farnienel1/project-planner-ios` (the briefs use these paths), and subscribe to the open PRs. The old chat has let go of them.
-2. **Check the table above against GitHub.** #386, #388 and #389 were the only merges left at 19:23 UTC. The old chat's merge scripts may
-   finish them by themselves; if they haven't, finish them yourself. No review is outstanding except #387's (step 4).
-3. **Finish combined run 4 (#388, branch `train4-23dec`).** Everything is joined, and its text says which joins were made by hand. The separate PRs in it have
-   nothing left to run. #381 and #386 are inside it too, so it needs nothing from `main` unless something else merges first. When every check is green (App UI,
-   Firebase rules and Rulebook included), merge it with a merge commit (`autoland.sh`): each PR in it then shows as merged.
-   A red check: read the failing test, decide whether the app or the test is wrong, fix it in that branch, and have the fix looked at.
+2. **Check the table above against GitHub.** #390, #391, #392 and #393 are the only merges left. The old chat has
+   stopped: finish them yourself. The only review outstanding is #387's (step 4).
+3. **Combined run 4 (#388) is merged**, and every pull request in it shows as merged (checked 23 Dec, 20:12 UTC).
 4. **#387 is not for this run.** It waits until after the core flows.
-5. **After it merges:** let `main` finish one complete run, then do the docs batch in `docs/coordinator/DOCS_TODO.md`, and
+5. **Now:** let `main` finish one complete run (on e4e0e51e or newer), then do the docs batch in `docs/coordinator/DOCS_TODO.md`, and
    update the owner's checklist page for rows that are really ✅.
 6. **Tell the owner #379 is in** and give him the numbered steps to switch Crashlytics on.
 7. **Then build, in this order** (core flows first). The steps for most are written out in `docs/coordinator/BUILD_PLANS.md`:
    - Dismiss on the Warnings page (no wait; clash cards wait for P544).
-   - Weekly report, once #386 (rulebook 1.150.0) has merged; with it, Payrun snapshot's own stop-and-Retry (known issue #570). Signing your own timesheet and the two pay reads: **1.151.0 merged on web `main` at 19:20 UTC (e3a50f0f), so sync it straight after #386**; its functions are in `docs/coordinator/WEB_NEXT.md`.
+   - Weekly report (rulebook 1.150.0 is in); with it, Payrun snapshot's own stop-and-Retry (known issue #570). Signing your own timesheet and the two pay reads: rulebook 1.151.0 is synced in #390; its functions are in `docs/coordinator/WEB_NEXT.md`.
    - Timesheet export, part 2: email and the page's buttons (no wait).
-   - Deadlines, toolbox talks and My Schedule's calendar export, as web's releases I, G and E merge (they need the owner's yes there).
+   - Deadlines, toolbox talks and My Schedule's calendar export: web has merged them, and they can start once #393 is in.
    - The renumber screens for variations (branch `variations-renumber-146`), the follow-up to #370, "Add variation" (hidden until P596 (c) is synced), and Clients and Job types when P561-P568 have merged.
 8. **Before calling it finished:** hide or make read only whatever is left (today that is signing your own timesheet, producing the
    Weekly report, issuing toolbox talks, changing deadlines, Clients and Job types, calendar export, and Dismiss on clash
@@ -129,12 +133,12 @@ Nothing here stops other work. Ask again only when he brings it up or when it be
 1. **Nothing to paste.** The web chat now reads Android's requests straight from `docs/reports/` (his instruction there, 23 Dec). It has built P561-P568 (Clients and Job types).
 2. **Say yes in the web chat** to merging what it is holding for him (Clients and Job types, P544, P585, P583, P573 and P580), if he
    is happy with them. That chat may also ask him to confirm P598 (erased people), because it hides rows on the iPhone.
-3. **Leave Crashlytics off until #379 has merged.** Then give him these steps: (1) open the app's project in the Firebase console;
+3. **Crashlytics can be switched on: #379 has merged.** Give him these steps: (1) open the app's project in the Firebase console;
    (2) Run, Crashlytics, choose the Android app, Enable; (3) reports come only from a signed release build, so nothing shows until
    there is one; (4) in the Play Console, App content, Data safety: Crash logs and Diagnostics are collected, not shared, required, for
    App functionality, not linked to identity; (5) in the web chat, check that Crashlytics is on the website's processors list.
 4. **Try on his phone:** the app lock, and the five core flows that are ready (his checklist page lists them).
-   Until #372 has merged he manages deactivation on the website; tell him when that is over.
+   #372 has merged, so he can deactivate people on Android again; tell him.
 5. **Small choices, one line each when he has a moment.** The web chat asks him P591, P584, P569 (c) and the clash card's hours text (P544), so don't ask those here:
    - Q141: which reset email should "Reset password" send? Q147: keep a job's day list on Android when the iPhone seems not to show it?
    - Clearing the phone's saved copy at sign-out is its own later change (`signout-clear-cache-147`), and its questions for him are in that branch's

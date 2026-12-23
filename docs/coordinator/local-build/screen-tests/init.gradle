@@ -1,0 +1,34 @@
+// Runs the app's screen tests (app/src/androidTest) in a container with no phone, with Robolectric.
+// Used by screen-tests.sh only. It changes nothing in the app's own build files.
+def here = System.getenv('SCREEN_TESTS_DIR')
+def jars = System.getenv('ROBOLECTRIC_JARS')
+allprojects { p ->
+    if (p.path != ':app') return
+    p.plugins.withId('com.android.application') {
+        p.android.testOptions.unitTests.includeAndroidResources = true
+        p.android.sourceSets.test.java.srcDir 'src/androidTest/java'
+        p.android.sourceSets.test.kotlin.srcDir 'src/androidTest/java'
+        p.android.sourceSets.test.kotlin.srcDir "$here/src"
+        p.android.sourceSets.test.resources.srcDir "$here/resources"
+        p.android.sourceSets.debug.assets.srcDir 'src/androidTest/assets'
+        p.android.testOptions.unitTests.all { t ->
+            // screen-tests.sh reads the results; then a failed build can only mean the run itself broke.
+            t.ignoreFailures = true
+            // Always run them: with failures ignored, Gradle would otherwise replay an old result.
+            t.outputs.upToDateWhen { false }
+            t.outputs.doNotCacheIf('the screen tests always run') { true }
+            t.systemProperty 'robolectric.offline', 'true'
+            t.systemProperty 'robolectric.dependency.dir', jars
+            // Nothing in a test may reach a server: a proxy that isn't there.
+            ['http', 'https'].each { t.systemProperty "${it}.proxyHost", '127.0.0.1'; t.systemProperty "${it}.proxyPort", '9' }
+            t.maxHeapSize = '2g'
+            t.maxParallelForks = 3
+            t.jvmArgs '--add-exports=java.base/jdk.internal.access=ALL-UNNAMED'
+            ['jdk.internal.access', 'java.io', 'java.lang', 'java.lang.reflect', 'java.net', 'java.nio', 'java.text', 'java.util', 'java.util.concurrent'].each {
+                t.jvmArgs "--add-opens=java.base/${it}=ALL-UNNAMED"
+            }
+        }
+        p.configurations.testImplementation.extendsFrom(p.configurations.androidTestImplementation)
+        p.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.17')
+    }
+}
