@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -749,6 +750,7 @@ private fun ListRow(tag: String, onClick: () -> Unit, leading: @Composable () ->
 
 // MARK: - Jobs
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabourUi.Ready, smallWorks: Boolean, actions: BookLabourActions) {
     if (r.jobsTotal == 0) {
         item {
@@ -796,7 +798,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
                         else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
                     },
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Side by side as iOS; the site name moves under a long job number rather than split mid-word (look only).
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText)
                         Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                     }
@@ -849,11 +852,12 @@ private fun SlotButton(text: String, enabled: Boolean, tag: String, modifier: Mo
         color = PPInk.BlueText,
         textAlign = TextAlign.Center,
         modifier = modifier
+            // Faded first, so the fill and the border fade with the words when the button is off.
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(RoundedCornerShape(12.dp))
             .background(PPInk.BlueTint)
             .border(0.5.dp, PPInk.Blue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.5f)
             .heightIn(min = 48.dp)
             .padding(vertical = 12.dp, horizontal = 4.dp)
             .testTag(tag),
@@ -862,10 +866,12 @@ private fun SlotButton(text: String, enabled: Boolean, tag: String, modifier: Mo
 
 // MARK: - The clock page (one operative on a job)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClockHeader(r: BookLabourUi.Ready, clock: BookLabourClockUi) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("bookLabourFlow.clock.job")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The site name moves under a long job number rather than split mid-word (look only).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (clock.jobNumber.isNotBlank()) Text(clock.jobNumber, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
             if (clock.siteName.isNotBlank()) Text(clock.siteName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
         }
@@ -914,7 +920,7 @@ private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
-                        .clickable(role = Role.Switch) { actions.onClockBreak(!clock.breakRemoved) }
+                        .toggleable(value = clock.breakRemoved, role = Role.Switch, onValueChange = actions.onClockBreak)
                         .heightIn(min = 48.dp)
                         .testTag("bookLabourFlow.noBreakOnThisBooking"),
                 ) {
@@ -947,10 +953,11 @@ private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: 
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
+                    // Faded first, so the blue fill fades too when Save booking is off.
+                    .alpha(if (clock.saveEnabled && !r.saving) 1f else 0.5f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(RevampColors.BlueFill)
                     .clickable(enabled = clock.saveEnabled && !r.saving, role = Role.Button, onClick = actions.onClockSave)
-                    .alpha(if (clock.saveEnabled && !r.saving) 1f else 0.5f)
                     .heightIn(min = 48.dp)
                     .padding(vertical = 12.dp, horizontal = 4.dp)
                     .testTag("bookLabourFlow.saveBooking"),

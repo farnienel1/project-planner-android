@@ -121,7 +121,8 @@ class BookLabourDataTest {
         // (`isBookablePerson`), so never offered; Bo, the admin, has nothing booked and no leave.
         assertEquals(setOf("admin-uid", "ann-uid", "ollie-uid", "mia-uid"), byId.keys)
         assertNull(byId.getValue("admin-uid").leaveCover)
-        assertEquals(listOf("Admin"), byId.getValue("admin-uid").roleChips)
+        // `personRoleChips`: an admin has both the Manager and the Admin chip (web's TypeScript run on the same row).
+        assertEquals(listOf("Manager", "Admin"), byId.getValue("admin-uid").roleChips)
 
         val ann = byId.getValue("ann-uid")
         assertTrue(ann.labour)

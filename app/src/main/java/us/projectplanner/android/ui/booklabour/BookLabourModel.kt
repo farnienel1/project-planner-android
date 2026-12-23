@@ -287,7 +287,11 @@ class BookLabourModel(
         val step: BookLabourStep = BookLabourStep.People,
         val multiSelect: Boolean = false,
         val selected: List<String> = emptyList(),
-        val party: List<String> = emptyList(),
+        /**
+         * The people picked, as they were listed when picked (iOS keeps the `BookLabourCandidate` in its phase): a booking
+         * that reaches the phone's own listener takes them off the list, never out of the page they are being booked on.
+         */
+        val party: List<BookLabourCandidate> = emptyList(),
         val search: String = "",
         val saving: Boolean = false,
         /** The clock page's hours once changed (`bookLabourOperativeDraft`'s `draft`); null: as the rulebook opens them. */
@@ -462,7 +466,6 @@ class BookLabourModel(
     /** The clock page for [person] at [place] (`bookLabourOperativeDraft`, `customHoursTimesError`, `bookingWheelTimes`). */
     private suspend fun clockUi(snap: BookLabourSnapshot, place: BookLabourPlace, person: BookLabourCandidate, d: Draft): BookLabourClockUi? {
         val draft = source.operativeDraft(snap, person, d.clock) ?: return null
-        clockShown = draft
         val error = engine.customHoursTimesError(draft.start, draft.end) ?: return null
         val wheels = engine.bookingWheelTimes(draft.start, draft.end) ?: return null
         val policy = snap.settings["payrollPolicyState"] ?: JsonNull
@@ -472,6 +475,8 @@ class BookLabourModel(
             val value = s.text("value") ?: return null
             "$label: $value"
         }
+        // Only a draft the page can show is kept for the quick buttons and the first change.
+        clockShown = draft
         return BookLabourClockUi(
             jobNumber = place.job?.text("jobNumber").orEmpty(),
             siteName = place.job?.text("siteName").orEmpty(),
@@ -495,7 +500,7 @@ class BookLabourModel(
 
     private fun partyOf(snap: BookLabourSnapshot, d: Draft): List<BookLabourCandidate> =
         // Book yourself in: the source's one person (the viewer) is always the party.
-        if (selfBooking) snap.candidates.take(1) else d.party.mapNotNull { id -> snap.candidates.firstOrNull { it.userId == id } }
+        if (selfBooking) snap.candidates.take(1) else d.party
 
     // MARK: - Step 1
 
@@ -529,8 +534,10 @@ class BookLabourModel(
     }
 
     private fun begin(userIds: List<String>) {
-        if (userIds.isEmpty()) return
-        draft.update { it.copy(party = userIds, step = BookLabourStep.Destination, search = "") }
+        val snap = snapshot ?: return
+        val picked = userIds.mapNotNull { id -> snap.candidates.firstOrNull { it.userId == id } }
+        if (picked.isEmpty()) return
+        draft.update { it.copy(party = picked, step = BookLabourStep.Destination, search = "") }
     }
 
     // MARK: - Where
@@ -591,60 +598,90 @@ class BookLabourModel(
         if (one == null || !one.labour) return toSlot(place, step)
         // iOS: "Single operative keeps the daily-overview clock UI"; a "Half-day unbooked" person opens straight on the
         // custom hours of their gap (`pickCustomOperative`), whose Back is the clock page.
-        draft.update { it.copy(step = BookLabourStep.Clock(place, step), search = "", clock = null, clockField = null) }
+        clockShown = null
+        val kept = clockSets[clockKey(one, place)]
+        draft.update { it.copy(step = BookLabourStep.Clock(place, step), search = "", clock = kept, clockField = null) }
         val start = one.leaveCover?.start
         val end = one.leaveCover?.end
-        if (start != null && end != null) openHours(start to end)
+        if (start == null || end == null) return
+        // iOS `pickCustomOperative` opens on the job's draft: the hours kept for it, else the gap.
+        if (kept != null) openHours(kept.start to kept.end, kept.breakRemoved, kept.rate) else openHours(start to end)
     }
 
     // MARK: - The clock page (one operative on a job)
 
     /** A quick button ("Full day"): its times, the break as set. */
     fun clockQuick(key: String) {
-        val shown = clockShown ?: return
-        val slot = shown.quickSlots.firstOrNull { it.key == key } ?: return
-        setClock(shown, start = slot.start, end = slot.end)
+        val slot = clockShown?.quickSlots?.firstOrNull { it.key == key } ?: return
+        setClock { it.copy(start = slot.start, end = slot.end) }
     }
 
     /** Start or End tapped: its wheel opens (again: it closes). */
     fun clockField(field: TimeField) = draft.update { it.copy(clockField = if (it.clockField == field) null else field) }
 
-    fun clockStart(minutes: Int) { clockShown?.let { setClock(it, start = BookingEditorController.clock(minutes)) } }
+    fun clockStart(minutes: Int) = setClock { it.copy(start = BookingEditorController.clock(minutes)) }
 
-    fun clockEnd(minutes: Int) { clockShown?.let { setClock(it, end = BookingEditorController.clock(minutes)) } }
+    fun clockEnd(minutes: Int) = setClock { it.copy(end = BookingEditorController.clock(minutes)) }
 
     /** "No break on this booking". */
-    fun clockBreak(removed: Boolean) { clockShown?.let { setClock(it, breakRemoved = removed) } }
+    fun clockBreak(removed: Boolean) = setClock { it.copy(breakRemoved = removed) }
 
-    private fun setClock(shown: BookLabourDraft, start: String = shown.start, end: String = shown.end, breakRemoved: Boolean = shown.isBreakRemoved) {
-        if (draft.value.step !is BookLabourStep.Clock) return
-        val rate = (shown.choice["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
-        draft.update { it.copy(clock = BookLabourDraftSet(start, end, breakRemoved, rate)) }
+    /**
+     * One change on the hours as last set (not as last drawn: a tap before the page has redrawn keeps the one before it).
+     * Before any change, the hours the rulebook opened the page on.
+     */
+    private fun setClock(change: (BookLabourDraftSet) -> BookLabourDraftSet) {
+        draft.update { d ->
+            if (d.step !is BookLabourStep.Clock) return@update d
+            val base = d.clock ?: clockShown?.let { BookLabourDraftSet(it.start, it.end, it.isBreakRemoved, rateOf(it)) } ?: return@update d
+            d.copy(clock = change(base))
+        }
     }
+
+    private fun rateOf(draft: BookLabourDraft): Double? =
+        (draft.choice["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
     /**
      * "Save booking": the hours shown, after the rulebook's "Unpaid break" confirm when they cover the break with it on
      * (`customHoursBreakWarning`, iOS `confirmingBreakWarning`).
      */
     fun clockSave() {
-        val step = draft.value.step as? BookLabourStep.Clock ?: return
-        val ready = _ui.value as? BookLabourUi.Ready ?: return
-        if (ready.clock?.saveEnabled != true || draft.value.saving) return
-        val shown = clockShown ?: return
+        val d = draft.value
+        val step = d.step as? BookLabourStep.Clock ?: return
+        if (d.saving || clockSaving) return
         val snap = snapshot ?: return
+        val person = partyOf(snap, d).singleOrNull() ?: return
+        clockSaving = true
         scope.launch {
-            val choice = clockChoice(shown) ?: return@launch post(BookLabourAlert.RulesUnavailable)
-            // The day's own working hours, as the Hours sheet takes them.
-            val policy = snap.daySettings[snap.dayKey]?.get("payrollPolicy") as? JsonObject ?: return@launch post(BookLabourAlert.RulesUnavailable)
-            val warning = engine.customHoursBreakWarning(policy, snap.dayKey, shown.choice, session.timeZone)
-                ?: return@launch post(BookLabourAlert.RulesUnavailable)
-            val message = warning.value
-            if (message != null) {
-                clockHeld = step.place to choice
-                _breakAsk.value = message
-            } else {
-                book(step.place, choice)
-            }
+            try { saveClock(snap, step, person, d.clock) } finally { clockSaving = false }
+        }
+    }
+
+    /** The clock page's hours set per person and job while the page is open (iOS `operativeDrafts`). */
+    private val clockSets = HashMap<String, BookLabourDraftSet>()
+
+    private fun clockKey(person: BookLabourCandidate, place: BookLabourPlace) = person.userId + "|" + place.job?.text("id")
+
+    /** Set while Save booking asks the rulebook again, so a second tap books nothing more. */
+    @Volatile private var clockSaving = false
+
+    /** The hours as last set, asked of the rulebook again (`bookLabourOperativeDraft`, `customHoursTimesError`), then booked. */
+    private suspend fun saveClock(snap: BookLabourSnapshot, step: BookLabourStep.Clock, person: BookLabourCandidate, set: BookLabourDraftSet?) {
+        val unavailable = { post(BookLabourAlert.RulesUnavailable) }
+        val shown = source.operativeDraft(snap, person, set) ?: return unavailable()
+        val refused = engine.customHoursTimesError(shown.start, shown.end) ?: return unavailable()
+        // Refused times are never booked; the page shows Save booking off once it has redrawn.
+        if (refused.value != null) return
+        val choice = clockChoice(shown) ?: return unavailable()
+        // The day's own working hours, as the Hours sheet takes them.
+        val policy = snap.daySettings[snap.dayKey]?.get("payrollPolicy") as? JsonObject ?: return unavailable()
+        val warning = engine.customHoursBreakWarning(policy, snap.dayKey, shown.choice, session.timeZone) ?: return unavailable()
+        val message = warning.value
+        if (message != null) {
+            clockHeld = step.place to choice
+            _breakAsk.value = message
+        } else {
+            book(step.place, choice)
         }
     }
 
@@ -666,15 +703,16 @@ class BookLabourModel(
 
     /** "Advanced editor": the Hours sheet on the clock page's hours (iOS `pickCustomOperative`). */
     fun clockAdvanced() {
-        val shown = clockShown ?: return
-        if (draft.value.step !is BookLabourStep.Clock) return
-        openHours(shown.start to shown.end, shown.isBreakRemoved, (shown.choice["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull)
+        val d = draft.value
+        if (d.step !is BookLabourStep.Clock) return
+        val set = d.clock ?: clockShown?.let { BookLabourDraftSet(it.start, it.end, it.isBreakRemoved, rateOf(it)) } ?: return
+        openHours(set.start to set.end, set.breakRemoved, set.rate)
     }
 
     /** The draft's booking as the rulebook gives it (`choice`: the custom slot word, the times, the break and the rate). */
     private fun clockChoice(shown: BookLabourDraft): ScheduleHoursChoice? {
         val c = shown.choice
-        val rate = (c["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+        val rate = rateOf(shown)
         val removed = (c["isBreakRemoved"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
         return ScheduleHoursChoice(c.text("timeSlot") ?: return null, c.text("workStartTime") ?: return null, c.text("workEndTime") ?: return null, breakRemoved = removed, rate = rate)
     }
@@ -702,7 +740,13 @@ class BookLabourModel(
                 if (selfBooking) onClose(booked) else draft.update { it.copy(step = BookLabourStep.People, party = emptyList()) }
             BookLabourStep.Other, is BookLabourStep.Jobs -> draft.update { it.copy(step = BookLabourStep.Destination, search = "") }
             is BookLabourStep.Slot -> draft.update { it.copy(step = step.back) }
-            is BookLabourStep.Clock -> draft.update { it.copy(step = step.back, clock = null, clockField = null) }
+            is BookLabourStep.Clock -> {
+                // The hours set are kept for this person and job, as iOS keeps a draft per job (`operativeDraft(for:)`).
+                val d = draft.value
+                val one = snapshot?.let { partyOf(it, d).singleOrNull() }
+                if (one != null && d.clock != null) clockSets[clockKey(one, step.place)] = d.clock
+                draft.update { it.copy(step = step.back, clock = null, clockField = null) }
+            }
         }
     }
 

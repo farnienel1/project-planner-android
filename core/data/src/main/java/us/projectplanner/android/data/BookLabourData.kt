@@ -404,8 +404,8 @@ class BookLabourData(
     /**
      * The day's people to book (`bookLabourCandidates`, 1.146.0 P214 / P216), in the rulebook's order, within the
      * viewer's warning scope (`warningScopeFor`, as Warnings passes it). A scope that cannot list unbooked labour
-     * (`warningScopeListsUnbookedLabour`) lists nobody: [Listed.NoAccess], as web's `bookLabourListPhase` (iOS shows
-     * "Everyone is booked"-or-the-list first; reported to the owner). Every id a person's bookings may be under is their
+     * (`warningScopeListsUnbookedLabour`) lists nobody: [Listed.NoAccess], as web's `bookLabourListPhase` (in 1.146.0 to
+     * 1.148.0 no one who passes `canScheduleOperatives` gets such a scope; known issue #502). Every id a person's bookings may be under is their
      * account's `schedulablePeople` `bookingIds` (P193) with the account and the booking id the row gives. Null: no answer.
      */
     private suspend fun candidates(
@@ -449,8 +449,9 @@ class BookLabourData(
         val people = engine.schedulablePeople(withIds(storedOperatives), withIds(storedUsers), null, emptyList()) ?: return null
         return Listed.People(rows.map { row ->
             val labourRow = row.bookedAs == OPERATIVE_KIND
-            // The rulebook's account id, as stored: the same person's `schedulablePeople` row.
-            val ids = people.firstOrNull { it.userId == row.userId }?.bookingIds.orEmpty()
+            // The `schedulablePeople` row holding the rulebook's account id among its ids (two logins on one email are one
+            // row there, under either account), taken as given.
+            val ids = people.firstOrNull { row.userId in it.bookingIds }?.bookingIds.orEmpty()
             BookLabourCandidate(
                 userId = row.userId,
                 name = row.displayName,

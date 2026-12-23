@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.booklabour
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -151,9 +152,11 @@ class BookLabourContentTest {
         openField: TimeField? = null,
         saveEnabled: Boolean = true,
         shortfall: String? = "Short of a full Wednesday (07:30–16:00): 1h",
+        jobNumber: String = "C1",
+        siteName: String = "One Riverside Walk",
     ) = BookLabourClockUi(
-        jobNumber = "C1",
-        siteName = "One Riverside Walk",
+        jobNumber = jobNumber,
+        siteName = siteName,
         quickSlots = listOf(BookLabourQuickSlot("full_day", "Full day", "07:30", "16:00")),
         start = "07:30",
         end = "15:00",
@@ -228,6 +231,36 @@ class BookLabourContentTest {
             rule.assertTextsNotCut("bookLabourFlow.clock")
             if (condition.dark) rule.textOf("booking.shortfall").assertStandsOutInDark()
         }
+    }
+
+    @Test fun aLongJobNumberOnTheClockPageUnderEachCondition() {
+        val long = "C-2026-000123-EXT"
+        val site = "Riverside Walk Apartments"
+        rule.showUnderEachCondition(content = {
+            BookLabourContent(clockReady(clock(jobNumber = long, siteName = site)), BookLabourActions())
+        }) { _ ->
+            rule.onNodeWithText(site, useUnmergedTree = true).assertExists()
+            rule.assertTextsNotCut("bookLabourFlow.clock.job")
+        }
+    }
+
+    @Test fun aLongJobNumberInTheJobListUnderEachCondition() {
+        val long = "C-2026-000123-EXT"
+        val site = "Riverside Walk Apartments"
+        rule.showUnderEachCondition(content = {
+            BookLabourContent(
+                ready(step = BookLabourStep.Jobs(false), jobs = listOf(BookLabourJobUi("job-1", long, site, "Leeds")), jobsTotal = 1),
+                BookLabourActions(),
+            )
+        }) { _ ->
+            on("bookLabourFlow.job.job-1").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.job.job-1")
+        }
+    }
+
+    @Test fun theBreakSwitchSaysOnOrOff() {
+        rule.setContent { BookLabourContent(clockReady(clock()), BookLabourActions()) }
+        on("bookLabourFlow.noBreakOnThisBooking").assertIsOff()
     }
 
     @Test fun theUnpaidBreakConfirmShowsTheRulebooksWords() {

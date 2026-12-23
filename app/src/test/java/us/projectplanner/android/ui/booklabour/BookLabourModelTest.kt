@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.booklabour
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,8 +69,9 @@ class BookLabourModelTest {
         /** `secondBookingPrompt`'s answer (Book yourself in asks it on a one-day save); null: no answer. */
         val prompt: JsonElement? = ASK_NOTHING,
     ) : RulebookEngine {
-        /** The clock page: `customHoursTimesError`'s refusal and `customHoursBreakWarning`'s words (null: none). */
+        /** The clock page: `customHoursTimesError`'s refusal for (start, end) and `customHoursBreakWarning`'s words (null: none). */
         var timesError: String? = null
+        var timesErrorFor: (String, String) -> String? = { _, _ -> timesError }
         var breakWarning: String? = null
         val breakAsked = mutableListOf<JsonObject>()
         val promptInputs = mutableListOf<JsonObject>()
@@ -99,7 +101,9 @@ class BookLabourModelTest {
                 prompt?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
             }
             "namedSlotKind" -> RuleAnswer.Value(JsonPrimitive(if ((args.firstOrNull() as? JsonPrimitive)?.content == "CUSTOM HOURS") "CUSTOM" else "NAMED"))
-            "customHoursTimesError" -> RuleAnswer.Value(timesError?.let(::JsonPrimitive) ?: JsonNull)
+            "customHoursTimesError" -> RuleAnswer.Value(
+                timesErrorFor((args[0] as JsonPrimitive).content, (args[1] as JsonPrimitive).content)?.let(::JsonPrimitive) ?: JsonNull,
+            )
             "customHoursBreakWarning" -> {
                 breakAsked += args[2] as JsonObject
                 RuleAnswer.Value(breakWarning?.let(::JsonPrimitive) ?: JsonNull)
@@ -155,9 +159,12 @@ class BookLabourModelTest {
         /** What the clock page asked `bookLabourOperativeDraft` for (person, hours set); [draftAnswers] false: no answer. */
         val draftAsks = mutableListOf<Pair<String, BookLabourDraftSet?>>()
         var draftAnswers = true
+        /** How long the rulebook takes to answer the draft (virtual time): a slow phone. */
+        var draftDelayMs = 0L
         override fun state(): Flow<BookLabourState> = state
         override suspend fun operativeDraft(snapshot: BookLabourSnapshot, person: BookLabourCandidate, set: BookLabourDraftSet?): BookLabourDraft? {
             draftAsks += person.userId to set
+            if (draftDelayMs > 0) delay(draftDelayMs)
             if (!draftAnswers) return null
             return Drafts.draft(set ?: BookLabourDraftSet("07:30", "16:00", breakRemoved = false))
         }
@@ -856,7 +863,8 @@ class BookLabourModelTest {
     }
 
     @Test
-    fun backFromTheClockPageReturnsToTheJobsAndForgetsTheHours() = runTest(UnconfinedTestDispatcher()) {
+    fun backFromTheClockPageKeepsTheHoursForThatJob() = runTest(UnconfinedTestDispatcher()) {
+        // iOS keeps a draft per job (`operativeDraftByProjectId`) while Book labour is open.
         val source = Source(snapshot())
         val h = backgroundScope.harness(source, noClash())
         annOnTheJob(h)
@@ -867,8 +875,87 @@ class BookLabourModelTest {
         assertTrue(h.model.ready().step is BookLabourStep.Jobs)
         h.model.pickJob("job-1")
         advanceUntilIdle()
-        assertNull(source.draftAsks.last().second)
-        assertEquals("16:00", h.model.ready().clock!!.end)
+        assertEquals(BookLabourDraftSet("07:30", "15:00", breakRemoved = false), source.draftAsks.last().second)
+        assertEquals("15:00", h.model.ready().clock!!.end)
+    }
+
+    // MARK: - The clock page on a slow phone (taps before the page has redrawn)
+
+    @Test
+    fun saveRightAfterAChangeBooksTheNewHours() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        annOnTheJob(h)
+        source.draftDelayMs = 1_000
+        h.model.clockEnd(15 * 60)
+        // Save before the page has redrawn on 15:00.
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertEquals(ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "15:00", breakRemoved = false, rate = null), source.inputs.single().second)
+        assertEquals(1, saver.saved.size)
+    }
+
+    @Test
+    fun twoQuickChangesKeepBoth() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val h = backgroundScope.harness(source, noClash())
+        annOnTheJob(h)
+        source.draftDelayMs = 1_000
+        h.model.clockEnd(15 * 60)
+        h.model.clockStart(8 * 60)
+        advanceUntilIdle()
+        assertEquals(BookLabourDraftSet("08:00", "15:00", breakRemoved = false), source.draftAsks.last().second)
+        assertEquals("08:00" to "15:00", h.model.ready().clock!!.let { it.start to it.end })
+    }
+
+    @Test
+    fun refusedTimesAreNeverBookedEvenBeforeThePageRedraws() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned().apply { timesErrorFor = { start, end -> if (end <= start) "End time must be after start time" else null } }
+        val source = Source(snapshot())
+        val saver = noClash()
+        val model = BookLabourModel(engine, source, saver, session, MutableStateFlow(true), backgroundScope) { }
+        model.start()
+        annOnTheJob(Harness(model, mutableListOf()))
+        source.draftDelayMs = 1_000
+        // 07:30 to 07:00: the page still shows the 16:00 it opened on, with Save booking on.
+        model.clockEnd(7 * 60)
+        model.clockSave()
+        advanceUntilIdle()
+        assertTrue(source.inputs.isEmpty())
+        assertTrue(saver.saved.isEmpty())
+        assertFalse((model.ui.value as BookLabourUi.Ready).clock!!.saveEnabled)
+    }
+
+    @Test
+    fun aSecondSaveTapBooksOnce() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot())
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        annOnTheJob(h)
+        source.draftDelayMs = 1_000
+        h.model.clockSave()
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertEquals(1, saver.saved.size)
+    }
+
+    @Test
+    fun aPersonBookedMeanwhileStaysOnTheirPage() = runTest(UnconfinedTestDispatcher()) {
+        // The booking reached the phone's own listener: the list no longer has Ann, but the page she is booked on stays.
+        val source = Source(snapshot())
+        val saver = noClash()
+        val h = backgroundScope.harness(source, saver)
+        annOnTheJob(h)
+        source.state.value = BookLabourState.Ready(snapshot(candidates = listOf(max)))
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertTrue(ui.step is BookLabourStep.Clock)
+        assertEquals(listOf("Ann Ay"), ui.party.map { it.name })
+        assertNotNull(ui.clock)
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertEquals("OP-1", saver.saved.single().requests.single().personId)
     }
 
     // MARK: - Book yourself in (My Schedule; iOS `ManagerSelfBookingLocationPickerSheet`)
