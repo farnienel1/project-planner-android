@@ -31,6 +31,7 @@ import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.secondBookingPromptInput
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
@@ -45,6 +46,9 @@ import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
 import us.projectplanner.android.rulebook.namedSlotKind
 import us.projectplanner.android.rulebook.offlineAvailability
+import us.projectplanner.android.rulebook.secondBookingAddLabel
+import us.projectplanner.android.rulebook.secondBookingCancelLabel
+import us.projectplanner.android.rulebook.secondBookingPrompt
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
 import us.projectplanner.android.ui.feedback.Feedback
@@ -120,6 +124,12 @@ data class BookLabourCheckUi(
     /** The orange legend's words (`BOOKING_ALREADY_BOOKED_LABEL`). */
     val bookedLegend: String,
 )
+
+/**
+ * Book yourself in's "Another booking this day" (iOS `MyScheduleView` `secondBookingDialog`, RULEBOOK 1.137.0 P370): the
+ * rulebook's `secondBookingPrompt` title and message, and its `SECOND_BOOKING_ADD_LABEL` / `SECOND_BOOKING_CANCEL_LABEL`.
+ */
+data class SecondBookingAskUi(val title: String, val message: String, val addLabel: String, val cancelLabel: String)
 
 /** A one-off alert over Book labour (iOS "Could not book" and the save's outcome). */
 sealed interface BookLabourAlert {
@@ -246,6 +256,10 @@ class BookLabourModel(
     private val _check = MutableStateFlow<BookLabourCheckUi?>(null)
     private val _alert = MutableStateFlow<BookLabourAlert?>(null)
     private val _sheet = MutableStateFlow<WizardHoursSheet?>(null)
+    private val _second = MutableStateFlow<SecondBookingAskUi?>(null)
+
+    /** The save waiting on "Another booking this day" (its input and plan). */
+    @Volatile private var secondHeld: Pair<BookingSaveInput, Pending>? = null
     private val alerts = ArrayDeque<BookLabourAlert>()
 
     val ui: StateFlow<BookLabourUi> = _ui.asStateFlow()
@@ -254,6 +268,9 @@ class BookLabourModel(
 
     /** The Hours sheet while it is open (iOS `pickCustomManager`). */
     val sheet: StateFlow<WizardHoursSheet?> = _sheet.asStateFlow()
+
+    /** Book yourself in's "Another booking this day" while it is open (iOS `secondBookingDialog`). */
+    val secondBooking: StateFlow<SecondBookingAskUi?> = _second.asStateFlow()
 
     @Volatile private var snapshot: BookLabourSnapshot? = null
     private var started: Job? = null
@@ -596,13 +613,52 @@ class BookLabourModel(
             val plan = saver.plan(input, session.timeZone) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
             if (plan.blocks.isNotEmpty()) return@launch stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
             val asked = Pending(place, hours, plan = plan, existing = input.existing)
-            if (plan.unresolvedRequestIds.isNotEmpty()) {
-                draft.update { it.copy(saving = false) }
-                pending.value = asked
-                return@launch
+            // Book yourself in on one day that already holds one of the viewer's manager schedule bookings: asked first
+            // (iOS `runBookingFlow`; the rulebook's `secondBookingPrompt` decides, and says no when the plan already
+            // shows the day as an orange row or an exact repeat). Before the leave rows, as iOS asks before its leave gate.
+            if (selfBooking) {
+                val promptInput = input.secondBookingPromptInput(snap.jobs)
+                if (promptInput != null) {
+                    val prompt = engine.secondBookingPrompt(promptInput) ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                    val asking = prompt.value
+                    if (asking?.ask == true) {
+                        val add = engine.secondBookingAddLabel() ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                        val cancel = engine.secondBookingCancelLabel() ?: return@launch stop(BookLabourAlert.RulesUnavailable)
+                        draft.update { it.copy(saving = false) }
+                        secondHeld = input to asked
+                        _second.value = SecondBookingAskUi(asking.title, asking.message, add, cancel)
+                        return@launch
+                    }
+                }
             }
-            save(input, asked)
+            proceed(input, asked)
         }
+    }
+
+    /** Rows to decide open "Check these days"; with none, it saves. */
+    private suspend fun proceed(input: BookingSaveInput, asked: Pending) {
+        if (asked.plan?.unresolvedRequestIds?.isNotEmpty() == true) {
+            draft.update { it.copy(saving = false) }
+            pending.value = asked
+            return
+        }
+        draft.update { it.copy(saving = true) }
+        save(input, asked)
+    }
+
+    /** "Add booking" on "Another booking this day": the booking goes on as planned (iOS `onConfirm: commit`). */
+    fun confirmSecondBooking() {
+        val held = secondHeld ?: return
+        if (draft.value.saving) return
+        secondHeld = null
+        _second.value = null
+        scope.launch { proceed(held.first, held.second) }
+    }
+
+    /** "Cancel" on "Another booking this day": nothing is saved; the slots stay. */
+    fun cancelSecondBooking() {
+        secondHeld = null
+        _second.value = null
     }
 
     private suspend fun presentCheck(p: Pending, on: Boolean): BookLabourCheckUi? {
