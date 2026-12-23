@@ -1,0 +1,155 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetReview
+import us.projectplanner.android.data.SheetReviewer
+import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/**
+ * Review Timesheet's ⚙ (A67): the amount box iOS opens (`TimesheetManagerAmountEditSheet`), what the reviewer taps, and
+ * the phone conditions check. The sheet's content is drawn on the sheet's own colour, outside its window.
+ */
+@RunWith(AndroidJUnit4::class)
+class ReviewAmountEditContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val parking = SheetEntry(
+        "e1", "Parking", "NCP", "2026-12-05", "£12.50", "approved", kind = "expense", jobNumber = "J-1", decidedAmount = "£12.50",
+        editAmount = 12.5, editAmountText = "£12.50",
+    )
+    private val wall = SheetEntry(
+        "p1", "Extra wall", "", "2026-12-04", "£100.00", "edited", kind = "priceWork", jobNumber = "J-2", agreedManagerName = "Mia",
+        decidedAmount = "£80.00", editAmount = 80.0, editAmountText = "£80.00",
+    )
+
+    private fun sheet() = SheetDetail(
+        documentId = "timesheet_ollie_1", personName = "Ollie Op", startDayKey = "2026-11-30", endDayKey = "2026-12-06", revisionLabel = "",
+        exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Ollie Op", operativeSignedDayKey = "2026-12-07",
+        managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true,
+        priceWork = listOf(wall), expenses = listOf(parking),
+        labourTotal = null, extrasTotal = null, total = null, managerNote = null,
+        review = SheetReview(SheetReviewer(reviewer = true, subjectSelfSigned = false), canDecide = true, heldForBookingCheck = false),
+        currencySymbol = "£",
+    )
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun theBoxOpensWithTheAmountItPaysAndSavesWhatIsTyped() {
+        val saved = mutableListOf<String>()
+        var cancelled = 0
+        rule.setContent {
+            Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(wall, "£", onCancel = { cancelled++ }, onSave = { saved += it }) }
+        }
+        rule.onNodeWithText("Edit price work").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.amountEdit.subtitle").assertTextContains("Extra wall")
+        rule.onNodeWithTag("pay.review.amountEdit.symbol").assertTextContains("£")
+        // iOS `%.2f` of the revised amount, else the entry's own; "Original:" shows the same.
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("80.00")
+        rule.onNodeWithText("Original: £80.00").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("65.5")
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        rule.onNodeWithTag("pay.review.amountEdit.cancel").performClick()
+        assertEquals(listOf("65.5"), saved)
+        assertEquals(1, cancelled)
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun anExpenseIsTitledAsOne() {
+        rule.setContent { Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(parking, "£", onCancel = {}, onSave = {}) } }
+        rule.onNodeWithText("Edit expense").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.amountEdit.amount").assertTextContains("12.50")
+    }
+
+    @Test fun theCogOpensTheBoxForThatEntryAndItsSaveGoesToTheReviewer() {
+        var editing: String? = null
+        val edits = mutableListOf<Pair<String, String>>()
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(sheet()),
+                onBack = {},
+                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { entry, text -> edits += entry.id to text }),
+            )
+        }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsEnabled().performClick()
+        assertEquals("expense:e1", editing)
+        assertEquals(emptyList<Pair<String, String>>(), edits)
+    }
+
+    @Test fun anOpenBoxSavesThroughTheReviewerAndCloses() {
+        var editing: String? = "priceWork:p1"
+        val edits = mutableListOf<Pair<String, String>>()
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(sheet()),
+                onBack = {},
+                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { entry, text -> edits += entry.id to text }),
+            )
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        assertEquals(listOf("p1" to "80.00"), edits)
+        assertEquals(null, editing)
+    }
+
+    @Test fun theCogIsOffWhilePayIsHiddenOrASaveIsRunning() {
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(sheet().copy(expenses = listOf(parking.copy(editAmount = null, editAmountText = null)))),
+                onBack = {},
+                review = SheetReviewActions(ui = SheetReviewUi(documentId = "timesheet_ollie_1", busy = "priceWork:p1")),
+            )
+        }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
+        rule.onNodeWithTag("pay.review.expenses.e1.edit").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.priceWork.p1"))
+        rule.onNodeWithTag("pay.review.priceWork.p1.edit").assertIsNotEnabled()
+    }
+
+    /** The largest text, dark mode and a small phone: every word whole, Cancel and Save pressable. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun theAmountBoxStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val saved = mutableListOf<String>()
+        rule.showUnderEachCondition(content = {
+            Surface(color = BottomSheetDefaults.ContainerColor) { AmountEditBody(wall, "£", onCancel = {}, onSave = { saved += it }) }
+        }) { condition ->
+            rule.onNodeWithTag("pay.review.amountEdit.cancel").assertUsable()
+            rule.onNodeWithTag("pay.review.amountEdit.save").assertUsable().performClick()
+            rule.onNodeWithTag("pay.review.amountEdit.title").assertTextNotCut()
+            rule.onNodeWithTag("pay.review.amountEdit.subtitle").assertTextNotCut()
+            rule.onNodeWithTag("pay.review.amountEdit.original").assertTextNotCut()
+            rule.assertTextsNotCut("pay.review.amountEdit.cancel")
+            rule.assertTextsNotCut("pay.review.amountEdit.save")
+            rule.onNodeWithTag("pay.review.amountEdit.amount").assertUsable()
+            if (condition.dark) rule.onNode(hasText("Edit price work"), useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(List(PhoneCondition.entries.size) { "80.00" }, saved)
+    }
+}

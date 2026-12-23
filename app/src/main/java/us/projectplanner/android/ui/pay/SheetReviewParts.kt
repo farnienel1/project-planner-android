@@ -60,14 +60,19 @@ import us.projectplanner.android.ui.components.RowDivider
 /**
  * Review Timesheet (parity A67), the reviewer's view of someone's sheet: iOS `OperativeTimesheetReviewView`
  * (`InvoicingView.swift` :7040–7960). Every decision on screen is the rulebook's ([SheetDetail.review]); the page only
- * draws it and passes ✓ / ✕ to [onDecide].
+ * draws it and passes ✓ / ✕ to [onDecide] and ⚙ (a new amount, `timesheetReviewAmountEdit`) to [onEditAmount].
  *
- * Not built (known issue #152): the labour lines and their ✓ ✕ ⚙, ⚙ on an entry (P233), "Sign off & finalise" (P232)
- * and late extras added after sign-off. They need the week's payroll lines or the edited-amount rule, which only Swift and
- * web hold today.
+ * Not built (known issue #152): the labour lines and their ✓ ✕ ⚙, "Sign off & finalise" (P232) and late extras added
+ * after sign-off. They need the week's payroll lines, which only Swift and web build today.
  */
 internal data class SheetReviewActions(
     val ui: SheetReviewUi = SheetReviewUi(),
+    /** The entry whose ⚙ box is open ([SheetReviewUi.key]), or null. */
+    val editing: String? = null,
+    val onEditing: (String?) -> Unit = {},
+    /** Save in the ⚙ box: the entry and the text typed. */
+    val onEditAmount: (SheetEntry, String) -> Unit = { _, _ -> },
+    /** ✓ / ✕ (last, so a trailing lambda stays the decision). */
     val onDecide: (SheetEntry, String) -> Unit = { _, _ -> },
 )
 
@@ -107,12 +112,26 @@ internal fun LazyListScope.reviewEntries(sheet: SheetDetail, actions: SheetRevie
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.review.heldForBookingCheck"),
         )
     }
-    if (canDecide) item {
-        Text(
-            stringResource(R.string.pay_review_edit_not_ready), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("pay.review.editNotReady"),
-        )
-    }
+}
+
+/**
+ * iOS `TimesheetManagerAmountEditSheet`, opened by ⚙ while the reviewer may decide. Drawn by the page outside its list,
+ * so scrolling never closes it.
+ */
+@Composable
+internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
+    if (sheet.review?.canDecide != true) return
+    val key = actions.editing ?: return
+    val entry = (sheet.expenses + sheet.priceWork).firstOrNull { SheetReviewUi.key(it) == key } ?: return
+    AmountEditSheet(
+        entry = entry,
+        currencySymbol = sheet.currencySymbol,
+        onCancel = { actions.onEditing(null) },
+        onSave = { text ->
+            actions.onEditing(null)
+            actions.onEditAmount(entry, text)
+        },
+    )
 }
 
 /** iOS `extraSubtitle`: "… · 2 pieces of evidence" (`claimEvidenceCountText`, nothing added for none). */
@@ -167,11 +186,11 @@ private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, a
                     Icons.Rounded.Close, PPInk.Red, selected = declined, inactive = approvedLike, enabled = !busy,
                     label = stringResource(R.string.pay_review_decline, entry.title), tag = "$tag.${entry.id}.decline",
                 ) { actions.onDecide(entry, TimesheetEntryDecisions.DECLINED) }
-                // ⚙ (an edited amount) is not built: P233. Drawn as iOS draws it (blue on a light blue square), never active.
+                // ⚙ opens the amount box (iOS: blue on a light blue square). Not while pay is hidden: it has no amount.
                 ActionButton(
-                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = false,
+                    Icons.Rounded.Settings, PPInk.Blue, selected = false, inactive = false, enabled = !busy && entry.editAmount != null,
                     label = stringResource(R.string.pay_review_edit, entry.title), tag = "$tag.${entry.id}.edit",
-                ) {}
+                ) { actions.onEditing(SheetReviewUi.key(entry)) }
                 if (saving) Text(stringResource(R.string.pay_review_saving), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${entry.id}.saving"))
             }
         }

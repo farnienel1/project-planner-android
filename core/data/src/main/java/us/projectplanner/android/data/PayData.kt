@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.formatPayePayrunDay
 import us.projectplanner.android.rulebook.isPayeAccount
@@ -187,6 +188,12 @@ data class SheetEntry(
     /** `claimEvidenceCountText(count)`: "2 pieces of evidence", '' for none. */
     val evidenceCount: String = "",
     val decidedAmount: String? = null,
+    /**
+     * The amount the reviewer's ⚙ box opens with (iOS / web: the revised amount, else the entry's own); null when pay is
+     * hidden. [editAmountText] is it formatted (`formatMoney`), the box's "Original:" line.
+     */
+    val editAmount: Double? = null,
+    val editAmountText: String? = null,
 )
 
 /**
@@ -232,6 +239,8 @@ data class SheetDetail(
     /** The stored signature images (`parseTimesheetStatusFields`: base64 PNG), '' when none. */
     val operativeSignatureBase64: String = "",
     val managerSignatureBase64: String = "",
+    /** The organisation's currency sign (`currencySymbol`) beside the ⚙ amount box; '' unless the reviewer may decide. */
+    val currencySymbol: String = "",
 )
 
 /** The Overtime hub (iOS `OvertimeHubView`). */
@@ -776,6 +785,8 @@ class PayData(
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 evidenceCount = engine.claimEvidenceCountText(evidence) ?: return null,
                 decidedAmount = money(decided),
+                editAmount = if (payVisible) revised ?: amount else null,
+                editAmountText = if (payVisible) money(revised ?: amount) else null,
             )
         }
         val totals = engine.timesheetSnapshotTotals(data) ?: return unavailable
@@ -790,6 +801,10 @@ class PayData(
             val held = hasSignedBookingsRecord(data)
             SheetReview(who, canDecide = open && !held, heldForBookingCheck = open && held)
         } else null
+        // The ⚙ amount box's sign: only asked when the box can open (a reviewer deciding, pay shown).
+        val symbol = if (review?.canDecide == true && payVisible) {
+            b.currency?.let { engine.currencySymbol(it) } ?: return unavailable
+        } else ""
         val labourTotal = if (override) money(number("labour")) else null
         val extrasTotal = if (override) money(number("extras")) else null
         val total = if (override) money(number("total")) else null
@@ -819,6 +834,7 @@ class PayData(
                 review = review,
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
+                currencySymbol = symbol,
             ),
             offline = b.offline || offline,
         )

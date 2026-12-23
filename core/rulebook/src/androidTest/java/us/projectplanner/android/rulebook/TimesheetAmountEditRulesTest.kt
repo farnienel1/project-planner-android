@@ -1,0 +1,169 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The amount-edit wrappers (TimesheetAmountEditRules.kt) answer from the real packed rulebook (1.140.0). Every
+ * `timesheetEntryAmountEdit` and `timesheetReviewAmountEdit` entry of CrossPlatformContract.json's `ruleCalls` goes
+ * through its wrapper and reads back as the contract's answer; the whole chain Review Timesheet's ⚙ makes
+ * (`parseTimesheetEntries` → `timesheetReviewAmountEdit` → `timesheetSavePlan`) is checked on the contract's stored
+ * reviewer sheet, with answers taken with node from the same pack. iOS twins: none yet (iOS mirror 1.133.0).
+ */
+@RunWith(AndroidJUnit4::class)
+class TimesheetAmountEditRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private fun contract(function: String) = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == function }
+
+    private fun JsonObject.number(name: String): Double = getValue(name).jsonPrimitive.doubleOrNull!!
+
+    @Test fun everyContractEntryAmountEditReadsThroughTheWrapper() = runTest {
+        val entries = contract("timesheetEntryAmountEdit")
+        assertTrue("timesheetEntryAmountEdit entries: ${entries.size}", entries.size >= 7)
+        for (e in entries) {
+            val input = e.getValue("input").jsonObject
+            val prior = (input["priorDecision"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val got = engine.timesheetEntryAmountEdit(prior, input.number("originalAmount"), input.number("revisedAmount"))
+            val name = e.getValue("name").jsonPrimitive.content
+            assertNotNull(name, got)
+            assertEquals(name, CanonicalJson.write(e["expected"]), CanonicalJson.write(got))
+        }
+    }
+
+    /**
+     * Rulebook 1.140.0: £40 declined, then £25 typed, stays "approved" with £25 beside it, which pays the entry's own £40.
+     * CHANGES WITH 1.145.0 (owner decision: the new amount is paid). Update this expectation when that sync lands.
+     */
+    @Test fun aDeclinedEntryRetypedKeepsItsOwnAmountUntil1145() = runTest {
+        val got = engine.timesheetEntryAmountEdit("declined", 40.0, 25.0)!!
+        assertEquals("approved", got.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals(25.0, got.number("managerRevisedAmount"), 0.0)
+    }
+
+    @Test fun everyContractReviewAmountEditReadsThroughTheWrapper() = runTest {
+        val entries = contract("timesheetReviewAmountEdit")
+        assertTrue("timesheetReviewAmountEdit entries: ${entries.size}", entries.size >= 12)
+        for (e in entries) {
+            val input = e.getValue("input").jsonObject
+            val got = engine.timesheetReviewAmountEdit(
+                sheet = input.getValue("sheet").jsonObject,
+                list = input.getValue("list").jsonPrimitive.content,
+                entryId = input.getValue("entryId").jsonPrimitive.content,
+                newAmount = input.getValue("newAmount").jsonPrimitive,
+                writerUserId = input.getValue("writerUserId").jsonPrimitive.content,
+                writerIsReviewer = input.getValue("writerIsReviewer").jsonPrimitive.content.toBoolean(),
+                reviewedAtMs = input.getValue("reviewedAtMs").jsonPrimitive.content.toLong(),
+            )
+            val name = e.getValue("name").jsonPrimitive.content
+            assertNotNull(name, got)
+            assertEquals(name, CanonicalJson.write(e["expected"]), CanonicalJson.write(got))
+        }
+    }
+
+    @Test fun textThatIsNotANumberIsRefusedInTheRulesWords() = runTest {
+        val sheet = contract("timesheetReviewAmountEdit").first().getValue("input").jsonObject.getValue("sheet").jsonObject
+        val got = engine.timesheetReviewAmountEdit(sheet, TimesheetAmountEditLists.PRICE_WORK, "PW-1", JsonPrimitive("£1,250"), "UID-LM", true, 1796119200000)!!
+        assertEquals("badAmount", got.getValue("refusal").jsonPrimitive.content)
+        assertEquals("Enter an amount of 0 or more.", got.getValue("message").jsonPrimitive.content)
+    }
+
+    /** The stored reviewer sheet of the contract's "reviewer's save with decisions", as Review Timesheet's ⚙ saves it. */
+    private suspend fun chain(stored: JsonObject, amount: JsonPrimitive): Pair<JsonObject, JsonObject?> {
+        val sample = contract("timesheetSavePlan").single { it.getValue("name").jsonPrimitive.content == "reviewer's save with decisions" }
+            .getValue("input").jsonObject
+        val docId = sample.getValue("documentId").jsonPrimitive.content
+        val parsed = engine.parseTimesheetEntries(docId, stored, "Europe/London", "org1")!!
+        val asRead = JsonObject(stored + mapOf("priceWorkEntries" to parsed.getValue("priceWorkEntries"), "expenseEntries" to parsed.getValue("expenseEntries")))
+        val edit = engine.timesheetReviewAmountEdit(asRead, TimesheetAmountEditLists.PRICE_WORK, "pw-1", amount, "m1", true, 1796119200000)!!
+        if (edit["refusal"] !is JsonNull) return edit to null
+        val plan = engine.timesheetSavePlan(JsonObject(mapOf(
+            "stored" to stored,
+            "loaded" to asRead,
+            "next" to edit.getValue("sheet"),
+            "writerUserId" to JsonPrimitive("m1"),
+            "writerIsReviewer" to JsonPrimitive(true),
+            "subjectHasLineManager" to JsonPrimitive(true),
+            "organizationId" to JsonPrimitive("org1"),
+            "userId" to JsonPrimitive("u1"),
+            "documentId" to JsonPrimitive(docId),
+            "ownerUserIds" to JsonArray(listOf(JsonPrimitive("u1"))),
+            "timeZone" to JsonPrimitive("Europe/London"),
+            "period" to sample.getValue("period"),
+            "nowMs" to JsonPrimitive(1796119200000),
+            "makingChanges" to JsonPrimitive(false),
+        )))
+        return edit to plan
+    }
+
+    private fun storedSheet(): JsonObject = contract("timesheetSavePlan")
+        .single { it.getValue("name").jsonPrimitive.content == "reviewer's save with decisions" }
+        .getValue("input").jsonObject.getValue("stored").jsonObject
+
+    private fun JsonObject.strings(name: String): List<String> = getValue(name).jsonArray.map { it.jsonPrimitive.content }
+
+    @Test fun aNewAmountIsSavedAsTheEntriesAndTheirReviewsOnly() = runTest {
+        val (edit, plan) = chain(storedSheet(), JsonPrimitive(250))
+        assertEquals("""{"managerDecision":"edited","managerRevisedAmount":250}""", CanonicalJson.write(edit["entry"]))
+        assertEquals("""{"reapplySignedCopy":false,"signOffAgain":false}""", CanonicalJson.write(edit["follows"]))
+        plan!!
+        assertEquals("update", plan.getValue("action").jsonPrimitive.content)
+        val update = plan.getValue("update").jsonObject
+        assertEquals(listOf("priceWorkEntries", "extraEntryReviews.pw-1", "extraEntryReviews.EXP-1"), update.keys.toList())
+        val row = update.getValue("priceWorkEntries").jsonArray.single().jsonObject
+        assertEquals("edited", row.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals(250.0, row.number("managerRevisedAmount"), 0.0)
+        assertEquals(300.0, row.number("amount"), 0.0)
+        assertEquals(1794960000000.0, row.number("startDate"), 0.0)
+        assertEquals(listOf("priceWorkEntries.0.startDate", "priceWorkEntries.0.endDate"), plan.strings("timestampFields"))
+        assertEquals(listOf("updatedAt"), plan.strings("serverTimestampFields"))
+        assertEquals(emptyList<String>(), plan.strings("deleteKeys"))
+        assertEquals("true", plan.getValue("withWriteMetadata").jsonPrimitive.content)
+        val review = update.getValue("extraEntryReviews.pw-1").jsonObject
+        assertEquals("edited", review.getValue("decision").jsonPrimitive.content)
+        assertEquals(250.0, review.number("revisedAmount"), 0.0)
+        assertEquals("m1", review.getValue("reviewedByUserId").jsonPrimitive.content)
+    }
+
+    /** CHANGES WITH 1.145.0: today the declined entry is saved "approved" with 250 beside it, which pays its own 300. */
+    @Test fun aDeclinedEntryRetypedIsSavedApprovedUntil1145() = runTest {
+        val stored = storedSheet()
+        val declined = JsonObject(stored + ("priceWorkEntries" to JsonArray(stored.getValue("priceWorkEntries").jsonArray.map {
+            JsonObject(it.jsonObject + ("managerDecision" to JsonPrimitive("declined")))
+        })))
+        val (edit, plan) = chain(declined, JsonPrimitive(250))
+        assertEquals("""{"managerDecision":"approved","managerRevisedAmount":250}""", CanonicalJson.write(edit["entry"]))
+        assertEquals("update", plan!!.getValue("action").jsonPrimitive.content)
+    }
+
+    @Test fun theSameAmountWritesOnlyTheReviews() = runTest {
+        val (_, plan) = chain(storedSheet(), JsonPrimitive(300))
+        assertEquals(listOf("extraEntryReviews.pw-1", "extraEntryReviews.EXP-1"), plan!!.getValue("update").jsonObject.keys.toList())
+        assertEquals(emptyList<String>(), plan.strings("timestampFields"))
+    }
+
+    @Test fun anExportedSheetIsRefusedBeforeAnyPlan() = runTest {
+        val exported = JsonObject(storedSheet() + ("exportedAt" to JsonObject(mapOf("seconds" to JsonPrimitive(1796000000), "nanoseconds" to JsonPrimitive(0)))))
+        val (edit, plan) = chain(exported, JsonPrimitive(250))
+        assertEquals("exported", edit.getValue("refusal").jsonPrimitive.content)
+        assertEquals(
+            "This timesheet has been exported, so its amounts cannot be changed. Create a revision to correct it.",
+            edit.getValue("message").jsonPrimitive.content,
+        )
+        assertEquals(null, plan)
+    }
+}

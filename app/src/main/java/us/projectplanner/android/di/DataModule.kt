@@ -113,6 +113,7 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
@@ -846,6 +847,14 @@ object DataModule {
     @Provides @Singleton
     fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
         TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
+
+    /**
+     * A reviewer's ⚙ (a new amount) on a timesheet's price work and expenses (parity A67): `timesheetReviewAmountEdit`
+     * then `timesheetSavePlan` in one transaction, online only (`approvals.timesheet_signing`).
+     */
+    @Provides @Singleton
+    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryAmountEditor =
+        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline)
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

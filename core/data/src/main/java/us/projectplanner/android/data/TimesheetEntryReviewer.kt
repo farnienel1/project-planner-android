@@ -37,7 +37,7 @@ object TimesheetEntryKinds {
     fun field(kind: String): String = if (kind == PRICE_WORK) "priceWorkEntries" else "expenseEntries"
 }
 
-/** The two decisions a reviewer's ✓ and ✕ write (`TimesheetEntryDecision`). ⚙ (an edited amount) is not built: P233. */
+/** The two decisions a reviewer's ✓ and ✕ write (`TimesheetEntryDecision`). ⚙ (a new amount) is [TimesheetEntryAmountEditor]. */
 object TimesheetEntryDecisions {
     const val APPROVED = "approved"
     const val DECLINED = "declined"

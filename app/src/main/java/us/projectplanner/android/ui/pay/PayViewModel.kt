@@ -24,9 +24,11 @@ import us.projectplanner.android.data.PersonalAuditsPage
 import us.projectplanner.android.data.PersonalSiteAuditData
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.EntryReviewOutcome
+import us.projectplanner.android.data.AmountEditOutcome
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.Answered
@@ -52,6 +54,7 @@ import javax.inject.Inject
 class PayViewModel @Inject constructor(
     private val editor: PayeClaimEditor,
     private val reviewer: TimesheetEntryReviewer,
+    private val amountEditor: TimesheetEntryAmountEditor,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -171,6 +174,38 @@ class PayViewModel @Inject constructor(
                 is EntryReviewOutcome.Gone -> outcome.message
                 EntryReviewOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_not_now)
                 is EntryReviewOutcome.Failed -> outcome.message
+            }
+            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
+        }
+    }
+
+    /**
+     * A reviewer's new amount on one price work or expense entry of [sheet] ([TimesheetEntryAmountEditor]:
+     * `timesheetReviewAmountEdit` then `timesheetSavePlan`, online only). One save at a time, as [decide]; the rule's
+     * refusal words stay until the next save.
+     */
+    fun editAmount(sheet: SheetDetail, personId: String, entry: SheetEntry, text: String) {
+        val session = session ?: return
+        val who = sheet.review?.who ?: return
+        if (reviewState.value.busy != null) return
+        val start = sheet.startDayKey
+        val end = sheet.endDayKey
+        if (start == null || end == null) {
+            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = context.getString(R.string.engine_failed))
+            return
+        }
+        reviewState.value = SheetReviewUi(documentId = sheet.documentId, busy = SheetReviewUi.key(entry))
+        viewModelScope.launch {
+            val period = TimesheetEntryAmountEditor.Period(start, end)
+            val outcome = amountEditor.edit(session, sheet.documentId, personId, period, who, entry.kind, entry.id, text)
+            val message = when (outcome) {
+                AmountEditOutcome.Saved -> null
+                is AmountEditOutcome.Offline -> outcome.message
+                AmountEditOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
+                is AmountEditOutcome.Gone -> outcome.message
+                is AmountEditOutcome.Refused -> outcome.message
+                AmountEditOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_not_now)
+                is AmountEditOutcome.Failed -> outcome.message
             }
             reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
         }
