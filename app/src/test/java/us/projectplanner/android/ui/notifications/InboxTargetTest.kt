@@ -27,4 +27,9 @@ class InboxTargetTest {
     @Test fun leaveOpensTheLeaveTab() {
         assertEquals(InboxTarget.Tab("AnnualLeave"), inboxTarget(destination("kind" to "annualLeavePending")))
     }
+
+    /** Clients is not built on Android: its notices open nothing (never a "coming later" page). */
+    @Test fun clientsOpensNothingWhileThePageIsNotBuilt() {
+        assertEquals(null, inboxTarget(destination("kind" to "clients")))
+    }
 }
