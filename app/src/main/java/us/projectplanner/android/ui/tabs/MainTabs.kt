@@ -100,6 +100,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -608,8 +610,11 @@ private fun MoreSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = PPInk.Ink2,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onDetailsRetry)
-                        .padding(horizontal = 16.dp, vertical = 10.dp).testTag("more.details.rulesUnavailable"),
+                    // At least 48 dp high: a touch target Android can press (the words keep their look).
+                    modifier = Modifier.testTag("more.details.rulesUnavailable").fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onDetailsRetry)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
             (menu as? MenuState.Ready)?.let { MenuCatalog.sectionsFor(it.pages) }.orEmpty().forEach { section ->

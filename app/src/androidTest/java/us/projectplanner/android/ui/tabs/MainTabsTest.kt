@@ -25,6 +25,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -600,7 +601,9 @@ class MainTabsTest {
     @Test fun detailsWithNoAnswerSayCouldntLoadAndTheRowsStillOpen() {
         rule.setContent { Shell(details = flowOf(MenuDetails.RulesUnavailable)) }
         openMoreAndScrollTo("more.details.rulesUnavailable")
-        rule.onNodeWithTag("more.details.rulesUnavailable").assertIsDisplayed().performClick()
+        val line = rule.onNodeWithTag("more.details.rulesUnavailable").assertIsDisplayed()
+        line.assertHeightIsAtLeast(48.dp)
+        line.performClick()
         assertEquals(1, detailRetries)
         detail("menu.clients").assertDoesNotExist()
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))

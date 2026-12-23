@@ -652,6 +652,12 @@ fun MenuRow(
     subtitle: String? = null,
     detail: String? = null,
     /**
+     * A count badge instead of the grey [detail] (iOS `InvoicingView`'s row badge, InvoicingView.swift:546–553: a white
+     * caption, semibold, figures of one width, one line, on a brand-coloured capsule, 8 by 3 padding; `PPInk.BrandFill`, the nearest iPhone blue whose white words reach 4.5:1 in dark mode, known issue #140 (8b)). Tagged
+     * `<tag>.detail`, as the detail.
+     */
+    badge: String? = null,
+    /**
      * iOS `PPMenuRowLabel`'s family: the gradient tile. Null draws the tinted tile ([tint] on [tile]) where iOS has no
      * family tile. No default, so every row says which it copies.
      */
@@ -686,6 +692,17 @@ fun MenuRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("$tag.detail"),
+            )
+        }
+        badge?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clip(CircleShape).background(PPInk.BrandFill).padding(horizontal = 8.dp, vertical = 3.dp).testTag("$tag.detail"),
             )
         }
         IosRowChevron()
