@@ -83,6 +83,11 @@ import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetLabour
+import us.projectplanner.android.data.SheetLabourLine
+import us.projectplanner.android.data.SheetLabourTotals
+import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
@@ -645,9 +650,17 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, rev
     ) {
         stateItems(state, "pay.sheet") { sheet ->
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
-            item { GroupTitle(stringResource(R.string.pay_this_period)) }
-            item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
-            if (sheet.total != null) item {
+            val labour = sheet.labour
+            if (labour != null) {
+                // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
+                (labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
+                item { GroupTitle(stringResource(R.string.pay_this_period)) }
+                item { SheetLabourCard(labour) }
+            } else {
+                item { GroupTitle(stringResource(R.string.pay_this_period)) }
+                item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
+            }
+            if (labour == null && sheet.total != null) item {
                 PPCard(tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
                     InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
@@ -697,6 +710,154 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, rev
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
+@Composable
+internal fun SheetNoticesCard(notices: List<SheetNotice>) {
+    PPCard(tag = "pay.sheet.notices") {
+        notices.forEachIndexed { i, notice ->
+            if (i > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().background(PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
+                Text(notice.text, color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * iOS `MyTimesheetView` "This period" card (InvoicingView.swift:3318–3455): each labour line (day, title, times, hours
+ * and rate, overlap chip, amount with the line manager's adjustment), then Hours subtotal, extras and Total. While the
+ * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
+ */
+@Composable
+internal fun SheetLabourCard(labour: SheetLabour) {
+    PPCard(tag = "pay.sheet.labourCard") {
+        when (labour) {
+            is SheetLabour.Waiting -> Text(
+                labour.message,
+                color = if (labour.failed) PPInk.RedText else PPInk.Ink2,
+                modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"),
+            )
+            is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
+            is SheetLabour.Ready -> {
+                if (labour.lines.isEmpty()) {
+                    Text(
+                        stringResource(R.string.pay_no_bookings_period),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PPInk.Ink2,
+                        modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.empty"),
+                    )
+                }
+                labour.lines.forEachIndexed { i, line ->
+                    if (i > 0) RowDivider()
+                    SheetLabourLineRow(line)
+                }
+                SheetLabourTotalsRows(labour.totals)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLabourLineRow(line: SheetLabourLine) {
+    val struck = if (line.removed) TextDecoration.LineThrough else null
+    val rateText = line.overtimeText ?: stringResource(
+        R.string.pay_hours_rate_line,
+        line.hours,
+        when (val rate = line.rate) {
+            SheetLineRate.Paye -> stringResource(R.string.pay_rate_paye)
+            SheetLineRate.NotSet -> stringResource(R.string.pay_rate_not_set)
+            is SheetLineRate.PerDay -> stringResource(R.string.pay_rate_per_day, rate.money)
+            is SheetLineRate.PerHour -> stringResource(R.string.pay_rate_per_hour, rate.money)
+        },
+    )
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (line.overlapping) PPInk.AmberTint else Color.Transparent)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("pay.sheet.line.${line.id}"),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(PayFormat.day(line.dayKey), fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck)
+            Text(line.title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = struck)
+            if (line.times.isNotBlank()) Text(line.times, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = struck)
+            Text(
+                rateText,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = if (line.rateHighlighted) PPInk.AmberText else PPInk.Ink,
+                textDecoration = struck,
+                modifier = Modifier.testTag("pay.sheet.line.${line.id}.rate"),
+            )
+            if (line.overlapping) {
+                Text(
+                    stringResource(R.string.pay_overlaps_booking),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PPInk.AmberText,
+                    modifier = Modifier.clip(CircleShape).background(PPInk.AmberTint).padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("pay.sheet.line.${line.id}.overlap"),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            val adjusted = line.adjustedAmount
+            if (adjusted != null) {
+                Text(
+                    line.amount,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PPInk.Ink2,
+                    textDecoration = if (line.decision == "declined" || line.decision == "edited") TextDecoration.LineThrough else null,
+                    modifier = Modifier.testTag("pay.sheet.line.${line.id}.original"),
+                )
+                Text(
+                    adjusted,
+                    fontWeight = FontWeight.Bold,
+                    color = PPInk.textFor(if (line.decision == "declined") PPInk.Red else PPInk.Blue),
+                    modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"),
+                )
+            } else {
+                Text(line.amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
+    RowDivider()
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp).testTag("pay.sheet.labourTotal"), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.pay_hours_subtotal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Text(totals.labour, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }
+    totals.extras?.let { extras ->
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp).testTag("pay.sheet.extrasTotal"), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (totals.managerSigned) R.string.pay_approved_extras else R.string.pay_extras_unreviewed),
+                color = PPInk.Ink, modifier = Modifier.weight(1f),
+            )
+            Column(horizontalAlignment = Alignment.End) {
+                totals.submittedExtras?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = TextDecoration.LineThrough)
+                }
+                Text(extras, fontWeight = FontWeight.SemiBold, color = if (totals.submittedExtras != null) PPInk.GreenText else PPInk.Ink)
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    RowDivider()
+    Row(Modifier.fillMaxWidth().padding(14.dp).testTag("pay.sheet.grandTotal"), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.pay_total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(totals.total, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            if (totals.includesAdjustments) {
+                Text(stringResource(R.string.pay_includes_adjustments), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.testTag("pay.sheet.includesAdjustments"))
             }
         }
     }

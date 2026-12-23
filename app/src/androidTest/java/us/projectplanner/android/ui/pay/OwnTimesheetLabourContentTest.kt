@@ -1,0 +1,132 @@
+package us.projectplanner.android.ui.pay
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.data.SheetDetail
+import us.projectplanner.android.data.SheetLabour
+import us.projectplanner.android.data.SheetLabourLine
+import us.projectplanner.android.data.SheetLabourTotals
+import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetNotice
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
+
+/**
+ * The person's own timesheet "This period" card (iOS `MyTimesheetView`, InvoicingView.swift:3318–3455) with made-up
+ * states and no Firebase or rulebook: every word and amount below stands in for the rulebook's answer, which the card only
+ * shows ([us.projectplanner.android.data.OwnTimesheetLabour]).
+ */
+@RunWith(AndroidJUnit4::class)
+class OwnTimesheetLabourContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val changed = "One or more bookings have changed since you signed your timesheet. Please review and sign again, or speak to your line manager if something isn't correct."
+
+    private fun line(id: String, adjusted: String? = null, decision: String = "approved", rate: SheetLineRate = SheetLineRate.PerDay("£255.00"), overlapping: Boolean = false) = SheetLabourLine(
+        id = id, dayKey = "2026-11-02", title = "J-1 · Station Rd", times = "Full day 07:30–16:00", hours = "8h", rate = rate,
+        overtimeText = null, rateHighlighted = rate is SheetLineRate.Paye || rate is SheetLineRate.NotSet, overlapping = overlapping,
+        amount = "£255.00", adjustedAmount = adjusted, decision = decision, removed = decision == "declined",
+    )
+
+    private fun sheet(labour: SheetLabour) = SheetDetail(
+        documentId = "timesheet_sam_1", personName = "Sam Self", startDayKey = "2026-11-01", endDayKey = "2026-11-15", revisionLabel = "",
+        exists = true, bucket = "awaiting", operativeSigned = true, operativeSignedBy = "Sam Self", operativeSignedDayKey = "2026-11-16",
+        managerSigned = false, managerSignedBy = "", managerSignedDayKey = null, payVisible = true, priceWork = emptyList(),
+        expenses = emptyList(), labourTotal = null, extrasTotal = null, total = null, managerNote = null, labour = labour,
+    )
+
+    private val ready = SheetLabour.Ready(
+        lines = listOf(
+            line("a"),
+            line("b", rate = SheetLineRate.NotSet, overlapping = true),
+            line("c", adjusted = "£0.00", decision = "declined"),
+        ),
+        totals = SheetLabourTotals("£510.00", "£12.00", "£20.00", "£522.00", managerSigned = true, includesAdjustments = true),
+        notices = listOf(SheetNotice("change", changed)),
+        mustSignAgain = true,
+    )
+
+    @Test fun theLinesTotalsAndChangeNoteShow() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(ready)), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.notice.change").assertIsDisplayed()
+        rule.onNodeWithText(changed).assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.a"))
+        rule.onNodeWithTag("pay.sheet.line.a.rate", useUnmergedTree = true).assertTextEquals("8h · £255.00/day")
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.b"))
+        rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertTextEquals("8h · rate not set")
+        rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertTextEquals("Overlaps another booking")
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.c"))
+        rule.onNodeWithTag("pay.sheet.line.c.original", useUnmergedTree = true).assertTextEquals("£255.00")
+        rule.onNodeWithTag("pay.sheet.line.c.amount", useUnmergedTree = true).assertTextEquals("£0.00")
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.grandTotal"))
+        rule.onNode(hasText("Approved extras") and hasAnyAncestor(hasTestTag("pay.sheet.extrasTotal")), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasText("£522.00") and hasAnyAncestor(hasTestTag("pay.sheet.grandTotal")), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.includesAdjustments", useUnmergedTree = true).assertTextEquals("Includes line manager adjustments")
+        // The own sheet's card replaces the "not shown on Android yet" note.
+        rule.onNodeWithTag("pay.sheet.labourNotShown").assertDoesNotExist()
+    }
+
+    @Test fun noBookingsSaysSo() {
+        val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, null, "£0.00", false, false), emptyList(), false)
+        rule.setContent { SheetContent(PageState.Ready(sheet(empty)), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.empty"))
+        rule.onNodeWithTag("pay.sheet.labour.empty").assertTextEquals(
+            "No bookings found for this payment period yet. Hours from site, office, site survey and other schedule entries will appear here automatically.",
+        )
+        rule.onNodeWithTag("pay.sheet.extrasTotal").assertDoesNotExist()
+        rule.onNodeWithText("Extras (price work & expenses)").assertDoesNotExist()
+    }
+
+    @Test fun waitingAndFailedShowTheRulebooksWords() {
+        var labour: SheetLabour by mutableStateOf(SheetLabour.Waiting("Loading bookings…", failed = false))
+        rule.setContent { SheetContent(PageState.Ready(sheet(labour)), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.waiting"))
+        rule.onNodeWithTag("pay.sheet.labour.waiting").assertTextEquals("Loading bookings…")
+        labour = SheetLabour.Failed("The timesheet lines could not be worked out.")
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.labour.failed"))
+        rule.onNodeWithTag("pay.sheet.labour.failed").assertTextEquals("The timesheet lines could not be worked out.")
+        rule.onNodeWithTag("pay.sheet.grandTotal").assertDoesNotExist()
+    }
+
+    @Test fun theCardStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(ready)), onBack = {}) }) { condition ->
+            rule.onNodeWithTag("pay.sheet.notice.change").assertUsable()
+            rule.assertTextsNotCut("pay.sheet.notice.change")
+            listOf("a", "b", "c").forEach { id ->
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.$id"))
+                rule.onNodeWithTag("pay.sheet.line.$id").assertUsable()
+                rule.assertTextsNotCut("pay.sheet.line.$id")
+            }
+            listOf("labourTotal", "extrasTotal", "grandTotal").forEach { row ->
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.$row"))
+                rule.onNodeWithTag("pay.sheet.$row").assertUsable()
+                rule.assertTextsNotCut("pay.sheet.$row")
+            }
+            rule.onNodeWithTag("pay.sheet.includesAdjustments", useUnmergedTree = true).assertTextNotCut()
+            if (condition.dark) {
+                rule.onNode(hasText("£522.00") and hasAnyAncestor(hasTestTag("pay.sheet.grandTotal")), useUnmergedTree = true).assertStandsOutInDark()
+                rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertStandsOutInDark()
+                rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertStandsOutInDark()
+            }
+        }
+    }
+}
