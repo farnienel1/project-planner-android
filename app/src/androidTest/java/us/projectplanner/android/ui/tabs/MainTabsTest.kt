@@ -258,7 +258,6 @@ class MainTabsTest {
     @Test fun moreRowsDrawTheirIosFamilyTile() {
         show()
         mapOf(
-            "menu.clients" to PPFamily.Sites,
             "menu.projects" to PPFamily.Sites,
             "menu.smallWorks" to PPFamily.Trade,
             "menu.operatives" to PPFamily.People,
@@ -288,9 +287,9 @@ class MainTabsTest {
 
     @Test fun aMenuRowOpensItsPageAndBackClosesIt() {
         show()
-        rule.onNodeWithTag("tab.more").performClick()
-        rule.onNodeWithTag("menu.clients").performClick()
-        rule.onNodeWithText("page clients").assertIsDisplayed()
+        openMoreAndScrollTo("menu.dailyOverview")
+        rule.onNodeWithTag("menu.dailyOverview").performClick()
+        rule.onNodeWithText("page dailyOverview").assertIsDisplayed()
         rule.pressBack()
         rule.onNodeWithText("showing Home").assertIsDisplayed()
     }
@@ -299,7 +298,6 @@ class MainTabsTest {
     @Test fun theMenuShowsOnlyTheRulebooksPages() {
         show(MenuState.Ready(managerPages, operativeMode = false))
         rule.onNodeWithTag("tab.more").performClick()
-        rule.onNodeWithTag("menu.clients").assertIsDisplayed()
         rule.onNodeWithTag("menu.projects").assertIsDisplayed()
         rule.onNodeWithTag("menu.operatives").assertDoesNotExist()
         rule.onNodeWithTag("menu.managers").assertDoesNotExist()
@@ -318,6 +316,15 @@ class MainTabsTest {
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
         rule.onNodeWithTag("menu.settings").assertIsDisplayed()
         rule.onNodeWithTag("menu.help").assertDoesNotExist()
+    }
+
+    /** Clients and Job types have no Android page yet: their rows are left out for everyone, as Home's tiles. */
+    @Test fun unbuiltPagesHaveNoMoreRow() {
+        show()
+        openMoreAndScrollTo("menu.wholesalers")
+        rule.onNodeWithTag("menu.jobTypes").assertDoesNotExist()
+        rule.onNodeWithTag("menu.clients").assertDoesNotExist()
+        rule.onNodeWithTag("menu.wholesalers").assertIsDisplayed()
     }
 
     @Test fun noRulesShowsNoGuessedMenu() {
