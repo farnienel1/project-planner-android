@@ -779,11 +779,12 @@ class WarningsData(
         internal suspend fun withCounts(engine: RulebookEngine, state: WarningsState): WarningsState {
             if (state !is WarningsState.Ready) return state
             val counts = engine.warningSeverityCounts(severityRows(state.active)) ?: return WarningsState.RulesUnavailable("warningSeverityCounts")
-            val words = WarningsWords(
-                legend = engine.warningsPriorityLegendText() ?: return WarningsState.RulesUnavailable("WARNINGS_PRIORITY_LEGEND_TEXT"),
-                emptyTitle = engine.warningsEmptyTitle() ?: return WarningsState.RulesUnavailable("WARNINGS_EMPTY_TITLE"),
-                emptyText = engine.warningsEmptyPriorityText() ?: return WarningsState.RulesUnavailable("WARNINGS_EMPTY_PRIORITY_TEXT"),
-            )
+            // The words only label the page: without them the rows and figures still show (the hero has no legend, the
+            // empty state Android's own title and no line), never "Couldn't load the rules" for the whole page.
+            val legend = engine.warningsPriorityLegendText()
+            val emptyTitle = engine.warningsEmptyTitle()
+            val emptyText = engine.warningsEmptyPriorityText()
+            val words = if (legend != null && emptyTitle != null && emptyText != null) WarningsWords(legend, emptyTitle, emptyText) else null
             return state.copy(counts = counts, words = words)
         }
 

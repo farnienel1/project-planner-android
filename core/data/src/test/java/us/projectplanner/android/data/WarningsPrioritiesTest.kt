@@ -57,6 +57,15 @@ class WarningsPrioritiesTest {
         assertEquals(WarningsState.Loading, WarningsData.withCounts(engine(), WarningsState.Loading))
     }
 
+    /** Review of #331: a missing word keeps the rows and figures; only the words are left off. Failed before: RulesUnavailable. */
+    @Test fun missingWordsKeepTheCountsAndRows() = runTest {
+        val noLegend = CannedEngine(engine().answers - "WARNINGS_PRIORITY_LEGEND_TEXT")
+        val state = WarningsData.withCounts(noLegend, ready(listOf(clash, overlap, qualification))) as WarningsState.Ready
+        assertEquals(WarningSeverityCounts(high = 1, medium = 1, low = 1, total = 3), state.counts)
+        assertEquals(null, state.words)
+        assertEquals(3, state.active.size)
+    }
+
     /** iOS `uniqueActive`: Home's figure is the rulebook's total, so a row repeating a key counts once. Failed before: 2. */
     @Test fun homeCountsTheRulebooksTotalNotTheRowsListed() {
         val twice = ready(listOf(qualification, qualification), WarningSeverityCounts(0, 0, 1, 1))
