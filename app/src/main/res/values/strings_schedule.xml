@@ -74,7 +74,13 @@
     <string name="warnings_failure_detail">Details: %1$s</string>
     <!-- Over the Warnings list when some checks' rules had no answer: their rows are left out, never guessed. -->
     <string name="warnings_checks_skipped">Some checks could not run: %1$s. Their warnings are not listed.</string>
-    <string name="warnings_empty_detail">High: operative booking clashes and unbooked labour. Medium: manager/admin overlaps (tick for weekly report). Low: materials and qualifications.</string>
+    <!-- iOS `WarningsHeroCard` PPStat labels and `WarningPriorityBadge` words, over the rulebook's `severity` (P380). -->
+    <string name="warnings_priority_high">High</string>
+    <string name="warnings_priority_medium">Medium</string>
+    <string name="warnings_priority_low">Low</string>
+    <string name="warnings_badge_high">HIGH</string>
+    <string name="warnings_badge_medium">MEDIUM</string>
+    <string name="warnings_badge_low">LOW</string>
     <string name="warnings_settings">Warning settings</string>
     <string name="warnings_filter_all">All · %1$d</string>
     <string name="warnings_filter_clashes">Clashes · %1$d</string>

@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -232,14 +234,18 @@ private fun FaqRow(index: Int, question: String, answer: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HelpTopicSheet(topic: HelpTopic, onDone: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
+        // A swipe down or Back has already slid the sheet away.
         onDismissRequest = onDone,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = state,
         containerColor = PPInk.Page,
         dragHandle = null,
         modifier = Modifier.testTag("categoryHelp"),
     ) {
-        HelpTopicContent(topic, onDone)
+        // Done slides the sheet down first, as iOS's `dismiss()`, then lets it go.
+        HelpTopicContent(topic, onDone = { scope.launch { state.hide() }.invokeOnCompletion { onDone() } })
     }
 }
 

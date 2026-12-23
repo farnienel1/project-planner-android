@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -263,13 +264,13 @@ internal fun DeleteMyAccountContent(
         tag = "deleteMyAccount",
         onBack = onBack.takeUnless { closeButton },
         inlineTitle = true,
-        actions = {
-            if (closeButton) {
-                TextButton(onClick = onBack, modifier = Modifier.testTag("deleteMyAccount.close")) {
-                    Text(stringResource(R.string.close), color = Color.White)
-                }
+        // iOS `ToolbarItem(placement: .cancellationAction)`: "Close" at the start of the bar, the title centred.
+        leading = if (!closeButton) null else ({
+            TextButton(onClick = onBack, modifier = Modifier.testTag("deleteMyAccount.close")) {
+                // UIKit's bar buttons are a fixed 17 pt (no Dynamic Type), so "Close" never grows into the title.
+                Text(stringResource(R.string.close), color = Color.White, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, maxLines = 1)
             }
-        },
+        }),
     ) {
         item {
             SettingsCard(Modifier.padding(top = 8.dp), tag = "deleteMyAccount.consequences") {

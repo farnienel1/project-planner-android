@@ -27,12 +27,15 @@ import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentNote
 import us.projectplanner.android.rulebook.canAdjustAnnualLeave
 import us.projectplanner.android.rulebook.canBookLeaveFor
+import us.projectplanner.android.rulebook.canDecideLeave
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveDaysInRange
+import us.projectplanner.android.rulebook.leaveDecisionRequester
+import us.projectplanner.android.rulebook.leaveOperativeRowIdForAccount
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.personIdSet
@@ -357,7 +360,7 @@ class PersonLeaveData(
         } ?: return unavailable
 
         val adjust = adjustBasis(team.viewer, account, users.items, balance) ?: return unavailable
-        val book = bookBasis(team.viewer, person, account, users.items, records, nonWorking) ?: return unavailable
+        val book = bookBasis(team.viewer, person, account, users.items, operatives.items, records, nonWorking) ?: return unavailable
 
         val read = listOf(users, operatives, leave)
         return PersonLeaveState.Ready(
@@ -379,21 +382,31 @@ class PersonLeaveData(
     }
 
     /**
-     * What booking for this person needs ([PersonLeaveBookBasis]): their account (`userId`), or for a catalogue row with
-     * no account its id as `operativeId` and `{ id, email }` as the person `canBookLeaveFor` is asked about (iOS
-     * `canBookForPerson`). Null when the engine had no answer.
+     * What booking for this person needs ([PersonLeaveBookBasis]): their account (`userId`, and the `operativeId` of
+     * their catalogue row, `leaveOperativeRowIdForAccount`), or for a catalogue row with no account its id as
+     * `operativeId` and `{ id, email }` as the person `canBookLeaveFor` is asked about (iOS `canBookForPerson`); which
+     * records the viewer may remove (`canDecideLeave` on each record's `leaveDecisionRequester`, iOS `canDecide`).
+     * Null when the engine had no answer.
      */
     private suspend fun bookBasis(
         viewer: JsonObject,
         person: JsonObject,
         account: JsonObject?,
         users: List<JsonObject>,
+        operatives: List<JsonObject>,
         records: List<JsonObject>,
         nonWorking: List<String>,
     ): PersonLeaveBookBasis? {
         val id = person.text("id")?.trim()?.ifEmpty { null } ?: return null
         val subject = account ?: JsonObject(mapOf("id" to JsonPrimitive(id), "email" to (person["email"] ?: JsonNull)))
         val may = engine.canBookLeaveFor(viewer, subject, users) ?: return null
+        val operativeId = if (account == null) id else (engine.leaveOperativeRowIdForAccount(account, operatives) ?: return null).value
+        val removable = records.mapNotNull { record ->
+            val recordId = record.text("id") ?: return@mapNotNull null
+            val requester = engine.leaveDecisionRequester(record, users) ?: return null
+            val who = requester.value ?: return@mapNotNull null
+            if (engine.canDecideLeave(viewer, who, users) ?: return null) recordId else null
+        }.toSet()
         return PersonLeaveBookBasis(
             organizationId = session.organizationId,
             uid = session.uid,
@@ -402,10 +415,12 @@ class PersonLeaveData(
             person = subject,
             roster = users,
             userId = if (account != null) id else null,
-            operativeId = if (account == null) id else null,
+            operativeId = operativeId,
             records = records,
             nonWorkingDayKeys = nonWorking,
             mayBook = may,
+            actor = users.firstOrNull { it.text("id") == session.uid } ?: session.user,
+            removable = removable,
         )
     }
 

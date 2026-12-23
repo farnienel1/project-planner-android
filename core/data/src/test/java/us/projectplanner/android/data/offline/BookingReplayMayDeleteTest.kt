@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.CancelledBooking
 import us.projectplanner.android.data.LinkedRowInputs
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.cannedEditRules
@@ -21,6 +22,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.rulebook.SyncWriteTrigger
 
 /**
  * Known issue #50: a queued delete's replay passes `mayDelete` = `canDeleteBooking` for the signed-in person on the live
@@ -44,9 +46,13 @@ class BookingReplayMayDeleteTest {
     private val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
     private val context = ReplaySessionContext()
 
+    /** Each "Booking cancelled" a replay asked for (RULEBOOK §13 1.138.0). */
+    private val cancelled = mutableListOf<CancelledBooking>()
+
     private fun TestScope.replayer() = OutboxReplayer(
         store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
         context = context,
+        cancelled = { cancelled += it },
     ) { 42L }
 
     private fun session(org: String = "o1", uid: String = "u1") = Session(
@@ -91,6 +97,11 @@ class BookingReplayMayDeleteTest {
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
         assertEquals(JsonPrimitive(true), mayDeletePassed())
         assertFalse("organizations/o1/bookings/b1" in sink.docs)
+        // Applied by this phone: the booker and the job's managers are told, with the copy the replay read.
+        assertEquals(
+            listOf(CancelledBooking("o1", "u1", "bookings", "b1", labour(), "Europe/London", SyncWriteTrigger.OFFLINE_REPLAY)),
+            cancelled,
+        )
     }
 
     @Test fun someoneWhoMayNoLongerDeleteIsRefusedBeforeTheServerIsAsked() = runTest {
@@ -100,6 +111,8 @@ class BookingReplayMayDeleteTest {
         val r = replayer()
         assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
         assertEquals(JsonPrimitive(false), mayDeletePassed())
+        // Refused: nobody is told.
+        assertTrue(cancelled.isEmpty())
         // The rulebook's refusal: nothing deleted, the person told in its words.
         assertTrue("organizations/o1/bookings/b1" in sink.docs)
         assertEquals(
@@ -161,6 +174,8 @@ class BookingReplayMayDeleteTest {
         store.enqueueBookingDelete(deleteEntry())
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
         assertNull(mayDeletePassed())
+        // Already gone: nobody is told (RULEBOOK §13 "a refused or already-gone delete writes nothing").
+        assertTrue(cancelled.isEmpty())
     }
 
     @Test fun aManagersOwnOfficeBookingNeedsNoJob() = runTest {

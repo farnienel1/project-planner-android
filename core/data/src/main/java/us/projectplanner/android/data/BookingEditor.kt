@@ -158,7 +158,11 @@ sealed interface BookingEditResult {
  *   change of the same booking being sent right now is waited for first (bounded), and the fingerprint is taken of the
  *   booking as that change leaves it. iOS: `BookingStore.deleteBooking`, `ManagerScheduleStore.deleteBooking`,
  *   `FirebaseBackend.deleteBookingWithTombstone`.
- * - **Notices**: none yet. iOS sends the overtime reopen notice after an edit or delete (`OvertimeReopenNotice` →
+ * - **"Booking cancelled"** (RULEBOOK §13 1.138.0): once the server confirmed the delete of a labour or manager schedule
+ *   booking it still held (read in the same transaction), [BookingCancelledNotices] with that stored copy. A queued
+ *   delete tells them when its replay is applied ([us.projectplanner.android.data.offline.BookingReplay]); a refused or
+ *   already-gone delete tells nobody.
+ * - **Other notices**: none yet. iOS sends the overtime reopen notice after an edit or delete (`OvertimeReopenNotice` →
  *   `NotificationService.notifyOvertimeLineReopened`), but which notification type each recipient gets, the deep
  *   link, the actor and the related id are decided in Swift; the rulebook has no builder for the whole notice, so
  *   Android sends none until it does (known issue #55, proposal P72). iOS sends `booking_hours_changed_by_owner` only
@@ -178,6 +182,8 @@ class BookingEditor(
     private val inFlightWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** "Booking cancelled" once the server confirmed a delete of a booking it still held (RULEBOOK §13 1.138.0). */
+    private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
 ) {
     private val json = Json { encodeDefaults = true }
 
@@ -386,13 +392,21 @@ class BookingEditor(
         val tombstoneFields = tombstone.value ?: return BookingEditResult.Unreadable
         val path = bookingPath(session, booking)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            // What the server holds, for the "Booking cancelled" notice: none when it is already gone (RULEBOOK §13).
+            val live = read(path)
             // iOS `deleteBookingWithTombstone`: one batch, the tombstone carrying only its own fields and the server
             // `deletedAt` (RULEBOOK §2, no write metadata).
             delete(path)
             create(tombstoneAt, tombstoneFields, withMetadata = false, serverTimeFields = listOf(BookingReplay.TOMBSTONE_DELETED_AT))
+            live
         }
         return when (result) {
-            is TransactionResult.Committed -> BookingEditResult.Confirmed
+            is TransactionResult.Committed -> {
+                result.value?.let { live ->
+                    cancelled.bookingCancelled(CancelledBooking(session.organizationId, session.uid, booking.collection, booking.id, live, zone))
+                }
+                BookingEditResult.Confirmed
+            }
             TransactionResult.RulesUnavailable -> BookingEditResult.RulesUnavailable
             TransactionResult.NotAllowed -> BookingEditResult.CallerError(TRIGGER_REFUSED)
             is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(result.code)) {

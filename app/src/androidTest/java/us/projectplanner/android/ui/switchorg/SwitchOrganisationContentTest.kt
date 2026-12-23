@@ -14,6 +14,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MembershipRow
 import us.projectplanner.android.rulebook.OrganizationSwitcherText
@@ -103,7 +107,22 @@ class SwitchOrganisationContentTest {
 
     @Test fun fromAGateItClosesWithClose() {
         show(SwitchOrganisationUi(rows = listOf(home), text = words), close = true)
+        // iOS `.cancellationAction`: Close at the start of the bar, where Back would be (there is none).
+        val close = rule.onNodeWithTag("switchOrganisation.close").fetchSemanticsNode().boundsInRoot
+        val page = rule.onNodeWithTag("switchOrganisation.page").fetchSemanticsNode().boundsInRoot
+        assertTrue(close.center.x < page.center.x)
+        rule.onNodeWithTag("switchOrganisation.back").assertDoesNotExist()
         rule.onNodeWithTag("switchOrganisation.close").performClick()
         assertTrue(closed)
+    }
+
+    /** A gate's Close (fixed 17, as UIKit's bar buttons) stays whole and pressable at the largest text, dark, small phone. */
+    @Test fun fromAGateCloseStaysWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            SwitchOrganisationContent(SwitchOrganisationUi(rows = listOf(home), text = words), onChoose = {}, onRefresh = {}, onClose = {})
+        }) {
+            rule.onNodeWithTag("switchOrganisation.close").assertUsable()
+            rule.textOf("switchOrganisation.close").assertTextNotCut()
+        }
     }
 }

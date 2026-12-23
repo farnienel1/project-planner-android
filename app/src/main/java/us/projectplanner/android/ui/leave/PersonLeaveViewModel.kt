@@ -37,10 +37,13 @@ import us.projectplanner.android.data.PersonLeaveData
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
+import us.projectplanner.android.rulebook.LeaveBookForOtherAction
+import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
+import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.SaveFeedback
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.YearMonth
@@ -130,8 +133,11 @@ data class AdjustFormUi(
     val notSaved: Boolean = false,
 )
 
-/** One approved day of a Team person's calendar (iOS `approvedBooking(on:)`): "21 Dec 2026", its record and slot. */
-data class ApprovedDayUi(val dayKey: String, val recordId: String, val dayText: String, val slot: String)
+/**
+ * One approved day of a Team person's calendar (iOS `approvedBooking(on:)`): "21 Dec 2026", its record and slot;
+ * [removable] the viewer may remove its record (`canDecideLeave`, iOS `canDecide(booking)`: "Remove this annual leave day").
+ */
+data class ApprovedDayUi(val dayKey: String, val recordId: String, val dayText: String, val slot: String, val removable: Boolean = false)
 
 /**
  * The book and change panels (iOS `bookPanel` / `changePanel`): [personName] for "Book annual leave for {name}",
@@ -145,18 +151,42 @@ data class BookPanelUi(
     val saving: Boolean = false,
     val onlineOnlyMessage: String? = null,
     val rulesUnavailable: Boolean = false,
+    /**
+     * Removing an approved day (1.137.0, P411): `OTHER_LEAVE_REMOVE_COPY` ([removeCopy], null without an answer), the
+     * online-only words offline (`offlineAvailability('annual_leave.remove_for_other')`, [removeOnlineOnlyMessage]) and
+     * no answer for either ([removeRulesUnavailable]).
+     */
+    val removeCopy: OtherLeaveRemoveCopy? = null,
+    val removeOnlineOnlyMessage: String? = null,
+    val removeRulesUnavailable: Boolean = false,
 ) {
     /** The confirm buttons may be pressed. */
     val enabled: Boolean get() = mayBook && !saving && onlineOnlyMessage == null && !rulesUnavailable
+
+    /** "Remove this annual leave day" may be pressed (shown only on a day [ApprovedDayUi.removable]). */
+    val removeEnabled: Boolean get() = !saving && removeCopy != null && removeOnlineOnlyMessage == null && !removeRulesUnavailable
 }
 
-/** `offlineAvailability` for booking for someone else: [loaded] once asked; [message] the online-only words offline. */
-internal data class BookAvailability(val loaded: Boolean = false, val message: String? = null, val rulesUnavailable: Boolean = false)
+/**
+ * `offlineAvailability` for booking for someone else: [loaded] once asked; [message] the online-only words offline. The
+ * same for removing their leave ([removeMessage], [removeRulesUnavailable]), with its words ([removeCopy]).
+ */
+internal data class BookAvailability(
+    val loaded: Boolean = false,
+    val message: String? = null,
+    val rulesUnavailable: Boolean = false,
+    val removeMessage: String? = null,
+    val removeRulesUnavailable: Boolean = false,
+    val removeCopy: OtherLeaveRemoveCopy? = null,
+)
 
 /** The alert after a book or change (iOS `.alert("Success")` / `.alert("Error")`). */
 sealed interface BookDone {
     /** "Success": "Annual leave booked." ([changed] false) or "Annual leave booking updated." ([changed] true). */
     data class Saved(val changed: Boolean) : BookDone
+
+    /** A removal: the rulebook's "Success" / "Annual leave deleted." (`OTHER_LEAVE_REMOVE_COPY`, iOS `removeApprovedBooking`). */
+    data class Removed(val title: String, val message: String) : BookDone
 
     /** "Error" with [message] (the rulebook's or the server's words), or the app's fallback when null. */
     data class Error(val message: String?) : BookDone
@@ -282,10 +312,16 @@ class PersonLeaveViewModel @Inject constructor(
     /** Asked again as the connection changes (iOS `.onlineOnly(isOnline:)`). */
     private val bookAvailability: Flow<BookAvailability> = booker.connection
         .map {
-            when (val blocked = booker.blocked()) {
+            val book = when (val blocked = booker.blocked()) {
                 null -> BookAvailability(loaded = true)
                 is PersonLeaveBookResult.OnlineOnly -> BookAvailability(loaded = true, message = blocked.message)
                 else -> BookAvailability(loaded = true, rulesUnavailable = true)
+            }
+            val copy = booker.removeCopy()
+            when (val blocked = booker.blocked(LeaveBookForOtherAction.REMOVE_FOR_OTHER)) {
+                null -> book.copy(removeCopy = copy, removeRulesUnavailable = copy == null)
+                is PersonLeaveBookResult.OnlineOnly -> book.copy(removeCopy = copy, removeMessage = blocked.message, removeRulesUnavailable = copy == null)
+                else -> book.copy(removeCopy = copy, removeRulesUnavailable = true)
             }
         }
         .onStart { emit(BookAvailability()) }
@@ -356,7 +392,18 @@ class PersonLeaveViewModel @Inject constructor(
         save(changed = true) { booker.changeSlot(basis, record, slot) }
     }
 
-    private fun save(changed: Boolean, write: suspend () -> PersonLeaveBookResult) {
+    /**
+     * "Remove" on "Remove annual leave?" (iOS `removeApprovedBooking`): [recordId]'s whole record is deleted by
+     * [PersonLeaveBooker.removeForOther] (online only, `canDecideLeave`), then "Success" / "Annual leave deleted.".
+     */
+    fun removeLeave(recordId: String) {
+        val ready = state.value as? PersonLeaveState.Ready ?: return
+        val basis = ready.book ?: return
+        val record = ready.records.firstOrNull { it.record.text("id") == recordId }?.record ?: return
+        save(changed = false, removing = true) { booker.removeForOther(basis, record) }
+    }
+
+    private fun save(changed: Boolean, removing: Boolean = false, write: suspend () -> PersonLeaveBookResult) {
         if (bookSaving.value) return
         bookSaving.value = true
         viewModelScope.launch {
@@ -367,9 +414,14 @@ class PersonLeaveViewModel @Inject constructor(
             } catch (e: Exception) {
                 PersonLeaveBookResult.Failed(e.message)
             }
-            Feedback.saved(bookFeedbackFor(result))
+            if (removing) Feedback.play(removalFeedbackFor(result)) else Feedback.saved(bookFeedbackFor(result))
             bookSaving.value = false
-            bookDoneOf(result, changed)?.let { bookDoneState.value = it }
+            val done = if (removing && result is PersonLeaveBookResult.Saved) {
+                booker.removeCopy()?.let { BookDone.Removed(it.successTitle, it.removed) } ?: BookDone.RulesUnavailable
+            } else {
+                bookDoneOf(result, changed)
+            }
+            done?.let { bookDoneState.value = it }
         }
     }
 
@@ -411,6 +463,16 @@ class PersonLeaveViewModel @Inject constructor(
             else -> FeedbackDecision.save(succeeded = false)
         }
 
+        /**
+         * iOS `Feedback.play(removed, success: .leaveRemoved)` after removing someone's leave: removed → `LEAVE_REMOVED`,
+         * held for sync → `SAVED_OFFLINE`, not removed → `ACTION_REFUSED`.
+         */
+        internal fun removalFeedbackFor(result: PersonLeaveBookResult): FeedbackEvent? = when (result) {
+            is PersonLeaveBookResult.Saved -> if (result.pendingSync) FeedbackEvent.SAVED_OFFLINE else FeedbackEvent.LEAVE_REMOVED
+            PersonLeaveBookResult.NothingToChange -> null
+            else -> FeedbackEvent.ACTION_REFUSED
+        }
+
         /** The alert for a book or change ([BookDone]); null when nothing changed (iOS disables Save then). */
         internal fun bookDoneOf(result: PersonLeaveBookResult, changed: Boolean): BookDone? = when (result) {
             is PersonLeaveBookResult.Saved -> BookDone.Saved(changed)
@@ -442,6 +504,9 @@ class PersonLeaveViewModel @Inject constructor(
                 saving = saving || !availability.loaded,
                 onlineOnlyMessage = availability.message,
                 rulesUnavailable = availability.rulesUnavailable,
+                removeCopy = availability.removeCopy,
+                removeOnlineOnlyMessage = availability.removeMessage,
+                removeRulesUnavailable = availability.removeRulesUnavailable,
             )
             return ready.copy(value = shown.copy(bookPanel = panel))
         }
@@ -456,7 +521,7 @@ class PersonLeaveViewModel @Inject constructor(
                 val recordId = answer.text("recordId") ?: return@mapNotNull null
                 val record = state.records.firstOrNull { it.record.text("id") == recordId }?.record ?: return@mapNotNull null
                 val slot = record.text("timeSlot")?.ifBlank { null } ?: return@mapNotNull null
-                dayKey to ApprovedDayUi(dayKey, recordId, AnnualLeaveViewModel.day(dayKey), slot)
+                dayKey to ApprovedDayUi(dayKey, recordId, AnnualLeaveViewModel.day(dayKey), slot, removable = recordId in state.book?.removable.orEmpty())
             }.toMap()
 
         /**

@@ -87,6 +87,8 @@
     <string name="task_file">File</string>
     <!-- iOS CompletedTaskDetailView.completionSummarySection: the viewer's title for a proof photo -->
     <string name="task_proof_photo">Proof photo</string>
+    <!-- iOS TaskCompletionImageView when a proof photo cannot be read. -->
+    <string name="task_proof_photo_failed">Failed to load</string>
 
     <!-- Deadlines (DLScreens) -->
     <string name="deadlines_title">Deadlines</string>

@@ -41,6 +41,9 @@ interface OpenSessionReads {
 
     /** The organisation's users as the open session reads them (`parseUserDocument`), for the notices; or null. */
     suspend fun roster(): List<JsonObject>? = null
+
+    /** The Operatives list as the open session reads it (`parseOperativeDocument`), for the notices; or null. */
+    suspend fun operatives(): List<JsonObject>? = null
 }
 
 /**
@@ -97,6 +100,8 @@ class SessionListsReplayReads(
     private val users: Flow<Live>? = null,
     /** The person's own leave records ([us.projectplanner.android.data.OwnLeave]); null when not given or no answer. */
     private val ownLeave: (suspend () -> List<JsonObject>?)? = null,
+    /** The organisation's Operatives list (`OrganizationData.operatives`), or null when not given. */
+    private val operatives: Flow<Live>? = null,
 ) : OpenSessionReads {
     private val profileFlow by lazy(profile)
 
@@ -114,6 +119,8 @@ class SessionListsReplayReads(
     override suspend fun ownLeaveRecords(): List<JsonObject>? = ownLeave?.let { read -> waited { read() } }
 
     override suspend fun roster(): List<JsonObject>? = users?.let { list -> waited { (list.first() as? Live.Rows)?.items } }
+
+    override suspend fun operatives(): List<JsonObject>? = operatives?.let { list -> waited { (list.first() as? Live.Rows)?.items } }
 
     private suspend fun <T> waited(block: suspend () -> T?): T? = try {
         withTimeoutOrNull(waitMillis) { block() }

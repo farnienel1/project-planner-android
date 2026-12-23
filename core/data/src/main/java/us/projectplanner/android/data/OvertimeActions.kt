@@ -103,6 +103,8 @@ class OvertimeActions(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** Inbox row ids: iOS `AppNotification.id.uuidString` (upper case). */
     private val newNoticeId: () -> String = { UUID.randomUUID().toString().uppercase() },
+    /** "Booking cancelled" for each booking a Return deleted (RULEBOOK §13 1.138.0, §25). */
+    private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
@@ -217,11 +219,14 @@ class OvertimeActions(
             val stored = read(requestPath) ?: return@transaction ReturnAnswer.Refused(notPending)
             val request = engine.parseOvertimeRequests(listOf(StoredDocument(id, stored)))?.firstOrNull() ?: noAnswer()
             val live = LinkedHashMap<String, JsonElement>()
+            // The stored copies, for the "Booking cancelled" notice of each booking the Return deletes.
+            val storedCopies = LinkedHashMap<String, JsonObject>()
             for (line in lines(request)) {
                 val bookingId = line.text("bookingId") ?: continue
                 if (bookingId in unreadable) continue
                 val collection = line.text("collection") ?: continue
                 val data = read(path(collection, bookingId)) ?: continue
+                storedCopies[bookingId] = data
                 val docs = listOf(StoredDocument(bookingId, data))
                 val parsed = (if (collection == MANAGER_SITE_BOOKINGS) engine.parseManagerSiteBookings(docs, zone)?.let { emptyList<JsonObject>() to it }
                     else engine.parseBookings(docs, zone)?.let { it to emptyList() }) ?: noAnswer()
@@ -248,29 +253,41 @@ class OvertimeActions(
             }
             // The booking and its tombstone (naming the request) in the same transaction; the tombstone carries only its
             // own fields and the server `deletedAt`.
+            val deleted = ArrayList<EditableBooking>()
             for (gone in objects(plan["bookingDeletes"])) {
                 val bookingId = gone.text("bookingId") ?: noAnswer()
                 val tombstone = gone["tombstone"] as? JsonObject ?: noAnswer()
                 val tombstonePath = engine.bookingTombstonePath(orgId, bookingId)?.value ?: noAnswer()
-                delete(path(gone.text("collection") ?: noAnswer(), bookingId))
+                val collection = gone.text("collection") ?: noAnswer()
+                delete(path(collection, bookingId))
                 create(tombstonePath, tombstone, withMetadata = false, serverTimeFields = listOf(DELETED_AT))
+                storedCopies[bookingId]?.let { deleted += EditableBooking(collection, bookingId, it) }
             }
             for (review in objects(plan["reviewWrites"])) {
                 set(path(REVIEWS, review.text("docId") ?: noAnswer()), review["fields"] as? JsonObject ?: noAnswer(), withMetadata = true, serverTimeFields = listOf(REVIEWED_AT))
             }
             update(requestPath, RulebookWrite(plan["requestFields"] as? JsonObject ?: noAnswer()), withMetadata = true, serverTimeFields = listOf(DECIDED_AT))
-            ReturnAnswer.Returned(plan.text("message").orEmpty(), request.text("userId").orEmpty(), request.text("rangeStart").orEmpty())
+            ReturnAnswer.Returned(plan.text("message").orEmpty(), request.text("userId").orEmpty(), request.text("rangeStart").orEmpty(), deleted)
         }
         return when (result) {
             is TransactionResult.Committed -> when (val answer = result.value) {
                 is ReturnAnswer.Refused -> OvertimeWriteResult.Refused(answer.message)
                 is ReturnAnswer.Returned -> {
-                    notifyReturned(
+                    val requesterId = answer.requesterId.ifEmpty { before.text("userId").orEmpty() }
+                    val told = notifyReturned(
                         page,
-                        answer.requesterId.ifEmpty { before.text("userId").orEmpty() },
+                        requesterId,
                         id,
                         answer.rangeStart.ifEmpty { before.text("rangeStart").orEmpty() },
                     )
+                    // RULEBOOK §13 / §25: a Return's deletes tell the booker and the job's managers, but not anyone the
+                    // Return already told, nor the person whose request was returned (`alreadyNotifiedUserIds`).
+                    val already = (listOf(requesterId) + told).filter { it.isNotBlank() }.distinct()
+                    for (booking in answer.deleted) {
+                        cancelled.bookingCancelled(
+                            CancelledBooking(orgId, session.uid, booking.collection, booking.id, booking.stored, zone, alreadyNotifiedUserIds = already),
+                        )
+                    }
                     OvertimeWriteResult.Saved(answer.message.ifEmpty { null })
                 }
             }
@@ -281,7 +298,12 @@ class OvertimeActions(
     }
 
     private sealed interface ReturnAnswer {
-        data class Returned(val message: String, val requesterId: String, val rangeStart: String) : ReturnAnswer
+        data class Returned(
+            val message: String,
+            val requesterId: String,
+            val rangeStart: String,
+            val deleted: List<EditableBooking> = emptyList(),
+        ) : ReturnAnswer
         data class Refused(val message: String) : ReturnAnswer
     }
 
@@ -331,16 +353,20 @@ class OvertimeActions(
         }
     }
 
-    /** `overtime_request_reviewed` to `overtimeReturnedRecipients` (iOS `notifyOvertimeReturned`). Best effort. */
-    private suspend fun notifyReturned(page: OvertimePage, requesterId: String, requestId: String, rangeStart: String) {
-        val recipients = engine.overtimeReturnedRecipients(requesterId, session.user, page.roster) ?: return
+    /**
+     * `overtime_request_reviewed` to `overtimeReturnedRecipients` (iOS `notifyOvertimeReturned`). Best effort. Returns
+     * the recipients it wrote to (empty when the rulebook gave no notice).
+     */
+    private suspend fun notifyReturned(page: OvertimePage, requesterId: String, requestId: String, rangeStart: String): List<String> {
+        val recipients = engine.overtimeReturnedRecipients(requesterId, session.user, page.roster) ?: return emptyList()
         val requester = page.roster.firstOrNull { it.text("id").equals(requesterId, ignoreCase = true) }
-        val isLineManager = requester?.let { engine.overtimeDeciderIsLineManager(session.user, it, page.roster) ?: return } ?: false
-        val notice = engine.overtimeReturnedMessage(overtimePersonName(engine, session.user), isLineManager) ?: return
-        val type = engine.overtimeNoticeType("OVERTIME_REQUEST_REVIEWED_TYPE") ?: return
+        val isLineManager = requester?.let { engine.overtimeDeciderIsLineManager(session.user, it, page.roster) ?: return emptyList() } ?: false
+        val notice = engine.overtimeReturnedMessage(overtimePersonName(engine, session.user), isLineManager) ?: return emptyList()
+        val type = engine.overtimeNoticeType("OVERTIME_REQUEST_REVIEWED_TYPE") ?: return emptyList()
         for (userId in recipients) {
             saveNotice(type, notice, userId, requestId, deepLinkUserId = null, dayKey = rangeStart.ifEmpty { null })
         }
+        return recipients
     }
 
     /**
