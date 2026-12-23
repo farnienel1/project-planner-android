@@ -25,6 +25,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
@@ -90,6 +92,7 @@ class HomeCardsDataTest {
         usersFromCache: Boolean = false,
         until: (HomeCardsState) -> Boolean = { it !is HomeCardsState.Loading },
         timeoutMs: Long = 30_000,
+        engine: RulebookEngine = this.engine,
     ): Pair<HomeCardsState?, Listener> =
         withContext(Dispatchers.Default) {
             val listener = Listener(docs, usersFromCache = usersFromCache)
@@ -161,6 +164,32 @@ class HomeCardsDataTest {
         val (state, _) = cards("ada", docs, until = ::hasCard)
         val done = (state as HomeCardsState.Ready).gettingStarted!!.items.associate { it.key to it.done }
         assertEquals(false, done["team"])
+    }
+
+    /** The real engine, except that [silent] functions give no answer. */
+    private class Refusing(private val real: RulebookEngine, private val silent: Set<String>) : RulebookEngine by real {
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            if (function in silent) RuleAnswer.NoAnswer("test: $function") else real.call(function, args, memo)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
+            if (calls.any { it.function in silent }) calls.map { c -> if (c.function in silent) RuleAnswer.NoAnswer("test") else real.call(c.function, c.args) }
+            else real.batch(calls)
+    }
+
+    /**
+     * No team count answer is the Getting started card's problem only: it says "Couldn't load the rules", and the
+     * insurance reminder still shows (before, every card went, PR #351 review).
+     */
+    @Test fun noTeamCountAnswerTakesOnlyTheGettingStartedCard() = runTest(timeout = 120.seconds) {
+        val (state, _) = cards(
+            "ada",
+            engine = Refusing(engine, setOf("onboardingTeamCount")),
+            until = { it is HomeCardsState.Ready && it.gettingStartedRulesUnavailable || it is HomeCardsState.RulesUnavailable },
+        )
+        assertTrue("got $state", state is HomeCardsState.Ready)
+        state as HomeCardsState.Ready
+        assertTrue(state.gettingStartedRulesUnavailable)
+        assertNull(state.gettingStarted)
+        assertEquals("2 insurance or accreditation certificates need attention", state.insuranceReminder?.title)
     }
 
     @Test fun gettingStartedWaitsWhileTheRosterIsOnlyFromThePhonesCache() = runTest(timeout = 120.seconds) {
