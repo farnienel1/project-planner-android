@@ -159,6 +159,14 @@ data class UserTimesheets(
     val exported: List<SheetRow>,
 )
 
+/**
+ * Whether [personId] is one of [myIds] (`personIdSet`), compared as the rulebook compares ids: trimmed and in any
+ * letter case (RULEBOOK §8 "ids in another letter case"). The rulebook exports no id-match function for it (known
+ * issue #404).
+ */
+internal fun ownsSheet(myIds: List<String>, personId: String): Boolean =
+    personId.isNotBlank() && myIds.any { it.trim().equals(personId.trim(), ignoreCase = true) }
+
 /** The pay-rate history collection (a path, as `UserDeleter`; the rulebook names no constant for it). */
 private const val RATE_HISTORY = "operativeDayRateHistory"
 
@@ -730,7 +738,7 @@ class PayData(
         // The person's own sheet shows its labour lines (iOS `MyTimesheetView`); a reviewer's page does not yet (A67).
         // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
         val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
-        val own = myIds.contains(personId) && !reviewer && payVisible
+        val own = ownsSheet(myIds, personId) && !reviewer && payVisible
         val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person, platformConfig) else flowOf(null)
         combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()

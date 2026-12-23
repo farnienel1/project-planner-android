@@ -267,6 +267,14 @@ class OwnTimesheetLabourTest {
         assertEquals(JsonPrimitive(false), engine.argsOf("timesheetLineDisplayOrder").single()[1].jsonObject["hideEmptyStandardParts"])
     }
 
+    /** The person's own sheet is found under any of their ids in any letter case, as the rulebook matches ids. */
+    @Test fun theOwnSheetIsFoundUnderAnIdInAnotherLetterCase() {
+        assertTrue(ownsSheet(listOf("UID-Sam", "old-sam"), "uid-sam"))
+        assertTrue(ownsSheet(listOf("UID-Sam", "old-sam"), " OLD-SAM "))
+        assertFalse(ownsSheet(listOf("UID-Sam"), "uid-pat"))
+        assertFalse(ownsSheet(listOf("UID-Sam"), ""))
+    }
+
     @Test fun hoursReadWithoutTrailingZeros() {
         assertEquals("8h", OwnTimesheetLabour.hoursText(8.0))
         assertEquals("5.25h", OwnTimesheetLabour.hoursText(5.25))
