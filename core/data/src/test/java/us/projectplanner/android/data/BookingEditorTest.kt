@@ -105,6 +105,10 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
     "canDeleteBooking" to { a -> may(a) },
     "bookingRemoveAction" to { a -> JsonPrimitive(if ((may(a) as JsonPrimitive).booleanOrNull == true) "delete" else "none") },
     "bookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
+    "bookingLeaveGroupWriteFields" to { a ->
+        val grouped = !a[0].jsonObject["bookingGroupId"].txt().isNullOrBlank()
+        JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to JsonArray(if (grouped) listOf(JsonPrimitive("bookingGroupId")) else emptyList())))
+    },
     "managerSiteBookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "subcontractorBookingWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "BOOKING_SLOT_WRITE_GROUP" to { _ -> JsonArray(slotGroup.map(::JsonPrimitive)) },
@@ -164,10 +168,14 @@ class BookingEditorTest {
     /** Each "Booking cancelled" the editor asked for. */
     private val cancelled = mutableListOf<CancelledBooking>()
 
+    /** Each booking change the editor told the overtime reopen notice of. */
+    private val reopened = mutableListOf<ChangedBooking>()
+
     private fun editor(e: CannedEngine = engine, queue: OutboxStore = store) = BookingEditor(
         e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), queue, online,
         inFlightWaitMillis = 3_000, now = { 7L }, newId = { "q${ids++}" },
         cancelled = { cancelled += it },
+        reopened = { reopened += it.copy(changeId = "") },
     )
 
     private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
@@ -293,6 +301,85 @@ class BookingEditorTest {
         )
         // The builder had the stored booking as `before` and only the changed fields as `next`.
         assertTrue("bookingUpdateWriteFields" in engine.calls)
+    }
+
+    // MARK: - Leaving a group (RULEBOOK §21, P157; owner 23 Dec: only when the edit is saved)
+
+    private fun grouped() = labour().let { it.copy(stored = JsonObject(it.stored + ("bookingGroupId" to JsonPrimitive("G-1")))) }
+
+    @Test fun anEditOpenedFromAGroupLeavesItInTheSameWrite() = runTest {
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1/bookings/b1", path)
+        assertEquals(
+            mapOf(
+                "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "17:00", "isBreakRemoved" to false,
+                "bookingGroupId" to "DELETE", "updatedBy" to "m1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME",
+            ),
+            fields,
+        )
+    }
+
+    @Test fun onlyASavedEditFromAGroupLeavesIt() = runTest {
+        // Nothing changed: nothing is written, the booking stays in its group.
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, mine, grouped(), obj("workStartTime" to "07:30"), leaveGroup = true))
+        assertTrue(sink.written.isEmpty())
+        // Opened from somewhere else (a grid tile): the group is left alone.
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, grouped(), times))
+        assertFalse("bookingGroupId" in sink.written.single().second)
+        // No answer from the rulebook: nothing is written.
+        val silent = editor(CannedEngine(cannedEditRules - "bookingLeaveGroupWriteFields"))
+        assertEquals(BookingEditResult.RulesUnavailable, silent.saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun anOfflineEditFromAGroupQueuesLeavingItToo() = runTest {
+        online.value = false
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        assertTrue(sink.written.isEmpty())
+        val payload = store.entries.value.single().savePayload()
+        assertEquals(listOf("bookingGroupId"), payload.remove)
+        assertEquals(setOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"), payload.set.keys)
+    }
+
+    /** The change [times] makes to [labour], for the overtime reopen notice (RULEBOOK §25): the copy before and after. */
+    private fun edited() = ChangedBooking(
+        "o1", "m1", "bookings", "b1", labour().stored,
+        JsonObject(labour().stored + mapOf("workStartTime" to JsonPrimitive("07:00"), "workEndTime" to JsonPrimitive("17:00"))),
+        "Europe/London", changeId = "",
+    )
+
+    @Test fun aConfirmedEditIsToldOnceWithTheBookingBeforeAndAfter() = runTest {
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, labour(), times))
+        assertEquals(listOf(edited()), reopened)
+        // A rate put back to the organisation's leaves the booking without one.
+        editor().saveEdit(session, mine, labour(rate = 1.5), obj(), rate = OvertimeRateChoice(null))
+        assertEquals(labour(rate = 1.5).stored, reopened.last().before)
+        assertFalse("otMultiplierOverride" in reopened.last().after!!)
+    }
+
+    @Test fun anEditFirestoreHoldsIsToldWhenTheServerConfirmsItNotBefore() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(BookingEditResult.PendingSync, editor().saveEdit(session, mine, labour(), times))
+        assertTrue(reopened.isEmpty())
+        sink.deliverHeld()
+        testScheduler.runCurrent()
+        assertEquals(listOf(edited()), reopened)
+    }
+
+    @Test fun anEditTheServerRefusesOrTheQueueHoldsTellsNobody() = runTest {
+        // Refused late.
+        sink.answerAtOnce = null
+        assertEquals(BookingEditResult.PendingSync, editor().saveEdit(session, mine, labour(), times))
+        sink.deliverHeld(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        // Refused at once.
+        sink.answerAtOnce = Result.failure(Refusal("not-found"))
+        editor().saveEdit(session, mine, labour(), times)
+        // Queued: its replay tells.
+        online.value = false
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, labour(), times))
+        assertTrue(reopened.isEmpty())
     }
 
     @Test fun theOvertimeRateRidesOnTheSameWrite() = runTest {
@@ -424,11 +511,14 @@ class BookingEditorTest {
         sink.docs["organizations/o1/bookings/b1"] = stored
         assertEquals(BookingEditResult.Confirmed, editor().delete(session, mine, labour()))
         assertEquals(listOf(CancelledBooking("o1", "m1", "bookings", "b1", stored, "Europe/London")), cancelled)
+        // The overtime reopen notice (RULEBOOK §25) is judged from the same copy; there is no booking after.
+        assertEquals(listOf(ChangedBooking("o1", "m1", "bookings", "b1", stored, null, "Europe/London", changeId = "")), reopened)
     }
 
     @Test fun aDeleteOfABookingAlreadyGoneTellsNobody() = runTest {
         assertEquals(BookingEditResult.Confirmed, editor().delete(session, mine, labour()))
         assertTrue(cancelled.isEmpty())
+        assertTrue(reopened.isEmpty())
     }
 
     @Test fun aQueuedOrFailedDeleteTellsNobodyYet() = runTest {
@@ -441,6 +531,7 @@ class BookingEditorTest {
         val fresh = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
         assertEquals(BookingEditResult.Failed("refused: unavailable", "unavailable"), editor(queue = fresh).delete(session, mine, labour()))
         assertTrue(cancelled.isEmpty())
+        assertTrue(reopened.isEmpty())
     }
 
     @Test fun anOnlineDeleteThatLosesTheConnectionIsQueued() = runTest {

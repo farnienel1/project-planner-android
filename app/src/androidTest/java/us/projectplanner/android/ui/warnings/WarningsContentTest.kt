@@ -269,7 +269,7 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.busy", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    /** No trash on a clash row (owner Q14: iOS's booking delete sends the overtime reopen notice, P72). */
+    /** No trash on a clash row (not built yet: known issue #67). */
     @Test fun aClashRowHasNoTrash() {
         show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false))
         rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.clash.b1|b2.booking.b2"))

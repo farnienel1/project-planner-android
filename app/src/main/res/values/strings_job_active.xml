@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A job's Active users and one person's days on it (iPhone wording: ProjectActiveOperativesView). -->
+<resources>
+    <string name="job_active_title">Active users</string>
+    <plurals name="job_active_count">
+        <item quantity="one">%1$d user previously booked on this job</item>
+        <item quantity="other">%1$d users previously booked on this job</item>
+    </plurals>
+    <string name="job_active_empty">No booking history</string>
+    <string name="job_active_empty_body">Operatives, staff and subcontractors booked onto %1$s will appear here.</string>
+    <!-- "2 days · 13.5h": the rulebook's days and hours. -->
+    <plurals name="job_active_days_hours">
+        <item quantity="one">%1$d day · %2$sh</item>
+        <item quantity="other">%1$d days · %2$sh</item>
+    </plurals>
+    <string name="job_active_day_range">%1$s – %2$s</string>
+    <!-- Web's words: the iPhone only hides the tile. -->
+    <string name="job_active_not_allowed">This list is for admins, and for managers assigned to this job.</string>
+    <string name="job_active_not_found">This job is not available.</string>
+    <!-- Offline, with only this phone's copy of the bookings: never shown as "No booking history". -->
+    <string name="job_active_not_loaded">The bookings for this job haven\'t loaded yet. They appear when you\'re back online.</string>
+
+    <!-- One person's days -->
+    <string name="job_active_person_title">Bookings</string>
+    <string name="job_active_total_hours">Total hours</string>
+    <string name="job_active_hours">%1$sh</string>
+    <string name="job_active_days_booked">Days booked</string>
+    <string name="job_active_job">Job</string>
+    <string name="job_active_day_by_day">Day by day</string>
+    <string name="job_active_no_bookings">No bookings recorded.</string>
+</resources>

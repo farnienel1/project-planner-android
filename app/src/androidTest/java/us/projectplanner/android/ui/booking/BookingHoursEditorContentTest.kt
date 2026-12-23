@@ -2,14 +2,20 @@ package us.projectplanner.android.ui.booking
 
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
+import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -22,6 +28,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -76,7 +83,11 @@ class BookingHoursEditorContentTest {
         dayBreakLabel = "30 min unpaid break 12:00–12:30",
         timeline = Timeline(listOf(Segment(450, 960, false), Segment(960, 1080, true)), 720, 750),
         legendShowsBreak = true,
-        slotChips = listOf(BookingEditRouting.AM, BookingEditRouting.PM, BookingEditRouting.FULL_DAY, BookingEditRouting.CUSTOM),
+        // `editSlotChoices`' chips and words (`EDIT_BOOKING_SLOT_LABELS`).
+        slotChips = listOf(
+            EditSlotChip("AM", "Morning (AM)"), EditSlotChip("PM", "Afternoon (PM)"), EditSlotChip("FULL DAY", "Full day"),
+            EditSlotChip(BookingEditRouting.CUSTOM, "Custom hours"),
+        ),
         selectedSlot = BookingEditRouting.CUSTOM,
         breakCard = BreakCard(on = true, caption = "30 min deducted", removedNote = false),
         rateCard = RateCard(
@@ -153,9 +164,30 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.moreRates").performScrollTo().performClick()
         assertEquals(
             // The END wheel is open on 18:00: minute 45 is 18:45 (1125).
-            listOf("cancel", "delete", "slot:FULL_DAY", "field:START", "end:1125", "break:false", "rate:2.0", "rate:null", "moreRates"),
+            listOf("cancel", "delete", "slot:FULL DAY", "field:START", "end:1125", "break:false", "rate:2.0", "rate:null", "moreRates"),
             presses,
         )
+    }
+
+    /** The slot chips say the rulebook's words, one is chosen, and a tap hands back the rulebook's own value. */
+    @Test fun theSlotChipsSayTheRulebooksWords() {
+        show(ready.copy(slotChips = listOf(EditSlotChip("AM", "Morning (AM)"), EditSlotChip("FULL DAY", "Full day"), EditSlotChip("CUSTOM", "Custom hours")), selectedSlot = "AM"))
+        rule.onNodeWithTag("bookingEditor.slot.AM").performScrollTo().assertIsSelected().assertTextEquals("Morning (AM)")
+        rule.onNodeWithTag("bookingEditor.slot.FULL_DAY").assertIsNotSelected().assertTextEquals("Full day")
+        rule.onNodeWithTag("bookingEditor.slot.PM").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.slot.CUSTOM").assertIsNotSelected().assertTextEquals("Custom hours").performClick()
+        rule.onNodeWithTag("bookingEditor.slot.FULL_DAY").performClick()
+        assertEquals(listOf("slot:CUSTOM", "slot:FULL DAY"), presses)
+    }
+
+    /** Largest text, dark mode and a small phone: every chip can be reached and its words are whole. */
+    @Test fun theSlotChipsAreWholeUnderEveryCondition() {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(ready, actions) }) {
+            for (slot in listOf("AM", "PM", "FULL_DAY", "CUSTOM")) {
+                rule.onNodeWithTag("bookingEditor.slot.$slot").assertUsable().assertHeightIsAtLeast(48.dp)
+                rule.assertTextsNotCut("bookingEditor.slot.$slot")
+            }
+        }
     }
 
     @Test fun rateChipsAreNamedAsOnTheIPhone() {

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -38,9 +39,9 @@ import us.projectplanner.android.ui.SmallPhoneLargeFont
 class JobDayCardTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val manager = JobDayRowUi("managerSiteBookings/m1", "mia", "Mia Manager", BookingCollection.MANAGER_SCHEDULE, "08:00", "16:30", "8h", "standard", pending = false, opens = false)
-    private val labour = JobDayRowUi("bookings/l1", "ollie", "Ollie Op", BookingCollection.LABOUR, "07:30", "18:00", "11h (8h + 2h × 1.5)", "split", pending = true, opens = true)
-    private val firm = JobDayRowUi("subcontractorBookings/s1", "sub:f1", "Steele Roofing", BookingCollection.SUBCONTRACTOR, null, null, "07:30–16:00", "standard", pending = false, opens = false)
+    private val manager = JobDayRowUi("managerSiteBookings/m1", "mia", "Mia Manager", BookingCollection.MANAGER_SCHEDULE, "08:00–16:30", "8h", overtime = false, pending = false, opens = false)
+    private val labour = JobDayRowUi("bookings/l1", "ollie", "Ollie Op", BookingCollection.LABOUR, "07:30–18:00", "11h (8h + 2h × 1.5)", overtime = true, pending = true, opens = true)
+    private val firm = JobDayRowUi("subcontractorBookings/s1", "sub:f1", "Steele Roofing", BookingCollection.SUBCONTRACTOR, "07:30–16:00", null, overtime = false, pending = false, opens = false)
 
     private val tag = "jobgrid.dayList.2026-12-08"
     private val toggles = mutableListOf<Boolean>()
@@ -56,7 +57,7 @@ class JobDayCardTest {
         if (largeFont) SmallPhoneLargeFont(card) else card()
     }
 
-    private fun today(vararg r: JobDayRowUi) = JobDayUi("2026-12-08", true, r.toList())
+    private fun today(vararg r: JobDayRowUi) = JobDayUi("2026-12-08", true, "Tue · 8 Dec · Today", "${r.size} booked", "+2h OT (x1.5)", r.toList())
 
     private fun clickLabel(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().config[SemanticsActions.OnClick].label
 
@@ -98,7 +99,40 @@ class JobDayCardTest {
         rule.onNodeWithTag("$tag.row.managerSiteBookings/m1.pendingSync", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Sub contractor", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("07:30–16:00", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithTag("$tag.none", useUnmergedTree = true).assertDoesNotExist()
+        // A firm's row has its times and no hours chip.
+        rule.onNodeWithTag("$tag.row.subcontractorBookings/s1.hours", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("$tag.count", useUnmergedTree = true).assertTextEquals("3 booked")
+        rule.onNodeWithTag("$tag.overtime", useUnmergedTree = true).assertTextEquals("+2h OT (x1.5)")
+    }
+
+    @Test fun bookingsMadeTogetherStandUnderTheirHeader() {
+        val first = labour.copy(key = "bookings/l2", name = "Bob Builder", groupHeader = "Group booking · 2 people")
+        show(today(first, labour))
+        val header = rule.onNodeWithTag("$tag.group.bookings/l2", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Group booking · 2 people", useUnmergedTree = true).assertIsDisplayed()
+        // Only the group's first row has it, above that row; it is not a button (iOS's "Edit group" is not built).
+        rule.onNodeWithTag("$tag.group.bookings/l1", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(header.getUnclippedBoundsInRoot().bottom <= rule.onNodeWithTag("$tag.row.bookings/l2").getUnclippedBoundsInRoot().top)
+        header.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        rule.onNodeWithTag("$tag.row.bookings/l1").performClick()
+        assertEquals(listOf("bookings/l1"), rows)
+    }
+
+    /** The widest words a row can have still leave the name room beside them, and nothing is cut off. */
+    @Test fun theLongestTimesAndHoursLeaveTheNameRoom() {
+        show(today(labour.copy(times = "07:30–18:00 · no break")))
+        val name = rule.onNodeWithText("Ollie Op", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse("The name is cut off: ${describe(name)}", overflows(name))
+        val hours = rule.onNodeWithTag("$tag.row.bookings/l1.hours", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse("The hours are cut off: ${describe(hours)}", overflows(hours))
+    }
+
+    @Test fun aFirmsBookingShowsThePeopleItNamesUnderTheFirm() {
+        show(today(firm.copy(people = listOf("Sam Steele", "Ann Steele"))))
+        val name = rule.onNodeWithText("Steele Roofing", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val sam = rule.onNodeWithText("Sam Steele", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val ann = rule.onNodeWithText("Ann Steele", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$name $sam $ann", name.bottom <= sam.top && sam.bottom <= ann.top)
     }
 
     @Test fun theHeaderIsAButtonThatSaysWhetherItShowsOrHidesTheBookings() {
@@ -114,9 +148,10 @@ class JobDayCardTest {
     }
 
     @Test fun aDayWithNoBookingsSaysSo() {
-        show(JobDayUi("2026-12-09", false, emptyList()), startOpen = false)
+        show(JobDayUi("2026-12-09", false, "Wed · 9 Dec", "No bookings", null, emptyList()), startOpen = false)
         rule.onNodeWithText("Wed · 9 Dec", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.none", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.count", useUnmergedTree = true).assertTextEquals("No bookings")
+        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.overtime", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun onlyARowThatOpensIsAButtonAndItOpensItsBooking() {
@@ -137,6 +172,10 @@ class JobDayCardTest {
         val hours = rule.onNodeWithTag("$tag.row.bookings/l1.hours", useUnmergedTree = true).assertIsDisplayed()
         assertFalse("The name is cut off: ${describe(name)}", overflows(name))
         assertFalse("The hours are cut off: ${describe(hours)}", overflows(hours))
+        val title = rule.onNodeWithText("Tue · 8 Dec · Today", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse("The day is cut off: ${describe(title)}", overflows(title))
+        val overtime = rule.onNodeWithTag("$tag.overtime", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse("The overtime is cut off: ${describe(overtime)}", overflows(overtime))
         val n = name.getUnclippedBoundsInRoot()
         val h = hours.getUnclippedBoundsInRoot()
         assertTrue("The name ($n) and the hours ($h) overlap", n.right <= h.left || n.bottom <= h.top)

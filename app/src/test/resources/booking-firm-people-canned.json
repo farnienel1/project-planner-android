@@ -1,0 +1,194 @@
+{
+ "source": "node over the packed 1.145.0 rulebook, 23 Dec 2026",
+ "bookingDoc": {
+  "subcontractorId": "firm-1",
+  "projectId": "job-1",
+  "date": {
+   "seconds": 1796774400,
+   "nanoseconds": 0
+  },
+  "status": "Confirmed",
+  "timeSlot": "FULL DAY",
+  "bookedContactIds": [
+   "c1",
+   "gone"
+  ],
+  "bookedBy": "u1",
+  "bookedOperativeNames": [
+   "Sam Steele",
+   "Old Hand"
+  ]
+ },
+ "booking": {
+  "id": "s-people",
+  "subcontractorId": "firm-1",
+  "projectId": "job-1",
+  "dateMs": 1796774400000,
+  "dayKey": "2026-12-09",
+  "timeSlot": "FULL DAY",
+  "workStartTime": null,
+  "workEndTime": null,
+  "isBreakRemoved": false,
+  "bookedBy": "u1",
+  "status": "Confirmed",
+  "bookedContactIds": [
+   "c1",
+   "gone"
+  ],
+  "bookedOperativeNames": [
+   "Sam Steele",
+   "Old Hand"
+  ],
+  "createdAtMs": null,
+  "updatedAtMs": null,
+  "jobCollection": null,
+  "idsAreUuid": false
+ },
+ "firm": {
+  "id": "F1",
+  "name": "Acme Sparks",
+  "subcontractorType": "Electrician",
+  "website": null,
+  "address": null,
+  "contacts": [
+   {
+    "id": "C1",
+    "idStored": true,
+    "name": "Sam Steele",
+    "email": "sam@acme.test",
+    "contactNumber": "",
+    "position": "Installer",
+    "tradeType": null,
+    "createdAtMs": null
+   },
+   {
+    "id": "c2",
+    "idStored": true,
+    "name": "Ann Steele",
+    "email": "",
+    "contactNumber": "",
+    "position": "Supervisor",
+    "tradeType": "Fire alarms",
+    "createdAtMs": null
+   },
+   {
+    "id": "c3",
+    "idStored": true,
+    "name": "Bo Steele",
+    "email": "",
+    "contactNumber": "",
+    "position": "Installer",
+    "tradeType": null,
+    "createdAtMs": null
+   }
+  ],
+  "createdAtMs": null,
+  "updatedAtMs": null
+ },
+ "same": {
+  "C1": "c1",
+  "c2": "c2",
+  "c3": "c3",
+  "c1": "c1",
+  "gone": "gone"
+ },
+ "write": {
+  "c1,gone,c2": {
+   "bookedContactIds": [
+    "c1",
+    "gone",
+    "c2"
+   ],
+   "bookedOperativeNames": [
+    "Sam Steele",
+    "Ann Steele"
+   ]
+  },
+  "gone": {
+   "bookedContactIds": [
+    "gone"
+   ],
+   "bookedOperativeNames": []
+  },
+  "c2,c1": {
+   "bookedContactIds": [
+    "c2",
+    "c1"
+   ],
+   "bookedOperativeNames": [
+    "Sam Steele",
+    "Ann Steele"
+   ]
+  },
+  "gone,c2": {
+   "bookedContactIds": [
+    "gone",
+    "c2"
+   ],
+   "bookedOperativeNames": [
+    "Ann Steele"
+   ]
+  },
+  "": {
+   "bookedContactIds": [],
+   "bookedOperativeNames": []
+  }
+ },
+ "update": {
+  "c1,gone,c2": {
+   "set": {
+    "bookedContactIds": [
+     "c1",
+     "gone",
+     "c2"
+    ],
+    "bookedOperativeNames": [
+     "Sam Steele",
+     "Ann Steele"
+    ]
+   },
+   "remove": []
+  },
+  "gone": {
+   "set": {
+    "bookedContactIds": [
+     "gone"
+    ],
+    "bookedOperativeNames": []
+   },
+   "remove": []
+  },
+  "c2,c1": {
+   "set": {
+    "bookedContactIds": [
+     "c2",
+     "c1"
+    ],
+    "bookedOperativeNames": [
+     "Sam Steele",
+     "Ann Steele"
+    ]
+   },
+   "remove": []
+  },
+  "gone,c2": {
+   "set": {
+    "bookedContactIds": [
+     "gone",
+     "c2"
+    ],
+    "bookedOperativeNames": [
+     "Ann Steele"
+    ]
+   },
+   "remove": []
+  },
+  "": {
+   "set": {
+    "bookedContactIds": [],
+    "bookedOperativeNames": []
+   },
+   "remove": []
+  }
+ }
+}

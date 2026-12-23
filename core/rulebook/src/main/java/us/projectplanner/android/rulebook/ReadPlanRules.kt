@@ -171,11 +171,19 @@ suspend fun RulebookEngine.leaveQueryPlan(
 /** [startDayKey] null means the whole collection. [reload]: the download must restart from an earlier day. */
 data class BookingLoadStart(val startDayKey: String?, val reload: Boolean)
 
-/** `bookingLoadStart({ loadedFromDayKey, neededDayKeys })`. iOS: `CanonicalBusinessEngine.bookingLoadStart`. */
-suspend fun RulebookEngine.bookingLoadStart(loadedFromDayKey: String?, neededDayKeys: List<String>): BookingLoadStart? {
+/**
+ * `bookingLoadStart({ loadedFromDayKey, neededDayKeys, fullHistory })`. [fullHistory]: a history screen is open, which
+ * asks for the full archive (RULEBOOK §1): the answer is the whole collection. iOS:
+ * `CanonicalBusinessEngine.bookingLoadStart`.
+ */
+suspend fun RulebookEngine.bookingLoadStart(loadedFromDayKey: String?, neededDayKeys: List<String>, fullHistory: Boolean = false): BookingLoadStart? {
     val row = call(
         "bookingLoadStart",
-        args(JsonObject(mapOf("loadedFromDayKey" to str(loadedFromDayKey), "neededDayKeys" to strings(neededDayKeys)))),
+        args(JsonObject(buildMap {
+            put("loadedFromDayKey", str(loadedFromDayKey))
+            put("neededDayKeys", strings(neededDayKeys))
+            if (fullHistory) put("fullHistory", JsonPrimitive(true))
+        })),
         memo = true,
     ).valueOrNull() as? JsonObject ?: return null
     val start = row["startDayKey"]

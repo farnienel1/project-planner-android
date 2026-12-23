@@ -43,9 +43,13 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
+import us.projectplanner.android.ui.subcontractors.firmUi
 
 /** One firm on the list (iOS `subcontractorRow`): its reader's id, name and trade, and how many people it lists. */
 data class SubFirmUi(val id: String, val name: String, val trade: String, val initials: String, val people: Int, val selected: Boolean)
+
+/** One of the picked firm's people (iOS `attendanceSection`'s rows): their id as stored, name and trade, and whether they are ticked. */
+data class SubPersonUi(val id: String, val name: String, val trade: String?, val picked: Boolean)
 
 /** One chosen day (iOS `selectedDatesSection`): its label, the slots the rulebook offers that day, and the one picked. */
 data class SubDayUi(val dayKey: String, val label: String, val slots: List<String>, val slot: String)
@@ -100,6 +104,10 @@ sealed interface ScheduleSubcontractorUi {
         val firms: List<SubFirmUi>,
         /** The firm picked (iOS shows "Who's attending" once one is). */
         val firmName: String?,
+        /** The firm-wide "(General)" switch (iOS `useGeneralAttendance`): on until the booker turns it off. */
+        val general: Boolean,
+        /** The picked firm's people to tick, in the firm's order; empty while [general] is on, or when it lists nobody. */
+        val people: List<SubPersonUi>,
         val todayKey: String,
         val month: PickerMonth?,
         val selectedDays: List<String>,
@@ -115,8 +123,9 @@ sealed interface ScheduleSubcontractorUi {
 }
 
 /**
- * Schedule subcontractor (slice S8; iOS `ScheduleSubcontractorView.swift`) without Android: the firm, the days and each
- * day's slot, and the save. Every answer is the rulebook's: the days on offer and their slots (`allowedTimeSlotsOnDay`),
+ * Schedule subcontractor (slice S8; iOS `ScheduleSubcontractorView.swift`) without Android: the firm, who from it is
+ * attending (the whole firm, or the people ticked: 1.144.0, P75 and P218), the days and each day's slot, and the save.
+ * Every answer is the rulebook's: the days on offer and their slots (`allowedTimeSlotsOnDay`),
  * the weekday and weekend mix (`bookingDaysMixWeekdayAndWeekend`, `WEEKEND_WEEKDAY_MIX_MESSAGE`), the quick chips
  * (`SCHEDULE_QUICK_SELECT_OPTIONS`, `scheduleQuickSelectDays`), the day labels (`timesheetChangeDayLabel`), the
  * online-only gate (`offlineAvailability`), the save ([SubcontractorBookingSaver]) and what its outcome does
@@ -144,6 +153,10 @@ class ScheduleSubcontractorModel(
 ) {
     private data class Draft(
         val firmId: String? = null,
+        /** iOS `useGeneralAttendance`. */
+        val general: Boolean = true,
+        /** The ids ticked, in the order they were ticked (iOS `selectedContactIds`). */
+        val people: List<String> = emptyList(),
         val search: String = "",
         val trade: String? = null,
         /** Each chosen day's slot (iOS `dateTimeSlots`). */
@@ -217,6 +230,9 @@ class ScheduleSubcontractorModel(
             noFirms = firms.isEmpty(),
             firms = shown,
             firmName = picked?.name,
+            general = d.general,
+            people = if (d.general) emptyList() else snap.firm(d.firmId)?.let(::firmUi)?.people.orEmpty()
+                .map { SubPersonUi(it.id, it.name, it.trade, picked = it.id in d.people) },
             todayKey = snap.todayKey,
             month = month,
             selectedDays = sorted,
@@ -246,6 +262,9 @@ class ScheduleSubcontractorModel(
         )
     }
 
+    /** The firm with this id, as its reader gave it. */
+    private fun ScheduleSubcontractorSnapshot.firm(id: String?): JsonObject? = id?.let { wanted -> firms.firstOrNull { it.text("id") == wanted } }
+
     private fun firmOf(firm: JsonObject): SubFirmUi {
         val name = firm.text("name").orEmpty()
         return SubFirmUi(
@@ -268,19 +287,35 @@ class ScheduleSubcontractorModel(
     /**
      * A firm tapped (iOS `selectSubcontractor`): the same firm again clears the firm and the days; another firm is
      * picked and the days become the organisation's today alone, with the first slot the rulebook offers that day.
+     * Either way the "(General)" switch is on again and nobody is ticked.
      */
     fun selectFirm(id: String) {
         val d = draft.value
         if (d.saving) return
         if (d.firmId == id) {
-            draft.update { it.copy(firmId = null, days = emptyMap(), quick = null) }
+            draft.update { it.copy(firmId = null, general = true, people = emptyList(), days = emptyMap(), quick = null) }
             return
         }
         val today = snapshot?.todayKey ?: return
         scope.launch {
             val slot = defaultSlot(today) ?: return@launch post(SubAlert.NotSaved(null))
-            draft.update { it.copy(firmId = id, days = mapOf(today to slot), quick = null, month = today) }
+            draft.update { it.copy(firmId = id, general = true, people = emptyList(), days = mapOf(today to slot), quick = null, month = today) }
         }
+    }
+
+    // MARK: - Who's attending
+
+    /** The "(General)" switch (iOS `useGeneralAttendance`). The ticks are kept while it is on, as on the iPhone, but never saved with it on. */
+    fun setGeneral(on: Boolean) {
+        if (draft.value.saving) return
+        draft.update { it.copy(general = on) }
+    }
+
+    /** One of the firm's people ticked or unticked. */
+    fun togglePerson(id: String) {
+        val ready = _ui.value as? ScheduleSubcontractorUi.Ready ?: return
+        if (draft.value.saving || ready.people.none { it.id == id }) return
+        draft.update { it.copy(people = if (id in it.people) it.people - id else it.people + id) }
     }
 
     // MARK: - Dates
@@ -361,7 +396,11 @@ class ScheduleSubcontractorModel(
         scope.launch {
             // As iOS: each day with its slot, no times (a Custom day's hours are not asked for here; web P220).
             val days = d.days.toSortedMap().map { (dayKey, slot) -> SubcontractorBookingDay(dayKey, slot) }
-            val request = SubcontractorBookingRequest(firmId, snap.job, snap.jobCollection, days, snap.viewer, snap.managers)
+            val firm = snap.firm(firmId)
+            // Only the people the firm still lists: what is ticked on the screen is what is saved.
+            val listed = firm?.let(::firmUi)?.people.orEmpty().map { it.id }.toSet()
+            val people = if (d.general) emptyList() else d.people.filter { it in listed }
+            val request = SubcontractorBookingRequest(firmId, snap.job, snap.jobCollection, days, snap.viewer, snap.managers, people, firm)
             val report = saver.save(session, request)
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
             finished(report)

@@ -70,6 +70,16 @@ class JobDetailContentTest {
         assertEquals(listOf(JobTile.Deadlines), opened)
     }
 
+    /** P32 (1.144.0): the Active users tile, last in Manage, with how many people were booked on the job. */
+    @Test fun theActiveUsersTile() {
+        show(ready().let { it.copy(tiles = it.tiles + JobTileUi(JobTile.ActiveUsers, 3, danger = false)) })
+        rule.onNodeWithTag("job.page").performScrollToNode(hasTestTag("job.tile.ActiveUsers"))
+        rule.onNodeWithText("Active users").assertIsDisplayed()
+        rule.onNodeWithTag("job.tile.ActiveUsers.badge", useUnmergedTree = true).assertTextEquals("3")
+        rule.onNodeWithTag("job.tile.ActiveUsers").performClick()
+        assertEquals(listOf(JobTile.ActiveUsers), opened)
+    }
+
     /** P19 in 1.122.2: the hero's bar, "% Complete" and days stat are `worksCardProgress` / `worksCardDeadline`'s. */
     @Test fun theHeroShowsTheRulebooksProgressAndDays() {
         show(ready())

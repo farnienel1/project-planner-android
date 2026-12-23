@@ -228,6 +228,115 @@ suspend fun RulebookEngine.namedSlotKind(timeSlot: String?): String? =
 suspend fun RulebookEngine.halfDayWindows(policy: JsonObject): JsonObject? =
     call("halfDayWindows", args(policy), memo = true).valueOrNull() as? JsonObject
 
+/** One slot chip on Edit booking: [value] as `editSlotSave` takes it (`AM`, `PM`, `FULL DAY`, `CUSTOM`), [label] its words (`EDIT_BOOKING_SLOT_LABELS`). */
+data class EditSlotChip(val value: String, val label: String)
+
+/**
+ * `editSlotChoices`' answer: what Edit booking opens with. [selected] is a chip's value; [storedSlotKnown] false for a
+ * stored word that is no chip (Evening, Overtime); [openedStart] / [openedEnd] the times to show ("HH:mm"), null when
+ * the rulebook has none.
+ */
+data class EditSlotChoices(
+    val chips: List<EditSlotChip>,
+    val selected: String,
+    val storedSlotKnown: Boolean,
+    val openedStart: String?,
+    val openedEnd: String?,
+)
+
+/**
+ * `editSlotChoices({ storedTimeSlot, workStartTime, workEndTime, dayKey, timeZone, policyState })` (1.144.0 §4.3, P74):
+ * the chips to offer (the day's own slots plus the one the booking already stores), the one selected and the times to
+ * show: the booking's own, else the named slot's that day, else the day's custom hours. [policy] is the day's
+ * `OrgPayrollTimePolicy` (or the organisation's `PayrollTimePolicyState`). iOS twin: none yet; iOS still decides it in
+ * Swift (`CanonicalBusinessEngine.slotOffered` and `OperativeCustomHoursSheet.slotChoiceItems` / `namedSlotTimes`).
+ */
+suspend fun RulebookEngine.editSlotChoices(
+    storedTimeSlot: String?,
+    workStartTime: String?,
+    workEndTime: String?,
+    dayKey: String,
+    timeZone: String,
+    policy: JsonElement,
+): EditSlotChoices? {
+    val v = answer("editSlotChoices", JsonObject(mapOf(
+        "storedTimeSlot" to str(storedTimeSlot),
+        "workStartTime" to str(workStartTime),
+        "workEndTime" to str(workEndTime),
+        "dayKey" to JsonPrimitive(dayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+        "policyState" to policy,
+    ))) as? JsonObject ?: return null
+    val chips = (v["chips"] as? JsonArray ?: return null).map {
+        val chip = it as? JsonObject ?: return null
+        EditSlotChip(chip["value"].asText() ?: return null, chip["label"].asText() ?: return null)
+    }
+    val opened = when (val times = v["openedTimes"]) {
+        is JsonObject -> times
+        JsonNull -> null
+        else -> return null
+    }
+    return EditSlotChoices(
+        chips = chips,
+        selected = v["selected"].asText() ?: return null,
+        storedSlotKnown = v["storedSlotKnown"].asBool() ?: return null,
+        openedStart = if (opened == null) null else opened["start"].asText() ?: return null,
+        openedEnd = if (opened == null) null else opened["end"].asText() ?: return null,
+    )
+}
+
+/** The slot group of a booking (`BOOKING_SLOT_WRITE_GROUP`): what is stored, or what `editSlotSave` says to store (a null time is a field to remove). */
+data class EditSlotFields(val timeSlot: String?, val workStartTime: String?, val workEndTime: String?, val isBreakRemoved: Boolean)
+
+/**
+ * `editSlotSave({ chip, collection, times, fullDayBreakRemoved, timesChanged, stored })` (1.144.0 §4.3, P74): the slot
+ * fields a save writes for [chip] (an [EditSlotChip.value]) in [collection] (`bookings` or `managerSiteBookings`).
+ * Custom writes [start], [end] and [breakRemoved]; AM / PM no times and the break kept on; a Full day no times and the
+ * break choice only when the screen shows it ([fullDayBreakRemoved], null when it does not). A [stored] word that is no
+ * chip is given back as stored while neither the slot nor the times changed ([timesChanged], the screen's own answer).
+ * The write itself stays [bookingUpdateWriteFields] / [managerSiteBookingUpdateWriteFields]. iOS twin: none yet; iOS
+ * decides it in Swift (`OperativeCustomHoursSheet.validateAndSave`, `ScheduleBookingEditSave`).
+ */
+suspend fun RulebookEngine.editSlotSave(
+    chip: String,
+    collection: String,
+    start: String,
+    end: String,
+    breakRemoved: Boolean,
+    fullDayBreakRemoved: Boolean?,
+    timesChanged: Boolean,
+    stored: EditSlotFields?,
+): EditSlotFields? {
+    val v = answer("editSlotSave", JsonObject(mapOf(
+        "chip" to JsonPrimitive(chip),
+        "collection" to JsonPrimitive(collection),
+        "times" to JsonObject(mapOf(
+            "workStartTime" to JsonPrimitive(start),
+            "workEndTime" to JsonPrimitive(end),
+            "isBreakRemoved" to JsonPrimitive(breakRemoved),
+        )),
+        "fullDayBreakRemoved" to (fullDayBreakRemoved?.let(::JsonPrimitive) ?: JsonNull),
+        "timesChanged" to JsonPrimitive(timesChanged),
+        "stored" to (stored?.let {
+            JsonObject(mapOf(
+                "collection" to JsonPrimitive(collection),
+                "timeSlot" to str(it.timeSlot),
+                "workStartTime" to str(it.workStartTime),
+                "workEndTime" to str(it.workEndTime),
+                "isBreakRemoved" to JsonPrimitive(it.isBreakRemoved),
+            ))
+        } ?: JsonNull),
+    ))) as? JsonObject ?: return null
+    // Both time keys must be in the answer: null is a time to remove, a missing key is no answer.
+    if ("workStartTime" !in v || "workEndTime" !in v) return null
+    return EditSlotFields(
+        timeSlot = v["timeSlot"].asText() ?: return null,
+        workStartTime = v["workStartTime"].asText(),
+        workEndTime = v["workEndTime"].asText(),
+        isBreakRemoved = v["isBreakRemoved"].asBool() ?: return null,
+    )
+}
+
 /**
  * `customHoursPrefillForDays(policy, dayKeys, timeZone)` → `{ start, end, kind }` ("HH:mm"; `kind` `weekday`,
  * `weekend` or `none` for a weekday and weekend mix): the times custom hours open on when the booking stores none.
@@ -431,4 +540,45 @@ suspend fun RulebookEngine.overtimeReopenedMessage(dayKey: String, jobNumber: St
         "personName" to str(personName),
     ))) as? JsonObject ?: return null
     return OvertimeNoticeText(v["title"].asText() ?: return null, v["message"].asText() ?: return null)
+}
+
+/**
+ * `overtimeReopenedNotifications({ organizationId, before, after, organization, timeZone, roster, operatives, users,
+ * actorUserId, reviews, requests })` (1.146.0, P72; RULEBOOK §25 "Who hears that a line reopened"): the inbox rows a
+ * booking change writes when it reopens an overtime line, one `notificationCreateFields` input per person, whole: who,
+ * type, words, `relatedId`, `deepLinkUserId` and `dayKey`. Empty when nothing reopened or nobody is told.
+ *
+ * @param before the booking before the change (`OvertimeBookingInput`); [after] null for a deleted booking.
+ * @param users the users rows, for the person's name.
+ * @param reviews the person's overtime reviews and [requests] their requests; null when the editor may not read them.
+ * @return null without an answer, or when a row does not read. iOS: `NotificationService.notifyOvertimeLineReopened`
+ *   (Swift, over the three rules above, until it syncs 1.146.0).
+ */
+suspend fun RulebookEngine.overtimeReopenedNotifications(
+    organizationId: String,
+    before: JsonObject,
+    after: JsonObject?,
+    organization: JsonObject,
+    timeZone: String,
+    roster: List<JsonObject>,
+    operatives: List<JsonObject>,
+    users: List<JsonObject>,
+    actorUserId: String,
+    reviews: List<JsonObject>?,
+    requests: List<JsonObject>?,
+): List<JsonObject>? {
+    val rows = answer("overtimeReopenedNotifications", JsonObject(mapOf(
+        "organizationId" to JsonPrimitive(organizationId),
+        "before" to before,
+        "after" to (after ?: JsonNull),
+        "organization" to organization,
+        "timeZone" to JsonPrimitive(timeZone),
+        "roster" to JsonArray(roster),
+        "operatives" to JsonArray(operatives),
+        "users" to JsonArray(users),
+        "actorUserId" to JsonPrimitive(actorUserId),
+        "reviews" to (reviews?.let { JsonArray(it) } ?: JsonNull),
+        "requests" to (requests?.let { JsonArray(it) } ?: JsonNull),
+    ))) as? JsonArray ?: return null
+    return rows.map { it as? JsonObject ?: return null }
 }

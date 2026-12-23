@@ -8,8 +8,7 @@ package us.projectplanner.android.ui.booking
  * - Job grid labour booking (`ProjectDetailView.projectDetailBookingEditSheet` `.operative`): [inlineWheels].
  * - Job grid manager booking (`.manager`): no overtime rate ([showsRate] false), [inlineWheels].
  * - Subcontractor booking (`SubcontractorBookingEditSheet`): no rate, no break controls, no breakdown or glance, no slot
- *   chips, a solid blue timeline ([SUBCONTRACTOR]). iOS's "Operatives on site" ticks are not on Android yet: the ids to
- *   names mapping iOS writes with them (`bookedOperativeNames`) is Swift-only (proposal P75, known issue #59).
+ *   chips, a solid blue timeline ([SUBCONTRACTOR]). Its "Operatives on site" ticks come with [BookingEditTarget.firm].
  */
 data class BookingEditOptions(
     /** iOS `allowsOtMultiplierOverride`: the "Overtime rate" card and its sheet. Off: no rate is ever passed to the save. */
