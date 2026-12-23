@@ -1,6 +1,6 @@
 # Web prompt: what a break-only change writes in Edit booking (P570)
 
-Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.145.0. Android branch `booking-edit-slots-144`
+Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.145.0. Android branch `booking-rules-144`
 (parity A32, known issue #490) shows Edit booking's slot chips from `editSlotChoices` and saves them with `editSlotSave`.
 One case differs between the apps.
 

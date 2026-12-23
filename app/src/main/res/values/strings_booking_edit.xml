@@ -20,6 +20,9 @@
     <string name="booking_edit_legend_overtime">Overtime</string>
     <string name="booking_edit_legend_break">Break</string>
     <string name="booking_edit_timeline_ot">OT</string>
+    <!-- A firm's booking (iOS SubcontractorBookingEditSheet bookedOperativesSection). -->
+    <string name="booking_edit_on_site">Operatives on site</string>
+    <string name="booking_edit_on_site_hint">Select who from %1$s is booked. Leave none selected for firm-wide attendance.</string>
     <string name="booking_edit_hours">Hours</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>

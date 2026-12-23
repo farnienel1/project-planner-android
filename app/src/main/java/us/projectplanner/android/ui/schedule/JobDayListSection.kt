@@ -95,6 +95,8 @@ private fun JobDayRow(row: JobDayRowUi, pendingLabel: String?, tag: String, onTa
     ) {
         Column(Modifier.weight(1f)) {
             Text(row.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A firm's booking: the people it names, one line each, as the iPhone (RULEBOOK §37 P75).
+            for (person in row.people) Text(person, style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 stringResource(
                     when (row.collection) {

@@ -66,7 +66,15 @@ data class BookingEditorUi(
     val perDay: Boolean = false,
     /** The further "How the hours add up" cards after [breakdown] (iOS `HoursBreakdownCardView`: one per group of days). */
     val moreBreakdowns: List<Breakdown> = emptyList(),
+    /** A firm's booking: "Operatives on site" (iOS `SubcontractorBookingEditSheet.bookedOperativesSection`); null: not shown. */
+    val onSite: OnSite? = null,
 )
+
+/** The firm's people to tick for its booking, in the firm's order; none ticked is firm-wide attendance. */
+data class OnSite(val firmName: String, val people: List<OnSitePerson>)
+
+/** One of them: the contact's id as stored, name and email (null when it has none). */
+data class OnSitePerson(val id: String, val name: String, val email: String?, val picked: Boolean)
 
 /**
  * A create sheet's heading (iOS `ScheduleOperativeView.operativeCustomHoursSheet`): [personName] null is "Hours",

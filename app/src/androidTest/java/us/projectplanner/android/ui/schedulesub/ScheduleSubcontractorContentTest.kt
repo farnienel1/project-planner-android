@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -80,6 +81,8 @@ class ScheduleSubcontractorContentTest {
         noFirms: Boolean = false,
         chips: QuickChips = QuickChips.READY,
         summary: SubSlotSummary = SubSlotSummary.NONE,
+        general: Boolean = true,
+        people: List<SubPersonUi> = emptyList(),
     ) = ScheduleSubcontractorUi.Ready(
         jobNumber = "C1",
         siteName = "One Riverside Walk",
@@ -92,6 +95,8 @@ class ScheduleSubcontractorContentTest {
         noFirms = noFirms,
         firms = firms,
         firmName = firmName,
+        general = general,
+        people = people,
         todayKey = "2026-12-14",
         month = december,
         selectedDays = days.map { it.dayKey },
@@ -141,8 +146,9 @@ class ScheduleSubcontractorContentTest {
                 ),
             )
         }
-        // Firm-wide only: the switch is on and fixed (named people wait on the rulebook, web P75 / P218).
-        on("scheduleSubcontractor.general").assertIsOn().assertIsNotEnabled()
+        // Firm-wide until the booker turns it off: nobody to tick yet.
+        on("scheduleSubcontractor.general").assertIsOn().assertIsEnabled()
+        rule.onNodeWithTag("scheduleSubcontractor.row.c1.checkmarkSquareFill").assertDoesNotExist()
         rule.onNodeWithText("Acme Roofing (General)").assertExists()
         on("scheduleSubcontractor.date.2026-12-14.slot.FULL_DAY").assertUsable().assertIsSelected()
         on("scheduleSubcontractor.date.2026-12-14.slot.CUSTOM").assertUsable().performClick()
@@ -151,6 +157,39 @@ class ScheduleSubcontractorContentTest {
         rule.onNodeWithTag("scheduleSubcontractor.dayCount").assertTextEquals("1 day")
         rule.onNodeWithTag("scheduleSubcontractor.booking").assertIsEnabled().assertTextEquals("Confirm booking").performClick()
         assertEquals(listOf("2026-12-14:CUSTOM", "remove:2026-12-14", "day:2026-12-15", "confirm"), tapped)
+    }
+
+    private val steeles = listOf(
+        SubPersonUi("c1", "Sam Steele", "Installer", picked = true),
+        SubPersonUi("c2", "Annabelle Steele-Henderson", "Fire alarms", picked = false),
+    )
+
+    @Test fun generalOffShowsTheFirmsPeopleToTick() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            ScheduleSubcontractorContent(
+                ready(firmName = "Acme Roofing", days = listOf(monday), blocked = null, general = false, people = steeles),
+                ScheduleSubcontractorActions(onGeneral = { tapped += "general:$it" }, onPerson = { tapped += it }),
+            )
+        }
+        on("scheduleSubcontractor.general").assertUsable().assertIsOff().performClick()
+        on("scheduleSubcontractor.row.c1.checkmarkSquareFill").assertUsable().assertIsOn().performClick()
+        on("scheduleSubcontractor.row.c2.checkmarkSquareFill").assertUsable().assertIsOff().performClick()
+        rule.onNodeWithText("Fire alarms", useUnmergedTree = true).assertExists()
+        assertEquals(listOf("general:true", "c1", "c2"), tapped)
+    }
+
+    @Test fun whileSavingNothingCanBeTicked() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            ScheduleSubcontractorContent(
+                ready(firmName = "Acme Roofing", days = listOf(monday), blocked = SubBlocked.Saving, general = false, people = steeles),
+                ScheduleSubcontractorActions(onGeneral = { tapped += "general" }, onPerson = { tapped += it }),
+            )
+        }
+        on("scheduleSubcontractor.general").assertIsNotEnabled()
+        on("scheduleSubcontractor.row.c1.checkmarkSquareFill").assertIsNotEnabled()
+        assertEquals(emptyList<String>(), tapped)
     }
 
     @Test fun aWeekendDayOffersCustomOnly() {
@@ -204,12 +243,15 @@ class ScheduleSubcontractorContentTest {
     @Test fun underEachCondition() {
         rule.showUnderEachCondition(content = {
             ScheduleSubcontractorContent(
-                ready(firms = listOf(acme, volt.copy(selected = true)), firmName = volt.name, days = listOf(monday, saturday.copy(dayKey = "2026-12-15", label = "Tue 15 Dec")), blocked = null, summary = SubSlotSummary.MIXED),
+                ready(firms = listOf(acme, volt.copy(selected = true)), firmName = volt.name, days = listOf(monday, saturday.copy(dayKey = "2026-12-15", label = "Tue 15 Dec")), blocked = null, summary = SubSlotSummary.MIXED, general = false, people = steeles),
                 ScheduleSubcontractorActions(),
             )
         }) { condition ->
             on("scheduleSubcontractor.row.F2").assertUsable()
-            on("scheduleSubcontractor.general").assertExists()
+            on("scheduleSubcontractor.general").assertUsable()
+            on("scheduleSubcontractor.row.c1.checkmarkSquareFill").assertUsable()
+            on("scheduleSubcontractor.row.c2.checkmarkSquareFill").assertUsable()
+            rule.assertTextsNotCut("scheduleSubcontractor.attending")
             on("scheduleSubcontractor.day.2026-12-14").assertUsable()
             on("scheduleSubcontractor.date.2026-12-14.slot.CUSTOM").assertUsable()
             on("scheduleSubcontractor.date.2026-12-15.clear").assertUsable()

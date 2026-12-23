@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.jobScheduleLeaveMarks
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.resolveSubcontractorBookingPeople
 import us.projectplanner.android.rulebook.scheduleCellHours
 import us.projectplanner.android.rulebook.scheduleDayCell
 import us.projectplanner.android.rulebook.scheduleRowPerson
@@ -59,6 +60,8 @@ data class GridBooking(
      * `subcontractorScheduleCell` of it alone): the day list's hours pill colour. Null with no rulebook tone.
      */
     val tone: String? = null,
+    /** A firm's booking: the names of the people booked (`resolveSubcontractorBookingPeople`); empty for firm-wide attendance. */
+    val people: List<String> = emptyList(),
 )
 
 /** One row of the grid: a person (`scheduleRowPerson`'s key) or a subcontractor firm. */
@@ -73,6 +76,8 @@ data class GridRow(
     val accountId: String? = null,
     val operativeId: String? = null,
     val managerId: String? = null,
+    /** A firm's row: the firm as `parseSubcontractorDocument` gave it (Edit booking's "Operatives on site"); null when it is not loaded. */
+    val firm: JsonObject? = null,
 )
 
 sealed interface JobScheduleState {
@@ -126,7 +131,8 @@ sealed interface JobScheduleState {
  * The job's bookings are those whose `bookingJobId` is the job (`normalizeDocumentId` on both sides); cancelled labour
  * bookings are left out (`bookingOccupiesDay`). Rows: one per person, `scheduleRowPerson` (former ids, same-email
  * accounts and catalogue rows are one person); one per firm for subcontractor bookings. Tiles: `payrollHoursResult` →
- * `scheduleCellHours`, `payrollMultipliedHours` → `scheduleDayCell`; firms `subcontractorScheduleCell`; leave
+ * `scheduleCellHours`, `payrollMultipliedHours` → `scheduleDayCell`; firms `subcontractorScheduleCell`, with who from the
+ * firm is booked (`resolveSubcontractorBookingPeople`, the day list's names); leave
  * `jobScheduleLeaveMarks`, with the region's bank holidays as non-working days ([bankHolidays], known issue #9; when they
  * cannot be loaded the marks are worked out without them and [JobScheduleState.Ready.bankHolidayStatus] says so; they load on their own, so the grid never waits for Nager.Date).
  *
@@ -304,11 +310,14 @@ class JobScheduleData(
                 // Each booking's own line for the chooser: `subcontractorScheduleCell` of that booking alone (iOS).
                 val onTile = if (onDay.isEmpty()) emptyList() else onDay.mapNotNull { b ->
                     val single = (firmCell(listOf(b), day) ?: return unavailable).value
-                    editable(BookingCollection.SUBCONTRACTOR, b)?.let { GridBooking(it, b, null, null, single?.text("headline").orEmpty(), single?.text("tone")) }
+                    val named = engine.resolveSubcontractorBookingPeople(b, firm) ?: return unavailable
+                    editable(BookingCollection.SUBCONTRACTOR, b)?.let {
+                        GridBooking(it, b, null, null, single?.text("headline").orEmpty(), single?.text("tone"), named)
+                    }
                 }
                 GridCell(day, cell, null, onTile)
             }
-            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells)
+            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells, firm = firm)
         }.sortedBy { it.name.lowercase() }
 
         val legend = engine.constantStrings("JOB_SCHEDULE_LEGEND") ?: return unavailable

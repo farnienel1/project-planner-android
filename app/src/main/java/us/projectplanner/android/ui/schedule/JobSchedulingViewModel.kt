@@ -623,6 +623,7 @@ class JobSchedulingViewModel @Inject constructor(
                 BookingCollection.MANAGER_SCHEDULE -> BookingEditOptions.GRID_MANAGER
                 else -> BookingEditOptions.SUBCONTRACTOR
             },
+            firm = row.firm,
         )
         val parent = visits.scope
         val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))

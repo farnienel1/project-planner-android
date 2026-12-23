@@ -1,6 +1,6 @@
 # iPhone and web prompt: a job's Active users (P571)
 
-Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.145.0. Android branch `job-active-users-144`
+Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.145.0. Android branch `booking-rules-144`
 (parity A39 / A41, known issue #491) shows a job's Active users from `jobActiveUsers` and `canViewJobActiveUsers`
 (1.144.0, P32). The iPhone still works both out in Swift, and one word means two things.
 

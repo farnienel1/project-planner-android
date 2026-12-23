@@ -61,6 +61,13 @@ class JobDayListTest {
         assertEquals(null, firmRow.start)
     }
 
+    /** Who from the firm is booked: the grid's own answer (`resolveSubcontractorBookingPeople`), untouched; nobody else has any. */
+    @Test fun aFirmsRowCarriesThePeopleItsBookingNames() {
+        val named = firm.copy(cells = firm.cells.map { c -> c.copy(bookings = c.bookings.map { it.copy(people = listOf("Sam Steele", "Ann Steele")) }) })
+        val rows = JobDayList.days(days, "2026-12-08", listOf(ann, bob), listOf(named), emptySet()) { _, _ -> false }[1].rows
+        assertEquals(listOf(emptyList(), emptyList(), emptyList(), listOf("Sam Steele", "Ann Steele")), rows.map { it.people })
+    }
+
     @Test fun aRowOpensOnlyWhenTheRulebookLetsYouEditIt() {
         val rows = build(editable = setOf("bookings/l1")).flatMap { it.rows }.associateBy { it.key }
         assertTrue(rows.getValue("bookings/l1").opens)

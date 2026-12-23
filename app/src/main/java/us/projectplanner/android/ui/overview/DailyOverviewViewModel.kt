@@ -490,8 +490,9 @@ class DailyOverviewViewModel @Inject constructor(
         val place = edit.place ?: siteSurveyPlace
         val subcontractor = edit.booking.collection == BookingCollection.SUBCONTRACTOR
         // A firm's booking (iOS `SubcontractorBookingEditSheet`): the firm's name in the header, its day as the subtitle
-        // (in the organisation's calendar, not the phone's). No "Operatives on site" until P75 (known issue #59).
-        val name = if (subcontractor) firmName(edit.booking, state, session.timeZone) ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
+        // (in the organisation's calendar, not the phone's), and its people to tick once the firm is loaded.
+        val firm = if (subcontractor) firmOf(edit.booking, state, session.timeZone) else null
+        val name = if (subcontractor) firm?.text("name") ?: JobScheduleData.SUBCONTRACTOR else edit.row.text("name").orEmpty()
         val target = BookingEditTarget(
             booking = edit.booking,
             access = access,
@@ -504,6 +505,7 @@ class DailyOverviewViewModel @Inject constructor(
             organization = organization,
             canDelete = remove == BookingRemoveAction.DELETE,
             options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
+            firm = firm,
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
@@ -528,14 +530,14 @@ class DailyOverviewViewModel @Inject constructor(
     }
 
     /**
-     * A firm's booking: the firm's name. The booking through its reader (`parseSubcontractorBookingDocument`:
+     * A firm's booking: the firm's row. The booking through its reader (`parseSubcontractorBookingDocument`:
      * `subcontractorId`), the firm matched by `normalizeDocumentId`. Null when the booking does not read or the firm is
      * not loaded.
      */
-    private suspend fun firmName(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): String? {
+    private suspend fun firmOf(booking: EditableBooking, state: DailyOverviewState.Ready, zone: String): JsonObject? {
         val row = engine.parseSubcontractorBookings(listOf(StoredDocument(booking.id, booking.stored)), zone)?.firstOrNull() ?: return null
         val wanted = engine.normalizeDocumentId(row.text("subcontractorId") ?: return null) ?: return null
-        return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }?.text("name")
+        return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }
     }
 
     /** The sync list's summary of a deleted booking (its day, place and stored times). */

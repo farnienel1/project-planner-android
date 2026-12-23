@@ -80,6 +80,11 @@ data class BookingEditTarget(
     val canDelete: Boolean,
     /** Which parts the screen shows (iOS's sheet arguments); Daily Overview's by default. */
     val options: BookingEditOptions = BookingEditOptions(),
+    /**
+     * A firm's booking: the firm as its reader gives it, for "Operatives on site"; null when it is not loaded (iOS shows
+     * no section then) or for any other booking.
+     */
+    val firm: JsonObject? = null,
 )
 
 /** What the editor asks its screen to write once it has closed. */
@@ -97,7 +102,7 @@ sealed interface EditorMessage {
 /**
  * Edit booking for one labour, manager schedule or subcontractor booking (iOS `OperativeCustomHoursSheet` opened from
  * `DailyOverviewView.dailyOverviewEditSheet`, the job grid's `projectDetailBookingEditSheet`, and inside
- * `SubcontractorBookingEditSheet`, without its "Operatives on site" until P75; which parts show is
+ * `SubcontractorBookingEditSheet`, with its "Operatives on site" ([FirmPeoplePicks]); which parts show is
  * [BookingEditOptions]): holds what is on the wheels, asks the rulebook for every figure and label,
  * and on Save builds `next` with [BookingEditRouting]. It never writes: [onDone] hands the request to the screen, which
  * closes the editor and calls [us.projectplanner.android.data.BookingEditor] (iOS closes the sheet, then saves).
@@ -168,6 +173,8 @@ class BookingEditorController(
         val breakText: JsonObject?,
         val dayBreak: JsonObject?,
         val weekendNotes: List<String>,
+        /** A firm's booking whose firm lists people; null: no "Operatives on site". */
+        val people: FirmPeoplePicks?,
     )
 
     private data class Inputs(
@@ -186,6 +193,8 @@ class BookingEditorController(
         val warning: BreakWarning? = null,
         val confirmDelete: Boolean = false,
         val busy: Boolean = false,
+        /** The people ticked, as ids to save (iOS `selectedContactIds`). */
+        val people: List<String> = emptyList(),
     )
 
     private val load = MutableStateFlow<Load>(Load.Loading)
@@ -207,7 +216,7 @@ class BookingEditorController(
             when (l) {
                 Load.Loading -> base
                 Load.Failed -> base.copy(loading = false, rulesUnavailable = true)
-                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d) ?: base.copy(
+                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d, onSite = l.fixed.people?.shown(i.people)) ?: base.copy(
                     loading = false,
                     startText = clock(i.start),
                     endText = clock(i.end),
@@ -236,6 +245,7 @@ class BookingEditorController(
                 // iOS `initialBreakIncluded`: the booking's own stored break.
                 breakOn = !opened.breakRemoved,
                 rate = fixed.rate,
+                people = fixed.people?.opened.orEmpty(),
             )
             load.value = Load.Ready(fixed)
         }
@@ -252,6 +262,9 @@ class BookingEditorController(
             BookingCollection.SUBCONTRACTOR -> engine.parseSubcontractorBookings(docs, timeZone)
             else -> null
         }?.firstOrNull() ?: return null
+        val people = target.firm?.let { loaded ->
+            (FirmPeoplePicks.open(engine, loaded, row) ?: return null).takeIf { it.contacts.isNotEmpty() }
+        }
         val stored = EditSlotFields(
             timeSlot = row.text("timeSlot"),
             workStartTime = row.text("workStartTime")?.trim()?.ifEmpty { null },
@@ -306,6 +319,7 @@ class BookingEditorController(
             breakText = breakText.value,
             dayBreak = dayBreak.value,
             weekendNotes = notes,
+            people = people,
         )
     }
 
@@ -590,6 +604,13 @@ class BookingEditorController(
 
     fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false) }
 
+    /** One of the firm's people ticked or unticked ("Operatives on site"). */
+    fun togglePerson(contactId: String) {
+        val people = ready()?.people ?: return
+        if (inputs.value.busy) return
+        inputs.update { it.copy(people = people.toggle(it.people, contactId)) }
+    }
+
     fun requestDelete() {
         if (target.canDelete && deleteBlocked.value == null) inputs.update { it.copy(confirmDelete = true) }
     }
@@ -695,8 +716,10 @@ class BookingEditorController(
             slotFields(f, i, start, end, timesChanged || breakChanged) ?: return fail(EditorMessage.RulesUnavailable)
         }
         val next = BookingEditRouting.next(stored, saved, slotOrTimesChanged, breakChanged)
+        // A firm's people, only when the ticks changed (RULEBOOK §1 "Never re-save what you didn't change").
+        val people = f.people?.changed(engine, i.people)?.let { it.value ?: return fail(EditorMessage.RulesUnavailable) }
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
-        val untouched = next.isEmpty() && i.rate == f.rate
+        val untouched = next.isEmpty() && people == null && i.rate == f.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
             val asked = JsonObject(mapOf(
@@ -715,7 +738,7 @@ class BookingEditorController(
             }
         }
         val rate = rateToSave(f, i) ?: return null
-        return request(stored, next, rate)
+        return request(stored, if (people == null) next else JsonObject(next + people), rate)
     }
 
     /** What this save stores for the slot on screen: `editSlotSave` (1.144.0 §4.3, P74). */

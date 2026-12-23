@@ -25,6 +25,8 @@ data class JobDayRowUi(
     val pending: Boolean,
     /** `canWriteBooking` lets this person open it ([GridEditRouting], iOS `schedulingTapAction(...) == .edit`). */
     val opens: Boolean,
+    /** A firm's booking: the people it names, under the firm's name (iOS `operativeNames`; `resolveSubcontractorBookingPeople`). */
+    val people: List<String> = emptyList(),
 )
 
 /** One day card of the day list (iOS `schedulingDayCard`). */
@@ -70,6 +72,7 @@ object JobDayList {
                         tone = b.tone,
                         pending = b.booking.collection != BookingCollection.SUBCONTRACTOR && pending(b.booking.collection, b.booking.id),
                         opens = key in editable,
+                        people = b.people,
                     )
                 }
             }

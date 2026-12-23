@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,6 +92,7 @@ data class BookingEditorActions(
     val onDelete: () -> Unit = {},
     val onSave: () -> Unit = {},
     val onSlot: (String) -> Unit = {},
+    val onPerson: (String) -> Unit = {},
     val onToggleField: (TimeField) -> Unit = {},
     val onStart: (Int) -> Unit = {},
     val onEnd: (Int) -> Unit = {},
@@ -119,6 +121,7 @@ fun BookingHoursEditor(controller: BookingEditorController) {
             onDelete = controller::requestDelete,
             onSave = { controller.save() },
             onSlot = controller::selectSlot,
+            onPerson = controller::togglePerson,
             onToggleField = controller::toggleField,
             onStart = controller::setStart,
             onEnd = controller::setEnd,
@@ -405,6 +408,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                 modifier = Modifier.testTag("bookingEditor.rulesUnavailable"),
             )
             else -> {
+                ui.onSite?.let { OnSiteSection(it, actions) }
                 ui.weekendNotes.forEach { note ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.weekendNote")) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -444,6 +448,44 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                         Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText)
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * "Operatives on site" (iOS `bookedOperativesSection`): the firm's people, ticked when the booking names them. iOS puts
+ * it over the sheet's header; here it is the first part under it, so the header stays at the top of the screen.
+ */
+@Composable
+private fun OnSiteSection(onSite: OnSite, actions: BookingEditorActions) {
+    Column(Modifier.fillMaxWidth().testTag("subcontractorBookingEdit.bookedOperativesSection"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.booking_edit_on_site), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.booking_edit_on_site_hint, onSite.firmName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        onSite.people.forEach { person ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .toggleable(value = person.picked, role = Role.Checkbox, onValueChange = { actions.onPerson(person.id) })
+                    .padding(10.dp)
+                    .testTag("subcontractorBookingEdit.row.${person.id}.bookedOperativesSection"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    person.email?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    if (person.picked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (person.picked) PPInk.Violet else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

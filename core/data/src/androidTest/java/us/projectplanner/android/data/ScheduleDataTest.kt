@@ -145,6 +145,28 @@ class ScheduleDataTest {
         assertEquals(setOf("2026-12-12", "2026-12-13"), ready.weekendDayKeys)
     }
 
+    /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */
+    @Test fun aFirmsBookingNamesItsPeople() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "subcontractors" to listOf(doc("f1", "name" to "Steele Roofing", "contacts" to listOf(mapOf("id" to "C1", "name" to "Sam Steele"), mapOf("id" to "c2", "name" to "Ann Steele")))),
+            "subcontractorBookings" to listOf(
+                // Its stored names show first; ids alone are looked up on the firm, without letter case.
+                doc("s1", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY", "bookedContactIds" to listOf("C1"), "bookedOperativeNames" to listOf("Samuel Steele")),
+                doc("s2", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-09"), "status" to "Confirmed", "timeSlot" to "FULL DAY", "bookedContactIds" to listOf("C2")),
+                doc("s3", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-10"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            ),
+        )
+        val state = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        val row = (state as JobScheduleState.Ready).subcontractors.single()
+        assertEquals("Steele Roofing", row.name)
+        assertEquals("Steele Roofing", row.firm?.text("name"))
+        fun named(dayKey: String) = row.cells.first { it.dayKey == dayKey }.bookings.single().people
+        assertEquals(listOf("Samuel Steele"), named("2026-12-08"))
+        assertEquals(listOf("Ann Steele"), named("2026-12-09"))
+        // Firm-wide: nobody is named.
+        assertEquals(emptyList<String>(), named("2026-12-10"))
+    }
+
     /** Known issue #9: a bank holiday inside leave is no leave mark on the job grid (`jobScheduleLeaveMarks`). */
     @Test fun theJobGridLeavesBankHolidaysOutOfLeave() = runTest(timeout = 120.seconds) {
         val docs = stored + ("holidayBookings" to listOf(
