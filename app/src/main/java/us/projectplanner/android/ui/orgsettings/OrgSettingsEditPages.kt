@@ -43,6 +43,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import us.projectplanner.android.ui.theme.PPColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -598,15 +600,18 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
 private const val RUN_DATE_RANGES = "date_ranges"
 private const val RUN_RECURRING = "recurring_timeframe"
 
-/** iOS `paymentRunModeButton`: a circle (filled with a tick when chosen), the title, what it means and an example. */
+/**
+ * iOS `paymentRunModeButton`: a circle (filled with a tick when chosen), the title, what it means and an example; the
+ * chosen one on a light brand fill with a faint brand outline, the other on the card with none.
+ */
 @Composable
 private fun RunModeOption(title: String, description: String, example: String, selected: Boolean, tag: String, enabled: Boolean, onPick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(if (selected) PPInk.BlueTint else PPInk.Card)
-            .border(1.dp, if (selected) PPInk.Blue else PPInk.Line, shape)
+            .background(if (selected) PPColor.Brand.copy(alpha = 0.08f) else PPInk.Card)
+            .border(1.dp, if (selected) PPColor.Brand.copy(alpha = 0.35f) else Color.Transparent, shape)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onPick)
             .padding(12.dp)
             .testTag(tag),
@@ -614,13 +619,13 @@ private fun RunModeOption(title: String, description: String, example: String, s
     ) {
         Icon(
             if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
-            tint = if (selected) PPInk.Blue else PPInk.Ink2, modifier = Modifier.padding(top = 1.dp),
+            tint = if (selected) PPColor.Brand else PPInk.Ink2, modifier = Modifier.padding(top = 1.dp),
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-            Text(example, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 3.dp))
+            Text(example, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 3.dp))
         }
     }
 }
