@@ -10,6 +10,10 @@ Do these after the next combined run has merged, in one docs PR: `python3 script
 
 **Known issues (`docs/ANDROID_KNOWN_ISSUES.md`)**
 - #145 is stale: the booking toast is built (#287, `BookingToastTracker`). Left: which notice raises it is copied from Swift until P217.
+- #67, #109, #465 and A34 still say Dismiss or the card words wait for P63 / P64. Those shipped in 1.149.0: what is left is
+  Android's own work, except clash cards (P544).
+- New Low from #382's review: the Clashes chip on Warnings still shows "· 0" and "No active warnings" when its check was skipped
+  (`WarningsScreen.kt`, `SKIPPED_BY_FILTER`).
 - Row 150: keep the combined text in `docs/rows/trade-payrun-logo-146.md` and delete the copy in `docs/rows/edit-add-user-147.md`.
 
 **Web requests (`docs/reports/WEB_ASKS_FOR_LAUNCH.md`)**
