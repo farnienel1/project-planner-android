@@ -301,7 +301,7 @@ object MenuCatalog {
     )
 
     /**
-     * Pages Android has not built (Clients, a client, Job types: they wait for web rules P560–P567, see [PageRegistry]):
+     * Pages Android has not built (Clients, a client, Job types: they wait for web rules P561–P568, see [PageRegistry]):
      * their More rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their
      * tiles out (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: when the
      * pages are built the rows come back behind the rulebook's `canOpenClients` / `canOpenJobTypes` (known issue #560).

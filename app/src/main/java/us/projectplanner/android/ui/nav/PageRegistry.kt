@@ -166,7 +166,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         }
         // Clients, a client and Job types stay "not built yet". Who may open them is the rulebook's now
         // (`canOpenClients`, `canOpenJobTypes`, 1.141.0; ClientsScreens.kt asks before it reads anything), but each page
-        // still needs decisions web and iOS make in their own code (P560–P567, known issue #560), so nothing opens them.
+        // still needs decisions web and iOS make in their own code (P561–P568, known issue #560), so nothing opens them.
         Routes.SUBCONTRACTORS -> {
             val vm: SubcontractorsViewModel = hiltViewModel(key = page.encode())
             SubcontractorsScreen(session, shared, vm, onBack = nav::back, onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) })
