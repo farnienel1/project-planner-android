@@ -90,7 +90,7 @@ class PayViewModel @Inject constructor(
         reviewState.value = SheetReviewUi()
         this.engine = shared.engine
         this.session = session
-        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        data = PayData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope, platformConfig = shared.platformConfigSnapshots)
         audits = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
     }
 

@@ -1400,6 +1400,7 @@ var ProjectPlannerCanonical = (() => {
     deadlineAssignedProjectIds: () => deadlineAssignedProjectIds,
     deadlineAssignedRecipients: () => deadlineAssignedRecipients,
     deadlineAssignmentWriteFields: () => deadlineAssignmentWriteFields,
+    deadlineCreatedAt: () => deadlineCreatedAt,
     deadlineDayText: () => deadlineDayText,
     deadlineDaysRemaining: () => deadlineDaysRemaining,
     deadlineDisplay: () => deadlineDisplay,
@@ -1727,6 +1728,7 @@ var ProjectPlannerCanonical = (() => {
     leaveComparableInterval: () => leaveComparableInterval,
     leaveCoverBookingWindow: () => leaveCoverBookingWindow,
     leaveCoverageRows: () => leaveCoverageRows,
+    leaveCoverageRowsForDays: () => leaveCoverageRowsForDays,
     leaveDayKind: () => leaveDayKind,
     leaveDaysInRange: () => leaveDaysInRange,
     leaveDaysText: () => leaveDaysText,
@@ -1738,6 +1740,7 @@ var ProjectPlannerCanonical = (() => {
     leaveHalfDayWindows: () => leaveHalfDayWindows,
     leaveLegacyKeyFindings: () => leaveLegacyKeyFindings,
     leaveOperativeRowIdForAccount: () => leaveOperativeRowIdForAccount,
+    leavePeopleFrom: () => leavePeopleFrom,
     leavePicksSummary: () => leavePicksSummary,
     leaveQueryPlan: () => leaveQueryPlan,
     leaveQueryValues: () => leaveQueryValues,
@@ -1804,6 +1807,7 @@ var ProjectPlannerCanonical = (() => {
     managerIdsMatch: () => managerIdsMatch,
     managerRowWriteFields: () => managerRowWriteFields,
     managerSiteBookingCreateDocument: () => managerSiteBookingCreateDocument,
+    managerSiteBookingDisplayTitle: () => managerSiteBookingDisplayTitle,
     managerSiteBookingUpdateWriteFields: () => managerSiteBookingUpdateWriteFields,
     maskSensitiveValue: () => maskSensitiveValue,
     matchesRosterSegment: () => matchesRosterSegment,
@@ -2476,6 +2480,7 @@ var ProjectPlannerCanonical = (() => {
     scheduleQuickAddTarget: () => scheduleQuickAddTarget,
     scheduleQuickSelectDays: () => scheduleQuickSelectDays,
     scheduleRowPerson: () => scheduleRowPerson,
+    scopedDeadlines: () => scopedDeadlines,
     screenMustListen: () => screenMustListen,
     secondBookingPlaceLabel: () => secondBookingPlaceLabel,
     secondBookingPrompt: () => secondBookingPrompt,
@@ -20317,8 +20322,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.147.0" : "",
-      sha256: true ? "7e7c50894336edd4a1822ffd96fbffedc0db5bc3aa2ae8264d34535862519033" : ""
+      version: true ? "1.148.0" : "",
+      sha256: true ? "6e20853e841cd3c197c8e1d26384f2ad902cdc1e6a8da3175df9c4afc8eeeb43" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -38418,7 +38423,19 @@ var ProjectPlannerCanonical = (() => {
       return resolveBookingPerson(stored, people).accountId ?? void 0;
     };
   }
-  function managerSiteBookingDisplayTitle(booking, projectsById) {
+  function jobNumberSite(job) {
+    return `${job.jobNumber ?? ""} ${job.siteName ?? ""}`.trim();
+  }
+  function managerSiteJobTitle(jobs, jobId) {
+    if (!jobs) return void 0;
+    if (jobs instanceof Map) return jobs.get(jobId);
+    if (Array.isArray(jobs)) {
+      const job = jobs.find((row3) => row3?.id === jobId);
+      return job && jobNumberSite(job);
+    }
+    return Object.prototype.hasOwnProperty.call(jobs, jobId) ? jobs[jobId] : void 0;
+  }
+  function managerSiteBookingDisplayTitle(booking, jobs) {
     switch (booking.locationType) {
       case "office":
         return "Office";
@@ -38431,7 +38448,7 @@ var ProjectPlannerCanonical = (() => {
       case "project":
       case "small_work":
         if (booking.locationId) {
-          return projectsById.get(booking.locationId) || (booking.locationType === "small_work" ? "Small work" : "Project");
+          return managerSiteJobTitle(jobs, booking.locationId) || (booking.locationType === "small_work" ? "Small work" : "Project");
         }
         return booking.locationType === "small_work" ? "Small work" : "Project";
       default:
@@ -38493,7 +38510,8 @@ var ProjectPlannerCanonical = (() => {
         name,
         userId: user.id,
         operativeIds: email ? operativeIdsByEmail.get(email) || [] : [],
-        aliasUserIds: [...user.formerUserIds || [], ...user.sameEmailUserIds || [], ...aliasesByKept.get(user.id) || []].filter(
+        // The fold's aliases are sorted: `userIdAliases` is an object, and a phone does not keep its fields' order.
+        aliasUserIds: [...user.formerUserIds || [], ...user.sameEmailUserIds || [], ...(aliasesByKept.get(user.id) || []).sort()].filter(
           (id2) => id2 && id2 !== user.id
         )
       });
@@ -38506,7 +38524,7 @@ var ProjectPlannerCanonical = (() => {
       if (email) claimedEmails.add(email);
       people.push({
         personKey: operative.id,
-        name: `${operative.firstName} ${operative.lastName}`.trim() || operative.email || "Operative",
+        name: `${operative.firstName ?? ""} ${operative.lastName ?? ""}`.trim() || operative.email || "Operative",
         userId: null,
         operativeIds: email ? operativeIdsByEmail.get(email) || [operative.id] : [operative.id]
       });
@@ -38516,7 +38534,7 @@ var ProjectPlannerCanonical = (() => {
   function leaveCoverageRowsForDays(input) {
     const { startDayKey, endDayKey } = input;
     const inRange2 = (key8) => key8 >= startDayKey && key8 <= endDayKey;
-    const projectsById = new Map(input.projects.map((project) => [project.id, `${project.jobNumber} ${project.siteName}`.trim()]));
+    const projectsById = new Map(input.projects.map((project) => [project.id, jobNumberSite(project)]));
     return leaveCoverageRows({
       timeZone: input.timeZone,
       startDayKey,
@@ -46082,6 +46100,20 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (!subcontractor) return { bookedContactIds };
     const bookedOperativeNames = (subcontractor.contacts ?? []).filter((contact) => contact && bookedContactIds.some((id2) => idsMatch(id2, contact.id))).map((contact) => String(contact.name ?? "")).filter((name) => name.trim() !== "");
     return { bookedContactIds, bookedOperativeNames };
+  }
+
+  // lib/canonical/deadlineScope.ts
+  function scopedDeadlines(input) {
+    const deadlines = [...input.deadlines ?? []];
+    const { viewer } = input;
+    if (!viewer || permissionLevelOf(viewer) !== "operative") return deadlines;
+    const ids = new Set((input.viewerIds ?? personIdSet(viewer, input.roster)).map(normalizeDocumentId).filter(Boolean));
+    return deadlines.filter((item) => (item?.assigneeUserIds ?? []).some((id2) => ids.has(normalizeDocumentId(id2))));
+  }
+  function deadlineCreatedAt(history) {
+    const entry = (Array.isArray(history) ? history : []).find((row3) => (row3?.type ?? row3?.kind?.type) === "created");
+    const ms = documentInstantMs(entry?.atMs ?? entry?.at);
+    return ms == null ? null : new Date(ms).toISOString();
   }
 
   // lib/canonical/bookLabour.ts

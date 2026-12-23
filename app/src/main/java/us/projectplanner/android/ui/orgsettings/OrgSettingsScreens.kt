@@ -48,6 +48,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +128,7 @@ enum class OrgSection(val id: String) {
 class OrgSettingsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val saves: OrgSettingsSaves,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<OrganisationSettingsData?>(null)
 
@@ -136,7 +147,7 @@ class OrgSettingsViewModel @Inject constructor(
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val editor = OrgSettingsEditController(saves, viewModelScope)
+    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder))
     val edit: StateFlow<OrgEditState> = editor.state
 
     private val users = MutableStateFlow<Flow<Live>?>(null)
@@ -165,6 +176,27 @@ class OrgSettingsViewModel @Inject constructor(
     }
 
     private var visit: String? = null
+
+    private fun logoFolder(): File = File(context.cacheDir, "company-logo-picks").apply { mkdirs() }
+
+    /**
+     * A logo picked from Photos ([photo]) or Files (a PDF): [OrgSettingsEditController.pickLogo] copies it into the
+     * app's cache with the picker's name and type, then redraws (a photo) and checks it with the rulebook. Runs in
+     * [viewModelScope], so a rotation does not drop it; Save waits for it.
+     */
+    fun pickLogo(uri: Uri, photo: Boolean) {
+        editor.pickLogo {
+            val picked = pickedFacts(context, uri) ?: return@pickLogo null
+            val copied = copyPicked(context, uri, ::logoFolder, "logo", picked.name) ?: return@pickLogo null
+            UploadSource(copied, picked.name, picked.type, photo)
+        }
+    }
+
+    override fun onCleared() {
+        // viewModelScope is already cancelled here: the kept copy is deleted now.
+        editor.release()
+        super.onCleared()
+    }
 
     /**
      * The page was entered for [visit] (kept with `rememberSaveable`): the view model outlives the page, so a new visit
@@ -356,6 +388,13 @@ fun OrgSettingsPageScreen(
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ready = (settings as? AccountLoad.Ready)?.value
+    // iOS `PhotosPicker(matching: .images)` and `fileImporter(allowedContentTypes: [.pdf])`.
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { viewModel.pickLogo(it, photo = true) }
+    }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.pickLogo(it, photo = false) }
+    }
     if (ready != null && editable(section, ready, edit)) {
         val e = viewModel.editor
         OrgSettingsEditContent(
@@ -364,6 +403,9 @@ fun OrgSettingsPageScreen(
                 company = e::company,
                 companyCountry = e::companyCountry,
                 companyPostcode = e::companyPostcode,
+                pickLogoPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                pickLogoPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
+                removeLogo = e::removeLogo,
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,

@@ -42,19 +42,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueState
 import us.projectplanner.android.data.ClientEntry
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WorkCatalogueData
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canOpenClients
+import us.projectplanner.android.rulebook.canOpenJobTypes
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -64,6 +73,10 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.nav.OrganizationCreator
+import us.projectplanner.android.ui.nav.organizationCreator
+import us.projectplanner.android.ui.nav.permissionSubject
+import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
@@ -99,31 +112,96 @@ internal fun jobUi(job: JsonObject) = ClientJobUi(
     detail = job.text("siteAddress")?.ifBlank { null },
 )
 
-/** Clients, a client's details, and Job types: one session's [WorkCatalogueData], read only. */
+/** Whether the person may open a page: still asking, no rulebook answer (asked again), refused, or open. */
+enum class PageGate { Asking, Unanswered, Locked, Open }
+
+/** The page for [gate]: [open]'s state once the rulebook lets the person in; a refused page stays loading as it closes. */
+internal fun <T> PageGate.page(open: PageState<T>): PageState<T> = when (this) {
+    PageGate.Open -> open
+    PageGate.Unanswered -> PageState.RulesUnavailable
+    PageGate.Asking, PageGate.Locked -> PageState.Loading
+}
+
+/** The two pages these screens are, each with its own rulebook gate. */
+enum class CataloguePage { Clients, JobTypes }
+
+/**
+ * Whether the person may open [page] (RULEBOOK §35, 1.141.0, P36): `canOpenClients` / `canOpenJobTypes` for the person
+ * as the menu passes them to `navigationPages` ([permissionSubject]). The profile is never loading here: the session
+ * exists only once the users document was read. Null without an answer. iOS still gates with Swift
+ * (`MainMenuCatalog`: `!isOperativeMode()`, `hasAdminAccess()`).
+ */
+internal suspend fun mayOpen(engine: RulebookEngine, session: Session, creatorUserId: String?, page: CataloguePage): Boolean? {
+    val user = permissionSubject(engine, session, creatorUserId) ?: return null
+    return when (page) {
+        CataloguePage.Clients -> engine.canOpenClients(user, profileLoading = false)
+        CataloguePage.JobTypes -> engine.canOpenJobTypes(user, profileLoading = false)
+    }
+}
+
+/**
+ * Clients, a client's details, and Job types: one session's [WorkCatalogueData], read only. Nothing is read until the
+ * rulebook lets the person in (an operative never loads every client's phone, email and address); a refused page
+ * closes ([clientsLocked], [jobTypesLocked]).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ClientsViewModel @Inject constructor() : ViewModel() {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val clientId = MutableStateFlow<String?>(null)
+    private val clientsGate = MutableStateFlow(PageGate.Asking)
+    private val jobTypesGate = MutableStateFlow(PageGate.Asking)
 
-    val clients: StateFlow<PageState<List<ClientUi>>> = data.flatMapLatest { it?.clients ?: flowOf(CatalogueState.Loading) }
-        .map { state -> state.page { list -> list.map { clientUi(it.client) } } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+    /** The rulebook refused Clients (and a client's details): the page closes. */
+    val clientsLocked: StateFlow<Boolean> = clientsGate.map { it == PageGate.Locked }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** The rulebook refused Job types: the page closes. */
+    val jobTypesLocked: StateFlow<Boolean> = jobTypesGate.map { it == PageGate.Locked }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private fun <T> gated(gate: StateFlow<PageGate>, open: (WorkCatalogueData) -> Flow<PageState<T>>): Flow<PageState<T>> =
+        combine(gate, data) { g, d -> g to d }.flatMapLatest { (g, d) ->
+            if (g == PageGate.Open && d != null) open(d) else flowOf(g.page(PageState.Loading))
+        }
+
+    val clients: StateFlow<PageState<List<ClientUi>>> = gated(clientsGate) { d ->
+        d.clients.map { state -> state.page { list -> list.map { clientUi(it.client) } } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     /** The client: while they are not listed and the list is cache-only, waits for the server (then "not found", offline). */
-    val detail: StateFlow<PageState<ClientDetailUi>> = kotlinx.coroutines.flow.combine(data, clientId) { d, id -> d to id }
-        .flatMapLatest { (d, id) -> d?.item(d.clients) { list -> list.firstOrNull { it.client.text("id") == id } } ?: flowOf(CatalogueState.Loading) }
-        .map { state -> state.page(::detailUi) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+    val detail: StateFlow<PageState<ClientDetailUi>> = gated(clientsGate) { d ->
+        clientId.flatMapLatest { id -> d.item(d.clients) { list -> list.firstOrNull { it.client.text("id") == id } } }
+            .map { state -> state.page(::detailUi) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    val jobTypes: StateFlow<PageState<List<String>>> = data.flatMapLatest { it?.jobTypes ?: flowOf(CatalogueState.Loading) }
-        .map { state -> state.page { it } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
+    val jobTypes: StateFlow<PageState<List<String>>> = gated(jobTypesGate) { d ->
+        d.jobTypes.map { state -> state.page { it } }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
     fun open(session: Session, shared: SessionDataViewModel, client: String? = null) {
         clientId.value = client
         if (data.value != null) return
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
+        viewModelScope.launch {
+            // Each page asks again until the rulebook answers ("Couldn't load the rules — try again" meanwhile), and
+            // again when the organisation's creator changes.
+            shared.listener.listenOrganization(session.organizationId)
+                .map(::organizationCreator)
+                .distinctUntilChanged()
+                .collectLatest { creator ->
+                    if (creator !is OrganizationCreator.Known) return@collectLatest
+                    coroutineScope {
+                        launch { ask(clientsGate) { mayOpen(shared.engine, session, creator.id, CataloguePage.Clients) } }
+                        launch { ask(jobTypesGate) { mayOpen(shared.engine, session, creator.id, CataloguePage.JobTypes) } }
+                    }
+                }
+        }
+    }
+
+    private suspend fun ask(gate: MutableStateFlow<PageGate>, may: suspend () -> Boolean?) {
+        val open = askUntilAnswered({ gate.value = PageGate.Unanswered }) { may() }
+        gate.value = if (open) PageGate.Open else PageGate.Locked
     }
 
     private fun detailUi(entry: ClientEntry?): ClientDetailUi {
@@ -137,7 +215,15 @@ class ClientsViewModel @Inject constructor() : ViewModel() {
 fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, onBack: () -> Unit, onClient: (String) -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.clients.collectAsStateWithLifecycle()
+    val locked by viewModel.clientsLocked.collectAsStateWithLifecycle()
+    ClosesWhenLocked(locked, onBack)
     ClientsContent(ui, onBack, onClient)
+}
+
+/** A page the rulebook refused closes, as Weekly report's (`WeeklyReportUi.Locked`): no "not allowed" page is drawn. */
+@Composable
+internal fun ClosesWhenLocked(locked: Boolean, onClose: () -> Unit) {
+    LaunchedEffect(locked) { if (locked) onClose() }
 }
 
 /** iOS `PPOverviewTitle` on the navy header: eyebrow, the count and its label. */
@@ -226,6 +312,8 @@ private fun IconText(icon: ImageVector, text: String, iconTint: Color, textColou
 fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, id: String, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     LaunchedEffect(session, id) { viewModel.open(session, shared, id) }
     val ui by viewModel.detail.collectAsStateWithLifecycle()
+    val locked by viewModel.clientsLocked.collectAsStateWithLifecycle()
+    ClosesWhenLocked(locked, onBack)
     ClientDetailContent(ui, onBack, onJob)
 }
 
@@ -297,6 +385,8 @@ private fun DetailLine(icon: ImageVector, text: String, tint: Color) {
 fun JobTypesScreen(session: Session, shared: SessionDataViewModel, viewModel: ClientsViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val ui by viewModel.jobTypes.collectAsStateWithLifecycle()
+    val locked by viewModel.jobTypesLocked.collectAsStateWithLifecycle()
+    ClosesWhenLocked(locked, onBack)
     JobTypesContent(ui, onBack)
 }
 

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -64,6 +65,7 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import java.net.HttpURLConnection
 import java.net.URL
+import us.projectplanner.android.ui.tasks.thumbnailSampleSize
 
 /**
  * The parts the Settings pages share, after iOS `SettingsHubChrome` and `PPMenuRowLabel`: a family icon tile, menu
@@ -235,33 +237,62 @@ fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
  * when it can't be read. Display only.
  */
 @Composable
-fun RemotePhoto(url: String?, size: Dp, modifier: Modifier = Modifier, shapeRadius: Dp? = null, placeholder: @Composable () -> Unit) {
+fun RemotePhoto(
+    url: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    shapeRadius: Dp? = null,
+    /** How the photo fills [size]: cropped (an avatar) or whole (a logo, iOS `scaledToFit`). */
+    contentScale: ContentScale = ContentScale.Crop,
+    placeholder: @Composable () -> Unit,
+) {
     var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(url) {
-        image = url?.let { loadImage(it) }
+    val targetPx = with(LocalDensity.current) { size.roundToPx() }
+    val crop = contentScale == ContentScale.Crop
+    LaunchedEffect(url, targetPx, crop) {
+        image = url?.let { loadImage(it, targetPx, crop) }
     }
     val shape = shapeRadius?.let { RoundedCornerShape(it) } ?: CircleShape
     Box(modifier.size(size).clip(shape), contentAlignment = Alignment.Center) {
         val shown = image
         if (shown != null) {
-            Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+            Image(shown, contentDescription = null, contentScale = contentScale, modifier = Modifier.size(size))
         } else {
             placeholder()
         }
     }
 }
 
-private suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+/**
+ * The picture at [url], decoded at a reduced size ([remotePhotoSampleSize]) for a [targetPx] box, never at its full
+ * size: an allowed 8000 × 4000 logo would otherwise take over 120 MB. Null when it can't be read.
+ */
+private suspend fun loadImage(url: String, targetPx: Int, crop: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 15_000
-        try {
-            connection.inputStream.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+        val bytes = try {
+            connection.inputStream.use { it.readBytes() }
         } finally {
             connection.disconnect()
         }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val sample = remotePhotoSampleSize(bounds.outWidth, bounds.outHeight, targetPx, crop)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
     }.getOrNull()
+}
+
+/**
+ * The `inSampleSize` for a picture of [width] × [height] shown in a [targetPx] box: the largest power of two that keeps
+ * the side that fills the box at least [targetPx] (the shorter side when it is cropped, the longer when it is fitted
+ * whole, as a logo). Display only.
+ */
+internal fun remotePhotoSampleSize(width: Int, height: Int, targetPx: Int, crop: Boolean): Int {
+    val side = if (crop) minOf(width, height) else maxOf(width, height)
+    return thumbnailSampleSize(side, side, targetPx)
 }
 
 /** Initials on the glow → brand gradient (iOS Settings profile avatar). */

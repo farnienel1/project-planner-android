@@ -27,6 +27,8 @@ import us.projectplanner.android.data.AnnualLeaveData
 import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveBalance
+import us.projectplanner.android.data.LeaveDayColours
+import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.LeaveRequester
 import us.projectplanner.android.data.LeaveSelectionPreview
@@ -36,6 +38,7 @@ import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.rulebook.LeavePersonRow
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
 import us.projectplanner.android.ui.feedback.Feedback
@@ -71,7 +74,12 @@ data class LeaveDayCell(
     val selectedSlot: String? = null,
     /** `leaveDayKind`'s `recordId`: the person's record on this day (a half day opens its slot editor), or null. */
     val recordId: String? = null,
-)
+    /** What the day is coloured, plain and once picked (`leaveCalendarDayColour`, 1.144.0 P20). */
+    val colours: LeaveDayColours,
+) {
+    /** The day's colour key as drawn now ([us.projectplanner.android.rulebook.LeaveCalendarColour]). */
+    val colour: String get() = if (isSelected) colours.picked else colours.plain
+}
 
 /** One picked day under the calendar (iOS `FlowDayChips`): "Mon 14 Dec" and its slot (`FULL DAY`, `AM`, `PM`). */
 data class LeavePickChip(val dayKey: String, val label: String, val slot: String)
@@ -128,7 +136,49 @@ sealed interface BookMessage {
     data class Error(val text: String?) : BookMessage
 }
 
-/** One leave record as the iPhone's `HolidayRowView` writes it. Display only. */
+/**
+ * One of your own leave records on My leave (iOS `HolidayRowView`), every word `leaveRowsForPerson`'s (1.144.0, P20):
+ * Kotlin adds only the note, "Pending sync" and the action the rulebook answered for the same record.
+ */
+data class LeaveListRow(
+    val id: String,
+    /** "Mon 8 Dec – Fri 12 Dec · 5 days", or "Mon 8 Dec". */
+    val title: String,
+    /** "Full day", "AM" or "PM". */
+    val slot: String,
+    /** One of [us.projectplanner.android.rulebook.LeaveRowStatus]. */
+    val status: String,
+    /** "Approved", "Awaiting approval", "Cancellation pending", "Declined". */
+    val statusText: String,
+    /** One of [us.projectplanner.android.rulebook.LeaveRowTone]. */
+    val tone: String,
+    /**
+     * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action): the rulebook's
+     * `ownLeaveRowAction` answered `requestCancellation` (1.131.0, P272; [us.projectplanner.android.data.LeaveRecordRow.action]).
+     * Kotlin never decides who may ask to cancel. Only under "Upcoming leave", as on the iPhone.
+     */
+    val canRequestCancellation: Boolean = false,
+    /**
+     * "Remove" is offered under this row: `ownLeaveRowAction` answered `remove` (1.133.0, P300: a self-booker's leave
+     * that is not rejected and has not ended before the organisation's today). Not on a request still queued on this
+     * phone's outbox: a delete of the stored document could not take it back (known issue #382). Only under "Upcoming
+     * leave", as on the iPhone.
+     */
+    val canRemove: Boolean = false,
+    /**
+     * The manager's decision note in the rulebook's words, `leaveDecisionNoteText(parseHolidayDecisionNote(…))`
+     * ("Manager note: …", 1.133.0 P159), shown as given (iOS `HolidayRowView`) whatever the status. Null when there is
+     * none.
+     */
+    val note: String? = null,
+    /**
+     * The rulebook's `OFFLINE_PENDING_SYNC_LABEL` when the record is queued on this phone or Firestore still holds its
+     * write after the wait (iOS `PendingSyncIndicator(leave:)`); null otherwise.
+     */
+    val pendingSync: String? = null,
+)
+
+/** One leave record on "Waiting for you" and on a Team person's page. Display only. */
 data class LeaveRow(
     val id: String,
     val name: String?,
@@ -137,29 +187,6 @@ data class LeaveRow(
     /** The rulebook's status (`pending`, `approved`, `rejected`), or `cancellation` when one was asked for. */
     val status: String,
     val days: Double?,
-    /**
-     * "Request cancellation" is offered under this row (iOS `HolidayRowView`'s action): the rulebook's
-     * `ownLeaveRowAction` answered `requestCancellation` (1.131.0, P272; [us.projectplanner.android.data.LeaveRecordRow.action]).
-     * Kotlin never decides who may ask to cancel.
-     */
-    val canRequestCancellation: Boolean = false,
-    /**
-     * "Remove" is offered under this row: `ownLeaveRowAction` answered `remove` (1.133.0, P300: a self-booker's leave
-     * that is not rejected and has not ended before the organisation's today). Not on a request still queued on this
-     * phone's outbox: a delete of the stored document could not take it back (known issue #382).
-     */
-    val canRemove: Boolean = false,
-    /**
-     * The manager's decision note in the rulebook's words, `leaveDecisionNoteText(parseHolidayDecisionNote(…))`
-     * ("Manager note: …", 1.133.0 P159), shown as given on My leave (iOS `HolidayRowView`) whatever the status.
-     * Null when there is none.
-     */
-    val note: String? = null,
-    /**
-     * The rulebook's `OFFLINE_PENDING_SYNC_LABEL` when the record is queued on this phone or Firestore still holds its
-     * write after the wait (iOS `PendingSyncIndicator(leave:)`); null otherwise.
-     */
-    val pendingSync: String? = null,
 )
 
 /** One person off on a Team calendar day (iOS `TeamLeaveEntry`): name, "Full day" / "AM" / "PM", pending or approved. */
@@ -247,7 +274,10 @@ sealed interface LeaveUi {
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
         val yearTitle: String,
-        val mine: List<LeaveRow>,
+        /** "Upcoming leave": `leaveRowsForPerson`'s `upcoming`, in its order. */
+        val upcoming: List<LeaveListRow>,
+        /** "Your requests": `leaveRowsForPerson`'s `requests`, then its `declined`, each in its order. */
+        val requests: List<LeaveListRow>,
         val waiting: List<LeaveRow>,
         val people: List<TeamPersonRow>,
         val teamEmptyMessage: String,
@@ -418,14 +448,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 val ready = state as AnnualLeaveState.Ready
                 val request = ready.request
                 ui.copy(
-                    // "Request cancellation" and "Remove" only where `ownLeaveRowAction` offers them (P272, P300).
-                    mine = ui.mine.zip(ready.mine) { row, record ->
-                        row.copy(
-                            pendingSync = marks.labelFor(row.id, queued = record.pendingSync),
-                            canRequestCancellation = record.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
-                            canRemove = record.action == OwnLeaveRowAction.REMOVE && !record.pendingSync,
-                        )
-                    },
+                    upcoming = upcoming(ready, marks::labelFor),
+                    requests = requests(ready, marks::labelFor),
                     days = ui.days.map { it.copy(isSelected = it.dayKey in picked, selectedSlot = picked[it.dayKey]) },
                     book = request?.let { basis ->
                         BookTimeOffUi(
@@ -455,9 +479,10 @@ class AnnualLeaveViewModel @Inject constructor(
                 waitingCount = state.waiting.size,
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                days = dayCells(state.dayKinds, state.todayKey, state.bankHolidays, state.weekendDayKeys).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
+                days = dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
                 yearTitle = "${day(state.yearStartKey)} – ${day(state.yearEndKey)}",
-                mine = state.mine.map { row(it.record, null, it.days, it.note) },
+                upcoming = upcoming(state),
+                requests = requests(state),
                 waiting = state.waiting.map { row(it, names[it.text("userId")] ?: names[it.text("operativeId")], state.waitingDays[it.text("id")]) },
                 waitingRecords = state.waiting.associateBy { it.text("id").orEmpty() },
                 people = state.teamPeople.map { person -> TeamPersonRow(person.text("id").orEmpty(), nameOf(person).orEmpty(), person.text("role")) },
@@ -491,6 +516,42 @@ class AnnualLeaveViewModel @Inject constructor(
         /** `leaveDayKind`'s half-day kinds (RULEBOOK §9 "The leave calendar"). */
         private val HALF_DAY_KINDS = setOf("approvedHalf", "pendingHalf")
         private const val HOLIDAY_BOOKINGS = "holidayBookings"
+
+        /**
+         * "Upcoming leave" (iOS `upcomingLeaveSection`): `leaveRowsForPerson`'s `upcoming`, each with what its record
+         * offers (`ownLeaveRowAction`, P272, P300). [pendingSync] is given the record's id and whether it is queued here.
+         */
+        internal fun upcoming(state: AnnualLeaveState.Ready, pendingSync: (String, Boolean) -> String? = { _, _ -> null }): List<LeaveListRow> {
+            val records = state.mine.associateBy { it.record.text("id") }
+            return state.lists.upcoming.map { row ->
+                val record = records[row.id]
+                listRow(row, record, pendingSync).copy(
+                    canRequestCancellation = record?.action == OwnLeaveRowAction.REQUEST_CANCELLATION,
+                    canRemove = record?.action == OwnLeaveRowAction.REMOVE && !record.pendingSync,
+                )
+            }
+        }
+
+        /**
+         * "Your requests" (iOS `ownRequestsSection`, no buttons): `leaveRowsForPerson`'s `requests`, then its
+         * `declined`, each in the rulebook's order. A record in both lists shows once, as on the iPhone.
+         */
+        internal fun requests(state: AnnualLeaveState.Ready, pendingSync: (String, Boolean) -> String? = { _, _ -> null }): List<LeaveListRow> {
+            val records = state.mine.associateBy { it.record.text("id") }
+            return (state.lists.requests + state.lists.declined).distinctBy { it.id }.map { listRow(it, records[it.id], pendingSync) }
+        }
+
+        private fun listRow(row: LeavePersonRow, record: LeaveRecordRow?, pendingSync: (String, Boolean) -> String?) = LeaveListRow(
+            id = row.id,
+            title = row.title,
+            slot = row.slotText,
+            status = row.status,
+            statusText = row.statusText,
+            tone = row.tone,
+            // The rulebook's note as given; no status check in Kotlin (known issue #96, P159).
+            note = record?.note,
+            pendingSync = pendingSync(row.id, record?.pendingSync == true),
+        )
 
         /**
          * What a day tap shows instead of picking it, in iOS `dayCell`'s order: first `AnnualLeaveCalendarRules.blockReason`
@@ -606,9 +667,11 @@ class AnnualLeaveViewModel @Inject constructor(
         internal fun dayCells(
             dayKinds: Map<String, JsonObject>,
             todayKey: String,
+            /** What each day is coloured (`leaveCalendarDayColour`), for every day of [dayKinds]. */
+            colours: Map<String, LeaveDayColours>,
             /** The region's bank holidays (day key → name), for the day's label. */
             bankHolidays: Map<String, String> = emptyMap(),
-            /** The days the rulebook calls a weekend (`isWeekendDayKey`, [AnnualLeaveState.Ready.weekendDayKeys]): shading only. */
+            /** The days the rulebook calls a weekend (`isWeekendDayKey`, [AnnualLeaveState.Ready.weekendDayKeys]): the day's label and tap. */
             weekendDayKeys: Set<String> = emptySet(),
         ): List<LeaveDayCell> = dayKinds.map { (key, answer) ->
             val date = LocalDate.parse(key)
@@ -621,6 +684,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 bankHoliday = bankHolidays[key],
                 isLocked = (answer["isLocked"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
                 recordId = answer.text("recordId"),
+                colours = colours.getValue(key),
             )
         }
 
@@ -642,7 +706,7 @@ class AnnualLeaveViewModel @Inject constructor(
             )
         }
 
-        internal fun row(record: JsonObject, name: String?, days: Double?, note: String? = null): LeaveRow {
+        internal fun row(record: JsonObject, name: String?, days: Double?): LeaveRow {
             val start = day(record.text("startDayKey"))
             val end = day(record.text("endDayKey"))
             val cancellation = (record["cancellationRequested"] as? JsonPrimitive)?.content == "true"
@@ -653,8 +717,6 @@ class AnnualLeaveViewModel @Inject constructor(
                 timeSlot = record.text("timeSlot").orEmpty(),
                 status = if (cancellation) "cancellation" else record.text("status").orEmpty(),
                 days = days,
-                // The rulebook's note as given; no status check in Kotlin (known issue #96, P159).
-                note = note,
             )
         }
     }
