@@ -1,35 +1,47 @@
-# What the web chat is building, and where Android uses it (23 Dec 2026, 18:25 UTC)
+# What the web chat is building, and where Android uses it (23 Dec 2026, 19:25 UTC)
 
 For planning only. Never call or build on a function until its version is in Android's mirror (`docs/RULEBOOK.md`'s
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.150.0** (d758580f, 23 Dec 18:39 UTC). Android's sync is #386.
+**Merged on web `main`:** up to **1.151.0** (e3a50f0f, 23 Dec 19:20 UTC, checked there). Android's sync of 1.150.0 is #386; nobody has started 1.151.0's.
 
 | Release, in merge order | What | Android work it unblocks |
 |---|---|---|
 | **1.149.0**, merged (Android: #380) | P63 dismissing warnings, P64 card words, P157 job day list, P73 PAYE note | P157 and P73 are in #383, the wrappers for P63 / P64 in #384. Clash cards wait for P544 |
 | **1.150.0** = D, merged (Android: #386) | P542 weekly report figures | Weekly report: totals and files |
-| **1.151.0** = B, built | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
-| Then **I**, after G | P241, P242, P238-P240, P13, P113 | Deadlines (changing them) and tasks; the rest is per proposal in `docs/reports/` |
-| Then **G**, first of the four | P482, P20, P500, P360, P472 | Leave remainders and issuing toolbox talks |
-| Then **E** | P430 calendar export | My Schedule's "Add to calendar": share the .ics file (owner: .ics, P431) |
-| Then **F**, **J**, **K** | P84, P276, P277, P91, P92, P94; P28, P10, P510, P140, P243, P12, P117 and others; materials and sub contractors | See each number in `docs/ANDROID_KNOWN_ISSUES.md` and `docs/rows/` |
-| As soon as it has a builder free, ahead of the others in this row | **P544** `clashCardEntry`: the entry inside a clash card (times, hours text, place). Beside it if ready: P585, P569 (a) and (b), P570, P572, P573, P580, P581, P583 | Dismiss and the rulebook's words on double-booking cards; the small gaps named in each `docs/rows/` file |
+| **1.151.0** = B, merged (Android: sync it next) | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
+| **1.152.0 to 1.157.0**, in one web pull request (the web chat, 19:20 UTC: all reviewed, waiting for GitHub's checks) | G, E, F, I, K and J, the rows below | See each row |
+| **I** | P241, P242, P238-P240, P13, P113 | Deadlines (changing them) and tasks; the rest is per proposal in `docs/reports/` |
+| **G** | P482, P20, P500, P360, P472 | Leave remainders and issuing toolbox talks |
+| **E** | P430 calendar export | My Schedule's "Add to calendar": share the .ics file (owner: .ics, P431) |
+| **F**, **J**, **K** | P84, P276, P277, P91, P92, P94; P28, P10, P510, P140, P243, P12, P117 and others; materials and sub contractors | See each number in `docs/ANDROID_KNOWN_ISSUES.md` and `docs/rows/` |
+| P544, P585, P583, P573 and P580 are built and wait for the owner's yes; the others here as a builder frees (ask the web chat) | **P544** `clashCardEntry`: the entry inside a clash card (times, hours text, place). Beside it if ready: P585, P569 (a) and (b), P570, P572, P573, P580, P581, P583 | Dismiss and the rulebook's words on double-booking cards; the small gaps named in each `docs/rows/` file |
 | After those; the owner said yes | **P598**: no double-booking warning for an erased person (`operativeClashRows`, `managerClashRows`) | Nothing to build: it comes with the sync |
-| Being built now (the owner told the web chat to take it straight from this repo) | **P561-P568** Clients and Job types, with **P596 (c)** `variationParentName({ jobNumber, siteName })`, the job name a new variation stores | Clients and Job types pages (A45); "Add variation" can then be shown (A52) |
+| Built and reviewed; waits for the owner's yes in the web chat (P544, P585, P583, P573 and P580 too). The offline-action id for job types is `settings.job_types`, not P113's `job_types.save` | **P561-P568** Clients and Job types, with **P596 (c)** `variationParentName({ jobNumber, siteName })`, the job name a new variation stores | Clients and Job types pages (A45); "Add variation" can then be shown (A52) |
 
-The owner's yes in the web chat covers D and B. The rest (I, G, E, F, J, K) still needs his yes **there**.
+On 23 Dec at 19:20 UTC the web chat named only P561-P568, P544, P585, P583, P573 and P580 as waiting for the owner's yes there. Ask it if that matters.
 
-## Release B, as the web chat described it (may change)
+## 1.151.0, signing your own timesheet (merged)
 
-1. `timesheetOwnerSignNext({sheet, signedAtMs, signedByName, signatureImageBase64, liveLines, liveBookings, selfSigned})`
-2. `timesheetSelfApproved(sheet, {selfSigned})`; `timesheetClearedSignatures(sheet)`
-3. `timesheetEntryChangeWarning(sheet, {selfSigned})` before an add, edit or delete; `timesheetOwnerEntriesNext({before, sheet, selfSigned})`
-4. `timesheetSnapshotStep({sheet, action, bookingsReopened, selfSigned, fullyApproved?})`; a null answer clears the stored copy
-5. `timesheetEntryDraft({...})` and `timesheetEntryAmount`
-6. `timesheetLineAmountShown`, `timesheetTotalsShown`, `timesheetEntryListTitles`
-7. `personPayProfileIds`, `personPayProfile`, `PAY_RATE_HISTORY_COLLECTION`; saving stays `timesheetSavePlan`
+The names are checked against the manifest on web `main`; the shapes are the web chat's, so read `docs/RULEBOOK.md` and the contract samples when you sync.
+`sheet` is always what `timesheetLoadedSheet` returns.
+
+1. **P490, signing.** `timesheetOwnerSignNext({ sheet, signedAtMs, signedByName, signatureImageBase64, liveLines, liveBookings?, selfSigned })` gives the sheet;
+   `timesheetSelfApproved(sheet, { selfSigned })` gives the sheet; `timesheetPersonSigned(sheet)`, `timesheetLineManagerSigned(sheet)` and
+   `timesheetSignaturesFrozen(sheet)` are yes or no.
+2. **P491, when to rebuild the signed copy.** `timesheetSnapshotStep({ sheet, action: 'save' | 'ownerSign' | 'counterSign', bookingsReopened, selfSigned, fullyApproved? })`
+   gives `{ collectLines, rebuildSnapshot, refreshSignedMoney }`.
+3. **P492, the price work and expense form.** `timesheetEntryDraft({ kind: 'priceWork' | 'expense', id, title?, details?, jobNumber?, amount, dateKey, includeEndDate?,
+   endDateKey?, agreedManagerName?, evidence?, receiptName?, lateExtra?, timeZone })` gives `{ entry, error, errors: { jobNumber, amount, date, endDate, evidence } }`
+   (the entry's dates are epoch milliseconds); `timesheetEntryAmount(typed)` gives a number or null.
+4. **P493, changing entries after signing.** `timesheetEntryChangeWarning(sheet, { selfSigned })`: show its text before the change.
+   `timesheetOwnerEntriesNext({ before, sheet, selfSigned, entriesChanged? })` gives `{ sheet, signatureRemoved }`; `timesheetClearedSignatures(sheet)`;
+   `timesheetOwnerEntriesChanged(before, next)`. `timesheetSavePlan` now also returns `signatureRemoved` and refuses more cases, with the words in `refusal`.
+5. **P494, amounts shown.** `timesheetLineAmountShown({ amount, paidAmount, decision, decisionsApply })` gives `{ amount, was }`;
+   `timesheetTotalsShown({ ...the timesheetTotals inputs, managerHasSigned })` gives `{ totals, extrasLabel, extras, extrasWas, note }`;
+   `timesheetEntryListTitles(managerHasSigned)` gives `{ priceWork, expenses }`.
+6. **P495, P496.** `personPayProfileIds(person)`, `personPayProfile(person, profiles)`, and `PAY_RATE_HISTORY_COLLECTION`.
 
 Rules it follows: changing price work or an expense after the person signed (the line manager not yet) removes the signature after
 the warning. A self-signed person on a sheet an earlier line manager signed can save; the old sign-off goes and they sign
