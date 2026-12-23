@@ -212,6 +212,8 @@ fun MainTabs(
     onDetailsRetry: () -> Unit = {},
     /** The page open inside the selected tab, drawn above the bar in place of [content]. */
     insidePage: (@Composable () -> Unit)? = null,
+    /** A menu row chose a tab (iOS posts `selectTab`); a tap on the bar is [onSelect]. */
+    onMenuSelect: (MainTab) -> Unit = onSelect,
     content: @Composable (MainTab) -> Unit,
 ) {
     var openSheet by rememberSaveable { mutableStateOf<MenuSheetKind?>(null) }
@@ -273,7 +275,7 @@ fun MainTabs(
             details = shownDetails,
             onDetailsRetry = onDetailsRetry,
             onDismiss = { openSheet = null },
-            onSelect = onSelect,
+            onSelect = onMenuSelect,
             onAction = { target ->
                 openSheet = null
                 when (target) {

@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.works
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,13 +64,20 @@ class WorksListViewModelTest {
         val silent = mutableSetOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        /** While set, `myWorksPicksAfterToggle` waits for it. */
+        var holdToggles: CompletableDeferred<Unit>? = null
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (function == "myWorksPicksAfterToggle") holdToggles?.await()
+            return answer(function, args)
+        }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
 
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent")
             val value: JsonElement = when (function) {
                 "syncWriteAllowed" -> JsonPrimitive(true)
+                // Not a missing document: the server's own refusal keeps its message (`FirestoreWriter.refusal` asks each time).
+                "editOfMissingDocumentIsRefused" -> JsonPrimitive(false)
                 "offlineAvailability" -> JsonPrimitive("allowedOffline")
                 "OFFLINE_PENDING_SYNC_LABEL" -> JsonPrimitive("Pending sync")
                 "myWorksPicksPath" -> JsonPrimitive("organizations/o1/worksListPicks/u1")
@@ -120,7 +129,7 @@ class WorksListViewModelTest {
 
     private class Harness(val engine: Engine, val sink: Sink, val online: MutableStateFlow<Boolean>, val model: WorksListViewModel)
 
-    private fun TestScope.harness(online: Boolean = true): Harness {
+    private fun TestScope.harness(online: Boolean = true, list: Flow<WorksListState> = MutableStateFlow(this@WorksListViewModelTest.list)): Harness {
         val engine = Engine()
         val sink = Sink()
         val isOnline = MutableStateFlow(online)
@@ -133,7 +142,7 @@ class WorksListViewModelTest {
             OfflineSyncControl(store, OutboxReplayer(store, writer, engine, backgroundScope), isOnline, backgroundScope),
         )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
-        model.open(session, engine, MutableStateFlow<WorksListState>(list), "projects")
+        model.open(session, engine, list, "projects")
         return Harness(engine, sink, isOnline, model)
     }
 
@@ -209,16 +218,43 @@ class WorksListViewModelTest {
     /** iOS builds the screen anew each time the tab is chosen: the rulebook's default tab, no search. */
     @Test fun aNewVisitStartsOnTheDefaultTabAndTheSameVisitKeepsTheTab() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()
-        h.model.visited(1, "")
+        h.model.visited(1, 0, "")
         h.model.choose("active")
         h.model.search("acme")
         // Back from a job page: the same visit, the field still holding its text.
-        h.model.visited(1, "acme")
+        h.model.visited(1, 0, "acme")
         assertEquals("active", h.ready.tab)
         assertEquals("acme", h.ready.query)
         // Another tab was open in between: the screen is new, its field empty.
-        h.model.visited(3, "")
+        h.model.visited(3, 0, "")
         assertEquals("mine", h.ready.tab)
         assertEquals("", h.ready.query)
+    }
+
+    /** iOS `selectTab` while the list is already open (a menu row): the default filter again, the search kept. */
+    @Test fun choosingTheListAgainFromAMenuGoesBackToTheDefaultTab() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.visited(1, 0, "")
+        h.model.choose("active")
+        h.model.search("acme")
+        h.model.visited(1, 1, "acme")
+        assertEquals("mine", h.ready.tab)
+        assertEquals("acme", h.ready.query)
+    }
+
+    /** The saved list changes while a Save is closing the sheet: the check that was running must not open it again. */
+    @Test fun aSaveDuringTheCheckOfAChangedListLeavesTheSheetClosed() = runTest(UnconfinedTestDispatcher()) {
+        val changed = MutableStateFlow<WorksListState>(list)
+        val h = harness(list = changed)
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        val answer = CompletableDeferred<Unit>()
+        h.engine.holdToggles = answer
+        // The list was saved on another device: the ticks are replayed on it, and the rulebook has not answered yet.
+        changed.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9")))
+        h.model.savePicker()
+        assertNull(h.model.sheet.value)
+        answer.complete(Unit)
+        assertNull(h.model.sheet.value)
     }
 }

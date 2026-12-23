@@ -340,13 +340,13 @@ class WorksListViewModel @Inject constructor(
         val open = sheetState.value ?: return@withLock
         if (picker == null) return@withLock
         if (!open.ready) {
-            sheetState.value = open.startedFrom(picker)
+            sheetState.update { it?.startedFrom(picker) }
             refreshShown(engine)
             return@withLock
         }
-        val withCounts = open.copy(counts = picker.counts, tabIds = picker.tabIds, startsFromPrefill = picker.startsFromPrefill)
+        // Always on the sheet as it is now: a Save handed over while the rulebook answers closes it, and it stays closed.
+        sheetState.update { it?.copy(counts = picker.counts, tabIds = picker.tabIds, startsFromPrefill = picker.startsFromPrefill) }
         if (previous?.storedIds == picker.storedIds) {
-            sheetState.value = withCounts
             refreshShown(engine)
             return@withLock
         }
@@ -355,7 +355,7 @@ class WorksListViewModel @Inject constructor(
             ids = ids?.let { engine.myWorksPicksAfterToggle(it, jobId, tick) }
         }
         val replayed = ids
-        sheetState.value = if (replayed == null) withCounts.copy(shown = null) else withCounts.copy(ids = replayed)
+        sheetState.update { if (replayed == null) it?.copy(shown = null) else it?.copy(ids = replayed) }
         refreshShown(engine)
     }
 
@@ -384,17 +384,20 @@ class WorksListViewModel @Inject constructor(
         tabIds = picker.tabIds,
     )
 
-    /** The visit of the tab last shown ([visited]); null before the first. */
-    private var visit: Int? = null
+    /** The visit of the tab and the menu picks last shown ([visited]); null before the first. */
+    private var visit: Pair<Int, Int>? = null
 
     /**
      * The screen is on show for the tab's [visit]. A new visit (another tab was open in between) starts on the rulebook's
      * default tab, as iOS builds the screen anew each time; the same one (back from a job page) keeps the tab picked.
+     * One more of [menuPicks], the list chosen again from a menu while open, goes back to the default tab too and keeps the
+     * search (iOS `selectTab` clears `myListChosen` and the status only).
      * [shownQuery] is the search field's text, which the screen keeps itself.
      */
-    fun visited(visit: Int, shownQuery: String) {
-        if (this.visit != visit) picked.value = null
-        this.visit = visit
+    fun visited(visit: Int, menuPicks: Int, shownQuery: String) {
+        val now = visit to menuPicks
+        if (this.visit != now) picked.value = null
+        this.visit = now
         query.value = shownQuery
     }
 

@@ -350,10 +350,15 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                         val nav = LocalNavigator.current
                         val home = { tab = MainTab.Home }
                         val visit = tabVisits(tab)
+                        var menuPicks by rememberSaveable { mutableIntStateOf(0) }
                         MainTabs(
                             selected = tab,
                             // iOS `selectTab`: closes the tab's open pages, asking first when one has an unsaved draft.
                             onSelect = { nav.showTab(it.name) },
+                            onMenuSelect = { chosen ->
+                                if (chosen == tab) menuPicks++
+                                nav.showTab(chosen.name)
+                            },
                             menu = menu,
                             onMenuRetry = menuModel::retry,
                             order = tabOrder,
@@ -371,9 +376,9 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                             when (shown) {
                                 MainTab.Home -> HomeScreen(session, hiltViewModel())
                                 MainTab.Projects ->
-                                    WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"), onBack = home, visit = visit)
+                                    WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"), onBack = home, visit = visit, menuPicks = menuPicks)
                                 MainTab.SmallWorks ->
-                                    WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"), onBack = home, visit = visit)
+                                    WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"), onBack = home, visit = visit, menuPicks = menuPicks)
                                 MainTab.Operatives, MainTab.Managers -> {
                                     val kind = if (shown == MainTab.Managers) "managers" else "operatives"
                                     RosterScreen(

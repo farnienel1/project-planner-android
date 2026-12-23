@@ -209,6 +209,9 @@ class WorksListContentTest {
     @Test fun anOperativesListSaysItIsFindingTheirJobs() {
         rule.setContent { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}, operativeMode = true) }
         rule.onNodeWithText("Finding jobs assigned to you...").assertIsDisplayed()
+        // The header stays, with no tile that could read as nought jobs.
+        rule.onNodeWithTag("projects.title").assertIsDisplayed()
+        rule.onNodeWithTag("projects.tile.active").assertDoesNotExist()
     }
 
     /** iOS `WorksDashboardStatsRow`: "Active, 1", selected or not, and what a tap does. */

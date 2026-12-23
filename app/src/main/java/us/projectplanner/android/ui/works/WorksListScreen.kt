@@ -71,7 +71,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -180,9 +182,27 @@ internal object WorksPalette {
 private const val OPERATIVE_LEVEL = "operative"
 
 /**
- * A list as a tab. [onBack] goes Home (iOS `goBackToPreviousTab`). [visit] counts the times the open tab changed: the
- * iPhone builds the tab's screen anew each time it is chosen, so a new visit starts on the rulebook's default tab with no
- * search and at the top; coming back from a job page is the same visit and keeps them.
+ * What one [visit] of the tab holds: the search field's own text (typing never waits for the rulebook's search answer) and
+ * the scroll. [MainTabs][us.projectplanner.android.ui.tabs.MainTabs] saves each tab's state while another is shown, so
+ * both are keyed on the visit: a new one starts empty and at the top, as the iPhone builds the screen anew
+ * (`ContentView.mainTabContent`); a job page opened and closed again is the same visit and gets them back.
+ */
+internal class WorksListVisit(typed: MutableState<String>, val listState: LazyListState) {
+    var query by typed
+}
+
+@Composable
+internal fun rememberWorksListVisit(visit: Int): WorksListVisit = key(visit) {
+    val typed = rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    remember(typed, listState) { WorksListVisit(typed, listState) }
+}
+
+/**
+ * A list as a tab. [onBack] goes Home (iOS `goBackToPreviousTab`). [visit] counts the times the open tab changed: a new
+ * visit starts on the rulebook's default tab with no search and at the top ([WorksListVisit]). [menuPicks] counts the
+ * times a menu row chose this list while it was already open: back to the default tab, the search kept (iOS
+ * `ProjectsView` / `SmallWorksView` on `selectTab`).
  */
 @Composable
 fun WorksListScreen(
@@ -192,27 +212,26 @@ fun WorksListScreen(
     viewModel: WorksListViewModel,
     onBack: (() -> Unit)? = null,
     visit: Int = 0,
+    menuPicks: Int = 0,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "${kind.tag}.refresh"),
 ) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind.key) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val nav = LocalNavigator.current
-    // The field keeps its own text so typing never waits for the rulebook's search answer.
-    var query by rememberSaveable { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    // The field and the scroll are this screen's own, so a new visit has fresh ones already; the model outlives the tab.
-    LaunchedEffect(visit) { viewModel.visited(visit, query) }
+    val shown = rememberWorksListVisit(visit)
+    // The model outlives the tab, so it hears of each visit and drops the last one's tab and search.
+    LaunchedEffect(visit, menuPicks) { viewModel.visited(visit, menuPicks, shown.query) }
     // iOS `.refreshable { projectStore.loadData() }`: the jobs listener is live here and is kept (a restarted one starts
     // with nothing held, known issue #85), so a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     WorksListContent(
         kind, ui, onChoose = viewModel::choose, onOpen = { id -> nav.open(Routes.JOB, "id" to id, "kind" to kind.key) },
-        query = query, onSearch = { query = it; viewModel.search(it) }, onOpenPicker = viewModel::openPicker,
+        query = shown.query, onSearch = { shown.query = it; viewModel.search(it) }, onOpenPicker = viewModel::openPicker,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onCreate = { nav.open(Routes.JOB_CREATE, "kind" to kind.key) },
         onBack = onBack,
-        listState = listState,
+        listState = shown.listState,
         operativeMode = session.permissionLevel == OPERATIVE_LEVEL,
     )
     sheet?.let { open ->
@@ -243,9 +262,14 @@ internal fun WorksListContent(
     onCreate: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
-    /** An operative's list waits for their bookings too: iOS says "Finding jobs assigned to you..." (`isWaitingForVisibilityData`). */
+    /**
+     * An operative's list waits for their bookings too: iOS keeps the header and says "Finding jobs assigned to you..."
+     * under it (`isWaitingForVisibilityData`). The tiles, search and chips wait: their counts are not known yet.
+     */
     operativeMode: Boolean = false,
 ) {
+    // iOS `showsBlockingLoader`: nothing but the navy bar over the spinner.
+    val bare = ui == WorksUi.Loading && !operativeMode
     PPRefreshBox(refresh, kind.tag, Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier
@@ -254,14 +278,14 @@ internal fun WorksListContent(
                 .testTag("${kind.tag}.list"),
             state = listState,
         ) {
-            item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker, onCreate, onBack) }
+            item { Header(kind, ui, bare, onChoose, query, onSearch, onOpenPicker, onCreate, onBack) }
             // iOS: 10 above the first card (each card adds its own half of the 13 between two).
-            if (ui != WorksUi.Loading) item { Spacer(Modifier.height(4.dp)) }
+            if (!bare) item { Spacer(Modifier.height(4.dp)) }
             when (ui) {
-                // iOS `showsBlockingLoader`: the navy bar, and the spinner with its words in the middle of the page.
+                // The spinner with its words: in the middle of the page, or under an operative's header.
                 WorksUi.Loading -> item {
                     Column(
-                        Modifier.fillParentMaxHeight(0.75f).fillMaxWidth().padding(horizontal = 24.dp).testTag("${kind.tag}.loading"),
+                        (if (bare) Modifier.fillParentMaxHeight(0.75f) else Modifier.padding(vertical = 28.dp)).fillMaxWidth().padding(horizontal = 24.dp).testTag("${kind.tag}.loading"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     ) {
@@ -338,6 +362,8 @@ internal fun WorksListContent(
 private fun Header(
     kind: WorksKind,
     ui: WorksUi,
+    /** The bar alone: the list is loading with nothing to show yet. */
+    bare: Boolean,
     onChoose: (String) -> Unit,
     query: String,
     onSearch: (String) -> Unit,
@@ -346,9 +372,9 @@ private fun Header(
     onBack: (() -> Unit)?,
 ) {
     // iOS `ppNavyHeader()` with `ppContentSheet()` (ProjectsView.swift:355): the page's rounded top over the navy.
-    Column(Modifier.fillMaxWidth().ppNavyHeader(if (ui == WorksUi.Loading) 0.dp else CONTENT_SHEET_CORNER_OVERHANG)) {
-        HeaderContent(kind, ui, onChoose, query, onSearch, onOpenPicker, onCreate, onBack)
-        if (ui != WorksUi.Loading) PPContentSheetTop(kind.tag)
+    Column(Modifier.fillMaxWidth().ppNavyHeader(if (bare) 0.dp else CONTENT_SHEET_CORNER_OVERHANG)) {
+        HeaderContent(kind, ui, bare, onChoose, query, onSearch, onOpenPicker, onCreate, onBack)
+        if (!bare) PPContentSheetTop(kind.tag)
     }
 }
 
@@ -356,6 +382,8 @@ private fun Header(
 private fun HeaderContent(
     kind: WorksKind,
     ui: WorksUi,
+    /** The bar alone: the list is loading with nothing to show yet. */
+    bare: Boolean,
     onChoose: (String) -> Unit,
     query: String,
     onSearch: (String) -> Unit,
@@ -368,7 +396,7 @@ private fun HeaderContent(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(top = 6.dp, bottom = if (ui == WorksUi.Loading) 6.dp else 20.dp),
+            .padding(top = 6.dp, bottom = if (bare) 6.dp else 20.dp),
     ) {
         // iOS's toolbar (ProjectsView.swift:218–240): the back circle at the start, "+" at the end, 44 tall.
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -383,7 +411,7 @@ private fun HeaderContent(
                 )
             }
         }
-        if (ui == WorksUi.Loading) return@Column
+        if (bare) return@Column
         // iOS `PPNavyPageTitle` (ProjectsView.swift:368, SmallWorksView.swift:386): `.largeTitle` rounded bold.
         Text(
             stringResource(kind.title),
