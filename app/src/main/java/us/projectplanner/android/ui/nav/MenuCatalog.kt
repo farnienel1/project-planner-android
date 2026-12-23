@@ -301,10 +301,10 @@ object MenuCatalog {
     )
 
     /**
-     * Pages Android has not built (Clients, a client, Job types: they wait for web rules, see [PageRegistry]): their More
-     * rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their tiles out
-     * (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: iOS's own gates for
-     * these pages are Swift-only, so the rows come back, behind the rulebook's answer, when the pages are built.
+     * Pages Android has not built (Clients, a client, Job types: they wait for web rules P561–P568, see [PageRegistry]):
+     * their More rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their
+     * tiles out (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: when the
+     * pages are built the rows come back behind the rulebook's `canOpenClients` / `canOpenJobTypes` (known issue #560).
      */
     val UNBUILT_ROUTES = setOf(Routes.CLIENTS, Routes.CLIENT, Routes.JOB_TYPES)
 

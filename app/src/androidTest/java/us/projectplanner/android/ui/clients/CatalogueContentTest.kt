@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.clients
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -12,7 +15,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.subcontractors.FirmContent
 import us.projectplanner.android.ui.subcontractors.FirmPersonUi
 import us.projectplanner.android.ui.subcontractors.FirmUi
@@ -55,6 +61,36 @@ class CatalogueContentTest {
         rule.onNodeWithText("Job Types Management").assertIsDisplayed()
         rule.onNodeWithTag("jobTypes.count").assertTextEquals("2")
         rule.onNodeWithTag("jobTypes.row.Fit out").assertIsDisplayed()
+    }
+
+    /** A page the rulebook refuses (`canOpenClients` / `canOpenJobTypes` false) closes once, and draws nothing of its own. */
+    @Test fun aRefusedPageClosesOnce() {
+        var locked by mutableStateOf(false)
+        var closed = 0
+        rule.setContent { ClosesWhenLocked(locked) { closed++ } }
+        rule.runOnIdle { assertEquals(0, closed) }
+        locked = true
+        rule.runOnIdle { assertEquals(1, closed) }
+    }
+
+    /** No rulebook answer for who may open the page: it says so, under each phone condition. */
+    @Test fun noGateAnswerSaysSoUnderEachCondition() {
+        var page by mutableStateOf("clients")
+        rule.showUnderEachCondition(content = {
+            when (page) {
+                "clients" -> ClientsContent(PageState.RulesUnavailable, {}, {})
+                "clientDetails" -> ClientDetailContent(PageState.RulesUnavailable, {}, {})
+                else -> JobTypesContent(PageState.RulesUnavailable, {})
+            }
+        }) {
+            listOf("clients", "clientDetails", "jobTypes").forEach { tag ->
+                rule.runOnIdle { page = tag }
+                rule.onNodeWithTag("$tag.rulesUnavailable").assertUsable().assertTextNotCut()
+                rule.onNodeWithText("Couldn't load the rules", substring = true).assertIsDisplayed()
+                rule.onNodeWithTag("$tag.count").assertDoesNotExist()
+            }
+            rule.runOnIdle { page = "clients" }
+        }
     }
 
     private val firm = FirmUi("s1", "Sparks Ltd", "Electrical", null, "2 Low Road", listOf(FirmPersonUi("p1", "Bob Bee", "Electrician", null)))
