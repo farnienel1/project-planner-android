@@ -47760,6 +47760,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -47851,6 +47852,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -48132,6 +48134,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -48383,6 +48386,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -48729,6 +48733,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "declined",
@@ -49441,6 +49446,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "declined",
@@ -49820,6 +49826,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -50497,6 +50504,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -51109,8 +51117,1062 @@
         "serverTimestampFields": [],
         "timestampFields": [],
         "withWriteMetadata": false,
-        "action": "none",
+        "signatureRemoved": false,
+        "action": "refused",
+        "refusal": "This timesheet is signed off — add it to your next timesheet.",
+        "entryReviews": {
+          "pw-1": {
+            "decision": "approved",
+            "revisedAmount": null,
+            "reviewedAmount": 300,
+            "reviewedByUserId": "m1",
+            "reviewedAtMs": 1796061600000,
+            "reviewedFingerprint": null,
+            "lateExtra": false
+          }
+        }
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "owner's entries changed after signing: their signature goes",
+      "input": {
+        "stored": {
+          "userId": "u1",
+          "weekStart": {
+            "seconds": 1794787200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1795996800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-11-16",
+          "weekEndKey": "2026-11-30",
+          "managerNote": "Hello",
+          "operativeSignedAt": {
+            "seconds": 1796058000,
+            "nanoseconds": 250000000
+          },
+          "operativeSignedByName": "Sam Jones",
+          "operativeSignatureImageBase64": "c2ln",
+          "managerSignedAt": null,
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "approvedAt": null,
+          "approvedByName": "",
+          "exportedAt": null,
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1794873600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "pw-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startDate": {
+                "seconds": 1794960000,
+                "nanoseconds": 0
+              },
+              "endDate": {
+                "seconds": 1795046400,
+                "nanoseconds": 0
+              },
+              "amount": 300,
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "updatedAt": {
+            "seconds": 1795165200,
+            "nanoseconds": 123456000
+          },
+          "updatedBy": "u1",
+          "updatedFrom": "ios",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "b1",
+              "collection": "bookings",
+              "fingerprint": "2026-11-16|FULL DAY||||0|",
+              "personId": "u1",
+              "place": "job:p1",
+              "amountPence": 25000
+            },
+            {
+              "bookingId": "b2",
+              "collection": "managerSiteBookings",
+              "fingerprint": "2026-11-17|AM||||0|",
+              "personId": "u1"
+            }
+          ],
+          "operativeSignedBookingsAt": {
+            "seconds": 1796058001,
+            "nanoseconds": 987654000
+          },
+          "operativeSignedBookingsSignedAt": {
+            "seconds": 1796058000,
+            "nanoseconds": 250000000
+          }
+        },
+        "loaded": {
+          "managerNote": "Hello",
+          "operativeSignedAt": "2026-11-30T17:00:00.250Z",
+          "operativeSignedByName": "Sam Jones",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "b1",
+              "collection": "bookings",
+              "fingerprint": "2026-11-16|FULL DAY||||0|",
+              "personId": "u1",
+              "place": "job:p1",
+              "amountPence": 25000
+            },
+            {
+              "bookingId": "b2",
+              "collection": "managerSiteBookings",
+              "fingerprint": "2026-11-17|AM||||0|",
+              "personId": "u1"
+            }
+          ],
+          "operativeSignedBookingsAt": "2026-11-30T17:00:01.987Z",
+          "operativeSignedBookingsSignedAt": "2026-11-30T17:00:00.250Z",
+          "managerSignedAt": null,
+          "managerSignedByName": null,
+          "managerSignedByUserId": null,
+          "managerSignatureImageBase64": null,
+          "exportedAt": null,
+          "exportedAtStored": false,
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": "2026-11-17T00:00:00.000Z",
+              "amount": 12.5,
+              "receiptName": null,
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg",
+                  "auditId": null
+                }
+              ],
+              "reviewFingerprint": "[\"expense\",\"Parking\",\"Site visit\",\"\",\"\",\"1794873600000\",\"\",\"\",\"12.50\",[\"organizations/org1/payeClaims/u1/u1_1.jpg\"]]",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "pw-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startDate": "2026-11-18T00:00:00.000Z",
+              "endDate": "2026-11-19T00:00:00.000Z",
+              "amount": 300,
+              "evidence": [],
+              "reviewFingerprint": "[\"priceWork\",\"Boxing in\",\"\",\"C646\",\"Pat Lee\",\"\",\"1794960000000\",\"1795046400000\",\"300.00\",[]]",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "extraEntryReviews": null,
+          "revision": 0
+        },
+        "next": {
+          "managerNote": "Hello",
+          "operativeSignedAt": "2026-11-30T17:00:00.250Z",
+          "operativeSignedByName": "Sam Jones",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "b1",
+              "collection": "bookings",
+              "fingerprint": "2026-11-16|FULL DAY||||0|",
+              "personId": "u1",
+              "place": "job:p1",
+              "amountPence": 25000
+            },
+            {
+              "bookingId": "b2",
+              "collection": "managerSiteBookings",
+              "fingerprint": "2026-11-17|AM||||0|",
+              "personId": "u1"
+            }
+          ],
+          "operativeSignedBookingsAt": "2026-11-30T17:00:01.987Z",
+          "operativeSignedBookingsSignedAt": "2026-11-30T17:00:00.250Z",
+          "managerSignedAt": null,
+          "managerSignedByName": null,
+          "managerSignedByUserId": null,
+          "managerSignatureImageBase64": null,
+          "exportedAt": null,
+          "exportedAtStored": false,
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": "2026-11-17T00:00:00.000Z",
+              "amount": 12.5,
+              "receiptName": null,
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg",
+                  "auditId": null
+                }
+              ],
+              "reviewFingerprint": "[\"expense\",\"Parking\",\"Site visit\",\"\",\"\",\"1794873600000\",\"\",\"\",\"12.50\",[\"organizations/org1/payeClaims/u1/u1_1.jpg\"]]",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "new-exp",
+              "title": "Tube",
+              "details": "",
+              "jobNumber": "C1",
+              "date": "2026-11-20T00:00:00.000Z",
+              "amount": 6.8,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_3.jpg",
+                  "name": "u1_3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "new-pw",
+              "title": "Second fix",
+              "details": "Kitchen",
+              "jobNumber": "C1",
+              "agreedManagerName": "Pat Lee",
+              "startDate": "2026-11-20T00:00:00.000Z",
+              "endDate": null,
+              "amount": 150,
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "extraEntryReviews": null,
+          "revision": 0
+        },
+        "writerUserId": "u1",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": true,
+        "organizationId": "org1",
+        "userId": "u1",
+        "documentId": "timesheet_u1_1794787200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-11-16",
+          "endDayKey": "2026-11-30"
+        },
+        "nowMs": 1796120130125
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": 1794873600000,
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "new-exp",
+              "title": "Tube",
+              "details": "",
+              "jobNumber": "C1",
+              "date": 1795132800000,
+              "amount": 6.8,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_3.jpg",
+                  "name": "u1_3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "new-pw",
+              "title": "Second fix",
+              "details": "Kitchen",
+              "jobNumber": "C1",
+              "agreedManagerName": "Pat Lee",
+              "startDate": 1795132800000,
+              "endDate": null,
+              "amount": 150,
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ]
+        },
+        "deleteKeys": [
+          "operativeSignedAt",
+          "operativeSignedBookings",
+          "operativeSignedBookingsAt",
+          "operativeSignedBookingsSignedAt"
+        ],
+        "timestampFields": [
+          "expenseEntries.0.date",
+          "expenseEntries.1.date",
+          "priceWorkEntries.0.startDate"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": true,
+        "entryReviews": null
+      }
+    },
+    {
+      "function": "timesheetSavePlan",
+      "name": "a self-signed person's entries, once signed off by a line manager: every signature goes",
+      "input": {
+        "stored": {
+          "userId": "u1",
+          "weekStart": {
+            "seconds": 1794787200,
+            "nanoseconds": 0
+          },
+          "weekEnd": {
+            "seconds": 1795996800,
+            "nanoseconds": 0
+          },
+          "weekStartKey": "2026-11-16",
+          "weekEndKey": "2026-11-30",
+          "managerNote": "Hello",
+          "operativeSignedAt": {
+            "seconds": 1796058000,
+            "nanoseconds": 250000000
+          },
+          "operativeSignedByName": "Sam Jones",
+          "operativeSignatureImageBase64": "c2ln",
+          "managerSignedAt": {
+            "seconds": 1796061600,
+            "nanoseconds": 0
+          },
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "m1",
+          "managerSignatureImageBase64": "bWdy",
+          "approvedAt": {
+            "seconds": 1796061600,
+            "nanoseconds": 0
+          },
+          "approvedByName": "Pat Lee",
+          "exportedAt": null,
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": {
+                "seconds": 1794873600,
+                "nanoseconds": 0
+              },
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "pw-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startDate": {
+                "seconds": 1794960000,
+                "nanoseconds": 0
+              },
+              "endDate": {
+                "seconds": 1795046400,
+                "nanoseconds": 0
+              },
+              "amount": 300,
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {
+            "op-b1": {
+              "decision": "approved",
+              "revisedAmount": null
+            },
+            "op-b2": {
+              "decision": "edited",
+              "revisedAmount": 120.5,
+              "revisedStandardHours": 4,
+              "revisedOvertimeHours": 0,
+              "revisedOvertimeClockHours": 0,
+              "revisedOvertimeMultiplier": null,
+              "revisedStandardAmount": 120.5,
+              "revisedOvertimeAmount": 0,
+              "reviewedBookingFingerprint": "2026-11-17|AM||||0|"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": {
+              "seconds": 1796061600,
+              "nanoseconds": 0
+            },
+            "approvedByUserId": "m1",
+            "approvedByName": "Pat Lee",
+            "selfSigned": false,
+            "lines": [
+              {
+                "id": "op-b1",
+                "date": {
+                  "seconds": 1794787200,
+                  "nanoseconds": 0
+                },
+                "jobNumber": "C646",
+                "projectName": "1 Carnaby Street",
+                "locationKind": "project",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "days": 1,
+                "amount": 250,
+                "payBasis": "day",
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertime": false,
+                "decision": "approved",
+                "bookingId": "op-b1",
+                "bookingFingerprint": "2026-11-16|FULL DAY||||0|",
+                "bookingHadOvertimeLine": true,
+                "appliedReviewKey": ""
+              },
+              {
+                "id": "op-b1-ot",
+                "date": {
+                  "seconds": 1794787200,
+                  "nanoseconds": 0
+                },
+                "jobNumber": "C646",
+                "projectName": "1 Carnaby Street",
+                "locationKind": "project",
+                "details": "16:00–18:00",
+                "paidHours": 2,
+                "days": 0.25,
+                "amount": 93.75,
+                "payBasis": "day",
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertime": true,
+                "otMultiplier": 1.5,
+                "otBaseDayRate": 250,
+                "otDayRateHours": 8,
+                "decision": "approved",
+                "bookingId": "op-b1",
+                "reviewPartOf": "op-b1"
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "pw-1",
+                "title": "Boxing in",
+                "details": "",
+                "jobNumber": "C646",
+                "date": {
+                  "seconds": 1794960000,
+                  "nanoseconds": 0
+                },
+                "amount": 300,
+                "decision": "approved"
+              }
+            ],
+            "expenses": [
+              {
+                "id": "EXP-1",
+                "title": "Parking",
+                "details": "Site visit",
+                "jobNumber": "",
+                "date": {
+                  "seconds": 1794873600,
+                  "nanoseconds": 0
+                },
+                "amount": 12.5,
+                "decision": "approved"
+              }
+            ]
+          },
+          "updatedAt": {
+            "seconds": 1795165200,
+            "nanoseconds": 123456000
+          },
+          "updatedBy": "u1",
+          "updatedFrom": "ios",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "b1",
+              "collection": "bookings",
+              "fingerprint": "2026-11-16|FULL DAY||||0|",
+              "personId": "u1",
+              "place": "job:p1",
+              "amountPence": 25000
+            },
+            {
+              "bookingId": "b2",
+              "collection": "managerSiteBookings",
+              "fingerprint": "2026-11-17|AM||||0|",
+              "personId": "u1"
+            }
+          ],
+          "operativeSignedBookingsAt": {
+            "seconds": 1796058001,
+            "nanoseconds": 987654000
+          },
+          "operativeSignedBookingsSignedAt": {
+            "seconds": 1796058000,
+            "nanoseconds": 250000000
+          },
+          "extraEntryReviews": {
+            "pw-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "m1",
+              "reviewedAtMs": 1796061600000
+            }
+          }
+        },
+        "loaded": {
+          "managerNote": "Hello",
+          "operativeSignedAt": "2026-11-30T17:00:00.250Z",
+          "operativeSignedByName": "Sam Jones",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "b1",
+              "collection": "bookings",
+              "fingerprint": "2026-11-16|FULL DAY||||0|",
+              "personId": "u1",
+              "place": "job:p1",
+              "amountPence": 25000
+            },
+            {
+              "bookingId": "b2",
+              "collection": "managerSiteBookings",
+              "fingerprint": "2026-11-17|AM||||0|",
+              "personId": "u1"
+            }
+          ],
+          "operativeSignedBookingsAt": "2026-11-30T17:00:01.987Z",
+          "operativeSignedBookingsSignedAt": "2026-11-30T17:00:00.250Z",
+          "managerSignedAt": "2026-11-30T18:00:00.000Z",
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "m1",
+          "managerSignatureImageBase64": "bWdy",
+          "exportedAt": null,
+          "exportedAtStored": false,
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": "2026-11-17T00:00:00.000Z",
+              "amount": 12.5,
+              "receiptName": null,
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg",
+                  "auditId": null
+                }
+              ],
+              "reviewFingerprint": "[\"expense\",\"Parking\",\"Site visit\",\"\",\"\",\"1794873600000\",\"\",\"\",\"12.50\",[\"organizations/org1/payeClaims/u1/u1_1.jpg\"]]",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "pw-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startDate": "2026-11-18T00:00:00.000Z",
+              "endDate": "2026-11-19T00:00:00.000Z",
+              "amount": 300,
+              "evidence": [],
+              "reviewFingerprint": "[\"priceWork\",\"Boxing in\",\"\",\"C646\",\"Pat Lee\",\"\",\"1794960000000\",\"1795046400000\",\"300.00\",[]]",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {
+            "op-b1": {
+              "decision": "approved",
+              "revisedAmount": null
+            },
+            "op-b2": {
+              "decision": "edited",
+              "revisedAmount": 120.5,
+              "revisedStandardHours": 4,
+              "revisedOvertimeHours": 0,
+              "revisedOvertimeClockHours": 0,
+              "revisedOvertimeMultiplier": null,
+              "revisedStandardAmount": 120.5,
+              "revisedOvertimeAmount": 0,
+              "reviewedBookingFingerprint": "2026-11-17|AM||||0|"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": "2026-11-30T18:00:00.000Z",
+            "approvedByUserId": "m1",
+            "approvedByName": "Pat Lee",
+            "selfSigned": false,
+            "lines": [
+              {
+                "id": "op-b1",
+                "date": "2026-11-16T00:00:00.000Z",
+                "jobNumber": "C646",
+                "projectName": "1 Carnaby Street",
+                "locationKind": "project",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "days": 1,
+                "amount": 250,
+                "payBasis": "day",
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertime": false,
+                "otMultiplier": null,
+                "decision": "approved",
+                "bookingId": "op-b1",
+                "bookingFingerprint": "2026-11-16|FULL DAY||||0|",
+                "bookingHadOvertimeLine": true,
+                "appliedReviewKey": ""
+              },
+              {
+                "id": "op-b1-ot",
+                "date": "2026-11-16T00:00:00.000Z",
+                "jobNumber": "C646",
+                "projectName": "1 Carnaby Street",
+                "locationKind": "project",
+                "details": "16:00–18:00",
+                "paidHours": 2,
+                "days": 0.25,
+                "amount": 93.75,
+                "payBasis": "day",
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertime": true,
+                "otMultiplier": 1.5,
+                "otBaseDayRate": 250,
+                "otDayRateHours": 8,
+                "decision": "approved",
+                "bookingId": "op-b1",
+                "reviewPartOf": "op-b1"
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "pw-1",
+                "title": "Boxing in",
+                "details": "",
+                "jobNumber": "C646",
+                "date": "2026-11-18T00:00:00.000Z",
+                "amount": 300,
+                "decision": "approved"
+              }
+            ],
+            "expenses": [
+              {
+                "id": "EXP-1",
+                "title": "Parking",
+                "details": "Site visit",
+                "jobNumber": "",
+                "date": "2026-11-17T00:00:00.000Z",
+                "amount": 12.5,
+                "decision": "approved"
+              }
+            ]
+          },
+          "extraEntryReviews": {
+            "pw-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "m1",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": null,
+              "lateExtra": false
+            }
+          },
+          "revision": 0
+        },
+        "next": {
+          "managerNote": "Hello",
+          "operativeSignedAt": "2026-11-30T17:00:00.250Z",
+          "operativeSignedByName": "Sam Jones",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [
+            {
+              "bookingId": "b1",
+              "collection": "bookings",
+              "fingerprint": "2026-11-16|FULL DAY||||0|",
+              "personId": "u1",
+              "place": "job:p1",
+              "amountPence": 25000
+            },
+            {
+              "bookingId": "b2",
+              "collection": "managerSiteBookings",
+              "fingerprint": "2026-11-17|AM||||0|",
+              "personId": "u1"
+            }
+          ],
+          "operativeSignedBookingsAt": "2026-11-30T17:00:01.987Z",
+          "operativeSignedBookingsSignedAt": "2026-11-30T17:00:00.250Z",
+          "managerSignedAt": "2026-11-30T18:00:00.000Z",
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "m1",
+          "managerSignatureImageBase64": "bWdy",
+          "exportedAt": null,
+          "exportedAtStored": false,
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": "2026-11-17T00:00:00.000Z",
+              "amount": 12.5,
+              "receiptName": null,
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg",
+                  "auditId": null
+                }
+              ],
+              "reviewFingerprint": "[\"expense\",\"Parking\",\"Site visit\",\"\",\"\",\"1794873600000\",\"\",\"\",\"12.50\",[\"organizations/org1/payeClaims/u1/u1_1.jpg\"]]",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "new-exp",
+              "title": "Tube",
+              "details": "",
+              "jobNumber": "C1",
+              "date": "2026-11-20T00:00:00.000Z",
+              "amount": 6.8,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_3.jpg",
+                  "name": "u1_3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "new-pw",
+              "title": "Second fix",
+              "details": "Kitchen",
+              "jobNumber": "C1",
+              "agreedManagerName": "Pat Lee",
+              "startDate": "2026-11-20T00:00:00.000Z",
+              "endDate": null,
+              "amount": 150,
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "payrollLineReviews": {
+            "op-b1": {
+              "decision": "approved",
+              "revisedAmount": null
+            },
+            "op-b2": {
+              "decision": "edited",
+              "revisedAmount": 120.5,
+              "revisedStandardHours": 4,
+              "revisedOvertimeHours": 0,
+              "revisedOvertimeClockHours": 0,
+              "revisedOvertimeMultiplier": null,
+              "revisedStandardAmount": 120.5,
+              "revisedOvertimeAmount": 0,
+              "reviewedBookingFingerprint": "2026-11-17|AM||||0|"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": "2026-11-30T18:00:00.000Z",
+            "approvedByUserId": "m1",
+            "approvedByName": "Pat Lee",
+            "selfSigned": false,
+            "lines": [
+              {
+                "id": "op-b1",
+                "date": "2026-11-16T00:00:00.000Z",
+                "jobNumber": "C646",
+                "projectName": "1 Carnaby Street",
+                "locationKind": "project",
+                "details": "FULL DAY",
+                "paidHours": 8,
+                "days": 1,
+                "amount": 250,
+                "payBasis": "day",
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertime": false,
+                "otMultiplier": null,
+                "decision": "approved",
+                "bookingId": "op-b1",
+                "bookingFingerprint": "2026-11-16|FULL DAY||||0|",
+                "bookingHadOvertimeLine": true,
+                "appliedReviewKey": ""
+              },
+              {
+                "id": "op-b1-ot",
+                "date": "2026-11-16T00:00:00.000Z",
+                "jobNumber": "C646",
+                "projectName": "1 Carnaby Street",
+                "locationKind": "project",
+                "details": "16:00–18:00",
+                "paidHours": 2,
+                "days": 0.25,
+                "amount": 93.75,
+                "payBasis": "day",
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertime": true,
+                "otMultiplier": 1.5,
+                "otBaseDayRate": 250,
+                "otDayRateHours": 8,
+                "decision": "approved",
+                "bookingId": "op-b1",
+                "reviewPartOf": "op-b1"
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "pw-1",
+                "title": "Boxing in",
+                "details": "",
+                "jobNumber": "C646",
+                "date": "2026-11-18T00:00:00.000Z",
+                "amount": 300,
+                "decision": "approved"
+              }
+            ],
+            "expenses": [
+              {
+                "id": "EXP-1",
+                "title": "Parking",
+                "details": "Site visit",
+                "jobNumber": "",
+                "date": "2026-11-17T00:00:00.000Z",
+                "amount": 12.5,
+                "decision": "approved"
+              }
+            ]
+          },
+          "extraEntryReviews": {
+            "pw-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "m1",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": null,
+              "lateExtra": false
+            }
+          },
+          "revision": 0
+        },
+        "writerUserId": "u1",
+        "writerIsReviewer": false,
+        "subjectHasLineManager": false,
+        "organizationId": "org1",
+        "userId": "u1",
+        "documentId": "timesheet_u1_1794787200",
+        "timeZone": "Europe/London",
+        "period": {
+          "startDayKey": "2026-11-16",
+          "endDayKey": "2026-11-30"
+        },
+        "nowMs": 1796120130125
+      },
+      "expected": {
+        "action": "update",
+        "update": {
+          "operativeSignedByName": "",
+          "operativeSignatureImageBase64": "",
+          "managerSignedByName": "",
+          "managerSignedByUserId": "",
+          "managerSignatureImageBase64": "",
+          "approvedByName": "",
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "Site visit",
+              "jobNumber": "",
+              "date": 1794873600000,
+              "amount": 12.5,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_1.jpg",
+                  "name": "u1_1.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            },
+            {
+              "id": "new-exp",
+              "title": "Tube",
+              "details": "",
+              "jobNumber": "C1",
+              "date": 1795132800000,
+              "amount": 6.8,
+              "receiptName": "",
+              "evidence": [
+                {
+                  "path": "organizations/org1/payeClaims/u1/u1_3.jpg",
+                  "name": "u1_3.jpg",
+                  "kind": "photo",
+                  "contentType": "image/jpeg"
+                }
+              ],
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ],
+          "priceWorkEntries": [
+            {
+              "id": "new-pw",
+              "title": "Second fix",
+              "details": "Kitchen",
+              "jobNumber": "C1",
+              "agreedManagerName": "Pat Lee",
+              "startDate": 1795132800000,
+              "endDate": null,
+              "amount": 150,
+              "managerDecision": "pending",
+              "managerRevisedAmount": null
+            }
+          ]
+        },
+        "deleteKeys": [
+          "operativeSignedAt",
+          "operativeSignedBookings",
+          "operativeSignedBookingsAt",
+          "operativeSignedBookingsSignedAt",
+          "managerSignedAt",
+          "approvedAt",
+          "weeklyReportOverride"
+        ],
+        "timestampFields": [
+          "expenseEntries.0.date",
+          "expenseEntries.1.date",
+          "priceWorkEntries.0.startDate"
+        ],
+        "serverTimestampFields": [
+          "updatedAt"
+        ],
+        "withWriteMetadata": true,
+        "refusal": null,
+        "signatureRemoved": true,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -52041,6 +53103,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -52326,6 +53389,7 @@
         "serverTimestampFields": [],
         "timestampFields": [],
         "withWriteMetadata": false,
+        "signatureRemoved": false,
         "action": "none",
         "refusal": null,
         "entryReviews": null
@@ -52634,6 +53698,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -52904,6 +53969,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -53177,6 +54243,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -53897,6 +54964,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -54291,6 +55359,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -54666,6 +55735,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "EXP-1": {
             "decision": "edited",
@@ -54840,6 +55910,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": null
       }
     },
@@ -55070,6 +56141,7 @@
         "serverTimestampFields": [],
         "timestampFields": [],
         "withWriteMetadata": false,
+        "signatureRemoved": false,
         "action": "refused",
         "refusal": "Add at least one piece of evidence (a file, photo or personal site audit).",
         "entryReviews": null
@@ -55302,6 +56374,7 @@
         "serverTimestampFields": [],
         "timestampFields": [],
         "withWriteMetadata": false,
+        "signatureRemoved": false,
         "action": "refused",
         "refusal": "Add the job number for this price work.",
         "entryReviews": null
@@ -55904,6 +56977,7 @@
         "serverTimestampFields": [],
         "timestampFields": [],
         "withWriteMetadata": false,
+        "signatureRemoved": false,
         "action": "refused",
         "refusal": "Add at least one piece of evidence (a file, photo or personal site audit).",
         "entryReviews": {
@@ -56736,6 +57810,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -57606,6 +58681,7 @@
         ],
         "withWriteMetadata": true,
         "refusal": null,
+        "signatureRemoved": false,
         "entryReviews": {
           "pw-1": {
             "decision": "approved",
@@ -57774,6 +58850,3861 @@
         ],
         "serverTimestampFields": []
       }
+    },
+    {
+      "function": "timesheetOwnerSignNext",
+      "name": "a line manager signs next: theirs is not touched",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "signedAtMs": 1797552000000,
+        "signedByName": "Sam Lee",
+        "signatureImageBase64": "bmV3",
+        "liveLines": [
+          {
+            "id": "B-1",
+            "bookingId": "B-1",
+            "bookingCollection": "bookings",
+            "bookingFingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "amount": 250,
+            "isPayeDay": false
+          }
+        ],
+        "liveBookings": [],
+        "selfSigned": false
+      },
+      "expected": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 80
+          }
+        ],
+        "expenseEntries": [],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {
+          "PW-1": {
+            "decision": "edited",
+            "revisedAmount": 80,
+            "reviewedAmount": 100
+          }
+        },
+        "payrollLineReviews": {
+          "B-1": {
+            "decision": "approved"
+          }
+        },
+        "weeklyReportOverride": {
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee",
+          "lines": [
+            {
+              "id": "B-1",
+              "amount": 250
+            }
+          ],
+          "priceWork": [
+            {
+              "id": "PW-1",
+              "amount": 80,
+              "decision": "edited"
+            }
+          ],
+          "expenses": []
+        },
+        "exportedAt": null,
+        "operativeSignedAt": 1797552000000,
+        "operativeSignedByName": "Sam Lee",
+        "operativeSignatureImageBase64": "bmV3",
+        "operativeSignedBookings": [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "",
+            "place": "",
+            "amountPence": 25000
+          }
+        ],
+        "operativeSignedBookingsAt": null,
+        "operativeSignedBookingsSignedAt": 1797552000000,
+        "managerSignedAt": 1797465600000,
+        "managerSignedByName": "Pat Lee",
+        "managerSignedByUserId": "M-1",
+        "managerSignatureImageBase64": "c2ln",
+        "approvedAt": 1797465600000,
+        "approvedByName": "Pat Lee",
+        "operativeSignedBookingsAtPending": true
+      }
+    },
+    {
+      "function": "timesheetOwnerSignNext",
+      "name": "self-signed: the old line manager's signature goes",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "signedAtMs": 1797552000000,
+        "signedByName": "Sam Lee",
+        "signatureImageBase64": "bmV3",
+        "liveLines": [
+          {
+            "id": "B-1",
+            "bookingId": "B-1",
+            "bookingCollection": "bookings",
+            "bookingFingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "amount": 250,
+            "isPayeDay": false
+          }
+        ],
+        "liveBookings": [],
+        "selfSigned": true
+      },
+      "expected": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 80
+          }
+        ],
+        "expenseEntries": [],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {
+          "PW-1": {
+            "decision": "edited",
+            "revisedAmount": 80,
+            "reviewedAmount": 100
+          }
+        },
+        "payrollLineReviews": {
+          "B-1": {
+            "decision": "approved"
+          }
+        },
+        "weeklyReportOverride": {
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee",
+          "lines": [
+            {
+              "id": "B-1",
+              "amount": 250
+            }
+          ],
+          "priceWork": [
+            {
+              "id": "PW-1",
+              "amount": 80,
+              "decision": "edited"
+            }
+          ],
+          "expenses": []
+        },
+        "exportedAt": null,
+        "operativeSignedAt": 1797552000000,
+        "operativeSignedByName": "Sam Lee",
+        "operativeSignatureImageBase64": "bmV3",
+        "operativeSignedBookings": [
+          {
+            "bookingId": "B-1",
+            "collection": "bookings",
+            "fingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "personId": "",
+            "place": "",
+            "amountPence": 25000
+          }
+        ],
+        "operativeSignedBookingsAt": null,
+        "operativeSignedBookingsSignedAt": 1797552000000,
+        "managerSignedAt": null,
+        "managerSignedByName": null,
+        "managerSignedByUserId": null,
+        "managerSignatureImageBase64": null,
+        "approvedAt": null,
+        "approvedByName": null,
+        "operativeSignedBookingsAtPending": true
+      }
+    },
+    {
+      "function": "timesheetSelfApproved",
+      "name": "self-signed and signed",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        {
+          "selfSigned": true
+        }
+      ],
+      "expected": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 80
+          }
+        ],
+        "expenseEntries": [],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {
+          "PW-1": {
+            "decision": "edited",
+            "revisedAmount": 80,
+            "reviewedAmount": 100
+          }
+        },
+        "payrollLineReviews": {
+          "B-1": {
+            "decision": "approved"
+          }
+        },
+        "weeklyReportOverride": {
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee",
+          "lines": [
+            {
+              "id": "B-1",
+              "amount": 250
+            }
+          ],
+          "priceWork": [
+            {
+              "id": "PW-1",
+              "amount": 80,
+              "decision": "edited"
+            }
+          ],
+          "expenses": []
+        },
+        "exportedAt": null,
+        "operativeSignedAt": 1797379200000,
+        "operativeSignedByName": "Sam Lee",
+        "operativeSignatureImageBase64": "c2ln",
+        "operativeSignedBookings": [],
+        "operativeSignedBookingsAt": 1797379200000,
+        "operativeSignedBookingsSignedAt": 1797379200000,
+        "managerSignedAt": null,
+        "managerSignedByName": null,
+        "managerSignedByUserId": null,
+        "managerSignatureImageBase64": null,
+        "approvedAt": null,
+        "approvedByName": null
+      }
+    },
+    {
+      "function": "timesheetSelfApproved",
+      "name": "someone else signs it off: as it is",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        {
+          "selfSigned": false
+        }
+      ],
+      "expected": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 80
+          }
+        ],
+        "expenseEntries": [],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {
+          "PW-1": {
+            "decision": "edited",
+            "revisedAmount": 80,
+            "reviewedAmount": 100
+          }
+        },
+        "payrollLineReviews": {
+          "B-1": {
+            "decision": "approved"
+          }
+        },
+        "weeklyReportOverride": {
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee",
+          "lines": [
+            {
+              "id": "B-1",
+              "amount": 250
+            }
+          ],
+          "priceWork": [
+            {
+              "id": "PW-1",
+              "amount": 80,
+              "decision": "edited"
+            }
+          ],
+          "expenses": []
+        },
+        "exportedAt": null,
+        "operativeSignedAt": 1797379200000,
+        "operativeSignedByName": "Sam Lee",
+        "operativeSignatureImageBase64": "c2ln",
+        "operativeSignedBookings": [],
+        "operativeSignedBookingsAt": 1797379200000,
+        "operativeSignedBookingsSignedAt": 1797379200000,
+        "managerSignedAt": 1797465600000,
+        "managerSignedByName": "Pat Lee",
+        "managerSignedByUserId": "M-1",
+        "managerSignatureImageBase64": "c2ln",
+        "approvedAt": 1797465600000,
+        "approvedByName": "Pat Lee"
+      }
+    },
+    {
+      "function": "timesheetClearedSignatures",
+      "name": "every signature and the signed copy; the decisions stay",
+      "input": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 80
+          }
+        ],
+        "expenseEntries": [],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {
+          "PW-1": {
+            "decision": "edited",
+            "revisedAmount": 80,
+            "reviewedAmount": 100
+          }
+        },
+        "payrollLineReviews": {
+          "B-1": {
+            "decision": "approved"
+          }
+        },
+        "weeklyReportOverride": {
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee",
+          "lines": [
+            {
+              "id": "B-1",
+              "amount": 250
+            }
+          ],
+          "priceWork": [
+            {
+              "id": "PW-1",
+              "amount": 80,
+              "decision": "edited"
+            }
+          ],
+          "expenses": []
+        },
+        "exportedAt": null,
+        "operativeSignedAt": 1797379200000,
+        "operativeSignedByName": "Sam Lee",
+        "operativeSignatureImageBase64": "c2ln",
+        "operativeSignedBookings": [],
+        "operativeSignedBookingsAt": 1797379200000,
+        "operativeSignedBookingsSignedAt": 1797379200000,
+        "managerSignedAt": 1797465600000,
+        "managerSignedByName": "Pat Lee",
+        "managerSignedByUserId": "M-1",
+        "managerSignatureImageBase64": "c2ln",
+        "approvedAt": 1797465600000,
+        "approvedByName": "Pat Lee"
+      },
+      "expected": {
+        "id": "timesheet_U-1_1796083200",
+        "userId": "U-1",
+        "weekStartKey": "2026-12-01",
+        "weekEndKey": "2026-12-15",
+        "priceWorkEntries": [
+          {
+            "id": "PW-1",
+            "title": "First fix",
+            "details": "",
+            "jobNumber": "J-1",
+            "agreedManagerName": "Pat",
+            "startDate": 1796169600000,
+            "endDate": null,
+            "amount": 100,
+            "evidence": [],
+            "managerDecision": "edited",
+            "managerRevisedAmount": 80
+          }
+        ],
+        "expenseEntries": [],
+        "managerNote": "Two sites",
+        "extraEntryReviews": {
+          "PW-1": {
+            "decision": "edited",
+            "revisedAmount": 80,
+            "reviewedAmount": 100
+          }
+        },
+        "payrollLineReviews": {
+          "B-1": {
+            "decision": "approved"
+          }
+        },
+        "weeklyReportOverride": null,
+        "exportedAt": null,
+        "operativeSignedAt": null,
+        "operativeSignedByName": null,
+        "operativeSignatureImageBase64": null,
+        "operativeSignedBookings": null,
+        "operativeSignedBookingsAt": null,
+        "operativeSignedBookingsSignedAt": null,
+        "managerSignedAt": null,
+        "managerSignedByName": null,
+        "managerSignedByUserId": null,
+        "managerSignatureImageBase64": null,
+        "approvedAt": null,
+        "approvedByName": null,
+        "operativeSignedBookingsAtPending": false
+      }
+    },
+    {
+      "function": "timesheetEntryChangeWarning",
+      "name": "not signed",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        {
+          "selfSigned": false
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "an expense added: not signed",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "selfSigned": false
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null
+        },
+        "signatureRemoved": false
+      }
+    },
+    {
+      "function": "timesheetEntryChangeWarning",
+      "name": "signed by the person",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        {
+          "selfSigned": false
+        }
+      ],
+      "expected": "Adding, changing or deleting price work or an expense removes the signature from this timesheet. You will need to sign it again."
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "an expense added: signed by the person",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "selfSigned": false
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": null,
+          "operativeSignedByName": null,
+          "operativeSignatureImageBase64": null,
+          "operativeSignedBookings": null,
+          "operativeSignedBookingsAt": null,
+          "operativeSignedBookingsSignedAt": null,
+          "operativeSignedBookingsAtPending": false
+        },
+        "signatureRemoved": true
+      }
+    },
+    {
+      "function": "timesheetEntryChangeWarning",
+      "name": "signed off by the line manager",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        {
+          "selfSigned": false
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "an expense added: signed off by the line manager",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "selfSigned": false
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "signatureRemoved": false
+      }
+    },
+    {
+      "function": "timesheetEntryChangeWarning",
+      "name": "self-signed, an old line manager sign-off",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        {
+          "selfSigned": true
+        }
+      ],
+      "expected": "Adding, changing or deleting price work or an expense removes the signature from this timesheet. You will need to sign it again."
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "an expense added: self-signed, an old line manager sign-off",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "selfSigned": true
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": null,
+          "operativeSignedByName": null,
+          "operativeSignatureImageBase64": null,
+          "operativeSignedBookings": null,
+          "operativeSignedBookingsAt": null,
+          "operativeSignedBookingsSignedAt": null,
+          "managerSignedAt": null,
+          "managerSignedByName": null,
+          "managerSignedByUserId": null,
+          "managerSignatureImageBase64": null,
+          "approvedAt": null,
+          "approvedByName": null,
+          "operativeSignedBookingsAtPending": false
+        },
+        "signatureRemoved": true
+      }
+    },
+    {
+      "function": "timesheetEntryChangeWarning",
+      "name": "exported",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": 1797638400000,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        {
+          "selfSigned": true
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "an expense added: exported",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": 1797638400000,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": 1797638400000,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "selfSigned": true
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EX-1",
+              "title": "Parking",
+              "amount": 12,
+              "date": 1796256000000
+            }
+          ],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": 1797638400000,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "signatureRemoved": false
+      }
+    },
+    {
+      "function": "timesheetOwnerEntriesNext",
+      "name": "nothing changed: the signature stays",
+      "input": {
+        "before": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Three sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "selfSigned": false
+      },
+      "expected": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Three sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "signatureRemoved": false
+      }
+    },
+    {
+      "function": "timesheetOwnerEntriesChanged",
+      "name": "an amount changed",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 101,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "timesheetOwnerEntriesChanged",
+      "name": "only the note",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Three sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetPersonSigned",
+      "name": "the person only",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "timesheetLineManagerSigned",
+      "name": "the person only",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetPersonSigned",
+      "name": "signed off",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "timesheetLineManagerSigned",
+      "name": "signed off",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "timesheetPersonSigned",
+      "name": "nobody",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetLineManagerSigned",
+      "name": "nobody",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetSignaturesFrozen",
+      "name": "exported",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": 1796200000000,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "timesheetSignaturesFrozen",
+      "name": "a time left by an invoice",
+      "input": null,
+      "args": [
+        {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": 1796200000000,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee",
+          "invoiceGeneratedAt": 1796199980000
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "timesheetSnapshotStep",
+      "name": "a plain save of a signed-off sheet",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "action": "save",
+        "bookingsReopened": false,
+        "selfSigned": false
+      },
+      "expected": {
+        "collectLines": false,
+        "rebuildSnapshot": false,
+        "refreshSignedMoney": false
+      }
+    },
+    {
+      "function": "timesheetSnapshotStep",
+      "name": "the first counter-signature",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "action": "counterSign",
+        "bookingsReopened": false,
+        "selfSigned": false
+      },
+      "expected": {
+        "collectLines": true,
+        "rebuildSnapshot": false,
+        "refreshSignedMoney": true
+      }
+    },
+    {
+      "function": "timesheetSnapshotStep",
+      "name": "counter-signed again after a booking change",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "action": "counterSign",
+        "bookingsReopened": true,
+        "selfSigned": false
+      },
+      "expected": {
+        "collectLines": true,
+        "rebuildSnapshot": true,
+        "refreshSignedMoney": true
+      }
+    },
+    {
+      "function": "timesheetSnapshotStep",
+      "name": "the person signs, a line manager still to sign",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "action": "ownerSign",
+        "bookingsReopened": true,
+        "selfSigned": false
+      },
+      "expected": {
+        "collectLines": false,
+        "rebuildSnapshot": false,
+        "refreshSignedMoney": false
+      }
+    },
+    {
+      "function": "timesheetSnapshotStep",
+      "name": "a self-signed person signs",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "action": "ownerSign",
+        "bookingsReopened": false,
+        "selfSigned": true
+      },
+      "expected": {
+        "collectLines": true,
+        "rebuildSnapshot": false,
+        "refreshSignedMoney": true
+      }
+    },
+    {
+      "function": "timesheetSnapshotStep",
+      "name": "a self-signed person signs again after a booking change",
+      "input": {
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "action": "ownerSign",
+        "bookingsReopened": true,
+        "selfSigned": true
+      },
+      "expected": {
+        "collectLines": true,
+        "rebuildSnapshot": true,
+        "refreshSignedMoney": true
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "price work",
+      "input": {
+        "kind": "priceWork",
+        "id": "PW-9",
+        "title": " Second fix ",
+        "details": " Level 2 ",
+        "jobNumber": " J-2 ",
+        "amount": "£1,250.50",
+        "dateKey": "2026-12-02",
+        "includeEndDate": true,
+        "endDateKey": "2026-12-04",
+        "agreedManagerName": "",
+        "evidence": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": {
+          "id": "PW-9",
+          "title": "Second fix",
+          "details": "Level 2",
+          "jobNumber": "J-2",
+          "agreedManagerName": "Manager",
+          "startDate": 1796169600000,
+          "endDate": 1796342400000,
+          "amount": 1250.5,
+          "evidence": [],
+          "managerDecision": "approved",
+          "managerRevisedAmount": null
+        },
+        "error": null,
+        "errors": {
+          "jobNumber": null,
+          "amount": null,
+          "date": null,
+          "endDate": null,
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "price work with no title and no end date",
+      "input": {
+        "kind": "priceWork",
+        "id": "PW-9",
+        "title": "",
+        "details": " Level 2 ",
+        "jobNumber": " J-2 ",
+        "amount": "£1,250.50",
+        "dateKey": "2026-12-02",
+        "includeEndDate": false,
+        "endDateKey": "2026-12-04",
+        "agreedManagerName": "",
+        "evidence": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": {
+          "id": "PW-9",
+          "title": "Untitled price work",
+          "details": "Level 2",
+          "jobNumber": "J-2",
+          "agreedManagerName": "Manager",
+          "startDate": 1796169600000,
+          "endDate": null,
+          "amount": 1250.5,
+          "evidence": [],
+          "managerDecision": "approved",
+          "managerRevisedAmount": null
+        },
+        "error": null,
+        "errors": {
+          "jobNumber": null,
+          "amount": null,
+          "date": null,
+          "endDate": null,
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "end date ticked but empty",
+      "input": {
+        "kind": "priceWork",
+        "id": "PW-9",
+        "title": " Second fix ",
+        "details": " Level 2 ",
+        "jobNumber": " J-2 ",
+        "amount": "£1,250.50",
+        "dateKey": "2026-12-02",
+        "includeEndDate": true,
+        "endDateKey": "",
+        "agreedManagerName": "",
+        "evidence": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": null,
+        "error": "Choose an end date.",
+        "errors": {
+          "jobNumber": null,
+          "amount": null,
+          "date": null,
+          "endDate": "Choose an end date.",
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "every field missing: the job number first",
+      "input": {
+        "kind": "priceWork",
+        "id": "PW-9",
+        "title": " Second fix ",
+        "details": " Level 2 ",
+        "jobNumber": "",
+        "amount": "",
+        "dateKey": "",
+        "includeEndDate": true,
+        "endDateKey": "",
+        "agreedManagerName": "",
+        "evidence": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": null,
+        "error": "Add the job number for this price work.",
+        "errors": {
+          "jobNumber": "Add the job number for this price work.",
+          "amount": "Enter an amount greater than zero.",
+          "date": "Choose a date.",
+          "endDate": "Choose an end date.",
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "an expense on a clock-change day",
+      "input": {
+        "kind": "expense",
+        "id": "EX-9",
+        "title": "",
+        "details": null,
+        "jobNumber": "",
+        "amount": "12.5",
+        "dateKey": "2026-03-29",
+        "evidence": [
+          {
+            "path": "organizations/ORG/payeClaims/U-1/U-1_1.jpg",
+            "name": "receipt.jpg",
+            "kind": "photo"
+          }
+        ],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": {
+          "id": "EX-9",
+          "title": "Untitled expense",
+          "details": "",
+          "jobNumber": "",
+          "date": 1774742400000,
+          "receiptName": null,
+          "amount": 12.5,
+          "evidence": [
+            {
+              "path": "organizations/ORG/payeClaims/U-1/U-1_1.jpg",
+              "name": "receipt.jpg",
+              "kind": "photo"
+            }
+          ],
+          "managerDecision": "approved",
+          "managerRevisedAmount": null
+        },
+        "error": null,
+        "errors": {
+          "jobNumber": null,
+          "amount": null,
+          "date": null,
+          "endDate": null,
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "an expense with no evidence",
+      "input": {
+        "kind": "expense",
+        "id": "EX-9",
+        "title": "",
+        "details": null,
+        "jobNumber": "",
+        "amount": "12.5",
+        "dateKey": "2026-03-29",
+        "evidence": [],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": null,
+        "error": "Add at least one piece of evidence (a file, photo or personal site audit).",
+        "errors": {
+          "jobNumber": null,
+          "amount": null,
+          "date": null,
+          "endDate": null,
+          "evidence": "Add at least one piece of evidence (a file, photo or personal site audit)."
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "a late extra",
+      "input": {
+        "kind": "expense",
+        "id": "EX-9",
+        "title": "",
+        "details": null,
+        "jobNumber": "",
+        "amount": "12.5",
+        "dateKey": "2026-03-29",
+        "evidence": [
+          {
+            "path": "organizations/ORG/payeClaims/U-1/U-1_1.jpg",
+            "name": "receipt.jpg",
+            "kind": "photo"
+          }
+        ],
+        "timeZone": "Europe/London",
+        "lateExtra": true
+      },
+      "expected": {
+        "entry": {
+          "kind": "expense",
+          "id": "EX-9",
+          "title": "Untitled expense",
+          "details": "",
+          "jobNumber": "",
+          "date": 1774742400000,
+          "receiptName": null,
+          "amount": 12.5,
+          "evidence": [
+            {
+              "path": "organizations/ORG/payeClaims/U-1/U-1_1.jpg",
+              "name": "receipt.jpg",
+              "kind": "photo"
+            }
+          ],
+          "managerDecision": "pending",
+          "managerRevisedAmount": null
+        },
+        "error": null,
+        "errors": {
+          "jobNumber": null,
+          "amount": null,
+          "date": null,
+          "endDate": null,
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryDraft",
+      "name": "no amount above zero",
+      "input": {
+        "kind": "expense",
+        "id": "EX-9",
+        "title": "",
+        "details": null,
+        "jobNumber": "",
+        "amount": "0",
+        "dateKey": "2026-03-29",
+        "evidence": [
+          {
+            "path": "organizations/ORG/payeClaims/U-1/U-1_1.jpg",
+            "name": "receipt.jpg",
+            "kind": "photo"
+          }
+        ],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "entry": null,
+        "error": "Enter an amount greater than zero.",
+        "errors": {
+          "jobNumber": null,
+          "amount": "Enter an amount greater than zero.",
+          "date": null,
+          "endDate": null,
+          "evidence": null
+        }
+      }
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "£1,250.50",
+      "input": null,
+      "args": [
+        "£1,250.50"
+      ],
+      "expected": 1250.5
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": " 12 ",
+      "input": null,
+      "args": [
+        " 12 "
+      ],
+      "expected": 12
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "1.005",
+      "input": null,
+      "args": [
+        "1.005"
+      ],
+      "expected": 1.005
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "0",
+      "input": null,
+      "args": [
+        "0"
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "-5",
+      "input": null,
+      "args": [
+        "-5"
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "ten",
+      "input": null,
+      "args": [
+        "ten"
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "",
+      "input": null,
+      "args": [
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "null",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": null
+    },
+    {
+      "function": "timesheetEntryAmount",
+      "name": "45",
+      "input": null,
+      "args": [
+        45
+      ],
+      "expected": 45
+    },
+    {
+      "function": "timesheetEntryListTitles",
+      "name": "before the line manager signs",
+      "input": null,
+      "args": [
+        false
+      ],
+      "expected": {
+        "priceWork": "Price Work",
+        "expenses": "Expenses"
+      }
+    },
+    {
+      "function": "timesheetEntryListTitles",
+      "name": "after",
+      "input": null,
+      "args": [
+        true
+      ],
+      "expected": {
+        "priceWork": "Price work (after review)",
+        "expenses": "Expenses (after review)"
+      }
+    },
+    {
+      "function": "timesheetLineAmountShown",
+      "name": "approved",
+      "input": {
+        "amount": 100,
+        "paidAmount": 100,
+        "decision": "approved",
+        "decisionsApply": true
+      },
+      "expected": {
+        "amount": 100,
+        "was": null
+      }
+    },
+    {
+      "function": "timesheetLineAmountShown",
+      "name": "edited",
+      "input": {
+        "amount": 100,
+        "paidAmount": 80,
+        "decision": "edited",
+        "decisionsApply": true
+      },
+      "expected": {
+        "amount": 80,
+        "was": 100
+      }
+    },
+    {
+      "function": "timesheetLineAmountShown",
+      "name": "edited back to the same",
+      "input": {
+        "amount": 100,
+        "paidAmount": 100,
+        "decision": "edited",
+        "decisionsApply": true
+      },
+      "expected": {
+        "amount": 100,
+        "was": null
+      }
+    },
+    {
+      "function": "timesheetLineAmountShown",
+      "name": "declined",
+      "input": {
+        "amount": 100,
+        "paidAmount": 0,
+        "decision": "declined",
+        "decisionsApply": true
+      },
+      "expected": {
+        "amount": 0,
+        "was": 100
+      }
+    },
+    {
+      "function": "timesheetLineAmountShown",
+      "name": "before the line manager signs",
+      "input": {
+        "amount": 100,
+        "paidAmount": 0,
+        "decision": "declined",
+        "decisionsApply": false
+      },
+      "expected": {
+        "amount": 100,
+        "was": null
+      }
+    },
+    {
+      "function": "timesheetTotalsShown",
+      "name": "before the line manager signs",
+      "input": {
+        "payrollLines": [
+          {
+            "id": "B-1",
+            "bookingId": "B-1",
+            "bookingCollection": "bookings",
+            "bookingFingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "amount": 250,
+            "isPayeDay": false,
+            "paidHours": 8,
+            "isOvertimeLine": false
+          }
+        ],
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {},
+          "weeklyReportOverride": null,
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000
+        },
+        "extrasMode": "raw",
+        "managerHasSigned": false
+      },
+      "expected": {
+        "totals": {
+          "hours": 8,
+          "standardHours": 8,
+          "overtimeHours": 0,
+          "labour": 250,
+          "standardLabour": 250,
+          "overtimeLabour": 0,
+          "priceWork": 100,
+          "expenses": 0,
+          "extras": 100,
+          "total": 350,
+          "submittedPriceWork": 100,
+          "submittedExpenses": 0,
+          "submittedExtras": 100,
+          "pendingEntries": 0,
+          "source": "live",
+          "invoiceRowCount": 2
+        },
+        "extrasLabel": "Extras (price work & expenses)",
+        "extras": 100,
+        "extrasWas": null,
+        "note": null
+      }
+    },
+    {
+      "function": "timesheetTotalsShown",
+      "name": "signed off with one price cut",
+      "input": {
+        "payrollLines": [
+          {
+            "id": "B-1",
+            "bookingId": "B-1",
+            "bookingCollection": "bookings",
+            "bookingFingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "amount": 250,
+            "isPayeDay": false,
+            "paidHours": 8,
+            "isOvertimeLine": false
+          }
+        ],
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "edited",
+              "managerRevisedAmount": 80
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "edited",
+              "revisedAmount": 80,
+              "reviewedAmount": 100
+            }
+          },
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 80,
+                "decision": "edited"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "extrasMode": "decided",
+        "managerHasSigned": true
+      },
+      "expected": {
+        "totals": {
+          "hours": 8,
+          "standardHours": 8,
+          "overtimeHours": 0,
+          "labour": 250,
+          "standardLabour": 250,
+          "overtimeLabour": 0,
+          "priceWork": 80,
+          "expenses": 0,
+          "extras": 80,
+          "total": 330,
+          "submittedPriceWork": 100,
+          "submittedExpenses": 0,
+          "submittedExtras": 100,
+          "pendingEntries": 0,
+          "source": "override",
+          "invoiceRowCount": 2
+        },
+        "extrasLabel": "Approved extras",
+        "extras": 80,
+        "extrasWas": 100,
+        "note": "Includes line manager adjustments"
+      }
+    },
+    {
+      "function": "timesheetTotalsShown",
+      "name": "signed off as submitted: no note",
+      "input": {
+        "payrollLines": [
+          {
+            "id": "B-1",
+            "bookingId": "B-1",
+            "bookingCollection": "bookings",
+            "bookingFingerprint": "2026-12-01|FULL DAY|||||Confirmed",
+            "amount": 250,
+            "isPayeDay": false,
+            "paidHours": 8,
+            "isOvertimeLine": false
+          }
+        ],
+        "sheet": {
+          "id": "timesheet_U-1_1796083200",
+          "userId": "U-1",
+          "weekStartKey": "2026-12-01",
+          "weekEndKey": "2026-12-15",
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "First fix",
+              "details": "",
+              "jobNumber": "J-1",
+              "agreedManagerName": "Pat",
+              "startDate": 1796169600000,
+              "endDate": null,
+              "amount": 100,
+              "evidence": [],
+              "managerDecision": "approved",
+              "managerRevisedAmount": null
+            }
+          ],
+          "expenseEntries": [],
+          "managerNote": "Two sites",
+          "extraEntryReviews": {},
+          "payrollLineReviews": {
+            "B-1": {
+              "decision": "approved"
+            }
+          },
+          "weeklyReportOverride": {
+            "approvedAt": 1797465600000,
+            "approvedByName": "Pat Lee",
+            "lines": [
+              {
+                "id": "B-1",
+                "amount": 250
+              }
+            ],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "amount": 100,
+                "decision": "approved"
+              }
+            ],
+            "expenses": []
+          },
+          "exportedAt": null,
+          "operativeSignedAt": 1797379200000,
+          "operativeSignedByName": "Sam Lee",
+          "operativeSignatureImageBase64": "c2ln",
+          "operativeSignedBookings": [],
+          "operativeSignedBookingsAt": 1797379200000,
+          "operativeSignedBookingsSignedAt": 1797379200000,
+          "managerSignedAt": 1797465600000,
+          "managerSignedByName": "Pat Lee",
+          "managerSignedByUserId": "M-1",
+          "managerSignatureImageBase64": "c2ln",
+          "approvedAt": 1797465600000,
+          "approvedByName": "Pat Lee"
+        },
+        "extrasMode": "decided",
+        "managerHasSigned": true
+      },
+      "expected": {
+        "totals": {
+          "hours": 8,
+          "standardHours": 8,
+          "overtimeHours": 0,
+          "labour": 250,
+          "standardLabour": 250,
+          "overtimeLabour": 0,
+          "priceWork": 100,
+          "expenses": 0,
+          "extras": 100,
+          "total": 350,
+          "submittedPriceWork": 100,
+          "submittedExpenses": 0,
+          "submittedExtras": 100,
+          "pendingEntries": 0,
+          "source": "override",
+          "invoiceRowCount": 2
+        },
+        "extrasLabel": "Approved extras",
+        "extras": 100,
+        "extrasWas": null,
+        "note": null
+      }
+    },
+    {
+      "function": "personPayProfileIds",
+      "name": "own id, then former ids, each once",
+      "input": null,
+      "args": [
+        {
+          "id": "U-1",
+          "formerUserIds": [
+            "INVITE-1",
+            " INVITE-2 ",
+            "U-1",
+            null
+          ]
+        }
+      ],
+      "expected": [
+        "U-1",
+        "INVITE-1",
+        "INVITE-2"
+      ]
+    },
+    {
+      "function": "personPayProfileIds",
+      "name": "nobody",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": []
+    },
+    {
+      "function": "personPayProfile",
+      "name": "their own profile wins",
+      "input": null,
+      "args": [
+        {
+          "id": "U-1",
+          "formerUserIds": [
+            "INVITE-1",
+            " INVITE-2 ",
+            "U-1",
+            null
+          ]
+        },
+        [
+          {
+            "subjectId": "INVITE-1",
+            "fields": {
+              "payBasis": "day",
+              "dayRate": 200
+            }
+          },
+          {
+            "subjectId": "U-1",
+            "fields": {
+              "payBasis": "day",
+              "dayRate": 250
+            }
+          }
+        ]
+      ],
+      "expected": {
+        "subjectId": "U-1",
+        "fields": {
+          "payBasis": "day",
+          "dayRate": 250
+        }
+      }
+    },
+    {
+      "function": "personPayProfile",
+      "name": "only a former id has one",
+      "input": null,
+      "args": [
+        {
+          "id": "U-1",
+          "formerUserIds": [
+            "INVITE-1",
+            " INVITE-2 ",
+            "U-1",
+            null
+          ]
+        },
+        [
+          {
+            "subjectId": "INVITE-2",
+            "fields": {
+              "payBasis": "day",
+              "dayRate": 180
+            }
+          },
+          {
+            "subjectId": "INVITE-1",
+            "fields": {
+              "payBasis": "day",
+              "dayRate": 200
+            }
+          }
+        ]
+      ],
+      "expected": {
+        "subjectId": "INVITE-1",
+        "fields": {
+          "payBasis": "day",
+          "dayRate": 200
+        }
+      }
+    },
+    {
+      "function": "personPayProfile",
+      "name": "none of theirs",
+      "input": null,
+      "args": [
+        {
+          "id": "U-1",
+          "formerUserIds": [
+            "INVITE-1",
+            " INVITE-2 ",
+            "U-1",
+            null
+          ]
+        },
+        [
+          {
+            "subjectId": "U-2",
+            "fields": {
+              "payBasis": "day",
+              "dayRate": 300
+            }
+          }
+        ]
+      ],
+      "expected": null
     },
     {
       "function": "timesheetSignOffWriteFields",
@@ -66656,6 +71587,276 @@
         ],
         "priceWork": [],
         "expenses": []
+      }
+    },
+    {
+      "function": "timesheetLoadedSheet",
+      "name": "an export time left beside a generated invoice",
+      "input": null,
+      "args": [
+        {
+          "weekStart": "2026-11-16T00:00:00.000Z",
+          "weekEnd": "2026-11-22T00:00:00.000Z",
+          "weekStartKey": "2026-11-16",
+          "weekEndKey": "2026-11-22",
+          "userId": "sam",
+          "revisionOf": "timesheet_sam_1794787200",
+          "revision": 1,
+          "operativeSignedAt": "2026-11-22T18:00:00.000Z",
+          "operativeSignedByName": "P",
+          "operativeSignatureImageBase64": "c2ln",
+          "managerSignedAt": "2026-11-23T09:00:00.000Z",
+          "managerSignedByName": "Pat Hall",
+          "managerSignedByUserId": "mgr",
+          "managerSignatureImageBase64": "bWdy",
+          "weeklyReportOverride": {
+            "approvedAt": "2026-11-23T09:00:00.000Z",
+            "approvedByName": "Pat Hall",
+            "approvedByUserId": "mgr",
+            "lines": [
+              {
+                "id": "op-b1",
+                "bookingId": "b1",
+                "bookingCollection": "bookings",
+                "date": "2026-11-16T00:00:00.000Z",
+                "projectName": "Station Rd",
+                "jobNumber": "J-1",
+                "details": "FULL DAY",
+                "days": 1,
+                "paidHours": 8,
+                "amount": 240,
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertimeLine": false,
+                "otMultiplier": 1
+              },
+              {
+                "id": "op-b2",
+                "bookingId": "b2",
+                "bookingCollection": "bookings",
+                "date": "2026-11-17T00:00:00.000Z",
+                "projectName": "Station Rd",
+                "jobNumber": "J-1",
+                "details": "FULL DAY",
+                "days": 1,
+                "paidHours": 8,
+                "amount": 240,
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertimeLine": false,
+                "otMultiplier": 1
+              }
+            ],
+            "priceWork": [],
+            "expenses": []
+          },
+          "exportedAt": "2026-11-22T18:00:00.000Z",
+          "invoiceGeneratedAt": "2026-11-22T18:00:20.000Z"
+        },
+        {
+          "documentId": "timesheet_sam_1794787200_rev1",
+          "timeZone": "Europe/London",
+          "nowMs": 1795608000000
+        }
+      ],
+      "expected": {
+        "managerNote": "",
+        "operativeSignedAt": "2026-11-22T18:00:00.000Z",
+        "operativeSignedByName": "P",
+        "operativeSignatureImageBase64": "c2ln",
+        "operativeSignedBookings": null,
+        "operativeSignedBookingsAt": null,
+        "operativeSignedBookingsSignedAt": null,
+        "managerSignedAt": "2026-11-23T09:00:00.000Z",
+        "managerSignedByName": "Pat Hall",
+        "managerSignedByUserId": "mgr",
+        "managerSignatureImageBase64": "bWdy",
+        "exportedAt": null,
+        "exportedAtStored": true,
+        "expenseEntries": [],
+        "priceWorkEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": {
+          "approvedAt": "2026-11-23T09:00:00.000Z",
+          "approvedByUserId": "mgr",
+          "approvedByName": "Pat Hall",
+          "selfSigned": false,
+          "lines": [
+            {
+              "id": "op-b1",
+              "date": "2026-11-16T00:00:00.000Z",
+              "jobNumber": "J-1",
+              "projectName": "Station Rd",
+              "locationKind": "project",
+              "details": "FULL DAY",
+              "paidHours": 8,
+              "days": 1,
+              "amount": 240,
+              "isPayeDay": false,
+              "isLeave": false,
+              "isOvertime": false,
+              "otMultiplier": 1,
+              "decision": "approved",
+              "bookingId": "b1"
+            },
+            {
+              "id": "op-b2",
+              "date": "2026-11-17T00:00:00.000Z",
+              "jobNumber": "J-1",
+              "projectName": "Station Rd",
+              "locationKind": "project",
+              "details": "FULL DAY",
+              "paidHours": 8,
+              "days": 1,
+              "amount": 240,
+              "isPayeDay": false,
+              "isLeave": false,
+              "isOvertime": false,
+              "otMultiplier": 1,
+              "decision": "approved",
+              "bookingId": "b2"
+            }
+          ],
+          "priceWork": [],
+          "expenses": []
+        },
+        "extraEntryReviews": null,
+        "revision": 1
+      }
+    },
+    {
+      "function": "timesheetLoadedSheet",
+      "name": "exported",
+      "input": null,
+      "args": [
+        {
+          "weekStart": "2026-11-16T00:00:00.000Z",
+          "weekEnd": "2026-11-22T00:00:00.000Z",
+          "weekStartKey": "2026-11-16",
+          "weekEndKey": "2026-11-22",
+          "userId": "sam",
+          "revisionOf": "timesheet_sam_1794787200",
+          "revision": 1,
+          "operativeSignedAt": "2026-11-22T18:00:00.000Z",
+          "operativeSignedByName": "P",
+          "operativeSignatureImageBase64": "c2ln",
+          "managerSignedAt": "2026-11-23T09:00:00.000Z",
+          "managerSignedByName": "Pat Hall",
+          "managerSignedByUserId": "mgr",
+          "managerSignatureImageBase64": "bWdy",
+          "weeklyReportOverride": {
+            "approvedAt": "2026-11-23T09:00:00.000Z",
+            "approvedByName": "Pat Hall",
+            "approvedByUserId": "mgr",
+            "lines": [
+              {
+                "id": "op-b1",
+                "bookingId": "b1",
+                "bookingCollection": "bookings",
+                "date": "2026-11-16T00:00:00.000Z",
+                "projectName": "Station Rd",
+                "jobNumber": "J-1",
+                "details": "FULL DAY",
+                "days": 1,
+                "paidHours": 8,
+                "amount": 240,
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertimeLine": false,
+                "otMultiplier": 1
+              },
+              {
+                "id": "op-b2",
+                "bookingId": "b2",
+                "bookingCollection": "bookings",
+                "date": "2026-11-17T00:00:00.000Z",
+                "projectName": "Station Rd",
+                "jobNumber": "J-1",
+                "details": "FULL DAY",
+                "days": 1,
+                "paidHours": 8,
+                "amount": 240,
+                "isPayeDay": false,
+                "isLeave": false,
+                "isOvertimeLine": false,
+                "otMultiplier": 1
+              }
+            ],
+            "priceWork": [],
+            "expenses": []
+          },
+          "exportedAt": "2026-11-22T18:00:00.000Z",
+          "invoiceGeneratedAt": "2026-11-22T17:00:00.000Z"
+        },
+        {
+          "documentId": "timesheet_sam_1794787200_rev1",
+          "timeZone": "Europe/London",
+          "nowMs": 1795608000000
+        }
+      ],
+      "expected": {
+        "managerNote": "",
+        "operativeSignedAt": "2026-11-22T18:00:00.000Z",
+        "operativeSignedByName": "P",
+        "operativeSignatureImageBase64": "c2ln",
+        "operativeSignedBookings": null,
+        "operativeSignedBookingsAt": null,
+        "operativeSignedBookingsSignedAt": null,
+        "managerSignedAt": "2026-11-23T09:00:00.000Z",
+        "managerSignedByName": "Pat Hall",
+        "managerSignedByUserId": "mgr",
+        "managerSignatureImageBase64": "bWdy",
+        "exportedAt": "2026-11-22T18:00:00.000Z",
+        "exportedAtStored": true,
+        "expenseEntries": [],
+        "priceWorkEntries": [],
+        "payrollLineReviews": {},
+        "weeklyReportOverride": {
+          "approvedAt": "2026-11-23T09:00:00.000Z",
+          "approvedByUserId": "mgr",
+          "approvedByName": "Pat Hall",
+          "selfSigned": false,
+          "lines": [
+            {
+              "id": "op-b1",
+              "date": "2026-11-16T00:00:00.000Z",
+              "jobNumber": "J-1",
+              "projectName": "Station Rd",
+              "locationKind": "project",
+              "details": "FULL DAY",
+              "paidHours": 8,
+              "days": 1,
+              "amount": 240,
+              "isPayeDay": false,
+              "isLeave": false,
+              "isOvertime": false,
+              "otMultiplier": 1,
+              "decision": "approved",
+              "bookingId": "b1"
+            },
+            {
+              "id": "op-b2",
+              "date": "2026-11-17T00:00:00.000Z",
+              "jobNumber": "J-1",
+              "projectName": "Station Rd",
+              "locationKind": "project",
+              "details": "FULL DAY",
+              "paidHours": 8,
+              "days": 1,
+              "amount": 240,
+              "isPayeDay": false,
+              "isLeave": false,
+              "isOvertime": false,
+              "otMultiplier": 1,
+              "decision": "approved",
+              "bookingId": "b2"
+            }
+          ],
+          "priceWork": [],
+          "expenses": []
+        },
+        "extraEntryReviews": null,
+        "revision": 1
       }
     },
     {
