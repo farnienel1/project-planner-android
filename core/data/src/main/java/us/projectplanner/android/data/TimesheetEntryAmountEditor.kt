@@ -44,13 +44,19 @@ sealed interface AmountEditOutcome {
     /** The sheet changed meanwhile (signed off, exported, signature removed): ⚙ is not offered now. Nothing written. */
     data object NoLongerDecidable : AmountEditOutcome
 
+    /**
+     * The rule says the signed copy must be rebuilt for this amount (`follows.reapplySignedCopy`), which Android cannot do
+     * yet (P232 / P491, known issue #409). Nothing written.
+     */
+    data object SignedCopyNeeded : AmountEditOutcome
+
     /** The server refused it or it could not be sent; [message] is Firestore's. */
     data class Failed(val message: String) : AmountEditOutcome
 }
 
 /**
  * Typed text as the number `timesheetReviewAmountEdit` reads (`newAmount`). Plain conversion only: the text trimmed and
- * read as a decimal number. Anything else (a currency sign, a thousands comma, letters) is passed on as the text itself,
+ * read as a decimal number ("12", "12.5", "12." as iOS takes it, ".5"). Anything else (a currency sign, a thousands comma, letters) is passed on as the text itself,
  * so the rule answers it with its own `badAmount` refusal; whether a number is allowed (below 0, above
  * `TIMESHEET_ENTRY_AMOUNT_MAX`) is the rule's. Web strips "£" and commas first (`parseTimesheetManagerAmount`, outside
  * `lib/canonical`) and iOS strips the currency sign: no rulebook function says how typed text becomes an amount
@@ -62,7 +68,7 @@ fun typedAmount(text: String): JsonPrimitive {
     return if (number != null && number.isFinite()) JsonPrimitive(number) else JsonPrimitive(trimmed)
 }
 
-private val DECIMAL = Regex("""-?\d+(\.\d+)?|-?\.\d+""")
+private val DECIMAL = Regex("""-?\d+(\.\d*)?|-?\.\d+""")
 
 /**
  * The line manager's ⚙ on one price work or expense entry of someone's timesheet (parity A67, RULEBOOK §8 1.139.0 /
@@ -92,6 +98,7 @@ class TimesheetEntryAmountEditor(
         data object Written : Step
         data object Gone : Step
         data object NotNow : Step
+        data object SignedCopy : Step
         data class Refused(val message: String) : Step
     }
 
@@ -138,7 +145,7 @@ class TimesheetEntryAmountEditor(
             val next = edit["sheet"] as? JsonObject ?: noAnswer()
             val follows = edit["follows"] as? JsonObject ?: noAnswer()
             val reapply = (follows["reapplySignedCopy"] as? JsonPrimitive)?.booleanOrNull ?: noAnswer()
-            if (reapply) return@transaction Step.NotNow
+            if (reapply) return@transaction Step.SignedCopy
             val plan = engine.timesheetSavePlan(JsonObject(mapOf(
                 "stored" to stored,
                 "loaded" to asRead,
@@ -172,6 +179,7 @@ class TimesheetEntryAmountEditor(
                 Step.Written -> AmountEditOutcome.Saved
                 Step.Gone -> AmountEditOutcome.Gone(gone)
                 Step.NotNow -> AmountEditOutcome.NoLongerDecidable
+                Step.SignedCopy -> AmountEditOutcome.SignedCopyNeeded
                 is Step.Refused -> AmountEditOutcome.Refused(step.message)
             }
             TransactionResult.RulesUnavailable -> AmountEditOutcome.RulesUnavailable

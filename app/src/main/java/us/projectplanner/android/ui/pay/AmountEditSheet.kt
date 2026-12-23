@@ -40,15 +40,19 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AmountEditSheet(entry: SheetEntry, currencySymbol: String, onCancel: () -> Unit, onSave: (String) -> Unit) {
+internal fun AmountEditSheet(
+    entry: SheetEntry, currencySymbol: String, message: String?, saving: Boolean, onCancel: () -> Unit, onSave: (String) -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onCancel, modifier = Modifier.testTag("pay.review.amountEdit")) {
-        AmountEditBody(entry, currencySymbol, onCancel, onSave)
+        AmountEditBody(entry, currencySymbol, onCancel, onSave, message, saving)
     }
 }
 
 /** The sheet's content, on its own so a screen test can draw it without the sheet's window. */
 @Composable
-internal fun AmountEditBody(entry: SheetEntry, currencySymbol: String, onCancel: () -> Unit, onSave: (String) -> Unit) {
+internal fun AmountEditBody(
+    entry: SheetEntry, currencySymbol: String, onCancel: () -> Unit, onSave: (String) -> Unit, message: String? = null, saving: Boolean = false,
+) {
     var text by rememberSaveable(SheetReviewUi.key(entry)) {
         mutableStateOf(entry.editAmount?.let { String.format(Locale.ROOT, "%.2f", it) }.orEmpty())
     }
@@ -60,7 +64,7 @@ internal fun AmountEditBody(entry: SheetEntry, currencySymbol: String, onCancel:
         // Cancel and Save on one line, the title on its own line under them, so large text wraps whole words only.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("pay.review.amountEdit.cancel")) { Text(stringResource(R.string.pay_review_cancel)) }
-            TextButton(onClick = { onSave(text) }, modifier = Modifier.testTag("pay.review.amountEdit.save")) {
+            TextButton(onClick = { onSave(text) }, enabled = !saving, modifier = Modifier.testTag("pay.review.amountEdit.save")) {
                 Text(stringResource(R.string.pay_review_save), fontWeight = FontWeight.Bold)
             }
         }
@@ -77,6 +81,9 @@ internal fun AmountEditBody(entry: SheetEntry, currencySymbol: String, onCancel:
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f).testTag("pay.review.amountEdit.amount"),
             )
+        }
+        message?.let {
+            Text(it, color = PPInk.RedText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("pay.review.amountEdit.message"))
         }
         entry.editAmountText?.let {
             Text(

@@ -156,6 +156,9 @@ class TimesheetEntryAmountEditorTest {
         assertEquals(JsonPrimitive(12.5), typedAmount(" 12.50 "))
         assertEquals(JsonPrimitive(-3.0), typedAmount("-3"))
         assertEquals(JsonPrimitive(0.5), typedAmount(".5"))
+        // A trailing point, as iOS `Double("12.")` takes it.
+        assertEquals(JsonPrimitive(12.0), typedAmount("12."))
+        assertEquals(JsonPrimitive("."), typedAmount("."))
         assertEquals(JsonPrimitive("12,50"), typedAmount("12,50"))
         assertEquals(JsonPrimitive(""), typedAmount("  "))
         assertEquals(JsonPrimitive("1e3"), typedAmount("1e3"))
@@ -174,7 +177,7 @@ class TimesheetEntryAmountEditorTest {
     fun aSignedCopyToRebuildStopsTheSaveUntilP491() = runTest {
         edit = JsonObject(editAnswer + ("follows" to json("""{"reapplySignedCopy":true,"signOffAgain":true}""")))
         val r = rig()
-        assertEquals(AmountEditOutcome.NoLongerDecidable, r.save())
+        assertEquals(AmountEditOutcome.SignedCopyNeeded, r.save())
         assertEquals(null, planInput)
         assertTrue(r.sink.committedUpdates.isEmpty())
     }

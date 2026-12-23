@@ -53,6 +53,8 @@ class TimesheetAmountEditRulesTest {
         val got = engine.timesheetEntryAmountEdit("declined", 40.0, 25.0)!!
         assertEquals("approved", got.getValue("managerDecision").jsonPrimitive.content)
         assertEquals(25.0, got.number("managerRevisedAmount"), 0.0)
+        // CHANGES WITH 1.145.0: what that decision pays is the entry's own £40, not the £25 typed.
+        assertEquals(40.0, engine.timesheetEntryEffectiveAmount("approved", 25.0, 40.0)!!, 0.0)
     }
 
     @Test fun everyContractReviewAmountEditReadsThroughTheWrapper() = runTest {

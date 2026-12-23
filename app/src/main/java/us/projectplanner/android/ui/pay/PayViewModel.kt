@@ -184,7 +184,7 @@ class PayViewModel @Inject constructor(
      * `timesheetReviewAmountEdit` then `timesheetSavePlan`, online only). One save at a time, as [decide]; the rule's
      * refusal words stay until the next save.
      */
-    fun editAmount(sheet: SheetDetail, personId: String, entry: SheetEntry, text: String) {
+    fun editAmount(sheet: SheetDetail, personId: String, entry: SheetEntry, text: String, onSaved: () -> Unit = {}) {
         val session = session ?: return
         val who = sheet.review?.who ?: return
         if (reviewState.value.busy != null) return
@@ -204,10 +204,12 @@ class PayViewModel @Inject constructor(
                 AmountEditOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
                 is AmountEditOutcome.Gone -> outcome.message
                 is AmountEditOutcome.Refused -> outcome.message
-                AmountEditOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_not_now)
+                AmountEditOutcome.NoLongerDecidable -> context.getString(R.string.pay_review_amount_not_now)
+                AmountEditOutcome.SignedCopyNeeded -> context.getString(R.string.pay_review_amount_signed_copy)
                 is AmountEditOutcome.Failed -> outcome.message
             }
-            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message)
+            reviewState.value = SheetReviewUi(documentId = sheet.documentId, message = message, entryKey = SheetReviewUi.key(entry))
+            if (message == null) onSaved()
         }
     }
 
@@ -231,7 +233,13 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
  * Review Timesheet's save state for the sheet [documentId]: the entry being saved ([key]) and the last refusal's words.
  * Another sheet's page ignores it ([forSheet]).
  */
-data class SheetReviewUi(val documentId: String? = null, val busy: String? = null, val message: String? = null) {
+data class SheetReviewUi(
+    val documentId: String? = null,
+    val busy: String? = null,
+    val message: String? = null,
+    /** The entry the last ⚙ save was for ([key]): its refusal shows in that entry's open box. */
+    val entryKey: String? = null,
+) {
     /** This state on the page of [sheetId]: empty when it belongs to another sheet. */
     fun forSheet(sheetId: String): SheetReviewUi = if (documentId == sheetId) this else SheetReviewUi()
 

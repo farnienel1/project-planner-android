@@ -169,7 +169,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
                     editing = editing,
                     onEditing = { editing = it },
-                    onEditAmount = { entry, text -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text) } },
+                    onEditAmount = { entry, text, onSaved -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text, onSaved) } },
                 ),
             )
         }

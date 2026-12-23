@@ -105,6 +105,8 @@
     <string name="pay_review_amount_original">Original: %1$s</string>
     <string name="pay_review_cancel">Cancel</string>
     <string name="pay_review_save">Save</string>
+    <string name="pay_review_amount_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the new amount was not saved.</string>
+    <string name="pay_review_amount_signed_copy">This timesheet is signed off, so a new amount can\'t be saved on Android yet. Change it from the iPhone or the web app.</string>
     <string name="pay_review_not_now">This timesheet changed meanwhile (signed off, exported or no longer signed), so the decision was not saved.</string>
 
     <!-- Overtime -->

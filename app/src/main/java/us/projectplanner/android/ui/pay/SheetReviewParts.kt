@@ -70,8 +70,8 @@ internal data class SheetReviewActions(
     /** The entry whose ⚙ box is open ([SheetReviewUi.key]), or null. */
     val editing: String? = null,
     val onEditing: (String?) -> Unit = {},
-    /** Save in the ⚙ box: the entry and the text typed. */
-    val onEditAmount: (SheetEntry, String) -> Unit = { _, _ -> },
+    /** Save in the ⚙ box: the entry, the text typed, and what to run once it is saved (the box closes only then). */
+    val onEditAmount: (SheetEntry, String, onSaved: () -> Unit) -> Unit = { _, _, _ -> },
     /** ✓ / ✕ (last, so a trailing lambda stays the decision). */
     val onDecide: (SheetEntry, String) -> Unit = { _, _ -> },
 )
@@ -126,11 +126,11 @@ internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
     AmountEditSheet(
         entry = entry,
         currencySymbol = sheet.currencySymbol,
+        // iOS keeps the box open on a refusal: its words show in the box and it closes only once saved.
+        message = actions.ui.message?.takeIf { actions.ui.entryKey == key },
+        saving = actions.ui.busy == key,
         onCancel = { actions.onEditing(null) },
-        onSave = { text ->
-            actions.onEditing(null)
-            actions.onEditAmount(entry, text)
-        },
+        onSave = { text -> actions.onEditAmount(entry, text) { actions.onEditing(null) } },
     )
 }
 

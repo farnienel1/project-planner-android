@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -94,7 +95,7 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(sheet()),
                 onBack = {},
-                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { entry, text -> edits += entry.id to text }),
+                review = SheetReviewActions(onEditing = { editing = it }, onEditAmount = { entry, text, _ -> edits += entry.id to text }),
             )
         }
         rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.expenses.e1"))
@@ -110,13 +111,52 @@ class ReviewAmountEditContentTest {
             SheetContent(
                 PageState.Ready(sheet()),
                 onBack = {},
-                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { entry, text -> edits += entry.id to text }),
+                review = SheetReviewActions(editing = editing, onEditing = { editing = it }, onEditAmount = { entry, text, onSaved -> edits += entry.id to text; onSaved() }),
             )
         }
         rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
         rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
         assertEquals(listOf("p1" to "80.00"), edits)
         assertEquals(null, editing)
+    }
+
+    /** iOS keeps the box open when the save is refused: the rule's words show in it, and it closes only once saved. */
+    @Test fun aRefusedSaveKeepsTheBoxOpenWithTheRulesWords() {
+        var editing: String? = "priceWork:p1"
+        var saves = 0
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(sheet()),
+                onBack = {},
+                review = SheetReviewActions(
+                    ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = "Enter an amount of 0 or more.", entryKey = "priceWork:p1"),
+                    editing = editing,
+                    onEditing = { editing = it },
+                    onEditAmount = { _, _, _ -> saves++ },
+                ),
+            )
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.message").assertTextContains("Enter an amount of 0 or more.")
+        rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("-1")
+        rule.onNodeWithTag("pay.review.amountEdit.save").performClick()
+        assertEquals(1, saves)
+        assertEquals("priceWork:p1", editing)
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
+    }
+
+    @Test fun anotherEntrysRefusalIsNotShownInTheBox() {
+        rule.setContent {
+            SheetContent(
+                PageState.Ready(sheet()),
+                onBack = {},
+                review = SheetReviewActions(
+                    ui = SheetReviewUi(documentId = "timesheet_ollie_1", message = "Enter an amount of 0 or more.", entryKey = "expense:e1"),
+                    editing = "priceWork:p1",
+                ),
+            )
+        }
+        rule.onNodeWithTag("pay.review.amountEdit.title").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithTag("pay.review.amountEdit.message").fetchSemanticsNodes().size)
     }
 
     @Test fun theCogIsOffWhilePayIsHiddenOrASaveIsRunning() {
