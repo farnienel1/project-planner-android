@@ -30,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.LeaveBalance
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -47,14 +48,21 @@ class AnnualLeaveContentTest {
 
     private val days = (1..31).map { d ->
         val key = "2026-12-%02d".format(d)
-        LeaveDayCell(key, d, if (d == 11) "approvedFull" else if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6))
+        LeaveDayCell(
+            key, d, if (d == 11) "approvedFull" else if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6),
+            colours = LeaveDayColours(if (d == 11) "approvedFull" else if (d == 18) "pending" else if (d % 7 in setOf(5, 6)) "weekend" else "none", "selected"),
+        )
     }
-    private val mine = LeaveRow("h1", null, "11 Dec 2026 – 15 Dec 2026", "FULL DAY", "approved", 3.0)
+    /** `leaveRowsForPerson`'s rows, as node printed them for these records (rulebook 1.145.0). */
+    private val mine = LeaveListRow("h1", "Fri 11 Dec – Tue 15 Dec · 3 days", "Full day", "approved", "Approved", "green")
+    private val asked = LeaveListRow("h2", "Fri 18 Dec", "AM", "pending", "Awaiting approval", "amber")
+    private val declined = LeaveListRow("h3", "Mon 21 Dec", "Full day", "rejected", "Declined", "red", note = "Manager note: Too many off that week")
+    private val cancelling = LeaveListRow("h4", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
     private val waiting = LeaveRow("h2", "Ollie Op", "18 Dec 2026", "AM", "pending", 0.5)
 
     private fun ready(page: LeavePage = LeavePage.Mine, teamVisible: Boolean = true, people: List<TeamPersonRow> = listOf(TeamPersonRow("ollie", "Ollie Op", "operative"))) = LeaveUi.Ready(
         page = page, teamVisible = teamVisible, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = listOf(mine), waiting = listOf(waiting), people = people,
+        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = listOf(mine, asked), requests = listOf(asked, declined), waiting = listOf(waiting), people = people,
         teamEmptyMessage = "Nobody reports to you yet. People you line-manage appear here.",
         teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
         teamDays = (1..31).map { d ->
@@ -72,29 +80,66 @@ class AnnualLeaveContentTest {
 
     private fun scrollTo(tag: String) = rule.onNodeWithTag("leave.screen").performScrollToNode(hasTestTag(tag))
 
-    @Test fun myLeaveShowsTheCalendarAndMyRecords() {
+    @Test fun myLeaveShowsTheCalendarAndUpcomingLeave() {
         show(ready())
         rule.onNodeWithText("Annual leave").assertIsDisplayed()
         rule.onNodeWithText("December 2026").assertIsDisplayed()
         rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
-        scrollTo("leave.mine.h1")
-        rule.onNodeWithText("11 Dec 2026 – 15 Dec 2026").assertIsDisplayed()
-        rule.onNodeWithText("FULL DAY · 3 days").assertIsDisplayed()
-        rule.onNodeWithTag("leave.mine.h1.status").assertIsDisplayed()
+        // iOS `calendarGrid`: three-letter weekdays, Monday first.
+        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        scrollTo("leave.upcoming.h1")
+        rule.onNodeWithText("Upcoming leave").assertExists()
+        rule.onNodeWithTag("leave.upcoming.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
+        rule.onNodeWithTag("leave.upcoming.h1.slot").assertTextEquals("Full day")
+        rule.onNodeWithTag("leave.upcoming.h1.status").assertTextEquals("Approved")
+    }
+
+    /** Parity A61, iOS `ownRequestsSection`: what waits and what was declined, in the rulebook's words, with no buttons. */
+    @Test fun yourRequestsShowsWhatWaitsAndWhatWasDeclined() {
+        show(ready())
+        scrollTo("leave.requests.note")
+        rule.onNodeWithText("Your requests").assertExists()
+        rule.onNodeWithText("These are waiting on your line manager, including cancellations.").assertIsDisplayed()
+        scrollTo("leave.request.h2")
+        rule.onNodeWithTag("leave.request.h2.title").assertTextEquals("Fri 18 Dec")
+        rule.onNodeWithTag("leave.request.h2.slot").assertTextEquals("AM")
+        rule.onNodeWithTag("leave.request.h2.status").assertTextEquals("Awaiting approval")
+        scrollTo("leave.request.h3")
+        rule.onNodeWithTag("leave.request.h3.status").assertTextEquals("Declined")
+        // Approved leave with nothing asked is not a request.
+        rule.onNodeWithTag("leave.request.h1").assertDoesNotExist()
+    }
+
+    /** iOS `HolidayRowView`: leave whose cancellation is waiting says so, and offers no button. */
+    @Test fun leaveWaitingToBeCancelledSaysWhoItWaitsFor() {
+        show(ready().copy(upcoming = listOf(cancelling), requests = listOf(cancelling)))
+        scrollTo("leave.upcoming.h4")
+        rule.onNodeWithTag("leave.upcoming.h4.status").assertTextEquals("Cancellation pending")
+        rule.onNodeWithTag("leave.upcoming.h4.cancellationWaiting").assertTextEquals("Cancellation pending manager approval")
+        rule.onNodeWithTag("leave.upcoming.h4.requestCancellation").assertDoesNotExist()
+        scrollTo("leave.request.h4")
+        rule.onNodeWithTag("leave.request.h4.cancellationWaiting").assertIsDisplayed()
+    }
+
+    @Test fun noLeaveShowsTheIphonesSentences() {
+        show(ready().copy(upcoming = emptyList(), requests = emptyList()))
+        scrollTo("leave.upcoming.empty")
+        rule.onNodeWithText("Approved and pending leave from today onwards will show here, grouped by the days you booked.").assertIsDisplayed()
+        scrollTo("leave.requests.empty")
+        rule.onNodeWithText("Nothing is waiting on a decision. New requests and cancellation requests will appear here.").assertIsDisplayed()
     }
 
     /** Parity A61: iOS `HolidayRowView`'s note (1.133.0 P159: `leaveDecisionNoteText`, "Manager note: …") under the status. */
     @Test fun myRecordShowsTheDecisionNote() {
-        show(ready().copy(mine = listOf(mine.copy(status = "rejected", note = "Manager note: Too many off that week"))))
-        scrollTo("leave.mine.h1")
-        rule.onNodeWithTag("leave.mine.h1.note").assertIsDisplayed()
-        rule.onNodeWithText("Manager note: Too many off that week").assertIsDisplayed()
+        show(ready())
+        scrollTo("leave.request.h3.note")
+        rule.onNodeWithTag("leave.request.h3.note").assertTextEquals("Manager note: Too many off that week")
     }
 
     @Test fun noNoteShowsNothing() {
         show(ready())
-        scrollTo("leave.mine.h1")
-        rule.onNodeWithTag("leave.mine.h1.note").assertDoesNotExist()
+        scrollTo("leave.upcoming.h1")
+        rule.onNodeWithTag("leave.upcoming.h1.note").assertDoesNotExist()
     }
 
     @Test fun theMonthButtonsMoveTheMonth() {
@@ -248,7 +293,7 @@ class AnnualLeaveContentTest {
     }
 
     @Test fun aBankHolidayIsMarkedOnTheCalendar() {
-        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day", colours = LeaveDayColours("bankHoliday", "selected")) else it }
         show(ready().copy(days = withHoliday))
         scrollTo("leave.day.2026-12-25")
         rule.onNodeWithTag("leave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
@@ -258,8 +303,8 @@ class AnnualLeaveContentTest {
 
     /**
      * Launch checklist 6.7: My leave at the largest text, in dark mode, on a small phone and all together: the title,
-     * the My leave / Team tabs, the month arrows, every legend entry and day of the month (drawn whole), and a leave
-     * record can be reached and pressed.
+     * the My leave / Team tabs, the month arrows, every legend entry, weekday and day of the month, and each row of
+     * "Upcoming leave" and "Your requests" (drawn whole, no word split) can be reached.
      */
     @Test fun myLeaveStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
@@ -284,9 +329,14 @@ class AnnualLeaveContentTest {
                 rule.assertTextsNotCut("leave.day.$day")
             }
             if (condition.dark) rule.textOf("leave.day.2026-12-01").assertStandsOutInDark()
-            scrollTo("leave.mine.h1")
-            rule.onNodeWithTag("leave.mine.h1").assertUsable()
-            rule.assertTextsNotCut("leave.mine.h1")
+            scrollTo("leave.day.2026-12-01")
+            rule.assertTextsNotCut("leave.weekday")
+            listOf("leave.upcoming.h1", "leave.upcoming.h2", "leave.requests.note", "leave.request.h2", "leave.request.h3").forEach { tag ->
+                scrollTo(tag)
+                rule.onNodeWithTag(tag).assertUsable()
+                rule.assertTextsNotCut(tag)
+            }
+            if (condition.dark) rule.textOf("leave.request.h3.status").assertStandsOutInDark()
         }
         val times = PhoneCondition.entries.size
         assertEquals(List(times) { LeavePage.Team }, pages)
@@ -366,8 +416,10 @@ class AnnualLeaveContentTest {
     @Test fun theSectionHeadingsAreRoundedAsOnTheIphone() {
         show(ready())
         heading("Calendar")
-        rule.onNodeWithTag("leave.screen").performScrollToNode(hasText("Your leave", substring = false))
-        heading("Your leave")
+        for (title in listOf("Upcoming leave", "Your requests")) {
+            rule.onNodeWithTag("leave.screen").performScrollToNode(hasText(title, substring = false))
+            heading(title)
+        }
     }
 
     @Test fun theTeamSectionHeadingsAreRoundedAsOnTheIphone() {

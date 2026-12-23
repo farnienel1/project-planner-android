@@ -24,6 +24,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.data.LeaveDayColours
 
 /**
  * Booking and changing a Team person's leave from their calendar (A63; iOS `OperativeAnnualLeaveCalendarView`
@@ -39,6 +40,7 @@ class PersonLeaveBookContentTest {
         LeaveDayCell(
             key, d, if (d == 21) "approvedHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6),
             bankHoliday = if (d == 25) "Christmas Day" else null, recordId = if (d == 21) "h-am" else null,
+            colours = LeaveDayColours(if (d == 25) "bankHoliday" else if (d == 21) "approvedHalf" else if (d % 7 in setOf(5, 6)) "weekend" else "none", "selected"),
         )
     }
 
