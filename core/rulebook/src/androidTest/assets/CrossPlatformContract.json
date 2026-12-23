@@ -37962,7 +37962,8 @@
           "permissions": true,
           "changeUserType": true,
           "activeAction": true,
-          "adminMembershipWrite": true
+          "adminMembershipWrite": true,
+          "trade": true
         }
       }
     },
@@ -37994,7 +37995,8 @@
           "permissions": false,
           "changeUserType": false,
           "activeAction": false,
-          "adminMembershipWrite": false
+          "adminMembershipWrite": false,
+          "trade": false
         }
       }
     },
@@ -38026,7 +38028,8 @@
           "permissions": false,
           "changeUserType": false,
           "activeAction": false,
-          "adminMembershipWrite": true
+          "adminMembershipWrite": true,
+          "trade": true
         }
       }
     },
@@ -38059,7 +38062,8 @@
           "permissions": true,
           "changeUserType": false,
           "activeAction": true,
-          "adminMembershipWrite": false
+          "adminMembershipWrite": false,
+          "trade": true
         }
       }
     },
@@ -38092,7 +38096,8 @@
           "permissions": false,
           "changeUserType": false,
           "activeAction": false,
-          "adminMembershipWrite": false
+          "adminMembershipWrite": false,
+          "trade": false
         }
       }
     },
@@ -38124,7 +38129,8 @@
           "permissions": false,
           "changeUserType": false,
           "activeAction": false,
-          "adminMembershipWrite": false
+          "adminMembershipWrite": false,
+          "trade": false
         }
       }
     },
@@ -38157,7 +38163,8 @@
           "permissions": false,
           "changeUserType": false,
           "activeAction": true,
-          "adminMembershipWrite": true
+          "adminMembershipWrite": true,
+          "trade": true
         }
       }
     },
@@ -51522,16 +51529,16 @@
           ],
           "lateExtrasLayout": [
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"hidden-blank\",\"title\":\"  \",\"amount\":5,\"date\":{\"seconds\":1795305600,\"nanoseconds\":1500}}"
+              "unread": "{\"amount\":5,\"date\":{\"nanoseconds\":1500,\"seconds\":1795305600},\"id\":\"hidden-blank\",\"kind\":\"expense\",\"title\":\"  \"}"
             },
             {
               "read": "late-1"
             },
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"LATE-1\",\"title\":\"Fuel copy\",\"amount\":41,\"date\":{\"seconds\":1795305600,\"nanoseconds\":0}}"
+              "unread": "{\"amount\":41,\"date\":{\"nanoseconds\":0,\"seconds\":1795305600},\"id\":\"LATE-1\",\"kind\":\"expense\",\"title\":\"Fuel copy\"}"
             },
             {
-              "unread": "{\"id\":\"no-kind\",\"title\":\"No kind\",\"nested\":{\"at\":{\"seconds\":1795305600,\"nanoseconds\":0},\"list\":[1,null]}}"
+              "unread": "{\"id\":\"no-kind\",\"nested\":{\"at\":{\"nanoseconds\":0,\"seconds\":1795305600},\"list\":[1,null]},\"title\":\"No kind\"}"
             }
           ],
           "payrollLineReviews": {
@@ -51801,16 +51808,16 @@
           ],
           "lateExtrasLayout": [
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"hidden-blank\",\"title\":\"  \",\"amount\":5,\"date\":{\"seconds\":1795305600,\"nanoseconds\":1500}}"
+              "unread": "{\"amount\":5,\"date\":{\"nanoseconds\":1500,\"seconds\":1795305600},\"id\":\"hidden-blank\",\"kind\":\"expense\",\"title\":\"  \"}"
             },
             {
               "read": "late-1"
             },
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"LATE-1\",\"title\":\"Fuel copy\",\"amount\":41,\"date\":{\"seconds\":1795305600,\"nanoseconds\":0}}"
+              "unread": "{\"amount\":41,\"date\":{\"nanoseconds\":0,\"seconds\":1795305600},\"id\":\"LATE-1\",\"kind\":\"expense\",\"title\":\"Fuel copy\"}"
             },
             {
-              "unread": "{\"id\":\"no-kind\",\"title\":\"No kind\",\"nested\":{\"at\":{\"seconds\":1795305600,\"nanoseconds\":0},\"list\":[1,null]}}"
+              "unread": "{\"id\":\"no-kind\",\"nested\":{\"at\":{\"nanoseconds\":0,\"seconds\":1795305600},\"list\":[1,null]},\"title\":\"No kind\"}"
             }
           ],
           "payrollLineReviews": {
@@ -57087,16 +57094,16 @@
           ],
           "lateExtrasLayout": [
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"hidden-blank\",\"title\":\"  \",\"amount\":5,\"date\":{\"seconds\":1795305600,\"nanoseconds\":1500}}"
+              "unread": "{\"amount\":5,\"date\":{\"nanoseconds\":1500,\"seconds\":1795305600},\"id\":\"hidden-blank\",\"kind\":\"expense\",\"title\":\"  \"}"
             },
             {
               "read": "late-1"
             },
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"LATE-1\",\"title\":\"Fuel copy\",\"amount\":41,\"date\":{\"seconds\":1795305600,\"nanoseconds\":0}}"
+              "unread": "{\"amount\":41,\"date\":{\"nanoseconds\":0,\"seconds\":1795305600},\"id\":\"LATE-1\",\"kind\":\"expense\",\"title\":\"Fuel copy\"}"
             },
             {
-              "unread": "{\"id\":\"no-kind\",\"title\":\"No kind\",\"nested\":{\"at\":{\"seconds\":1795305600,\"nanoseconds\":0},\"list\":[1,null]}}"
+              "unread": "{\"id\":\"no-kind\",\"nested\":{\"at\":{\"nanoseconds\":0,\"seconds\":1795305600},\"list\":[1,null]},\"title\":\"No kind\"}"
             }
           ],
           "payrollLineReviews": {
@@ -57366,16 +57373,16 @@
           ],
           "lateExtrasLayout": [
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"hidden-blank\",\"title\":\"  \",\"amount\":5,\"date\":{\"seconds\":1795305600,\"nanoseconds\":1500}}"
+              "unread": "{\"amount\":5,\"date\":{\"nanoseconds\":1500,\"seconds\":1795305600},\"id\":\"hidden-blank\",\"kind\":\"expense\",\"title\":\"  \"}"
             },
             {
               "read": "late-1"
             },
             {
-              "unread": "{\"kind\":\"expense\",\"id\":\"LATE-1\",\"title\":\"Fuel copy\",\"amount\":41,\"date\":{\"seconds\":1795305600,\"nanoseconds\":0}}"
+              "unread": "{\"amount\":41,\"date\":{\"nanoseconds\":0,\"seconds\":1795305600},\"id\":\"LATE-1\",\"kind\":\"expense\",\"title\":\"Fuel copy\"}"
             },
             {
-              "unread": "{\"id\":\"no-kind\",\"title\":\"No kind\",\"nested\":{\"at\":{\"seconds\":1795305600,\"nanoseconds\":0},\"list\":[1,null]}}"
+              "unread": "{\"id\":\"no-kind\",\"nested\":{\"at\":{\"nanoseconds\":0,\"seconds\":1795305600},\"list\":[1,null]},\"title\":\"No kind\"}"
             }
           ],
           "payrollLineReviews": {
@@ -67248,6 +67255,3970 @@
         null
       ],
       "expected": []
+    },
+    {
+      "function": "bookLabourCandidates",
+      "name": "nothing booked, a half-day row by a former id, a pending invite left out",
+      "input": {
+        "dayKey": "2026-12-22",
+        "timeZone": "Europe/London",
+        "users": [
+          {
+            "id": "BOSS",
+            "firstName": "Pat",
+            "surname": "Hall",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "manager",
+            "permissions": {
+              "manager": true
+            }
+          },
+          {
+            "id": "U-1",
+            "firstName": "Ann",
+            "surname": "Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "tradeTypePreset": "Plumber"
+          },
+          {
+            "id": "u-2",
+            "firstName": "Bo",
+            "surname": "Fox",
+            "email": "bo@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "u-3",
+            "firstName": "Cy",
+            "surname": "Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            }
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test",
+            "isActive": true,
+            "firstName": "Bo",
+            "lastName": "Fox",
+            "tradeTypePreset": "Other",
+            "tradeTypeCustom": "Hoist driver"
+          }
+        ],
+        "bookings": [
+          {
+            "id": "b1",
+            "operativeId": "boss",
+            "date": "2026-12-22T12:00:00Z",
+            "timeSlot": "FULL_DAY",
+            "status": "Confirmed"
+          }
+        ],
+        "managerSiteBookings": [],
+        "holidays": [
+          {
+            "id": "h1",
+            "userId": "OLD-ANN",
+            "startDayKey": "2026-12-22",
+            "endDayKey": "2026-12-22",
+            "dayKeyTimeZone": "Europe/London",
+            "timeSlot": "AM",
+            "status": "approved"
+          }
+        ],
+        "warningDetection": {
+          "includeWeekendsForUnbookedLabour": false,
+          "excludedUserIdsFromUnbookedWarnings": []
+        },
+        "payrollPolicy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "bankHolidayDayKeys": [
+          "2026-12-25"
+        ],
+        "scope": null
+      },
+      "expected": [
+        {
+          "userId": "U-1",
+          "personKey": "U-1",
+          "operativeRowId": null,
+          "bookingOperativeId": "U-1",
+          "bookedAs": "operative",
+          "displayName": "Ann Lee",
+          "roleChips": [
+            "Operative"
+          ],
+          "tradeDisplay": "Plumber",
+          "focused": false,
+          "leaveCover": {
+            "leaveLabel": "AM",
+            "workingLabel": "PM",
+            "missingHours": 3.75,
+            "hours": {
+              "start": "11:45",
+              "end": "16:00"
+            },
+            "message": "Ann Lee has AM annual leave on Tuesday 22 December but is not booked for the PM (11:45–16:00, 3.75 hours).",
+            "line": "AM annual leave · book the PM 11:45–16:00"
+          }
+        },
+        {
+          "userId": "u-2",
+          "personKey": "u-2",
+          "operativeRowId": "OP-2",
+          "bookingOperativeId": "OP-2",
+          "bookedAs": "operative",
+          "displayName": "Bo Fox",
+          "roleChips": [
+            "Operative"
+          ],
+          "tradeDisplay": "Hoist driver",
+          "focused": false,
+          "leaveCover": null
+        }
+      ]
+    },
+    {
+      "function": "bookLabourCandidates",
+      "name": "the people named on the warning first",
+      "input": {
+        "dayKey": "2026-12-22",
+        "timeZone": "Europe/London",
+        "users": [
+          {
+            "id": "BOSS",
+            "firstName": "Pat",
+            "surname": "Hall",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "manager",
+            "permissions": {
+              "manager": true
+            }
+          },
+          {
+            "id": "U-1",
+            "firstName": "Ann",
+            "surname": "Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "tradeTypePreset": "Plumber"
+          },
+          {
+            "id": "u-2",
+            "firstName": "Bo",
+            "surname": "Fox",
+            "email": "bo@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "u-3",
+            "firstName": "Cy",
+            "surname": "Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            }
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test",
+            "isActive": true,
+            "firstName": "Bo",
+            "lastName": "Fox",
+            "tradeTypePreset": "Other",
+            "tradeTypeCustom": "Hoist driver"
+          }
+        ],
+        "bookings": [
+          {
+            "id": "b1",
+            "operativeId": "boss",
+            "date": "2026-12-22T12:00:00Z",
+            "timeSlot": "FULL_DAY",
+            "status": "Confirmed"
+          }
+        ],
+        "managerSiteBookings": [],
+        "holidays": [
+          {
+            "id": "h1",
+            "userId": "OLD-ANN",
+            "startDayKey": "2026-12-22",
+            "endDayKey": "2026-12-22",
+            "dayKeyTimeZone": "Europe/London",
+            "timeSlot": "AM",
+            "status": "approved"
+          }
+        ],
+        "warningDetection": {
+          "includeWeekendsForUnbookedLabour": false,
+          "excludedUserIdsFromUnbookedWarnings": []
+        },
+        "payrollPolicy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "bankHolidayDayKeys": [
+          "2026-12-25"
+        ],
+        "scope": null,
+        "focusedUserIds": [
+          "op-2"
+        ]
+      },
+      "expected": [
+        {
+          "userId": "u-2",
+          "personKey": "u-2",
+          "operativeRowId": "OP-2",
+          "bookingOperativeId": "OP-2",
+          "bookedAs": "operative",
+          "displayName": "Bo Fox",
+          "roleChips": [
+            "Operative"
+          ],
+          "tradeDisplay": "Hoist driver",
+          "focused": true,
+          "leaveCover": null
+        },
+        {
+          "userId": "U-1",
+          "personKey": "U-1",
+          "operativeRowId": null,
+          "bookingOperativeId": "U-1",
+          "bookedAs": "operative",
+          "displayName": "Ann Lee",
+          "roleChips": [
+            "Operative"
+          ],
+          "tradeDisplay": "Plumber",
+          "focused": false,
+          "leaveCover": {
+            "leaveLabel": "AM",
+            "workingLabel": "PM",
+            "missingHours": 3.75,
+            "hours": {
+              "start": "11:45",
+              "end": "16:00"
+            },
+            "message": "Ann Lee has AM annual leave on Tuesday 22 December but is not booked for the PM (11:45–16:00, 3.75 hours).",
+            "line": "AM annual leave · book the PM 11:45–16:00"
+          }
+        }
+      ]
+    },
+    {
+      "function": "bookLabourCandidates",
+      "name": "a bank holiday lists nobody",
+      "input": {
+        "dayKey": "2026-12-25",
+        "timeZone": "Europe/London",
+        "users": [
+          {
+            "id": "BOSS",
+            "firstName": "Pat",
+            "surname": "Hall",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "manager",
+            "permissions": {
+              "manager": true
+            }
+          },
+          {
+            "id": "U-1",
+            "firstName": "Ann",
+            "surname": "Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "tradeTypePreset": "Plumber"
+          },
+          {
+            "id": "u-2",
+            "firstName": "Bo",
+            "surname": "Fox",
+            "email": "bo@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            }
+          },
+          {
+            "id": "u-3",
+            "firstName": "Cy",
+            "surname": "Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            }
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test",
+            "isActive": true,
+            "firstName": "Bo",
+            "lastName": "Fox",
+            "tradeTypePreset": "Other",
+            "tradeTypeCustom": "Hoist driver"
+          }
+        ],
+        "bookings": [
+          {
+            "id": "b1",
+            "operativeId": "boss",
+            "date": "2026-12-22T12:00:00Z",
+            "timeSlot": "FULL_DAY",
+            "status": "Confirmed"
+          }
+        ],
+        "managerSiteBookings": [],
+        "holidays": [
+          {
+            "id": "h1",
+            "userId": "OLD-ANN",
+            "startDayKey": "2026-12-22",
+            "endDayKey": "2026-12-22",
+            "dayKeyTimeZone": "Europe/London",
+            "timeSlot": "AM",
+            "status": "approved"
+          }
+        ],
+        "warningDetection": {
+          "includeWeekendsForUnbookedLabour": false,
+          "excludedUserIdsFromUnbookedWarnings": []
+        },
+        "payrollPolicy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "bankHolidayDayKeys": [
+          "2026-12-25"
+        ],
+        "scope": null
+      },
+      "expected": []
+    },
+    {
+      "function": "warningScopeListsUnbookedLabour",
+      "name": "no scope",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": true
+    },
+    {
+      "function": "warningScopeListsUnbookedLabour",
+      "name": "an operative",
+      "input": null,
+      "args": [
+        {
+          "kind": "jobs",
+          "unbookedLabour": false,
+          "jobIds": [],
+          "personIds": []
+        }
+      ],
+      "expected": false
+    },
+    {
+      "function": "warningScopeListsUnbookedLabour",
+      "name": "a manager",
+      "input": null,
+      "args": [
+        {
+          "kind": "jobs",
+          "unbookedLabour": true,
+          "jobIds": [],
+          "personIds": [
+            "u-1"
+          ]
+        }
+      ],
+      "expected": true
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "nothing booked",
+      "input": {
+        "dayKey": "2026-12-22",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "16:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": null
+        },
+        "start": "07:30",
+        "end": "16:00",
+        "isBreakRemoved": false,
+        "quickSlots": [
+          {
+            "key": "full_day",
+            "label": "Full day",
+            "start": "07:30",
+            "end": "16:00"
+          }
+        ],
+        "showBreakToggle": true,
+        "hours": {
+          "existingHours": 0,
+          "newHours": 8,
+          "totalHours": 8,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "0h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "8h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "8h"
+            }
+          ],
+          "shortfall": null
+        }
+      }
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "booked to 11:00 under a former id",
+      "input": {
+        "dayKey": "2026-12-22",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "personId": "OLD-ANN",
+            "dayKey": "2026-12-22",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "11:00"
+          }
+        ]
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "11:00",
+          "workEndTime": "16:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": null
+        },
+        "start": "11:00",
+        "end": "16:00",
+        "isBreakRemoved": false,
+        "quickSlots": [
+          {
+            "key": "full_day",
+            "label": "Full day",
+            "start": "07:30",
+            "end": "16:00"
+          }
+        ],
+        "showBreakToggle": true,
+        "hours": {
+          "existingHours": 3.5,
+          "newHours": 4.5,
+          "totalHours": 8,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "3.5h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "4.5h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "8h"
+            }
+          ],
+          "shortfall": null
+        }
+      }
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "the whole day booked: one hour after it",
+      "input": {
+        "dayKey": "2026-12-22",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "personId": "OLD-ANN",
+            "dayKey": "2026-12-22",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "16:00"
+          }
+        ]
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "16:00",
+          "workEndTime": "17:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": null
+        },
+        "start": "16:00",
+        "end": "17:00",
+        "isBreakRemoved": false,
+        "quickSlots": [
+          {
+            "key": "full_day",
+            "label": "Full day",
+            "start": "07:30",
+            "end": "16:00"
+          }
+        ],
+        "showBreakToggle": true,
+        "hours": {
+          "existingHours": 8,
+          "newHours": 1.5,
+          "totalHours": 9.5,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "8h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "1.5h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "9.5h"
+            }
+          ],
+          "shortfall": null
+        }
+      }
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "a night shift from the day before",
+      "input": {
+        "dayKey": "2026-12-22",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "personId": "OLD-ANN",
+            "dayKey": "2026-12-21",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "22:00",
+            "workEndTime": "09:00"
+          }
+        ]
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "09:00",
+          "workEndTime": "16:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": null
+        },
+        "start": "09:00",
+        "end": "16:00",
+        "isBreakRemoved": false,
+        "quickSlots": [
+          {
+            "key": "full_day",
+            "label": "Full day",
+            "start": "07:30",
+            "end": "16:00"
+          }
+        ],
+        "showBreakToggle": true,
+        "hours": {
+          "existingHours": 0,
+          "newHours": 6.5,
+          "totalHours": 6.5,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "0h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "6.5h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "6.5h"
+            }
+          ],
+          "shortfall": {
+            "label": "Short of a full Tuesday (07:30–16:00)",
+            "fullDayHours": 8,
+            "missingHours": 1.5,
+            "value": "1.5h"
+          }
+        }
+      }
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "a half-day row opens on its gap",
+      "input": {
+        "dayKey": "2026-12-22",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "leaveCoverHours": {
+          "start": "11:45",
+          "end": "16:00"
+        }
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "11:45",
+          "workEndTime": "16:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": null
+        },
+        "start": "11:45",
+        "end": "16:00",
+        "isBreakRemoved": false,
+        "quickSlots": [
+          {
+            "key": "full_day",
+            "label": "Full day",
+            "start": "07:30",
+            "end": "16:00"
+          }
+        ],
+        "showBreakToggle": true,
+        "hours": {
+          "existingHours": 0,
+          "newHours": 3.75,
+          "totalHours": 3.75,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "0h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "3.75h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "3.75h"
+            }
+          ],
+          "shortfall": {
+            "label": "Short of a full Tuesday (07:30–16:00)",
+            "fullDayHours": 8,
+            "missingHours": 4.25,
+            "value": "4.25h"
+          }
+        }
+      }
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "a Saturday has no Full day button",
+      "input": {
+        "dayKey": "2026-12-19",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "13:00",
+          "isBreakRemoved": false,
+          "otMultiplierOverride": null
+        },
+        "start": "07:30",
+        "end": "13:00",
+        "isBreakRemoved": false,
+        "quickSlots": [],
+        "showBreakToggle": false,
+        "hours": {
+          "existingHours": 0,
+          "newHours": 8,
+          "totalHours": 8,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "0h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "8h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "8h"
+            }
+          ],
+          "shortfall": null
+        }
+      }
+    },
+    {
+      "function": "bookLabourOperativeDraft",
+      "name": "the person set 07:00 to 18:00, no break",
+      "input": {
+        "dayKey": "2026-12-22",
+        "personIds": [
+          "U-1",
+          "old-ann"
+        ],
+        "policy": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          }
+        },
+        "timeZone": "Europe/London",
+        "draft": {
+          "start": "07:00",
+          "end": "18:00",
+          "isBreakRemoved": true
+        }
+      },
+      "expected": {
+        "choice": {
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:00",
+          "workEndTime": "18:00",
+          "isBreakRemoved": true,
+          "otMultiplierOverride": null
+        },
+        "start": "07:00",
+        "end": "18:00",
+        "isBreakRemoved": true,
+        "quickSlots": [
+          {
+            "key": "full_day",
+            "label": "Full day",
+            "start": "07:30",
+            "end": "16:00"
+          }
+        ],
+        "showBreakToggle": true,
+        "hours": {
+          "existingHours": 0,
+          "newHours": 12.25,
+          "totalHours": 12.25,
+          "lines": [
+            {
+              "key": "existing",
+              "label": "Existing booked",
+              "value": "0h"
+            },
+            {
+              "key": "new",
+              "label": "New booking",
+              "value": "12.25h"
+            },
+            {
+              "key": "total",
+              "label": "Total booked",
+              "value": "12.25h"
+            }
+          ],
+          "shortfall": null
+        }
+      }
+    },
+    {
+      "function": "personRoleChips",
+      "name": "BOSS",
+      "input": null,
+      "args": [
+        {
+          "id": "BOSS",
+          "firstName": "Pat",
+          "surname": "Hall",
+          "email": "pat@site.test",
+          "isActive": true,
+          "passwordSet": true,
+          "role": "manager",
+          "permissions": {
+            "manager": true
+          }
+        }
+      ],
+      "expected": [
+        "Manager"
+      ]
+    },
+    {
+      "function": "personRoleChips",
+      "name": "U-1",
+      "input": null,
+      "args": [
+        {
+          "id": "U-1",
+          "firstName": "Ann",
+          "surname": "Lee",
+          "email": "ann@site.test",
+          "isActive": true,
+          "passwordSet": true,
+          "role": "operative",
+          "permissions": {
+            "operativeMode": true
+          },
+          "assignedManagerUserIds": [
+            "BOSS"
+          ],
+          "formerUserIds": [
+            "old-ann"
+          ],
+          "tradeTypePreset": "Plumber"
+        }
+      ],
+      "expected": [
+        "Operative"
+      ]
+    },
+    {
+      "function": "personRoleChips",
+      "name": "a",
+      "input": null,
+      "args": [
+        {
+          "id": "a",
+          "adminAccess": true,
+          "role": "admin"
+        }
+      ],
+      "expected": [
+        "Manager",
+        "Admin"
+      ]
+    },
+    {
+      "function": "personRoleChips",
+      "name": "nobody",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": [
+        "User"
+      ]
+    },
+    {
+      "function": "overtimeReopenedNotifications",
+      "name": "a returned line changed: the person and their line manager",
+      "input": {
+        "organizationId": "org",
+        "before": {
+          "id": "b9",
+          "collection": "bookings",
+          "personId": "old-ann",
+          "dayKey": "2026-12-22",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "18:00",
+          "status": "Confirmed",
+          "jobNumber": "C1"
+        },
+        "after": {
+          "id": "b9",
+          "collection": "bookings",
+          "personId": "old-ann",
+          "dayKey": "2026-12-22",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "19:00",
+          "status": "Confirmed",
+          "jobNumber": "C1"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "ADM",
+        "reviews": [
+          {
+            "userId": "U-1",
+            "bookingId": "b9",
+            "collection": "bookings",
+            "decision": "approved",
+            "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+            "requestId": "R1"
+          }
+        ],
+        "requests": []
+      },
+      "expected": [
+        {
+          "organizationId": "org",
+          "type": "overtime_request_reviewed",
+          "title": "Overtime line reopened",
+          "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+          "userId": "U-1",
+          "actorUserId": "ADM",
+          "relatedId": "b9",
+          "deepLinkUserId": null,
+          "dayKey": "2026-12-22"
+        },
+        {
+          "organizationId": "org",
+          "type": "overtime_request_submitted",
+          "title": "Overtime line reopened",
+          "message": "Ann Lee's booking on Tue 22 Dec (C1) changed after you returned their overtime. They need to check it and send it again.",
+          "userId": "BOSS",
+          "actorUserId": "ADM",
+          "relatedId": "b9",
+          "deepLinkUserId": "U-1",
+          "dayKey": "2026-12-22"
+        }
+      ]
+    },
+    {
+      "function": "overtimeReopenedNotifications",
+      "name": "the line manager changed it: the person only",
+      "input": {
+        "organizationId": "org",
+        "before": {
+          "id": "b9",
+          "collection": "bookings",
+          "personId": "old-ann",
+          "dayKey": "2026-12-22",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "18:00",
+          "status": "Confirmed",
+          "jobNumber": "C1"
+        },
+        "after": {
+          "id": "b9",
+          "collection": "bookings",
+          "personId": "old-ann",
+          "dayKey": "2026-12-22",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "19:00",
+          "status": "Confirmed",
+          "jobNumber": "C1"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "BOSS",
+        "reviews": [
+          {
+            "userId": "U-1",
+            "bookingId": "b9",
+            "collection": "bookings",
+            "decision": "approved",
+            "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+            "requestId": "R1"
+          }
+        ],
+        "requests": []
+      },
+      "expected": [
+        {
+          "organizationId": "org",
+          "type": "overtime_request_reviewed",
+          "title": "Overtime line reopened",
+          "message": "Your booking on Tue 22 Dec (C1) changed. Check that overtime line and send it again.",
+          "userId": "U-1",
+          "actorUserId": "BOSS",
+          "relatedId": "b9",
+          "deepLinkUserId": null,
+          "dayKey": "2026-12-22"
+        }
+      ]
+    },
+    {
+      "function": "overtimeReopenedNotifications",
+      "name": "unchanged: nobody",
+      "input": {
+        "organizationId": "org",
+        "before": {
+          "id": "b9",
+          "collection": "bookings",
+          "personId": "old-ann",
+          "dayKey": "2026-12-22",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "18:00",
+          "status": "Confirmed",
+          "jobNumber": "C1"
+        },
+        "after": {
+          "id": "b9",
+          "collection": "bookings",
+          "personId": "old-ann",
+          "dayKey": "2026-12-22",
+          "timeSlot": "CUSTOM_HOURS",
+          "workStartTime": "07:30",
+          "workEndTime": "18:00",
+          "status": "Confirmed",
+          "jobNumber": "C1"
+        },
+        "organization": {
+          "countryCode": "GB",
+          "payrollTimePolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "operatives": [],
+        "actorUserId": "ADM",
+        "reviews": [
+          {
+            "userId": "U-1",
+            "bookingId": "b9",
+            "collection": "bookings",
+            "decision": "approved",
+            "fingerprint": "2026-12-22|CUSTOM HOURS|07:30|18:00|||confirmed",
+            "requestId": "R1"
+          }
+        ],
+        "requests": []
+      },
+      "expected": []
+    },
+    {
+      "function": "variationSaveRow",
+      "name": "a stored variation, crew and quantity only where stored",
+      "input": null,
+      "args": [
+        "V1",
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "status": "open",
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAt": 1766404800000
+            }
+          ],
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAt": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAt": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            }
+          ],
+          "numberHistory": []
+        },
+        {
+          "nowMs": 1766404800000
+        }
+      ],
+      "expected": {
+        "id": "V1",
+        "orgId": "org",
+        "parentType": "project",
+        "parentId": "P1",
+        "parentName": "Dock Road",
+        "origin": "app",
+        "voNumber": "VO-001",
+        "sequence": 1,
+        "voNumberLocked": false,
+        "numberHistory": [],
+        "heading": "Extra sockets",
+        "description": "Level 2",
+        "status": "open",
+        "labour": [
+          {
+            "id": "l1",
+            "trade": "Electrician",
+            "hours": 8
+          },
+          {
+            "id": "l2",
+            "trade": "Plumber",
+            "hours": 8,
+            "operatives": 2,
+            "hoursEach": 4
+          }
+        ],
+        "materials": [
+          {
+            "id": "m1",
+            "name": "Cable",
+            "quantity": "100m"
+          },
+          {
+            "id": "m2",
+            "name": "Clips",
+            "quantity": "4no",
+            "quantityValue": 4,
+            "unit": "no"
+          }
+        ],
+        "customLines": [],
+        "subcontractorLines": [],
+        "evidence": [
+          {
+            "id": "e1",
+            "fileName": "a.jpg",
+            "contentType": "image/jpeg",
+            "sizeBytes": 9,
+            "storagePath": "organizations/org/x/a.jpg",
+            "downloadURL": "",
+            "uploadedByUid": "BOSS",
+            "uploadedAtMs": 1766404800000
+          }
+        ],
+        "totalLabourHours": 16,
+        "materialLineCount": 2,
+        "evidenceCount": 1,
+        "createdByUid": "BOSS",
+        "createdByName": "Pat Hall",
+        "createdAtMs": 1766404800000,
+        "updatedByUid": "BOSS",
+        "updatedAtMs": 1766404800000,
+        "statusHistory": [
+          {
+            "status": "open",
+            "byUid": "BOSS",
+            "byName": "Pat Hall",
+            "atMs": 1766404800000
+          }
+        ],
+        "submittedAtMs": null,
+        "closedAtMs": null,
+        "isDeleted": false,
+        "removedEvidence": []
+      }
+    },
+    {
+      "function": "variationFields",
+      "name": "the whole document",
+      "input": null,
+      "args": [
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        }
+      ],
+      "expected": {
+        "fields": {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAt": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAt": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAt": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            }
+          ],
+          "submittedAt": null,
+          "closedAt": null,
+          "isDeleted": false
+        },
+        "timestampFields": [
+          "evidence.0.uploadedAt",
+          "createdAt",
+          "updatedAt",
+          "statusHistory.0.at"
+        ]
+      }
+    },
+    {
+      "function": "variationEditFields",
+      "name": "a new heading writes the heading alone",
+      "input": null,
+      "args": [
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        },
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "More sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        }
+      ],
+      "expected": {
+        "set": {
+          "heading": "More sockets"
+        },
+        "remove": [],
+        "timestampFields": []
+      }
+    },
+    {
+      "function": "variationStatusChangeFields",
+      "name": "submitted",
+      "input": null,
+      "args": [
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        },
+        {
+          "status": "submitted",
+          "actor": {
+            "uid": "ADM",
+            "name": "Adi Min"
+          },
+          "nowMs": 1766404802000
+        }
+      ],
+      "expected": {
+        "set": {
+          "voNumberLocked": true,
+          "status": "submitted",
+          "updatedByUid": "ADM",
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            },
+            {
+              "status": "submitted",
+              "byUid": "ADM",
+              "byName": "Adi Min",
+              "at": 1766404802000
+            }
+          ],
+          "submittedAt": 1766404802000
+        },
+        "remove": [],
+        "timestampFields": [
+          "statusHistory.0.at",
+          "statusHistory.1.at",
+          "submittedAt"
+        ]
+      }
+    },
+    {
+      "function": "variationStatusChangeFields",
+      "name": "closed",
+      "input": null,
+      "args": [
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        },
+        {
+          "status": "closed",
+          "actor": {
+            "uid": "ADM",
+            "name": "Adi Min"
+          },
+          "nowMs": 1766404802000
+        }
+      ],
+      "expected": {
+        "set": {
+          "voNumberLocked": true,
+          "status": "closed",
+          "updatedByUid": "ADM",
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            },
+            {
+              "status": "closed",
+              "byUid": "ADM",
+              "byName": "Adi Min",
+              "at": 1766404802000
+            }
+          ],
+          "closedAt": 1766404802000
+        },
+        "remove": [],
+        "timestampFields": [
+          "statusHistory.0.at",
+          "statusHistory.1.at",
+          "closedAt"
+        ]
+      }
+    },
+    {
+      "function": "variationStatusChangeFields",
+      "name": "reopened keeps the date sent",
+      "input": null,
+      "args": [
+        {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": true,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "submitted",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "ADM",
+          "updatedAtMs": 1766404801000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            },
+            {
+              "status": "submitted",
+              "byUid": "ADM",
+              "byName": "Adi Min",
+              "atMs": 1766404801000
+            }
+          ],
+          "submittedAtMs": 1766404801000,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        },
+        {
+          "status": "open",
+          "actor": {
+            "uid": "ADM",
+            "name": "Adi Min"
+          },
+          "nowMs": 1766404802000
+        }
+      ],
+      "expected": {
+        "set": {
+          "voNumberLocked": false,
+          "status": "open",
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            },
+            {
+              "status": "submitted",
+              "byUid": "ADM",
+              "byName": "Adi Min",
+              "at": 1766404801000
+            },
+            {
+              "status": "open",
+              "byUid": "ADM",
+              "byName": "Adi Min",
+              "at": 1766404802000
+            }
+          ],
+          "submittedAt": 1766404801000
+        },
+        "remove": [],
+        "timestampFields": [
+          "statusHistory.0.at",
+          "statusHistory.1.at",
+          "statusHistory.2.at",
+          "submittedAt"
+        ]
+      }
+    },
+    {
+      "function": "newVariationNumberChoice",
+      "name": "blank",
+      "input": null,
+      "args": [
+        " ",
+        [
+          {
+            "id": "V1",
+            "voNumber": "VO-001",
+            "sequence": 1
+          },
+          {
+            "id": "V2",
+            "voNumber": "VO-005",
+            "sequence": 4,
+            "numberHistory": [
+              {
+                "from": "VO-002",
+                "to": "VO-005"
+              }
+            ]
+          }
+        ]
+      ],
+      "expected": {
+        "voNumber": "",
+        "error": "Enter a VO number."
+      }
+    },
+    {
+      "function": "newVariationNumberChoice",
+      "name": "free",
+      "input": null,
+      "args": [
+        " VO-007 ",
+        [
+          {
+            "id": "V1",
+            "voNumber": "VO-001",
+            "sequence": 1
+          },
+          {
+            "id": "V2",
+            "voNumber": "VO-005",
+            "sequence": 4,
+            "numberHistory": [
+              {
+                "from": "VO-002",
+                "to": "VO-005"
+              }
+            ]
+          }
+        ]
+      ],
+      "expected": {
+        "voNumber": "VO-007",
+        "error": null
+      }
+    },
+    {
+      "function": "newVariationNumberChoice",
+      "name": "held before by another",
+      "input": null,
+      "args": [
+        "vo-002",
+        [
+          {
+            "id": "V1",
+            "voNumber": "VO-001",
+            "sequence": 1
+          },
+          {
+            "id": "V2",
+            "voNumber": "VO-005",
+            "sequence": 4,
+            "numberHistory": [
+              {
+                "from": "VO-002",
+                "to": "VO-005"
+              }
+            ]
+          }
+        ]
+      ],
+      "expected": {
+        "voNumber": "vo-002",
+        "error": "vo-002 is already used on this job. Pick another number."
+      }
+    },
+    {
+      "function": "newVariationRow",
+      "name": "the tracker quick add: next number, after the last place",
+      "input": {
+        "id": "V9",
+        "organizationId": "org",
+        "parentType": "smallWork",
+        "parentId": "S1",
+        "parentName": "Flat 2",
+        "origin": "tracker",
+        "heading": " Doors ",
+        "description": "",
+        "existing": [
+          {
+            "id": "V1",
+            "voNumber": "VO-001",
+            "sequence": 1
+          },
+          {
+            "id": "V2",
+            "voNumber": "VO-005",
+            "sequence": 4,
+            "numberHistory": [
+              {
+                "from": "VO-002",
+                "to": "VO-005"
+              }
+            ]
+          }
+        ],
+        "tracker": {
+          "prefix": "VO-",
+          "padding": 3
+        },
+        "actor": {
+          "uid": "ADM",
+          "name": "Adi Min"
+        },
+        "nowMs": 1766404800000
+      },
+      "expected": {
+        "error": null,
+        "row": {
+          "id": "V9",
+          "orgId": "org",
+          "parentType": "smallWork",
+          "parentId": "S1",
+          "parentName": "Flat 2",
+          "origin": "tracker",
+          "voNumber": "VO-006",
+          "sequence": 5,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Doors",
+          "description": "Added from the tracker. Site needs to confirm the scope and add hours and materials.",
+          "status": "open",
+          "labour": [],
+          "materials": [],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [],
+          "totalLabourHours": 0,
+          "materialLineCount": 0,
+          "evidenceCount": 0,
+          "createdByUid": "ADM",
+          "createdByName": "Adi Min",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "ADM",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "ADM",
+              "byName": "Adi Min",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false
+        }
+      }
+    },
+    {
+      "function": "newVariationRow",
+      "name": "a number already used is refused",
+      "input": {
+        "id": "V9",
+        "organizationId": "org",
+        "parentType": "smallWork",
+        "parentId": "S1",
+        "parentName": "Flat 2",
+        "origin": "tracker",
+        "heading": " Doors ",
+        "description": "",
+        "existing": [
+          {
+            "id": "V1",
+            "voNumber": "VO-001",
+            "sequence": 1
+          },
+          {
+            "id": "V2",
+            "voNumber": "VO-005",
+            "sequence": 4,
+            "numberHistory": [
+              {
+                "from": "VO-002",
+                "to": "VO-005"
+              }
+            ]
+          }
+        ],
+        "tracker": {
+          "prefix": "VO-",
+          "padding": 3
+        },
+        "actor": {
+          "uid": "ADM",
+          "name": "Adi Min"
+        },
+        "nowMs": 1766404800000,
+        "voNumber": "VO-005"
+      },
+      "expected": {
+        "row": null,
+        "error": "VO-005 is already used on this job. Pick another number."
+      }
+    },
+    {
+      "function": "variationRenumberCopyWrites",
+      "name": "both copies take the new number",
+      "input": {
+        "variationId": "V1",
+        "stored": {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "status": "open",
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAt": 1766404800000
+            }
+          ],
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAt": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAt": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            }
+          ],
+          "numberHistory": []
+        },
+        "set": {
+          "voNumber": "VO-003",
+          "sequence": 2,
+          "numberHistory": [
+            {
+              "from": "VO-001",
+              "to": "VO-003",
+              "at": 1766404800000,
+              "byUid": "ADM"
+            }
+          ]
+        },
+        "item": {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "status": "open",
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAt": 1766404800000
+            }
+          ],
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAt": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAt": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            }
+          ],
+          "numberHistory": [],
+          "recordType": "variationItem"
+        },
+        "actorUserId": "ADM",
+        "atMs": 1766404800000
+      },
+      "expected": {
+        "item": {
+          "fields": {
+            "sequence": 2,
+            "voNumber": "VO-003",
+            "numberHistory": [
+              {
+                "from": "VO-001",
+                "to": "VO-003",
+                "at": 1766404800000,
+                "byUid": "ADM"
+              }
+            ],
+            "updatedAt": 1766404800000,
+            "updatedByUid": "ADM"
+          },
+          "timestampFields": [
+            "updatedAt",
+            "numberHistory.0.at"
+          ]
+        },
+        "log": {
+          "fields": {
+            "id": "V1",
+            "orgId": "org",
+            "parentType": "project",
+            "parentId": "P1",
+            "parentName": "Dock Road",
+            "origin": "app",
+            "voNumber": "VO-003",
+            "sequence": 2,
+            "voNumberLocked": false,
+            "numberHistory": [
+              {
+                "from": "VO-001",
+                "to": "VO-003",
+                "at": 1766404800000,
+                "byUid": "ADM"
+              }
+            ],
+            "heading": "Extra sockets",
+            "description": "Level 2",
+            "status": "open",
+            "labour": [
+              {
+                "id": "l1",
+                "trade": "Electrician",
+                "hours": 8
+              },
+              {
+                "id": "l2",
+                "trade": "Plumber",
+                "hours": 8,
+                "operatives": 2,
+                "hoursEach": 4
+              }
+            ],
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Cable",
+                "quantity": "100m"
+              },
+              {
+                "id": "m2",
+                "name": "Clips",
+                "quantity": "4",
+                "quantityValue": 4,
+                "unit": "no"
+              }
+            ],
+            "customLines": [],
+            "subcontractorLines": [],
+            "evidence": [
+              {
+                "id": "e1",
+                "fileName": "a.jpg",
+                "contentType": "image/jpeg",
+                "sizeBytes": 9,
+                "storagePath": "organizations/org/x/a.jpg",
+                "downloadURL": "",
+                "uploadedByUid": "BOSS",
+                "uploadedAt": 1766404800000
+              }
+            ],
+            "totalLabourHours": 16,
+            "materialLineCount": 2,
+            "evidenceCount": 1,
+            "createdByUid": "BOSS",
+            "createdByName": "Pat Hall",
+            "createdAt": 1766404800000,
+            "updatedByUid": "BOSS",
+            "updatedAt": 1766404800000,
+            "statusHistory": [
+              {
+                "status": "open",
+                "byUid": "BOSS",
+                "byName": "Pat Hall",
+                "at": 1766404800000
+              }
+            ],
+            "submittedAt": null,
+            "closedAt": null,
+            "isDeleted": false
+          },
+          "timestampFields": [
+            "numberHistory.0.at",
+            "evidence.0.uploadedAt",
+            "createdAt",
+            "updatedAt",
+            "statusHistory.0.at"
+          ]
+        }
+      }
+    },
+    {
+      "function": "variationRenumberCopyWrites",
+      "name": "no item copy: the log only",
+      "input": {
+        "variationId": "V1",
+        "stored": {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "status": "open",
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAt": 1766404800000
+            }
+          ],
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAt": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAt": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "at": 1766404800000
+            }
+          ],
+          "numberHistory": []
+        },
+        "set": {
+          "voNumber": "VO-003",
+          "sequence": 2,
+          "numberHistory": [
+            {
+              "from": "VO-001",
+              "to": "VO-003",
+              "at": 1766404800000,
+              "byUid": "ADM"
+            }
+          ]
+        },
+        "item": null,
+        "actorUserId": "ADM",
+        "atMs": 1766404800000
+      },
+      "expected": {
+        "item": null,
+        "log": {
+          "fields": {
+            "id": "V1",
+            "orgId": "org",
+            "parentType": "project",
+            "parentId": "P1",
+            "parentName": "Dock Road",
+            "origin": "app",
+            "voNumber": "VO-003",
+            "sequence": 2,
+            "voNumberLocked": false,
+            "numberHistory": [
+              {
+                "from": "VO-001",
+                "to": "VO-003",
+                "at": 1766404800000,
+                "byUid": "ADM"
+              }
+            ],
+            "heading": "Extra sockets",
+            "description": "Level 2",
+            "status": "open",
+            "labour": [
+              {
+                "id": "l1",
+                "trade": "Electrician",
+                "hours": 8
+              },
+              {
+                "id": "l2",
+                "trade": "Plumber",
+                "hours": 8,
+                "operatives": 2,
+                "hoursEach": 4
+              }
+            ],
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Cable",
+                "quantity": "100m"
+              },
+              {
+                "id": "m2",
+                "name": "Clips",
+                "quantity": "4",
+                "quantityValue": 4,
+                "unit": "no"
+              }
+            ],
+            "customLines": [],
+            "subcontractorLines": [],
+            "evidence": [
+              {
+                "id": "e1",
+                "fileName": "a.jpg",
+                "contentType": "image/jpeg",
+                "sizeBytes": 9,
+                "storagePath": "organizations/org/x/a.jpg",
+                "downloadURL": "",
+                "uploadedByUid": "BOSS",
+                "uploadedAt": 1766404800000
+              }
+            ],
+            "totalLabourHours": 16,
+            "materialLineCount": 2,
+            "evidenceCount": 1,
+            "createdByUid": "BOSS",
+            "createdByName": "Pat Hall",
+            "createdAt": 1766404800000,
+            "updatedByUid": "BOSS",
+            "updatedAt": 1766404800000,
+            "statusHistory": [
+              {
+                "status": "open",
+                "byUid": "BOSS",
+                "byName": "Pat Hall",
+                "at": 1766404800000
+              }
+            ],
+            "submittedAt": null,
+            "closedAt": null,
+            "isDeleted": false
+          },
+          "timestampFields": [
+            "numberHistory.0.at",
+            "evidence.0.uploadedAt",
+            "createdAt",
+            "updatedAt",
+            "statusHistory.0.at"
+          ]
+        }
+      }
+    },
+    {
+      "function": "variationLogSave",
+      "name": "laid over its stored entry; the other entry’s date named",
+      "input": null,
+      "args": [
+        {
+          "items": [
+            {
+              "id": "v0",
+              "voNumber": "VO-000",
+              "createdAt": {
+                "seconds": 1766404800,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "v1",
+              "voNumber": "VO-001",
+              "note": "kept"
+            }
+          ]
+        },
+        {
+          "fields": {
+            "id": "V1",
+            "heading": "More sockets"
+          },
+          "timestampFields": []
+        },
+        {
+          "parentId": "P1",
+          "parentType": "project",
+          "organizationId": "org"
+        }
+      ],
+      "expected": {
+        "fields": {
+          "items": [
+            {
+              "id": "v0",
+              "voNumber": "VO-000",
+              "createdAt": {
+                "seconds": 1766404800,
+                "nanoseconds": 0
+              }
+            },
+            {
+              "id": "v1",
+              "voNumber": "VO-001",
+              "note": "kept",
+              "heading": "More sockets"
+            }
+          ]
+        },
+        "timestampFields": [
+          "items.0.createdAt"
+        ]
+      }
+    },
+    {
+      "function": "variationAddedNotices",
+      "name": "the job manager, never the actor",
+      "input": {
+        "organizationId": "org",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "jobManagerUserIds": [
+          "BOSS"
+        ],
+        "actorUserId": "ADM",
+        "variation": {
+          "id": "V1",
+          "orgId": "org",
+          "parentType": "project",
+          "parentId": "P1",
+          "parentName": "Dock Road",
+          "origin": "app",
+          "voNumber": "VO-001",
+          "sequence": 1,
+          "voNumberLocked": false,
+          "numberHistory": [],
+          "heading": "Extra sockets",
+          "description": "Level 2",
+          "status": "open",
+          "labour": [
+            {
+              "id": "l1",
+              "trade": "Electrician",
+              "hours": 8
+            },
+            {
+              "id": "l2",
+              "trade": "Plumber",
+              "hours": 8,
+              "operatives": 2,
+              "hoursEach": 4
+            }
+          ],
+          "materials": [
+            {
+              "id": "m1",
+              "name": "Cable",
+              "quantity": "100m"
+            },
+            {
+              "id": "m2",
+              "name": "Clips",
+              "quantity": "4no",
+              "quantityValue": 4,
+              "unit": "no"
+            }
+          ],
+          "customLines": [],
+          "subcontractorLines": [],
+          "evidence": [
+            {
+              "id": "e1",
+              "fileName": "a.jpg",
+              "contentType": "image/jpeg",
+              "sizeBytes": 9,
+              "storagePath": "organizations/org/x/a.jpg",
+              "downloadURL": "",
+              "uploadedByUid": "BOSS",
+              "uploadedAtMs": 1766404800000
+            }
+          ],
+          "totalLabourHours": 16,
+          "materialLineCount": 2,
+          "evidenceCount": 1,
+          "createdByUid": "BOSS",
+          "createdByName": "Pat Hall",
+          "createdAtMs": 1766404800000,
+          "updatedByUid": "BOSS",
+          "updatedAtMs": 1766404800000,
+          "statusHistory": [
+            {
+              "status": "open",
+              "byUid": "BOSS",
+              "byName": "Pat Hall",
+              "atMs": 1766404800000
+            }
+          ],
+          "submittedAtMs": null,
+          "closedAtMs": null,
+          "isDeleted": false,
+          "removedEvidence": []
+        }
+      },
+      "expected": [
+        {
+          "organizationId": "org",
+          "type": "variation",
+          "title": "New variation added",
+          "message": "New variation added to Dock Road",
+          "userId": "BOSS",
+          "relatedId": "V1",
+          "catalogue": "projects",
+          "actorUserId": "ADM"
+        }
+      ]
+    },
+    {
+      "function": "variationAddedNotices",
+      "name": "from the tracker, on a small works job",
+      "input": {
+        "organizationId": "org",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "jobManagerUserIds": [
+          "BOSS"
+        ],
+        "actorUserId": "BOSS",
+        "variation": {
+          "id": "V9",
+          "voNumber": "VO-006",
+          "origin": "tracker",
+          "parentName": "Flat 2",
+          "parentType": "smallWork"
+        }
+      },
+      "expected": [
+        {
+          "organizationId": "org",
+          "type": "variation",
+          "title": "New variation from the QS",
+          "message": "VO-006 added to Flat 2 — hours and materials needed",
+          "userId": "ADM",
+          "relatedId": "V9",
+          "catalogue": "smallWorks",
+          "actorUserId": "BOSS"
+        }
+      ]
+    },
+    {
+      "function": "variationRenumberedNotices",
+      "name": "named job",
+      "input": {
+        "organizationId": "org",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "jobManagerUserIds": [
+          "BOSS"
+        ],
+        "actorUserId": "ADM",
+        "parentId": "P1",
+        "parentName": "Dock Road",
+        "actorName": "Adi Min"
+      },
+      "expected": [
+        {
+          "organizationId": "org",
+          "type": "variation_renumbered",
+          "title": "Variation numbers updated",
+          "message": "Variation numbers updated on Dock Road by Adi Min",
+          "userId": "BOSS",
+          "relatedId": "P1",
+          "actorUserId": "ADM"
+        }
+      ]
+    },
+    {
+      "function": "variationRenumberedNotices",
+      "name": "no job name",
+      "input": {
+        "organizationId": "org",
+        "roster": [
+          {
+            "id": "BOSS",
+            "email": "pat@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": true,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "ADM",
+            "email": "adm@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": true,
+              "isManager": false,
+              "isOperativeMode": false
+            }
+          },
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "role": {
+              "isSuperAdmin": false,
+              "isAdmin": false,
+              "isManager": false,
+              "isOperativeMode": true
+            },
+            "assignedManagerUserIds": [
+              "BOSS"
+            ],
+            "formerUserIds": [
+              "old-ann"
+            ],
+            "firstName": "Ann",
+            "surname": "Lee",
+            "employmentType": "paye"
+          }
+        ],
+        "jobManagerUserIds": [
+          "BOSS"
+        ],
+        "actorUserId": "ADM",
+        "parentId": "P1",
+        "parentName": "",
+        "actorName": "Adi Min"
+      },
+      "expected": [
+        {
+          "organizationId": "org",
+          "type": "variation_renumbered",
+          "title": "Variation numbers updated",
+          "message": "Variation numbers updated on this job by Adi Min",
+          "userId": "BOSS",
+          "relatedId": "P1",
+          "actorUserId": "ADM"
+        }
+      ]
+    },
+    {
+      "function": "editUserTradeError",
+      "name": "Other with no name",
+      "input": null,
+      "args": [
+        {
+          "tradeTypePreset": "Plumber"
+        },
+        {
+          "tradeTypePreset": "Other",
+          "tradeTypeCustom": " "
+        }
+      ],
+      "expected": "Please choose a trade type. If you select Other, enter the trade name."
+    },
+    {
+      "function": "editUserTradeError",
+      "name": "cleared",
+      "input": null,
+      "args": [
+        {
+          "tradeTypePreset": "Plumber"
+        },
+        {
+          "tradeTypePreset": null
+        }
+      ],
+      "expected": "Please choose a trade type. If you select Other, enter the trade name."
+    },
+    {
+      "function": "editUserTradeError",
+      "name": "stored incomplete and untouched",
+      "input": null,
+      "args": [
+        {
+          "tradeTypePreset": "Other"
+        },
+        {
+          "tradeTypePreset": "Other",
+          "tradeTypeCustom": ""
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "editUserTradeError",
+      "name": "complete",
+      "input": null,
+      "args": [
+        {},
+        {
+          "tradeTypePreset": "Other",
+          "tradeTypeCustom": "Hoist driver"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "paymentRunSettingsAfterModeChange",
+      "name": "a set period to date_ranges",
+      "input": null,
+      "args": [
+        {
+          "paymentRunMode": "recurring_timeframe",
+          "paymentDateMode": "recurring_date",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [],
+          "paymentDates": [],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        },
+        "date_ranges"
+      ],
+      "expected": {
+        "draft": {
+          "paymentRunMode": "date_ranges",
+          "paymentDateMode": "specific_dates",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [
+            {
+              "startDay": 1,
+              "endDay": 15
+            },
+            {
+              "startDay": 16,
+              "endDay": 31
+            }
+          ],
+          "paymentDates": [
+            "",
+            ""
+          ],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        },
+        "saved": {
+          "paymentRunMode": "date_ranges",
+          "paymentDateMode": "specific_dates",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [
+            {
+              "startDay": 1,
+              "endDay": 15
+            },
+            {
+              "startDay": 16,
+              "endDay": 31
+            }
+          ],
+          "paymentDates": [
+            "",
+            ""
+          ],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            },
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            }
+          ],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        }
+      }
+    },
+    {
+      "function": "paymentRunSettingsAfterModeChange",
+      "name": "a set period to recurring_timeframe",
+      "input": null,
+      "args": [
+        {
+          "paymentRunMode": "recurring_timeframe",
+          "paymentDateMode": "recurring_date",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [],
+          "paymentDates": [],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        },
+        "recurring_timeframe"
+      ],
+      "expected": {
+        "draft": {
+          "paymentRunMode": "recurring_timeframe",
+          "paymentDateMode": "recurring_date",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [],
+          "paymentDates": [],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        },
+        "saved": {
+          "paymentRunMode": "recurring_timeframe",
+          "paymentDateMode": "recurring_date",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [],
+          "paymentDates": [],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "thursday",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "tuesday",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            }
+          ],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        }
+      }
+    },
+    {
+      "function": "paymentRunSettingsAfterModeChange",
+      "name": "two date ranges to a set period",
+      "input": null,
+      "args": [
+        {
+          "paymentRunMode": "date_ranges",
+          "paymentDateMode": "specific_dates",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [
+            {
+              "startDay": 1,
+              "endDay": 15
+            },
+            {
+              "startDay": 16,
+              "endDay": 31
+            }
+          ],
+          "paymentDates": [
+            "",
+            ""
+          ],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            },
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            }
+          ],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        },
+        "recurring_timeframe"
+      ],
+      "expected": {
+        "draft": {
+          "paymentRunMode": "recurring_timeframe",
+          "paymentDateMode": "recurring_date",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [
+            {
+              "startDay": 1,
+              "endDay": 15
+            },
+            {
+              "startDay": 16,
+              "endDay": 31
+            }
+          ],
+          "paymentDates": [
+            "",
+            ""
+          ],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            },
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            }
+          ],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        },
+        "saved": {
+          "paymentRunMode": "recurring_timeframe",
+          "paymentDateMode": "recurring_date",
+          "recurringRunStartDay": "monday",
+          "recurringRunEndDay": "sunday",
+          "recurringPaymentDay": "friday",
+          "paymentRunDateRanges": [
+            {
+              "startDay": 1,
+              "endDay": 15
+            },
+            {
+              "startDay": 16,
+              "endDay": 31
+            }
+          ],
+          "paymentDates": [
+            "",
+            ""
+          ],
+          "noteToUsers": "If your timesheet displays 0 against your rate, then your day/hourly rate hasn't been set by your line manager",
+          "timesheetSubmission": [
+            {
+              "timesheetDeadlineDay": 0,
+              "timesheetDeadlineWeekday": "thursday",
+              "timesheetDeadlineHour": 17,
+              "timesheetDeadlineMinute": 0,
+              "notifyDay": 0,
+              "notifyWeekday": "tuesday",
+              "notifyHour": 8,
+              "notifyMinute": 0,
+              "notifyCustomised": false
+            }
+          ],
+          "paymentRunHistory": [],
+          "lineManagerReminderDaysBeforePayday": 2
+        }
+      }
     }
   ],
   "worksCards": [
