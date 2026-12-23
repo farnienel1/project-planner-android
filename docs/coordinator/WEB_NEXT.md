@@ -11,13 +11,13 @@ For planning only. Never call or build on a function until its version is in And
 | **1.149.0**, merged (Android: #380) | P63 dismissing warnings, P64 card words, P157 job day list, P73 PAYE note | P157 and P73 are in #383, the wrappers for P63 / P64 in #384. Clash cards wait for P544 |
 | **1.150.0** = D (web #595, draft) | P542 weekly report figures | Weekly report: totals and files |
 | **1.151.0** = B, built | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
-| Then **I** | P241, P242, P238-P240, P13, P113 | Deadlines (changing them) and tasks; the rest is per proposal in `docs/reports/` |
+| Then **I** (the order of these four may change to whichever is ready first) | P241, P242, P238-P240, P13, P113 | Deadlines (changing them) and tasks; the rest is per proposal in `docs/reports/` |
 | Then **G** | P482, P20, P500, P360, P472 | Leave remainders and issuing toolbox talks |
 | Then **E** | P430 calendar export | My Schedule's "Add to calendar": share the .ics file (owner: .ics, P431) |
 | Then **F**, **J**, **K** | P84, P276, P277, P91, P92, P94; P28, P10, P510, P140, P243, P12, P117 and others; materials and sub contractors | See each number in `docs/ANDROID_KNOWN_ISSUES.md` and `docs/rows/` |
 | After those | **P544** `clashCardEntry`: the entry inside a clash card (times, hours text, place) | Dismiss and the rulebook's words on double-booking cards |
 | After those; the owner said yes | **P598**: no double-booking warning for an erased person (`operativeClashRows`, `managerClashRows`) | Nothing to build: it comes with the sync |
-| Waits for the owner to paste it | **P561-P568** Clients and Job types (`docs/reports/WEB_PROMPT_P561_P568.md`) | Clients and Job types pages (A45) |
+| Being built now (the owner told the web chat to take it straight from this repo) | **P561-P568** Clients and Job types, with **P596 (c)** `variationParentName({ jobNumber, siteName })`, the job name a new variation stores | Clients and Job types pages (A45); "Add variation" can then be shown (A52) |
 
 The owner's yes in the web chat covers D and B. The rest (I, G, E, F, J, K) still needs his yes **there**.
 
