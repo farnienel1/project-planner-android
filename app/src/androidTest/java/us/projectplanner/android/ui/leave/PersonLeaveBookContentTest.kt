@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -74,6 +75,8 @@ class PersonLeaveBookContentTest {
     @Test fun aFreeDayBooksLeaveAfterTheConfirm() {
         show(page())
         tapDay("2026-12-22")
+        // TalkBack: the open day is "…, selected", with no slot (iOS `personDayAccessibility`).
+        rule.onNode(hasTestTag("personLeave.day.2026-12-22") and hasContentDescription("2026-12-22, selected")).assertExists()
         scrollTo("personLeave.book")
         rule.onNodeWithText("Book annual leave for Ollie Op").assertIsDisplayed()
         rule.onNodeWithTag("personLeave.book.day").assertTextEquals("22 Dec 2026")
