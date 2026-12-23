@@ -98,7 +98,7 @@ class ClaimsControllerTest {
     private val claims = PayeClaims(
         "Sam", true, true, emptyList(), "£10.00", "1 Dec – 24 Dec",
         items = listOf(item), personIds = listOf("u2"), subject = obj("id" to s("u2")),
-        approverRoster = listOf(obj("id" to s("u1"), "name" to s("Pat Paye"))), currency = "GBP", defaultDay = "2026-12-11",
+        approverRoster = listOf(obj("id" to s("u1"), "firstName" to s("Pat"), "surname" to s("Paye"))), currency = "GBP", defaultDay = "2026-12-11",
     )
 
     private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
@@ -127,7 +127,11 @@ class ClaimsControllerTest {
         "uploadAllowed" to { _ -> obj("allowed" to JsonPrimitive(false), "reason" to s("type"), "message" to s("Use a photo or a PDF.")) },
         "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"]!!, "generatedBy" to s("u1")) },
         "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "generatedBy" to s("u1")) },
-        "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: s("") },
+        // timesheetNotices.ts `personSignatureName`: first name and surname, else the email.
+        "personSignatureName" to { a ->
+            fun field(name: String) = (a[0].jsonObject[name] as? JsonPrimitive)?.content.orEmpty()
+            s("${field("firstName")} ${field("surname")}".trim().ifEmpty { field("email") })
+        },
     ) + extra
 
     private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true, afterwards: CoroutineScope? = null) =

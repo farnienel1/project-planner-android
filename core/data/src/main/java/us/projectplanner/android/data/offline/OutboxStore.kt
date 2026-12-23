@@ -489,16 +489,8 @@ class OutboxStore(
         if (ids.isEmpty()) return emptyList()
         return state.value.filter { it.id in ids && touchesBooking(it, collection, documentId) }.map { entry ->
             val save = bookingSave(entry) ?: replacePayload(entry)?.booking?.takeIf { sameBooking(collection, documentId, it) }
-            InFlightBookingChange(entry.id, save?.let(::landed))
+            InFlightBookingChange(entry.id, save?.landed())
         }
-    }
-
-    /** The stored booking once [save] lands: its `previous` copy (none for a create) with `remove` and `set` applied. */
-    private fun landed(save: BookingSavePayload): JsonObject {
-        val out = LinkedHashMap(if (save.isCreate) emptyMap() else save.previous.orEmpty())
-        save.remove.forEach { out.remove(it) }
-        out.putAll(save.set)
-        return JsonObject(out)
     }
 
     /**

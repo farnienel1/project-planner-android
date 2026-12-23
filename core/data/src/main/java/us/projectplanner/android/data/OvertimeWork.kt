@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.payeOvertimeLines
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -254,7 +255,7 @@ class OvertimeWork(
         val outOfDate = engine.overtimeReportsOutOfDate(rangeReports, lines) ?: return unavailable
         val saved = rangeReports.mapIndexed { i, report ->
             val by = report.text("generatedBy")
-            val byName = by?.let { id -> b.user(id)?.let { overtimePersonName(engine, it) } }
+            val byName = by?.let { id -> b.user(id)?.let { engine.personSignatureName(it) ?: return unavailable } }
             val reportRows = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return unavailable
             OvertimeSavedReport(report.text("id").orEmpty(), report, reportRows, outOfDate[i])
         }
@@ -309,7 +310,11 @@ class OvertimeWork(
     }
 }
 
-/** `rosterPersonName`, else the email (P79(a)): `requesterName`, `deciderName`, `userName`. Null without an answer. */
+/**
+ * How the two overtime notices name a person (`requesterName`, `deciderName`): `rosterPersonName`, else the email. Null
+ * without an answer. A saved report's names are `personSignatureName`, which is not the rule for a notice (RULEBOOK §13
+ * names people with `noticePersonName`; known issue #72 (3)).
+ */
 internal suspend fun overtimePersonName(engine: RulebookEngine, user: JsonObject): String? {
     val name = engine.rosterPersonName(user) ?: return null
     return name.ifBlank { user.text("email").orEmpty() }

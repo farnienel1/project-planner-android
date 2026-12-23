@@ -85,6 +85,19 @@ suspend fun RulebookEngine.notificationDocumentId(dedupeKey: String): String? =
     call("notificationDocumentId", args(JsonPrimitive(dedupeKey)), memo = true).valueOrNull().textOf()
 
 /**
+ * `notificationRecipientAccountId(id, roster, catalogue)` (1.16.0, §13): the signed-in account a notice for [id] is
+ * written to, whichever of the person's ids it is (an Operatives row, a former or same-email id), in stored case.
+ * [Answered.value] null when it is nobody's account; null without an answer. iOS:
+ * `CanonicalBusinessEngine.notificationRecipientAccountId`.
+ */
+suspend fun RulebookEngine.notificationRecipientAccountId(id: String, roster: List<JsonObject>, catalogue: List<JsonObject>): Answered<String>? =
+    when (val answer = call("notificationRecipientAccountId", args(JsonPrimitive(id), JsonArray(roster), JsonArray(catalogue))).valueOrNull()) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> answer.textOf()?.let { Answered(it) }
+    }
+
+/**
  * `bookingNoticeJobText({ jobNumber, siteName })`: "C123 Station Rd", else "a job". Null without an answer.
  * iOS: no twin yet (iOS wrote the site name only).
  */

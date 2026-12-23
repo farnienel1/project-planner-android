@@ -129,8 +129,8 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
 }
 
 /**
- * The page's buttons: Approve and Un-approve, by the clash's key. No trash on a clash row yet (iOS's booking delete
- * sends the overtime reopen notice: owner Q14, P72, known issue #55).
+ * The page's buttons: Approve and Un-approve, by the clash's key. No trash on a clash row yet (the booking
+ * delete it needs is ready; known issue #67).
  */
 internal data class WarningsContentActions(
     val onApprove: (String) -> Unit = {},

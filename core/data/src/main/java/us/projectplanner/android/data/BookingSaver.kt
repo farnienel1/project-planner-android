@@ -243,8 +243,8 @@ fun interface BookedPersonSheets {
 /**
  * What follows a Replace that removed bookings, once it has committed, also when it commits after its wait ran out
  * (iOS `BookingReplaceNotices.reopenOvertime`, called directly and from `onLateApply`). [replaced] are the bookings it
- * removed, as the booker was shown them. Android sends no overtime reopen notice yet (known issue #55, P72): the
- * default does nothing, and the notice goes here once the rulebook builds it.
+ * removed, each with the copy its transaction read: the app sends "Booking cancelled" and the overtime reopen notice for
+ * them ([replaceFollowUps]). The default does nothing.
  */
 fun interface BookingReplaceFollowUps {
     suspend fun replaced(session: Session, replaced: List<BookingSaveExisting>)

@@ -121,7 +121,11 @@ class PayeClaimEditorTest {
         "canWritePayeClaim" to { a -> JsonPrimitive(a[0].jsonPrimitive.content == a[1].jsonObject["userId"]!!.jsonPrimitive.content) },
         "payeClaimReportSnapshot" to { a -> obj("userId" to a[0].jsonObject["userId"], "userName" to a[0].jsonObject["userName"], "generatedBy" to "u1") },
         "parsePayeClaimReportDocument" to { a -> obj("id" to a[0], "userName" to a[1].jsonObject["userName"]) },
-        "rosterPersonName" to { a -> a[0].jsonObject["name"] ?: JsonPrimitive("") },
+        // timesheetNotices.ts `personSignatureName`: first name and surname, else the email.
+        "personSignatureName" to { a ->
+            fun field(name: String) = (a[0].jsonObject[name] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            JsonPrimitive("${field("firstName")} ${field("surname")}".trim().ifEmpty { field("email") })
+        },
         // The claim as read again: its stored evidence, as the packed reader keeps it.
         "parseExpenseDocument" to { a -> obj("id" to a[0], "evidence" to (a[1].jsonObject["evidence"] ?: JsonArray(emptyList()))) },
     )
@@ -430,12 +434,12 @@ class PayeClaimEditorTest {
     @Test
     fun theReportIsSavedWithServerGeneratedAtAndReadBackFromTheServer() = runTest {
         val r = rig()
-        val subject = obj("id" to "u1", "name" to "", "email" to "pat@example.test")
+        val subject = obj("id" to "u1", "firstName" to "", "surname" to "", "email" to "pat@example.test")
         val outcome = r.editor.saveReport(session, "expense", subject, "GBP", "2026-11-25", "2026-12-24", emptyList())
         val (path, fields) = r.sink.sets.single()
         assertEquals("organizations/org1/payeClaimReports/new1", path)
         assertEquals("SERVER_TIME", fields["generatedAt"])
-        // No roster name: the person's email (P79(a)), as MaterialCatalogueEditor.creatorName.
+        // A person with no name is named by their email (`personSignatureName`, P79 (a)).
         assertEquals("pat@example.test", fields["userName"])
         assertEquals(listOf(path), r.reader.asked)
         assertEquals("new1", ((outcome as ClaimReportOutcome.Saved).report["id"] as JsonPrimitive).content)
@@ -445,7 +449,7 @@ class PayeClaimEditorTest {
     fun aReportThatCannotBeReadBackStaysSaved() = runTest {
         val r = rig()
         r.reader.answer = DocumentRead.Failed(IllegalStateException("offline"))
-        val outcome = r.editor.saveReport(session, "priceWork", obj("id" to "u1", "name" to "Pat Paye"), "GBP", "2026-11-25", "2026-12-24", emptyList())
+        val outcome = r.editor.saveReport(session, "priceWork", obj("id" to "u1", "firstName" to "Pat", "surname" to "Paye"), "GBP", "2026-11-25", "2026-12-24", emptyList())
         assertEquals(ClaimReportOutcome.SavedNotReadBack, outcome)
         assertEquals("Pat Paye", r.sink.sets.single().second["userName"])
     }

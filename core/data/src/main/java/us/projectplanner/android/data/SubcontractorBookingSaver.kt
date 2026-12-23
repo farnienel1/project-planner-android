@@ -1,7 +1,6 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.ActionGate
@@ -19,6 +18,7 @@ import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
 import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.subcontractorBookingCreateDocument
+import us.projectplanner.android.rulebook.subcontractorBookingPeopleWriteFields
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.writeTimedOutMessage
 import java.util.UUID
@@ -34,7 +34,6 @@ data class SubcontractorBookingDay(val dayKey: String, val timeSlot: String)
 /**
  * A new firm booking on one job (iOS `ScheduleSubcontractorView.save`): the firm's id as its reader gave it, the job's
  * reader row (`id` as stored is `projectId`), its collection, the days, and what `canWriteBooking` is asked about.
- * Firm-wide ("General") attendance only: the people's names wait on web P75 (known issue #146).
  */
 data class SubcontractorBookingRequest(
     val firmId: String,
@@ -45,6 +44,10 @@ data class SubcontractorBookingRequest(
     /** The read plans' viewer; null while it loads (nothing is written). */
     val viewer: JsonObject?,
     val managers: List<JsonObject>,
+    /** The firm's contacts ticked, as their ids are stored (iOS `selectedContactIds`); none: firm-wide ("General") attendance. */
+    val contactIds: List<String> = emptyList(),
+    /** The firm's reader row, for its contacts' names; null when it is not loaded. */
+    val firm: JsonObject? = null,
 )
 
 /** What a save came to: the rulebook's outcome (as Schedule booking), and the days kept (saved or Pending sync). */
@@ -66,8 +69,10 @@ fun interface SubcontractorBookingSaving {
  *   `JobAccessContext.bookingWriteRefusal`); refused, nothing is written.
  * - **The document**: `subcontractorBookingCreateDocument` per day, its day as `organizationDayStartMs` in the
  *   organisation zone, a new upper-case id, `createdAtMs` now, `bookedBy` = `bookingBookedByText(booker)` (RULEBOOK
- *   §5, owner decision 14 Dec: the booker's name on every new booking; iOS still writes "Project Planner"), empty
- *   `bookedContactIds` / `bookedOperativeNames` (firm-wide). Every document is built before anything is written.
+ *   §5, owner decision 14 Dec: the booker's name on every new booking; iOS still writes "Project Planner"), and the
+ *   people as `subcontractorBookingPeopleWriteFields(contactIds, firm)` gives them (1.144.0, P75 and P218:
+ *   `bookedContactIds` and `bookedOperativeNames`, both empty for firm-wide attendance), the same on every day. Every
+ *   document is built before anything is written.
  * - **The write**: [FirestoreWriter.createDocument] (Timestamps, server time and write metadata as the builder says),
  *   each wait `bookingWriteWaitSeconds` of `WRITE_TIMINGS.bookingFirstWaitSeconds` (iOS `BookingWriteSession`).
  * - **The outcome**: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187/P188; [bookingSaveOutcomeOf]) over
@@ -110,6 +115,7 @@ class SubcontractorBookingSaver(
         if (!allowed) return notSaved
         val bookedBy = engine.bookingBookedByText(session.user) ?: return noRules
         val timings = engine.bookingWriteTimings() ?: return noRules
+        val people = engine.subcontractorBookingPeopleWriteFields(request.contactIds, request.firm) ?: return noRules
 
         // Every document is built before anything is written: a missing answer stops the save with nothing written.
         val createdAtMs = now()
@@ -124,8 +130,7 @@ class SubcontractorBookingSaver(
                 put("timeSlot", JsonPrimitive(day.timeSlot))
                 put("isBreakRemoved", JsonPrimitive(false))
                 put("bookedBy", JsonPrimitive(bookedBy))
-                put("bookedContactIds", JsonArray(emptyList()))
-                put("bookedOperativeNames", JsonArray(emptyList()))
+                putAll(people)
                 put("jobCollection", JsonPrimitive(request.jobCollection))
                 put("createdAtMs", JsonPrimitive(createdAtMs))
             })

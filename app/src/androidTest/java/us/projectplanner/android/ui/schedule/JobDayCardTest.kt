@@ -101,6 +101,14 @@ class JobDayCardTest {
         rule.onNodeWithTag("$tag.none", useUnmergedTree = true).assertDoesNotExist()
     }
 
+    @Test fun aFirmsBookingShowsThePeopleItNamesUnderTheFirm() {
+        show(today(firm.copy(people = listOf("Sam Steele", "Ann Steele"))))
+        val name = rule.onNodeWithText("Steele Roofing", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val sam = rule.onNodeWithText("Sam Steele", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val ann = rule.onNodeWithText("Ann Steele", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$name $sam $ann", name.bottom <= sam.top && sam.bottom <= ann.top)
+    }
+
     @Test fun theHeaderIsAButtonThatSaysWhetherItShowsOrHidesTheBookings() {
         show(today(labour))
         val header = rule.onNodeWithTag("$tag.header").assert(hasRole(Role.Button))

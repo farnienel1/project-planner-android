@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
@@ -70,12 +71,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
+import us.projectplanner.android.ui.schedulewizard.EqualOrStacked
 import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -87,6 +92,7 @@ data class BookingEditorActions(
     val onDelete: () -> Unit = {},
     val onSave: () -> Unit = {},
     val onSlot: (String) -> Unit = {},
+    val onPerson: (String) -> Unit = {},
     val onToggleField: (TimeField) -> Unit = {},
     val onStart: (Int) -> Unit = {},
     val onEnd: (Int) -> Unit = {},
@@ -115,6 +121,7 @@ fun BookingHoursEditor(controller: BookingEditorController) {
             onDelete = controller::requestDelete,
             onSave = { controller.save() },
             onSlot = controller::selectSlot,
+            onPerson = controller::togglePerson,
             onToggleField = controller::toggleField,
             onStart = controller::setStart,
             onEnd = controller::setEnd,
@@ -401,6 +408,7 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                 modifier = Modifier.testTag("bookingEditor.rulesUnavailable"),
             )
             else -> {
+                ui.onSite?.let { OnSiteSection(it, actions) }
                 ui.weekendNotes.forEach { note ->
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.weekendNote")) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -445,40 +453,79 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
     }
 }
 
+/**
+ * "Operatives on site" (iOS `bookedOperativesSection`): the firm's people, ticked when the booking names them. iOS puts
+ * it over the sheet's header; here it is the first part under it, so the header stays at the top of the screen.
+ */
+@Composable
+private fun OnSiteSection(onSite: OnSite, actions: BookingEditorActions) {
+    Column(Modifier.fillMaxWidth().testTag("subcontractorBookingEdit.bookedOperativesSection"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.booking_edit_on_site), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.booking_edit_on_site_hint, onSite.firmName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        onSite.people.forEach { person ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .toggleable(value = person.picked, role = Role.Checkbox, onValueChange = { actions.onPerson(person.id) })
+                    .padding(10.dp)
+                    .testTag("subcontractorBookingEdit.row.${person.id}.bookedOperativesSection"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(person.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    person.email?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    if (person.picked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (person.picked) PPInk.Violet else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun EditorCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { content() }
 }
 
+/**
+ * The slot chips in the rulebook's words (`editSlotChoices`). Drawn as iOS `slotChoiceCard`'s `PPSegmentedPills`: a grey
+ * track, 4 inside and between, the chosen one a filled capsule. The rulebook's words are longer than iOS's ("Morning
+ * (AM)", "Custom hours"), so they wrap, or stack at large text on a small phone, instead of shrinking or losing letters.
+ */
 @Composable
 private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
-    Row(Modifier.fillMaxWidth().testTag("bookingEditor.slots"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ui.slotChips.forEach { slot ->
-            val selected = slot == ui.selectedSlot
+    EqualOrStacked(
+        4.dp,
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(PPSystem.TertiaryFill).padding(4.dp).testTag("bookingEditor.slots"),
+    ) {
+        ui.slotChips.forEach { chip ->
+            val selected = chip.value == ui.selectedSlot
             Box(
                 Modifier
-                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
-                    .background(if (selected) PPInk.BrandFill else MaterialTheme.colorScheme.surface)
-                    .semantics { this.selected = selected }
-                    .clickable(role = Role.Tab) { actions.onSlot(slot) }
-                    .testTag("bookingEditor.slot.$slot"),
+                    .background(if (selected) PPSegmentedPillsSelected else Color.Transparent)
+                    .selectable(selected = selected, role = Role.Tab) { actions.onSlot(chip.value) }
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("bookingEditor.slot.${chip.value.replace(' ', '_')}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    stringResource(
-                        when (slot) {
-                            BookingEditRouting.AM -> R.string.booking_edit_slot_am
-                            BookingEditRouting.PM -> R.string.booking_edit_slot_pm
-                            BookingEditRouting.FULL_DAY -> R.string.booking_edit_slot_full_day
-                            else -> R.string.booking_edit_slot_custom
-                        },
-                    ),
+                    chip.label,
                     textAlign = TextAlign.Center,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    color = if (selected) Color.White else PPSystem.Label,
                 )
             }
         }

@@ -183,6 +183,10 @@ object Routes {
     const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
     /** A job's View page (who the job is hidden from, `JobTile.Visibility`): args `id` and `kind`. */
     const val JOB_VISIBILITY = "jobVisibility"
+    /** Everyone booked on a job (`JobTile.ActiveUsers`): args `id` and `kind`. */
+    const val JOB_ACTIVE_USERS = "jobActiveUsers"
+    /** One person's days on a job, from its Active users: args `id`, `kind` and `person` (the row's id). */
+    const val JOB_ACTIVE_USER = "jobActiveUser"
 }
 
 /**
@@ -301,10 +305,10 @@ object MenuCatalog {
     )
 
     /**
-     * Pages Android has not built (Clients, a client, Job types: they wait for web rules, see [PageRegistry]): their More
-     * rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their tiles out
-     * (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: iOS's own gates for
-     * these pages are Swift-only, so the rows come back, behind the rulebook's answer, when the pages are built.
+     * Pages Android has not built (Clients, a client, Job types: they wait for web rules P561–P568, see [PageRegistry]):
+     * their More rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their
+     * tiles out (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: when the
+     * pages are built the rows come back behind the rulebook's `canOpenClients` / `canOpenJobTypes` (known issue #560).
      */
     val UNBUILT_ROUTES = setOf(Routes.CLIENTS, Routes.CLIENT, Routes.JOB_TYPES)
 

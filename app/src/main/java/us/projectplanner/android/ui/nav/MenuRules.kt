@@ -1,7 +1,9 @@
 package us.projectplanner.android.ui.nav
 
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
@@ -36,16 +38,46 @@ sealed interface MenuState {
  * used: it is false for a legacy document with the operative role but no flag, which iOS treats as operative mode.
  */
 suspend fun menuStateFor(engine: RulebookEngine, session: Session, creatorUserId: String?): MenuState {
+    val user = permissionSubject(engine, session, creatorUserId) ?: return MenuState.RulesUnavailable
+    val pages = engine.navigationPages(user, profileLoading = false) ?: return MenuState.RulesUnavailable
+    return MenuState.Ready(pages.toSet(), operativeMode = session.permissionLevel == OPERATIVE_LEVEL)
+}
+
+/**
+ * The person as the page rules take them (iOS `AppUser.permissionSubject`): the stored users document with
+ * `organizationSuperAdmin` from `isOrganizationSuperAdmin(viewer, org)` ([creatorUserId]: the organisation's stored
+ * `creatorUserId`, null when none). Null without an answer. The menu's `navigationPages` and the Clients and Job types
+ * pages' `canOpenClients` / `canOpenJobTypes` all take this one subject.
+ */
+internal suspend fun permissionSubject(engine: RulebookEngine, session: Session, creatorUserId: String?): JsonObject? {
     val superAdmin = engine.isOrganizationSuperAdmin(
         viewerId = session.uid,
         viewerIsSuperAdmin = (session.user["isSuperAdmin"] as? JsonPrimitive)?.booleanOrNull == true,
         viewerOrganizationId = (session.user["organizationId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
         organizationId = session.organizationId,
         creatorUserId = creatorUserId,
-    ) ?: return MenuState.RulesUnavailable
-    val pages = engine.navigationPages(withOrganizationSuperAdmin(session.userDocument, superAdmin), profileLoading = false)
-        ?: return MenuState.RulesUnavailable
-    return MenuState.Ready(pages.toSet(), operativeMode = session.permissionLevel == OPERATIVE_LEVEL)
+    ) ?: return null
+    return withOrganizationSuperAdmin(session.userDocument, superAdmin)
+}
+
+/** The organisation document's stored `creatorUserId`, once it is known ([organizationCreator]). */
+internal sealed interface OrganizationCreator {
+    /** The organisation document has not answered yet. */
+    data object Waiting : OrganizationCreator
+
+    /** The stored `creatorUserId` (null when none is stored, or the document is missing or refused). */
+    data class Known(val id: String?) : OrganizationCreator
+}
+
+/**
+ * The organisation document's stored `creatorUserId` as iOS `OrganizationRulebookContext` takes it from the live
+ * listener. No document is known (no creator) once the server answered or a read failed, as
+ * `ScheduleSources.organizationDocumentMissing`.
+ */
+internal fun organizationCreator(rows: PlannedRows): OrganizationCreator {
+    val doc = rows.documents.firstOrNull()?.data
+        ?: return if (rows.fromCache && rows.failedSources == 0) OrganizationCreator.Waiting else OrganizationCreator.Known(null)
+    return OrganizationCreator.Known((doc["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
 }
 
 /** `permissionLevelOf`'s answer for operative mode. */

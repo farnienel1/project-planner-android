@@ -161,10 +161,11 @@ class TasksDataTest {
         state as JobDetailState.Ready
         assertEquals("active", state.status)
         assertEquals(
-            listOf(JobTile.Scheduling, JobTile.Visibility, JobTile.Tasks, JobTile.Materials, JobTile.HealthSafety, JobTile.Deadlines, JobTile.SiteAudit, JobTile.Variations),
+            listOf(JobTile.Scheduling, JobTile.Visibility, JobTile.Tasks, JobTile.Materials, JobTile.HealthSafety, JobTile.Deadlines, JobTile.SiteAudit, JobTile.Variations, JobTile.ActiveUsers),
             state.tiles,
         )
         assertEquals(1, state.badges["tentativeBookings"])
+        assertEquals(1, state.badges["activeUsers"])
         assertEquals(2, state.badges["openTasks"])
         // `jobManagerDisplayNames` over the managers catalogue and the users (the job cards' roster).
         assertEquals(listOf("Mo Manager"), state.managerNames)
@@ -182,7 +183,29 @@ class TasksDataTest {
         state as JobDetailState.Ready
         assertEquals(JobTile.Tasks, state.tiles.first())
         assertTrue(JobTile.Scheduling !in state.tiles)
+        assertTrue(JobTile.ActiveUsers !in state.tiles)
         assertTrue(JobTile.Deadlines in state.tiles)
+    }
+
+    /** P32: the tile's page from the stored documents, over the whole booking history (`bookingLoadStart` with `fullHistory`). */
+    @Test fun aJobsActiveUsers() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin")
+        val sources = ScheduleSources(engine, w.org, w.listener, w.session, w.scope, now)
+        val page = JobActiveUsersData(engine, sources, "p-booked", "projects").page.first { it !is SiteState.Loading }
+        assertTrue("got $page", page is SiteState.Ready)
+        val users = (page as SiteState.Ready).value.users!!
+        assertEquals(emptyList<Any>(), users.unlinked)
+        val al = users.people.single()
+        assertEquals(listOf("op-op-row", "operative", "Al Op", "Operative", "AO"), listOf(al.id, al.kind, al.name, al.subtitle, al.initials))
+        assertEquals(1, al.days)
+        assertEquals("2026-12-08", al.firstDayKey)
+        assertEquals(listOf("b1" to "2026-12-08"), al.dayRows.map { it.bookingId to it.dayKey })
+
+        val o = world("op-uid", "operative")
+        val refused = JobActiveUsersData(engine, ScheduleSources(engine, o.org, o.listener, o.session, o.scope, now), "p-booked", "projects")
+            .page.first { it !is SiteState.Loading }
+        assertEquals(false, (refused as SiteState.Ready).value.allowed)
+        assertEquals(null, refused.value.users)
     }
 
     @Test fun aJobsDeadlines() = runTest(timeout = 120.seconds) {

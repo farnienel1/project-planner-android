@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -60,6 +61,8 @@ class OrganizationDownloadStartTest {
                 // The packed rule's shape: restart earlier when a needed day is before what is loaded.
                 "bookingLoadStart" -> {
                     val ask = first as JsonObject
+                    // Its full history answer, whatever is loaded (node, 1.145.0).
+                    if ("fullHistory" in ask) return@map RuleAnswer.Value(JsonObject(mapOf("startDayKey" to JsonNull, "reload" to JsonPrimitive(false))))
                     val loaded = (ask["loadedFromDayKey"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     val earliest = (ask["neededDayKeys"] as JsonArray).map { (it as JsonPrimitive).content }.min()
                     val reload = loaded != null && earliest < loaded
@@ -150,5 +153,38 @@ class OrganizationDownloadStartTest {
         r.org.retryDownloadStart()
         runCurrent()
         assertEquals(DownloadStart.From(dayStart("2026-12-09")), r.starts.last())
+    }
+
+    /** RULEBOOK §1 "history screens ask for the full archive" (a job's Active users). */
+    @Test fun aHistoryScreenRestartsTheDownloadWholeOnceAndItStaysWhole() = runTest {
+        val r = Rig(this)
+        runCurrent()
+        assertEquals(DownloadStart.From(dayStart("2026-12-09")), r.starts.last())
+
+        r.org.needWholeBookingHistory()
+        runCurrent()
+        assertEquals("the whole collection", DownloadStart.From(null), r.starts.last())
+        val emitted = r.starts.size
+        r.org.needWholeBookingHistory()
+        r.needed.value = listOf("2026-12-07")
+        runCurrent()
+        assertEquals("already whole: no second download", emitted, r.starts.size)
+        assertFalse(r.org.downloadStartUnanswered.value)
+    }
+
+    @Test fun noAnswerForTheWholeHistoryKeepsTheDownloadAndOpeningThePageAgainAsksAgain() = runTest {
+        val r = Rig(this)
+        runCurrent()
+        r.engine.missing += "bookingLoadStart"
+        r.org.needWholeBookingHistory()
+        runCurrent()
+        assertEquals(DownloadStart.From(dayStart("2026-12-09")), r.starts.last())
+        assertTrue(r.org.downloadStartUnanswered.value)
+
+        r.engine.missing.clear()
+        r.org.needWholeBookingHistory()
+        runCurrent()
+        assertEquals(DownloadStart.From(null), r.starts.last())
+        assertFalse(r.org.downloadStartUnanswered.value)
     }
 }
