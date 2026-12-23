@@ -235,7 +235,15 @@ fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
  * when it can't be read. Display only.
  */
 @Composable
-fun RemotePhoto(url: String?, size: Dp, modifier: Modifier = Modifier, shapeRadius: Dp? = null, placeholder: @Composable () -> Unit) {
+fun RemotePhoto(
+    url: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    shapeRadius: Dp? = null,
+    /** How the photo fills [size]: cropped (an avatar) or whole (a logo, iOS `scaledToFit`). */
+    contentScale: ContentScale = ContentScale.Crop,
+    placeholder: @Composable () -> Unit,
+) {
     var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url) {
         image = url?.let { loadImage(it) }
@@ -244,7 +252,7 @@ fun RemotePhoto(url: String?, size: Dp, modifier: Modifier = Modifier, shapeRadi
     Box(modifier.size(size).clip(shape), contentAlignment = Alignment.Center) {
         val shown = image
         if (shown != null) {
-            Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
+            Image(shown, contentDescription = null, contentScale = contentScale, modifier = Modifier.size(size))
         } else {
             placeholder()
         }

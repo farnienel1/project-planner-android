@@ -48,6 +48,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.ui.files.copyPicked
+import us.projectplanner.android.ui.files.pickedFacts
+import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +128,7 @@ enum class OrgSection(val id: String) {
 class OrgSettingsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val saves: OrgSettingsSaves,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<OrganisationSettingsData?>(null)
 
@@ -165,6 +176,22 @@ class OrgSettingsViewModel @Inject constructor(
     }
 
     private var visit: String? = null
+
+    private fun logoFolder(): File = File(context.cacheDir, "company-logo-picks").apply { mkdirs() }
+
+    /**
+     * A logo picked from Photos ([photo]) or Files (a PDF): copied into the app's cache with the picker's name and type,
+     * then [OrgSettingsEditController.logoPicked] checks it with the rulebook. Runs in [viewModelScope], so a rotation
+     * does not drop it.
+     */
+    fun pickLogo(uri: Uri, photo: Boolean) {
+        viewModelScope.launch {
+            val picked = pickedFacts(context, uri)
+            val copied = picked?.let { copyPicked(context, uri, ::logoFolder, "logo", it.name) }
+            if (picked == null || copied == null) editor.logoUnreadable()
+            else editor.logoPicked(UploadSource(copied, picked.name, picked.type, photo))
+        }
+    }
 
     /**
      * The page was entered for [visit] (kept with `rememberSaveable`): the view model outlives the page, so a new visit
@@ -356,6 +383,13 @@ fun OrgSettingsPageScreen(
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ready = (settings as? AccountLoad.Ready)?.value
+    // iOS `PhotosPicker(matching: .images)` and `fileImporter(allowedContentTypes: [.pdf])`.
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { viewModel.pickLogo(it, photo = true) }
+    }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.pickLogo(it, photo = false) }
+    }
     if (ready != null && editable(section, ready, edit)) {
         val e = viewModel.editor
         OrgSettingsEditContent(
@@ -364,6 +398,9 @@ fun OrgSettingsPageScreen(
                 company = e::company,
                 companyCountry = e::companyCountry,
                 companyPostcode = e::companyPostcode,
+                pickLogoPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                pickLogoPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
+                removeLogo = e::removeLogo,
                 currency = e::currency,
                 hoursField = e::hoursField,
                 hoursFrom = e::hoursFrom,

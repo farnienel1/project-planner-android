@@ -35,6 +35,13 @@ import us.projectplanner.android.rulebook.weekdayPaidDayPreview
 import us.projectplanner.android.rulebook.weekendDayPreview
 import us.projectplanner.android.rulebook.companyDetailsValidationError
 import us.projectplanner.android.rulebook.companyDetailsWriteFields
+import us.projectplanner.android.rulebook.COMPANY_LOGO_UPLOAD_KIND
+import us.projectplanner.android.rulebook.companyLogoStoragePath
+import us.projectplanner.android.rulebook.companyLogoWriteFields
+import us.projectplanner.android.rulebook.uploadAllowedHint
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.invoicingToFirestore
 import us.projectplanner.android.rulebook.lineManagerReminderDaysValidationError
@@ -78,6 +85,16 @@ enum class OrgSettingsSave(val actionId: String) {
     Warnings("settings.warnings"),
 }
 
+/**
+ * A change of the company logo on Company details, kept until Save (iOS `selectedLogoImage` / `selectedLogoPDFData` /
+ * `logoRemoved`): a picked file already allowed by `uploadAllowed('company_logo')` ([source]), or Remove logo.
+ */
+sealed interface CompanyLogoChange {
+    data class Upload(val source: UploadSource, val contentType: String) : CompanyLogoChange
+
+    data object Remove : CompanyLogoChange
+}
+
 /** What one Organisation settings save came to. The page words each one; none of them is a guess. */
 sealed interface SettingsSave {
     /** The server confirmed it. */
@@ -113,8 +130,8 @@ sealed interface SettingsSave {
 
 /**
  * Company details as typed (iOS `CompanyDetailsEditView`'s fields). The postcode is shown while typing as the rulebook's
- * `postcodeInputValue` gives it (iOS `UKPostcodeText.inputValue`) and saved as it then stands, as iOS; the map centre (`defaultLatitude` / `defaultLongitude`) and the logo are not part of it (P111 (b), (e);
- * known issue #73).
+ * `postcodeInputValue` gives it (iOS `UKPostcodeText.inputValue`) and saved as it then stands, as iOS; the map centre (`defaultLatitude` / `defaultLongitude`) is not part of it (P111 (e); known issue #73) and the
+ * logo is saved on its own ([OrgSettingsSaves.saveCompanyLogo], P111 (b)).
  */
 data class CompanyDraft(
     val name: String = "",
@@ -371,6 +388,18 @@ interface OrgSettingsSaves {
 
     suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave
 
+    /**
+     * Company details' logo as picked: `uploadAllowed('company_logo')` on its bytes (a photo also `photoPrepareRefusal`),
+     * through the shared [StorageUploader]. No answer by default (a test's fake).
+     */
+    suspend fun checkLogo(source: UploadSource): UploadCheckResult = UploadCheckResult.RulesUnavailable
+
+    /** The logo card's footer: `uploadAllowedHint('company_logo')`. Null without an answer. */
+    suspend fun logoHint(): String? = null
+
+    /** Uploads or removes the company logo ([CompanyLogoChange]). No answer by default (a test's fake). */
+    suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave = SettingsSave.RulesUnavailable
+
     suspend fun saveCurrency(session: Session, code: String): SettingsSave
 
     suspend fun applyHoursNow(session: Session, base: JsonObject, previous: JsonObject, policy: JsonObject): SettingsSave
@@ -411,8 +440,9 @@ interface OrgSettingsSaves {
  * Online only: each page's `OFFLINE_ACTIONS` id ([OrgSettingsSave]) answers `onlineOnly`. Each save waits for the server,
  * as iOS awaits `updateData` / `runTransaction`, so a refusal is never shown as saved.
  *
- * `updateOrganizationWarningDetectionSettings` (:5455). Not here: annual leave defaults (P111 (a), P113), the logo
- * (P111 (b)), the map centre (P111 (e)) and the cut-off time (P23 item 27). Known issue #73 lists every difference.
+ * `updateOrganizationWarningDetectionSettings` (:5455). The company logo (P111 (b)) is
+ * [saveCompanyLogo]. Not here: annual leave defaults (P111 (a), P113), the map centre (P111 (e)) and the cut-off time
+ * (P23 item 27). Known issue #73 lists every difference.
  */
 class OrganisationSettingsEditor(
     private val engine: RulebookEngine,
@@ -420,6 +450,9 @@ class OrganisationSettingsEditor(
     private val gate: OfflineGate,
     override val online: StateFlow<Boolean>,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The company logo's upload and download link (P111 b); without them the logo cannot be changed. */
+    private val uploader: StorageUploader? = null,
+    private val links: FileLinks? = null,
 ) : OrgSettingsSaves {
     /** Whether [page]'s Save may be pressed now ([OfflineGate] for its id). */
     override suspend fun saveGate(page: OrgSettingsSave, online: Boolean): ActionGate = gate.gate(page.actionId, online)
@@ -506,11 +539,16 @@ class OrganisationSettingsEditor(
         }
     }
 
-    private suspend fun write(session: Session, write: RulebookWrite): SettingsSave {
+    private suspend fun write(
+        session: Session,
+        write: RulebookWrite,
+        serverTimeFields: List<String> = emptyList(),
+        withMetadata: Boolean = true,
+    ): SettingsSave {
         val late = LateServerAnswer()
         val r = writer.update(
-            path(session), write, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true, wait = null,
-            onSettledAfterTimeout = late.onSettled,
+            path(session), write, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = withMetadata,
+            serverTimeFields = serverTimeFields, wait = null, onSettledAfterTimeout = late.onSettled,
         )
         if (r != WriteResult.PendingSync) return answer(r)
         // No answer within the limit (known issue #128): the page waits for the server's late answer.
@@ -591,6 +629,65 @@ class OrganisationSettingsEditor(
         error.value?.let { return SettingsSave.Invalid(it) }
         val write = RulebookWrite.fromAnswer(engine.companyDetailsWriteFields(input)) ?: return SettingsSave.RulesUnavailable
         return write(session, write)
+    }
+
+    // MARK: Company logo
+
+    override suspend fun checkLogo(source: UploadSource): UploadCheckResult =
+        uploader?.check(COMPANY_LOGO_UPLOAD_KIND, source) ?: UploadCheckResult.RulesUnavailable
+
+    override suspend fun logoHint(): String? = engine.uploadAllowedHint(COMPANY_LOGO_UPLOAD_KIND)
+
+    /**
+     * The company logo (RULEBOOK §24, P111 b), in iOS's order (`CompanyDetailsEditView.save` after the details:
+     * `uploadOrganizationLogo` / `uploadOrganizationLogoFile`, then `updateOrganizationCompanyLogoURL`):
+     *
+     * 1. the Company details gate (admin, online only: `settings.company_details`);
+     * 2. Upload: the file through [StorageUploader] (`uploadAllowed('company_logo')`, its detected type) to
+     *    `companyLogoStoragePath({ organizationId, uid, fileName, nowMs })`, a new object every time; then its Storage
+     *    download link ([FileLinks], iOS `storageRef.downloadURL()`). Remove: a blank URL;
+     * 3. `companyLogoWriteFields(url)` as one partial update of `organizations/{orgId}`: its `set` / `remove`, its
+     *    `serverTimeFields` as the server time, and the write metadata.
+     *
+     * The logo it replaces, or a removed one, stays in Storage (the rulebook: a new object for every upload; iOS deletes
+     * none). A failed link or write after a good upload leaves the new file in Storage and the stored URL as it was, as
+     * iOS. Once the bytes are in Storage the rest finishes even if the caller is cancelled.
+     */
+    override suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave {
+        refusal(session, OrgSettingsSave.Company)?.let { return it }
+        val url = when (change) {
+            CompanyLogoChange.Remove -> ""
+            is CompanyLogoChange.Upload -> {
+                val up = uploader ?: return SettingsSave.RulesUnavailable
+                val l = links ?: return SettingsSave.RulesUnavailable
+                val now = nowMs()
+                val uploaded = up.upload(COMPANY_LOGO_UPLOAD_KIND, change.source) {
+                    engine.companyLogoStoragePath(session.organizationId, session.uid, change.source.fileName, now)
+                }
+                val path = when (uploaded) {
+                    is UploadOutcome.Uploaded -> uploaded.path
+                    is UploadOutcome.Refused -> return SettingsSave.Invalid(uploaded.message)
+                    UploadOutcome.RulesUnavailable -> return SettingsSave.RulesUnavailable
+                    is UploadOutcome.Failed -> return SettingsSave.Failed(uploaded.message.orEmpty())
+                }
+                return withContext(NonCancellable) {
+                    val link = try {
+                        l.downloadUrl(path)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@withContext SettingsSave.Failed(e.message.orEmpty())
+                    }
+                    writeLogo(session, link)
+                }
+            }
+        }
+        return writeLogo(session, url)
+    }
+
+    private suspend fun writeLogo(session: Session, url: String): SettingsSave {
+        val fields = engine.companyLogoWriteFields(url) ?: return SettingsSave.RulesUnavailable
+        return write(session, RulebookWrite(fields.set, fields.remove), fields.serverTimeFields, fields.withWriteMetadata)
     }
 
     // MARK: Currency

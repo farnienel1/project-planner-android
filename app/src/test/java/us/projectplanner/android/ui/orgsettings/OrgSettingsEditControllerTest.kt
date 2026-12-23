@@ -14,6 +14,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyDraft
+import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import java.io.File
 import us.projectplanner.android.data.CurrencyChoice
 import us.projectplanner.android.data.CutOffDraft
 import us.projectplanner.android.data.HoursPreview
@@ -97,7 +101,21 @@ class OrgSettingsEditControllerTest {
             warningsCall = draft
             return saved("warnings")
         }
+
+        var logoCheck: UploadCheckResult = UploadCheckResult.Allowed("image/png")
+        var logoAnswer: SettingsSave = SettingsSave.Saved
+        val logoCalls = mutableListOf<CompanyLogoChange>()
+        override suspend fun checkLogo(source: UploadSource) = logoCheck
+        override suspend fun logoHint() = "Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB"
+        override suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave {
+            calls += "logo"
+            logoCalls += change
+            return logoAnswer
+        }
     }
+
+    private fun picked(name: String = "logo.png"): UploadSource =
+        UploadSource(File.createTempFile("logo", name).apply { writeBytes(byteArrayOf(1, 2, 3)) }, name, "image/png", photo = true)
 
     private val session = Session("u1", null, "o1", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
     private val policy = JsonObject(mapOf("standardDayStart" to JsonPrimitive("07:30"), "saturday" to JsonObject(mapOf("breakPaid" to JsonPrimitive(true)))))
@@ -364,5 +382,122 @@ class OrgSettingsEditControllerTest {
         assertNull(c.state.value.warnings)
         c.save(OrgSettingsSave.Warnings)
         assertNull(saves.warningsCall)
+    }
+
+    // MARK: Company logo (P111 b)
+
+    @Test fun anAllowedLogoIsKeptUntilSaveAndMakesThePageDirty() = scope {
+        val (c, saves) = controller()
+        assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", c.state.value.logoHint)
+        val source = picked()
+        c.logoPicked(source)
+        assertEquals(CompanyLogoChange.Upload(source, "image/png"), c.state.value.logo)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.Company, base()))
+        assertEquals(emptyList<String>(), saves.calls)
+        c.save(OrgSettingsSave.Company)
+        assertEquals("only the logo changed: the details are not re-saved", listOf("logo"), saves.calls)
+        assertNull(c.state.value.logo)
+        assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
+    }
+
+    @Test fun theDetailsAreSavedFirstThenTheLogo() = scope {
+        val (c, saves) = controller()
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.logoPicked(picked())
+        c.save(OrgSettingsSave.Company)
+        assertEquals(listOf("company", "logo"), saves.calls)
+        assertNull(c.state.value.company)
+        assertNull(c.state.value.logo)
+    }
+
+    @Test fun refusedDetailsStopTheLogoAndKeepBoth() = scope {
+        val (c, saves) = controller()
+        saves.answer = SettingsSave.Invalid("Name, country, address line 1 and town are required.")
+        c.company(base().company.copy(name = ""))
+        c.logoPicked(picked())
+        c.save(OrgSettingsSave.Company)
+        assertEquals(listOf("company"), saves.calls)
+        assertTrue(c.state.value.logo is CompanyLogoChange.Upload)
+        assertEquals(OrgNote.Failed("Name, country, address line 1 and town are required."), c.state.value.notes[OrgSettingsSave.Company])
+    }
+
+    @Test fun aFailedLogoKeepsItForAnotherTry() = scope {
+        val (c, saves) = controller()
+        saves.logoAnswer = SettingsSave.Failed("")
+        c.logoPicked(picked())
+        c.save(OrgSettingsSave.Company)
+        assertTrue(c.state.value.logo is CompanyLogoChange.Upload)
+        assertEquals(OrgNote.Failed(""), c.state.value.notes[OrgSettingsSave.Company])
+    }
+
+    @Test fun aRefusedPickShowsTheRulebooksWordsAndKeepsNothing() = scope {
+        val (c, saves) = controller()
+        saves.logoCheck = UploadCheckResult.Refused("This file is too large.")
+        val source = picked()
+        c.logoPicked(source)
+        assertNull(c.state.value.logo)
+        assertEquals(LogoProblem.Words("This file is too large."), c.state.value.logoProblem)
+        assertFalse("the copy is deleted", source.file.exists())
+        assertFalse(c.state.value.dirty(OrgSettingsSave.Company, base()))
+        saves.logoCheck = UploadCheckResult.RulesUnavailable
+        c.logoPicked(picked())
+        assertEquals(LogoProblem.RulesUnavailable, c.state.value.logoProblem)
+    }
+
+    @Test fun aNewPickReplacesTheLastAndDeletesItsCopy() = scope {
+        val (c, _) = controller()
+        val first = picked()
+        c.logoPicked(first)
+        val second = picked("letterhead.pdf")
+        c.logoPicked(second)
+        assertEquals(second, (c.state.value.logo as CompanyLogoChange.Upload).source)
+        assertFalse(first.file.exists())
+    }
+
+    @Test fun removeLogoIsSavedAsARemoval() = scope {
+        val (c, saves) = controller()
+        val source = picked()
+        c.logoPicked(source)
+        c.removeLogo()
+        assertEquals(CompanyLogoChange.Remove, c.state.value.logo)
+        assertFalse(source.file.exists())
+        c.save(OrgSettingsSave.Company)
+        assertEquals(listOf<CompanyLogoChange>(CompanyLogoChange.Remove), saves.logoCalls)
+    }
+
+    @Test fun discardDropsTheLogoChangeButKeepsTheHint() = scope {
+        val (c, _) = controller()
+        c.removeLogo()
+        c.discard()
+        assertNull(c.state.value.logo)
+        assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", c.state.value.logoHint)
+    }
+
+    /** Details waiting for the server (known issue #128): the logo follows their late answer, under one waiting note. */
+    @Test fun whileTheDetailsWaitTheLogoFollowsTheirLateAnswer() = scope {
+        val (c, saves) = controller()
+        val late = CompletableDeferred<SettingsSave>()
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.logoPicked(picked())
+        c.save(OrgSettingsSave.Company)
+        assertEquals(listOf("company"), saves.calls)
+        assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Company])
+        late.complete(SettingsSave.Saved)
+        assertEquals(listOf("company", "logo"), saves.calls)
+        assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
+        assertNull(c.state.value.logo)
+    }
+
+    @Test fun aLateRefusalOfTheDetailsNeverUploadsTheLogo() = scope {
+        val (c, saves) = controller()
+        val late = CompletableDeferred<SettingsSave>()
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.logoPicked(picked())
+        c.save(OrgSettingsSave.Company)
+        late.complete(SettingsSave.Failed("Missing or insufficient permissions.", "permission-denied"))
+        assertEquals(listOf("company"), saves.calls)
+        assertEquals(OrgNote.Failed("Missing or insufficient permissions."), c.state.value.notes[OrgSettingsSave.Company])
     }
 }

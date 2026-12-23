@@ -12,6 +12,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CompanyChoices
+import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CurrencyChoice
 import us.projectplanner.android.data.CutOffDraft
@@ -30,6 +34,18 @@ import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.followServerAnswer
+
+/** Why a picked logo was not taken (shown under the logo card, as iOS `errorMessage`). */
+sealed interface LogoProblem {
+    /** `uploadAllowed` / `photoPrepareRefusal`'s words. */
+    data class Words(val message: String) : LogoProblem
+
+    /** The picked file could not be copied or read. */
+    data object Unreadable : LogoProblem
+
+    /** No rulebook answer. */
+    data object RulesUnavailable : LogoProblem
+}
 
 /** The line under a page's editor after a save. */
 sealed interface OrgNote {
@@ -55,6 +71,13 @@ data class OrgEditState(
     val gates: Map<OrgSettingsSave, ActionGate> = emptyMap(),
     val company: CompanyDraft? = null,
     val companyChoices: CompanyChoices? = null,
+    /** The logo as changed and not yet saved (iOS `selectedLogoImage` / `selectedLogoPDFData` / `logoRemoved`). */
+    val logo: CompanyLogoChange? = null,
+    /** True while a picked logo is checked. */
+    val logoChecking: Boolean = false,
+    val logoProblem: LogoProblem? = null,
+    /** The logo card's footer, `uploadAllowedHint('company_logo')`; null until (or without) an answer. */
+    val logoHint: String? = null,
     val currency: String? = null,
     val currencies: List<CurrencyChoice>? = null,
     val hours: JsonObject? = null,
@@ -77,7 +100,7 @@ data class OrgEditState(
     fun dirty(page: OrgSettingsSave, base: OrgSettingsEditBase?): Boolean {
         base ?: return false
         return when (page) {
-            OrgSettingsSave.Company -> company != null && company != base.company
+            OrgSettingsSave.Company -> (company != null && company != base.company) || logo != null
             OrgSettingsSave.Currency -> currency != null && currency != base.currencyCode
             OrgSettingsSave.Hours -> hours != null && hours != base.policy
             OrgSettingsSave.Schedule -> schedule != null && schedule != base.scheduleOptions
@@ -118,7 +141,8 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             val may = saves.mayEdit(session)
             val currencies = saves.currencyChoices()
             val payChoices = saves.payRunChoices()
-            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices) }
+            val logoHint = saves.logoHint()
+            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint) }
         }
         gateJob = scope.launch {
             saves.online.collect { online ->
@@ -148,7 +172,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         mutable.update {
             val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
             OrgEditState(
-                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices,
+                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint,
                 saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
             )
         }
@@ -191,6 +215,47 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             val now = mutable.value.company
             if (now?.countryCode == code && now.regionId.isEmpty()) company(now.copy(regionId = region))
         }
+    }
+
+    /**
+     * A logo was picked and copied to [source] (iOS `PhotosPicker` / `fileImporter`): checked at once with
+     * `uploadAllowed('company_logo')` (a photo also with `photoPrepareRefusal`), kept until Save when allowed, its
+     * refusal shown under the card otherwise (iOS `StorageUploadPolicy.refusal` → `errorMessage`).
+     */
+    fun logoPicked(source: UploadSource) {
+        if (mutable.value.saving != null) {
+            source.file.delete()
+            return
+        }
+        mutable.update { it.copy(logoChecking = true, logoProblem = null, notes = it.notes - OrgSettingsSave.Company) }
+        scope.launch {
+            val checked = saves.checkLogo(source)
+            val replaced = (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file
+            when (checked) {
+                is UploadCheckResult.Allowed -> {
+                    mutable.update { it.copy(logo = CompanyLogoChange.Upload(source, checked.contentType), logoChecking = false) }
+                    if (replaced != source.file) replaced?.delete()
+                }
+                is UploadCheckResult.Refused -> {
+                    source.file.delete()
+                    mutable.update { it.copy(logoChecking = false, logoProblem = LogoProblem.Words(checked.message)) }
+                }
+                UploadCheckResult.RulesUnavailable -> {
+                    source.file.delete()
+                    mutable.update { it.copy(logoChecking = false, logoProblem = LogoProblem.RulesUnavailable) }
+                }
+            }
+        }
+    }
+
+    /** The picked logo could not be copied. */
+    fun logoUnreadable() = mutable.update { it.copy(logoProblem = LogoProblem.Unreadable) }
+
+    /** Remove logo (iOS: the picks are dropped and `logoRemoved`), saved with Save. */
+    fun removeLogo() {
+        if (mutable.value.saving != null) return
+        (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file?.delete()
+        mutable.update { it.copy(logo = CompanyLogoChange.Remove, logoProblem = null, notes = it.notes - OrgSettingsSave.Company) }
     }
 
     fun currentCompany(): CompanyDraft? = mutable.value.company ?: base?.company
@@ -388,7 +453,15 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         val st = mutable.value
         if (st.saving != null || !st.dirty(page, b)) return
         when (page) {
-            OrgSettingsSave.Company -> launchSave(page) { saves.saveCompany(s, b.companyDetails, st.company!!) }
+            OrgSettingsSave.Company -> {
+                val draft = st.company?.takeIf { it != b.company }
+                val logo = st.logo
+                launchSave(page) {
+                    // iOS `CompanyDetailsEditView.save`: the details first, then the logo.
+                    val details = if (draft != null) saves.saveCompany(s, b.companyDetails, draft) else SettingsSave.NothingToSave
+                    if (logo == null) details else thenLogo(details) { saves.saveCompanyLogo(s, logo) }
+                }
+            }
             OrgSettingsSave.Currency -> launchSave(page) { saves.saveCurrency(s, st.currency!!) }
             OrgSettingsSave.Hours -> {
                 val (org, loaded) = hoursBase ?: (b.organization to b.policy)
@@ -405,6 +478,26 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             }
             OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
         }
+    }
+
+    /**
+     * The logo after the details' answer [details]: only once they are saved (a refusal stops it, as iOS's `throw`);
+     * while the details wait for the server the logo follows their late answer, so the page keeps one waiting note.
+     */
+    private suspend fun thenLogo(details: SettingsSave, logo: suspend () -> SettingsSave): SettingsSave = when (details) {
+        SettingsSave.Saved, SettingsSave.NothingToSave -> logo()
+        is SettingsSave.WaitingForServer -> SettingsSave.WaitingForServer(
+            ServerConfirmation {
+                when (val late = details.confirmation.outcome()) {
+                    SettingsSave.Saved, SettingsSave.NothingToSave -> when (val l = logo()) {
+                        is SettingsSave.WaitingForServer -> l.confirmation.outcome()
+                        else -> l
+                    }
+                    else -> late
+                }
+            },
+        )
+        else -> details
     }
 
     /** Schedule for a later date: the draft from [OrgEditState.hoursFrom]. A clean draft schedules today's hours as they are. */
@@ -478,7 +571,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
     }
 
     private fun OrgEditState.cleared(page: OrgSettingsSave): OrgEditState = when (page) {
-        OrgSettingsSave.Company -> copy(company = null)
+        OrgSettingsSave.Company -> copy(company = null, logo = null, logoProblem = null)
         OrgSettingsSave.Currency -> copy(currency = null)
         OrgSettingsSave.Hours -> copy(hours = null, hoursFrom = "")
         OrgSettingsSave.Schedule -> copy(schedule = null, newItem = "")
