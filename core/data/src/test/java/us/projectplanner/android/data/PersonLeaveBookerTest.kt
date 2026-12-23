@@ -13,11 +13,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.LeaveBookForOtherAction
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
 
 /**
@@ -30,12 +32,59 @@ class PersonLeaveBookerTest {
     private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     private var mayBook = true
+    private var mayDecide = true
     private var availability = "onlineOnly"
+    private var removeAvailability = "onlineOnly"
+    /** What `canDecideLeave` was asked about (the requester's id). */
+    private val decidedAbout = mutableListOf<String?>()
+    /** Each notice input the stand-in was asked to word. */
+    private val noticeInputs = mutableListOf<JsonObject>()
+
+    private fun noticeRow(i: JsonObject, type: String, nameKey: String): JsonElement {
+        noticeInputs += i
+        val user = text(i["recipientUserId"]) ?: return JsonNull
+        return JsonObject(mapOf(
+            "id" to JsonPrimitive("N-" + text(i["holidayId"])),
+            "type" to JsonPrimitive(type),
+            "title" to JsonPrimitive("T"),
+            "message" to JsonPrimitive("${text(i[nameKey])} for ${text(i["startDayKey"])} (${text(i["timeSlot"])})"),
+            "userId" to JsonPrimitive(user),
+            "relatedId" to JsonPrimitive(text(i["holidayId"])!!.uppercase()),
+        ))
+    }
+
+    /** The rows handed to the notice writer, with who wrote them. */
+    private val told = mutableListOf<Pair<List<JsonObject>, String>>()
     /** What `canBookLeaveFor` was asked about (the person's id). */
     private val askedAbout = mutableListOf<String?>()
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
-        "offlineAvailability" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content == "annual_leave.book_for_other") availability else "allowedOffline") },
+        "offlineAvailability" to { a ->
+            when (a[0].jsonPrimitive.content) {
+                "annual_leave.book_for_other" -> JsonPrimitive(availability)
+                "annual_leave.remove_for_other" -> JsonPrimitive(removeAvailability)
+                else -> JsonPrimitive("allowedOffline")
+            }
+        },
+        // As the pack: the roster row of the record's userId, else `{ id }` of its first id.
+        "leaveDecisionRequester" to { a ->
+            val r = a[0].jsonObject
+            val id = text(r["userId"]) ?: text(r["operativeId"])
+            if (id == null) JsonNull else JsonObject(mapOf("id" to JsonPrimitive(id)))
+        },
+        "canDecideLeave" to { a ->
+            decidedAbout += text(a[1].jsonObject["id"])
+            JsonPrimitive(mayDecide)
+        },
+        // As the pack: the requester, never the actor.
+        "holidayDecisionRecipients" to { a ->
+            val id = text(a[0].jsonObject["id"])
+            JsonArray(listOfNotNull(id?.takeIf { it != text(a[1].jsonObject["id"]) }).map(::JsonPrimitive))
+        },
+        "noticePersonName" to { a -> JsonPrimitive(text(a[0].jsonObject["firstName"]) ?: "Someone") },
+        // The pack's rows for these inputs (node, 23 Dec), keyed on what the test checks.
+        "holidayBookedForYouNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_booked_for_you", "bookedByName") },
+        "holidayCancelledByManagerNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_cancelled_by_manager", "managerName") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "canBookLeaveFor" to { a ->
             askedAbout += text(a[1].jsonObject["id"])
@@ -93,6 +142,7 @@ class PersonLeaveBookerTest {
 
     private fun booker() = PersonLeaveBooker(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, newId = { "B1" }, lateRefused = { lateRefusals++ },
+        notices = CompanyActivityNotices { rows, actor -> told += rows to actor; NoticeReport() },
     )
 
     private val held = JsonObject(mapOf(
@@ -101,6 +151,7 @@ class PersonLeaveBookerTest {
         "endDayKey" to JsonPrimitive("2026-12-22"),
         "timeSlot" to JsonPrimitive("AM"),
         "status" to JsonPrimitive("approved"),
+        "userId" to JsonPrimitive("u1"),
     ))
 
     private fun basis(userId: String? = "u1", operativeId: String? = null) = PersonLeaveBookBasis(
@@ -115,6 +166,8 @@ class PersonLeaveBookerTest {
         records = listOf(held),
         nonWorkingDayKeys = emptyList(),
         mayBook = true,
+        actor = JsonObject(mapOf("id" to JsonPrimitive("boss"), "firstName" to JsonPrimitive("Lee"))),
+        removable = setOf("H1"),
     )
 
     @Test fun aBookingIsOneApprovedDocumentByTheBooker() = runTest {
@@ -197,5 +250,98 @@ class PersonLeaveBookerTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
         assertEquals(PersonLeaveBookResult.Failed("refused: permission-denied"), booker().changeSlot(basis(), held, "PM"))
         assertEquals(0, lateRefusals)
+    }
+
+    // MARK: - The person's notice (1.137.0, P410; iOS notifyAnnualLeaveBookingConfirmation)
+
+    @Test fun aBookingTellsThePersonInTheRulebooksWords() = runTest {
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().book(basis(), "2026-12-21", "PM"))
+        val (rows, actor) = told.single()
+        assertEquals("boss", actor)
+        val row = rows.single()
+        assertEquals("holiday_booked_for_you", text(row["type"]))
+        assertEquals("u1", text(row["userId"]))
+        assertEquals("B1", text(row["relatedId"]))
+        assertEquals("Lee for 2026-12-21 (PM)", text(row["message"]))
+        assertEquals("o1", text(row["organizationId"]))
+        assertEquals("boss", text(row["actorUserId"]))
+        // The person whose leave it is goes to the rulebook (a ghost gets no notice there).
+        assertEquals("u1", text(noticeInputs.single()["person"]!!.jsonObject["id"]))
+    }
+
+    @Test fun aSlotChangeTellsThePersonOfTheNewSlot() = runTest {
+        booker().changeSlot(basis(), held, "FULL DAY")
+        val row = told.single().first.single()
+        assertEquals("holiday_booked_for_you", text(row["type"]))
+        assertEquals("Lee for 2026-12-22 (FULL DAY)", text(row["message"]))
+        assertEquals("H1", text(row["relatedId"]))
+    }
+
+    @Test fun nothingSavedTellsNobody() = runTest {
+        booker().changeSlot(basis(), held, "AM")
+        mayBook = false
+        booker().book(basis(), "2026-12-21", "PM")
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun withoutANoticeAnswerTheBookingStillStands() = runTest {
+        val noWords = PersonLeaveBooker(
+            CannedEngine(rules - "holidayBookedForYouNotice"), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online,
+            newId = { "B1" }, notices = CompanyActivityNotices { rows, actor -> told += rows to actor; NoticeReport() },
+        )
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), noWords.book(basis(), "2026-12-21", "PM"))
+        assertEquals(1, sink.sets.size)
+        assertTrue(told.isEmpty())
+    }
+
+    // MARK: - Remove (1.137.0, P411; iOS removeApprovedBooking)
+
+    @Test fun aRemovalIsABareDeleteThenTheCancelledNotice() = runTest {
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().removeForOther(basis(), held))
+        assertEquals(listOf(listOf<SinkOp>(SinkOp.DeleteDoc("organizations/o1/holidayBookings/H1"))), sink.batches)
+        assertEquals(listOf<String?>("u1"), decidedAbout)
+        val row = told.single().first.single()
+        assertEquals("holiday_cancelled_by_manager", text(row["type"]))
+        assertEquals("Lee for 2026-12-22 (AM)", text(row["message"]))
+        assertEquals("u1", text(row["userId"]))
+    }
+
+    @Test fun whoMayNotDecideRemovesNothing() = runTest {
+        mayDecide = false
+        assertEquals(PersonLeaveBookResult.NotAllowed, booker().removeForOther(basis(), held))
+        assertTrue(sink.batches.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun offlineARemovalWritesNothing() = runTest {
+        online.value = false
+        val b = booker()
+        assertEquals(PersonLeaveBookResult.OnlineOnly("Connect to the internet to change this"), b.blocked(LeaveBookForOtherAction.REMOVE_FOR_OTHER))
+        assertEquals(PersonLeaveBookResult.OnlineOnly("Connect to the internet to change this"), b.removeForOther(basis(), held))
+        assertTrue(sink.batches.isEmpty())
+        // Allowed offline by the rulebook: it goes ahead (Kotlin never decides it).
+        removeAvailability = "allowedOffline"
+        assertEquals(null, b.blocked(LeaveBookForOtherAction.REMOVE_FOR_OTHER))
+    }
+
+    @Test fun withoutTheRulebooksAnswerARemovalWritesNothing() = runTest {
+        for (missing in listOf("canDecideLeave", "leaveDecisionRequester", "offlineAvailability")) {
+            val b = PersonLeaveBooker(CannedEngine(rules - missing), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online)
+            assertEquals(missing, PersonLeaveBookResult.RulesUnavailable, b.removeForOther(basis(), held))
+        }
+        assertTrue(sink.batches.isEmpty())
+    }
+
+    @Test fun aRefusedRemovalTellsNobody() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(PersonLeaveBookResult.Failed("refused: permission-denied"), booker().removeForOther(basis(), held))
+        assertTrue(told.isEmpty())
+    }
+
+    @Test fun theRemoveWordsAreTheRulebooks() = runTest {
+        val copy = JsonObject(listOf("buttonLabel", "confirmTitle", "confirmMessage", "confirmLabel", "keepLabel", "removed", "successTitle").associateWith { JsonPrimitive("w-$it") })
+        val b = PersonLeaveBooker(CannedEngine(rules + ("OTHER_LEAVE_REMOVE_COPY" to { _ -> copy })), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online)
+        assertEquals("w-removed", b.removeCopy()?.removed)
+        assertEquals(null, booker().removeCopy())
     }
 }

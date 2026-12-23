@@ -526,7 +526,9 @@ object DataModule {
     /**
      * Booking or changing a Team person's leave from their calendar (parity A63; iOS `bookSelectedDay`,
      * `saveBookingChange`): `canBookLeaveFor`, `holidayRequestCreateDocument` (approved) and
-     * `holidaySlotChangeWriteFields`, online only as `offlineAvailability('annual_leave.book_for_other')` says.
+     * `holidaySlotChangeWriteFields`, online only as `offlineAvailability('annual_leave.book_for_other')` says; removing
+     * approved leave (`canDecideLeave`, `annual_leave.remove_for_other`) and the person's notices
+     * (`holidayBookedForYouNotice`, `holidayCancelledByManagerNotice`, 1.137.0 P410, P411).
      */
     @Provides @Singleton
     fun providePersonLeaveBooker(
@@ -534,7 +536,8 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
         lateRefusals: LateRefusals,
-    ): PersonLeaveBooker = PersonLeaveBooker(engine, writer, connectivity.isOnline, lateRefused = lateRefusals::refused)
+        notices: BookingLeaveNotices,
+    ): PersonLeaveBooker = PersonLeaveBooker(engine, writer, connectivity.isOnline, lateRefused = lateRefusals::refused, notices = notices)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,

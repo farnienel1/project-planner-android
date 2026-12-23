@@ -6,22 +6,32 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.LeaveBookForOtherAction
+import us.projectplanner.android.rulebook.LeaveNoticeSubject
+import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canBookLeaveFor
+import us.projectplanner.android.rulebook.canDecideLeave
+import us.projectplanner.android.rulebook.holidayBookedForYouNotice
+import us.projectplanner.android.rulebook.holidayCancelledByManagerNotice
+import us.projectplanner.android.rulebook.holidayDecisionRecipients
 import us.projectplanner.android.rulebook.holidayRequestCreateDocument
 import us.projectplanner.android.rulebook.holidayRequestRanges
 import us.projectplanner.android.rulebook.holidaySlotChangeWriteFields
+import us.projectplanner.android.rulebook.leaveDecisionRequester
 import us.projectplanner.android.rulebook.leaveRequestCheck
+import us.projectplanner.android.rulebook.noticePersonName
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.otherLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
 import java.util.UUID
 
@@ -33,12 +43,16 @@ import java.util.UUID
  * @property person who `canBookLeaveFor` is asked about: the person's users row, or `{ id, email }` of a catalogue row
  *   with no account (as iOS `canBookForPerson` passes the requester).
  * @property userId the record's `userId` (the person's account), or null for a catalogue row with no account.
- * @property operativeId the record's `operativeId` (a catalogue row with no account), else null. iOS also writes the
- *   `operativeId` of the row it matches to an account by email in Swift; Android leaves it out (known issue #310).
+ * @property operativeId the record's `operativeId`: a catalogue row's own id when it has no account, else the account's
+ *   row as `leaveOperativeRowIdForAccount({ account, operatives })` matches it (1.137.0, P410; iOS matches it in Swift),
+ *   else null.
  * @property records the person's leave records (`leaveRecordsForAccount`, read by `parseHolidayDocument`), for the
  *   "day already has leave" check; [nonWorkingDayKeys] the region's bank holidays that have loaded.
  * @property mayBook `canBookLeaveFor(viewer, person, roster)`: false shows iOS's "Only this person's line manager or an
  *   admin can book their annual leave." and the buttons are off.
+ * @property actor the viewer's users row (else the session's), named in the person's notice by `noticePersonName`.
+ * @property removable the ids of [records] the viewer may remove: `canDecideLeave(viewer, leaveDecisionRequester(record,
+ *   roster), roster)` (1.137.0, P411; iOS `canDecide(booking)` on the change panel).
  */
 data class PersonLeaveBookBasis(
     val organizationId: String,
@@ -52,6 +66,8 @@ data class PersonLeaveBookBasis(
     val records: List<JsonObject>,
     val nonWorkingDayKeys: List<String>,
     val mayBook: Boolean,
+    val actor: JsonObject? = null,
+    val removable: Set<String> = emptySet(),
 )
 
 /** What booking or changing a Team person's leave did ([PersonLeaveBooker]). */
@@ -95,9 +111,15 @@ sealed interface PersonLeaveBookResult {
  * - **Change**: `holidaySlotChangeWriteFields({ newTimeSlot, storedTimeSlot })` (`timeSlot` only; nothing when
  *   unchanged), a partial update with the write metadata. iOS checks no allowance for a manager's change; neither does
  *   this (the rulebook's `leaveSlotIncreaseCheck` words address the person themself).
- * - **No notice**: iOS writes `holiday_booked_for_you` to the person; the rulebook names its recipients
- *   (`holidayDecisionRecipients`) but has no row builder or words for it, so Android writes none (known issue #310, web
- *   proposal P410).
+ * - **Remove** (1.137.0, P411; iOS `removeApprovedBooking`): online only as `offlineAvailability('annual_leave.
+ *   remove_for_other')` says (the iPhone queued it), only when `canDecideLeave(viewer, leaveDecisionRequester(record,
+ *   roster), roster)` allows it, asked again at the delete; a bare delete of `holidayBookings/{id}`, as every app.
+ * - **The person's notice** (1.137.0, P410; iOS `notifyAnnualLeaveBookingConfirmation` after a book or change,
+ *   `notifyAnnualLeaveCancelledByManager` after a removal): `holidayBookedForYouNotice` / `holidayCancelledByManagerNotice`
+ *   to `holidayDecisionRecipients(leaveDecisionRequester(record, roster), viewer, roster)` (RULEBOOK §13: the two notices
+ *   go to `holidayDecisionRecipients`), named after the viewer (`noticePersonName`), written as every
+ *   other notice ([CompanyActivityNotices], `notificationCreateDocument`). The rulebook answers nothing for a ghost or a
+ *   person with no account. Best effort, once the leave is saved: a notice that fails never undoes it (as iOS).
  *
  * Writes go to the open organisation only ([PersonLeaveBookBasis.organizationId]).
  */
@@ -108,13 +130,18 @@ class PersonLeaveBooker(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** A write the server refused after its wait ran out: the app-wide "Change not saved" alert ([LateRefusals]). */
     private val lateRefused: () -> Unit = {},
+    /** Where the person's notice is written ([BookingLeaveNotices]; a fake in tests). */
+    private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
 ) {
     /** The phone's connection, so the panel's buttons are asked again when it changes. */
     val connection: StateFlow<Boolean> get() = online
 
-    /** Null when booking for someone else may go ahead now; otherwise why not (iOS `.onlineOnly`). */
-    suspend fun blocked(): PersonLeaveBookResult? {
-        val availability = engine.offlineAvailability(LeaveBookForOtherAction.BOOK_FOR_OTHER) ?: return PersonLeaveBookResult.RulesUnavailable
+    /**
+     * Null when [action] (booking for someone else, or [LeaveBookForOtherAction.REMOVE_FOR_OTHER]) may go ahead now;
+     * otherwise why not (iOS `.onlineOnly`).
+     */
+    suspend fun blocked(action: String = LeaveBookForOtherAction.BOOK_FOR_OTHER): PersonLeaveBookResult? {
+        val availability = engine.offlineAvailability(action) ?: return PersonLeaveBookResult.RulesUnavailable
         if (availability == OfflineAvailability.ALLOWED_OFFLINE || online.value) return null
         return engine.offlineOnlineOnlyMessage()?.let { PersonLeaveBookResult.OnlineOnly(it) } ?: PersonLeaveBookResult.RulesUnavailable
     }
@@ -159,7 +186,12 @@ class PersonLeaveBooker(
         } catch (e: Exception) {
             WriteResult.Failed(e.message ?: e.javaClass.simpleName)
         }
-        return outcome(result)
+        return outcome(result).also { done ->
+            if (done is PersonLeaveBookResult.Saved) {
+                val owner = JsonObject(mapOf("userId" to input.getValue("userId"), "operativeId" to input.getValue("operativeId")))
+                tell(basis, Notice.BOOKED, owner, LeaveNoticeSubject(document.documentId, null, range.startDayKey, range.endDayKey, range.timeSlot, basis.person))
+            }
+        }
     }
 
     /**
@@ -198,7 +230,86 @@ class PersonLeaveBooker(
         } catch (e: Exception) {
             WriteResult.Failed(e.message ?: e.javaClass.simpleName)
         }
-        return outcome(result)
+        return outcome(result).also { done ->
+            if (done is PersonLeaveBookResult.Saved) tell(basis, Notice.BOOKED, record, subject(basis, record, id, newTimeSlot))
+        }
+    }
+
+    /**
+     * Removes [record], the person's approved leave (iOS "Remove" on "Remove annual leave?", `removeApprovedBooking` →
+     * `HolidayStore.deleteBooking`): online only, only when `canDecideLeave` allows it (asked again here), then the
+     * person's `holidayCancelledByManagerNotice`.
+     */
+    suspend fun removeForOther(basis: PersonLeaveBookBasis, record: JsonObject): PersonLeaveBookResult {
+        blocked(LeaveBookForOtherAction.REMOVE_FOR_OTHER)?.let { return it }
+        val requester = engine.leaveDecisionRequester(record, basis.roster) ?: return PersonLeaveBookResult.RulesUnavailable
+        val who = requester.value ?: return PersonLeaveBookResult.NotAllowed
+        val may = engine.canDecideLeave(basis.viewer, who, basis.roster) ?: return PersonLeaveBookResult.RulesUnavailable
+        if (!may) return PersonLeaveBookResult.NotAllowed
+        val org = organization(basis) ?: return PersonLeaveBookResult.RulesUnavailable
+        val id = record.text("id")?.trim().orEmpty()
+        if (id.isEmpty() || '/' in id) return PersonLeaveBookResult.RulesUnavailable
+        val result = try {
+            writer.batch(
+                ops = listOf(BatchWrite.DeleteDocument("organizations/$org/$HOLIDAY_BOOKINGS/$id")),
+                uid = basis.uid,
+                trigger = SyncWriteTrigger.USER_ACTION,
+                wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+                onSettledAfterTimeout = { error -> if (error != null) lateRefused() },
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+        return outcome(result).also { done ->
+            if (done is PersonLeaveBookResult.Saved) tell(basis, Notice.CANCELLED, record, subject(basis, record, id, record.text("timeSlot")))
+        }
+    }
+
+    /** `OTHER_LEAVE_REMOVE_COPY` for the remove button, its confirm and its "Success" (null without an answer). */
+    suspend fun removeCopy(): OtherLeaveRemoveCopy? = engine.otherLeaveRemoveCopy()
+
+    /** The notice's leave: [record]'s days with [timeSlot] (the recipient is the rulebook's, [tell]). */
+    private fun subject(basis: PersonLeaveBookBasis, record: JsonObject, id: String, timeSlot: String?) = LeaveNoticeSubject(
+        holidayId = id,
+        recipientUserId = null,
+        startDayKey = record.text("startDayKey"),
+        endDayKey = record.text("endDayKey"),
+        timeSlot = timeSlot,
+        person = basis.person,
+    )
+
+    private enum class Notice { BOOKED, CANCELLED }
+
+    /**
+     * The person's notice of a book, change or removal the server has, as [LeaveDecider] tells a decision: whose leave
+     * it is (`leaveDecisionRequester(owner, roster)`, [owner] the record or its `userId` / `operativeId`), who is told
+     * (`holidayDecisionRecipients(requester, viewer, roster)`, never the viewer), then one rulebook row each, named
+     * after the viewer (`noticePersonName`). Best effort: no answer, no recipient or a ghost writes nothing, and
+     * nothing here undoes the save.
+     */
+    private suspend fun tell(basis: PersonLeaveBookBasis, notice: Notice, owner: JsonObject, subject: LeaveNoticeSubject) {
+        try {
+            val org = organization(basis) ?: return
+            val requester = engine.leaveDecisionRequester(owner, basis.roster)?.value ?: return
+            val recipients = engine.holidayDecisionRecipients(requester, JsonObject(mapOf("id" to JsonPrimitive(basis.uid))), basis.roster) ?: return
+            if (recipients.isEmpty()) return
+            val name = engine.noticePersonName(basis.actor ?: JsonObject(mapOf("id" to JsonPrimitive(basis.uid)))) ?: return
+            val rows = recipients.mapNotNull { recipient ->
+                val to = subject.copy(recipientUserId = recipient)
+                val row = when (notice) {
+                    Notice.BOOKED -> engine.holidayBookedForYouNotice(to, name)
+                    Notice.CANCELLED -> engine.holidayCancelledByManagerNotice(to, name)
+                }?.value ?: return@mapNotNull null
+                JsonObject(row + mapOf("organizationId" to JsonPrimitive(org), "actorUserId" to JsonPrimitive(basis.uid)))
+            }
+            if (rows.isNotEmpty()) notices.companyActivity(rows, basis.uid)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // As iOS: the leave is saved; its notice is not retried.
+        }
     }
 
     /** Online (or allowed offline) and `canBookLeaveFor` allows it now; else why not. */

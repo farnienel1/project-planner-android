@@ -242,6 +242,37 @@ class PersonLeaveDataTest {
         assertEquals("approvedFull", s.dayKinds.getValue("2026-12-09").text("kind"))
     }
 
+    /**
+     * RULEBOOK 1.137.0 (P410, P411): the line manager may remove each of the person's records (`canDecideLeave` on
+     * `leaveDecisionRequester`), another manager none; leave booked for an account carries its catalogue row
+     * (`leaveOperativeRowIdForAccount`, by email), and the manager is named from their own users row.
+     */
+    @Test fun whoMayRemoveAndTheOperativeRowAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        val docs = stored() + mapOf("operatives" to listOf(doc("op-ollie", "firstName" to "Ollie", "lastName" to "Op", "email" to " OLLIE@example.test ", "isActive" to true)))
+        val mia = ready(person("mia", "ollie", docs)).book!!
+        assertEquals(setOf("h-approved", "h-pending", "h-rejected", "h-last-year"), mia.removable)
+        assertEquals("ollie", mia.userId)
+        assertEquals("op-ollie", mia.operativeId)
+        assertEquals("Mia", mia.actor?.text("firstName"))
+        val ada = ready(person("ada", "ollie")).book!!
+        assertEquals(setOf("h-approved", "h-pending", "h-rejected", "h-last-year"), ada.removable)
+        // No catalogue row on their email: none.
+        assertEquals(null, ada.operativeId)
+    }
+
+    @Test fun aCatalogueRowsOwnIdIsItsOperativeId() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + mapOf(
+            "operatives" to listOf(doc("op-cat", "firstName" to "Cal", "lastName" to "Catalogue", "isActive" to true)),
+            "holidayBookings" to base.getValue("holidayBookings") +
+                doc("h-cat", "operativeId" to "op-cat", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        )
+        val book = ready(person("ada", "op-cat", docs)).book!!
+        assertEquals(null, book.userId)
+        assertEquals("op-cat", book.operativeId)
+        assertEquals(setOf("h-cat"), book.removable)
+    }
+
     // MARK: The balance hero (parity A63, iOS `OperativeAnnualLeaveCalendarView` → `AnnualLeaveBalanceHero`)
 
     private fun shown(state: PersonLeaveState): LeaveBalance.Shown {
