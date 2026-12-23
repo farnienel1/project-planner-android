@@ -37955,6 +37955,7 @@
       ],
       "expected": {
         "canEdit": true,
+        "targetIsSuperAdmin": false,
         "sections": {
           "lineManagers": true,
           "allowance": true,
@@ -37988,6 +37989,7 @@
       ],
       "expected": {
         "canEdit": false,
+        "targetIsSuperAdmin": true,
         "sections": {
           "lineManagers": false,
           "allowance": false,
@@ -38021,6 +38023,7 @@
       ],
       "expected": {
         "canEdit": true,
+        "targetIsSuperAdmin": true,
         "sections": {
           "lineManagers": false,
           "allowance": true,
@@ -38055,6 +38058,7 @@
       ],
       "expected": {
         "canEdit": true,
+        "targetIsSuperAdmin": false,
         "sections": {
           "lineManagers": false,
           "allowance": true,
@@ -38089,6 +38093,7 @@
       ],
       "expected": {
         "canEdit": false,
+        "targetIsSuperAdmin": false,
         "sections": {
           "lineManagers": false,
           "allowance": false,
@@ -38122,6 +38127,7 @@
       ],
       "expected": {
         "canEdit": false,
+        "targetIsSuperAdmin": false,
         "sections": {
           "lineManagers": false,
           "allowance": false,
@@ -38156,6 +38162,7 @@
       ],
       "expected": {
         "canEdit": true,
+        "targetIsSuperAdmin": false,
         "sections": {
           "lineManagers": true,
           "allowance": true,
@@ -71217,6 +71224,783 @@
           ],
           "paymentRunHistory": [],
           "lineManagerReminderDaysBeforePayday": 2
+        }
+      }
+    },
+    {
+      "function": "materialOneOffRecipient",
+      "name": "  Pat Hall  /  Pat@Site.test ",
+      "input": null,
+      "args": [
+        "  Pat Hall ",
+        " Pat@Site.test "
+      ],
+      "expected": {
+        "name": "Pat Hall",
+        "email": "Pat@Site.test"
+      }
+    },
+    {
+      "function": "materialOneOffNeedsName",
+      "name": "  Pat Hall  /  Pat@Site.test ",
+      "input": null,
+      "args": [
+        "  Pat Hall ",
+        " Pat@Site.test "
+      ],
+      "expected": false
+    },
+    {
+      "function": "materialOneOffRecipient",
+      "name": "no name / pat@site.test",
+      "input": null,
+      "args": [
+        "",
+        "pat@site.test"
+      ],
+      "expected": null
+    },
+    {
+      "function": "materialOneOffNeedsName",
+      "name": "no name / pat@site.test",
+      "input": null,
+      "args": [
+        "",
+        "pat@site.test"
+      ],
+      "expected": true
+    },
+    {
+      "function": "materialOneOffRecipient",
+      "name": "Pat / pat.site.test",
+      "input": null,
+      "args": [
+        "Pat",
+        "pat.site.test"
+      ],
+      "expected": null
+    },
+    {
+      "function": "materialOneOffNeedsName",
+      "name": "Pat / pat.site.test",
+      "input": null,
+      "args": [
+        "Pat",
+        "pat.site.test"
+      ],
+      "expected": false
+    },
+    {
+      "function": "materialOneOffRecipient",
+      "name": "Pat / no email",
+      "input": null,
+      "args": [
+        "Pat",
+        ""
+      ],
+      "expected": null
+    },
+    {
+      "function": "materialOneOffNeedsName",
+      "name": "Pat / no email",
+      "input": null,
+      "args": [
+        "Pat",
+        ""
+      ],
+      "expected": false
+    },
+    {
+      "function": "materialRecipientEmailKey",
+      "name": "spaces and case",
+      "input": null,
+      "args": [
+        " Pat@Site.TEST "
+      ],
+      "expected": "pat@site.test"
+    },
+    {
+      "function": "materialRecipientEmailKey",
+      "name": "none",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": ""
+    },
+    {
+      "function": "materialRecipientAdded",
+      "name": "the same address in another case",
+      "input": null,
+      "args": [
+        [
+          {
+            "email": "pat@site.test"
+          }
+        ],
+        "PAT@site.test "
+      ],
+      "expected": true
+    },
+    {
+      "function": "materialRecipientAdded",
+      "name": "blank is never added",
+      "input": null,
+      "args": [
+        [
+          {
+            "email": ""
+          }
+        ],
+        " "
+      ],
+      "expected": false
+    },
+    {
+      "function": "materialSendLineQuantityFields",
+      "name": "two 50 m drums",
+      "input": null,
+      "args": [
+        {
+          "quantity": 2,
+          "unit": "Drum",
+          "orderUnit": "Drum",
+          "contentAmount": 50,
+          "contentMeasure": "m",
+          "quantityText": "2no 50m drums"
+        }
+      ],
+      "expected": {
+        "quantity": 2,
+        "unit": "Drum",
+        "lengthDisplay": "50 m",
+        "orderUnit": "Drum",
+        "contentAmount": 50,
+        "contentMeasure": "m",
+        "quantityText": "2no 50m drums"
+      }
+    },
+    {
+      "function": "materialSendLineQuantityFields",
+      "name": "12.5 metres",
+      "input": null,
+      "args": [
+        {
+          "quantity": 12.5,
+          "unit": "Length",
+          "orderUnit": "Metre",
+          "quantityText": "12.5m"
+        }
+      ],
+      "expected": {
+        "quantity": 12.5,
+        "unit": "Length",
+        "lengthDisplay": "1 m",
+        "orderUnit": "Metre",
+        "quantityText": "12.5m"
+      }
+    },
+    {
+      "function": "materialSendLineQuantityFields",
+      "name": "150 mm lengths",
+      "input": null,
+      "args": [
+        {
+          "quantity": 4,
+          "unit": "Length",
+          "orderUnit": "Length",
+          "contentAmount": 150,
+          "contentMeasure": "mm"
+        }
+      ],
+      "expected": {
+        "quantity": 4,
+        "unit": "Length",
+        "lengthDisplay": "150 mm",
+        "orderUnit": "Length",
+        "contentAmount": 150,
+        "contentMeasure": "mm"
+      }
+    },
+    {
+      "function": "materialSendLineQuantityFields",
+      "name": "boxes of 100: no length",
+      "input": null,
+      "args": [
+        {
+          "quantity": 2,
+          "unit": "Box",
+          "orderUnit": "Box",
+          "contentAmount": 100,
+          "contentMeasure": "pcs"
+        }
+      ],
+      "expected": {
+        "quantity": 2,
+        "unit": "Box",
+        "orderUnit": "Box",
+        "contentAmount": 100,
+        "contentMeasure": "pcs"
+      }
+    },
+    {
+      "function": "materialSendRecordCreateDocument",
+      "name": "an order",
+      "input": {
+        "id": "S1",
+        "projectId": "P1",
+        "requestType": "order",
+        "sentAt": 1766404800000,
+        "sentBy": "Pat Hall",
+        "materialsDate": 1766404801000,
+        "deliveryRequiredAt": 1766404802000,
+        "recipients": [
+          {
+            "name": "Sam",
+            "email": "sam@w.test",
+            "wholesalerName": "W Ltd"
+          }
+        ],
+        "lines": [
+          {
+            "materialId": "M1",
+            "name": "Cable",
+            "quantity": 2,
+            "unit": "Drum",
+            "orderUnit": "Drum",
+            "contentAmount": 50,
+            "contentMeasure": "m",
+            "lengthDisplay": "50 m"
+          }
+        ]
+      },
+      "expected": {
+        "documentId": "S1",
+        "set": {
+          "id": "S1",
+          "projectId": "P1",
+          "requestType": "Order",
+          "sentAt": 1766404800000,
+          "sentBy": "Pat Hall",
+          "recipients": [
+            {
+              "name": "Sam",
+              "email": "sam@w.test",
+              "wholesalerName": "W Ltd"
+            }
+          ],
+          "lines": [
+            {
+              "materialId": "M1",
+              "name": "Cable",
+              "quantity": 2,
+              "unit": "Drum",
+              "lengthDisplay": "50 m",
+              "quantityText": "2no 50m drums"
+            }
+          ],
+          "materialsDate": 1766404801000,
+          "deliveryRequiredAt": 1766404802000
+        },
+        "timestampFields": [
+          "sentAt",
+          "materialsDate",
+          "deliveryRequiredAt"
+        ]
+      }
+    },
+    {
+      "function": "materialSendRecordCreateDocument",
+      "name": "a quote has no delivery time",
+      "input": {
+        "id": "S1",
+        "projectId": "P1",
+        "requestType": "quote",
+        "sentAt": 1766404800000,
+        "sentBy": "Pat Hall",
+        "materialsDate": 1766404801000,
+        "deliveryRequiredAt": 1766404802000,
+        "recipients": [
+          {
+            "name": "Sam",
+            "email": "sam@w.test",
+            "wholesalerName": "W Ltd"
+          }
+        ],
+        "lines": [
+          {
+            "materialId": "M1",
+            "name": "Cable",
+            "quantity": 2,
+            "unit": "Drum",
+            "orderUnit": "Drum",
+            "contentAmount": 50,
+            "contentMeasure": "m",
+            "lengthDisplay": "50 m"
+          }
+        ]
+      },
+      "expected": {
+        "documentId": "S1",
+        "set": {
+          "id": "S1",
+          "projectId": "P1",
+          "requestType": "Quote",
+          "sentAt": 1766404800000,
+          "sentBy": "Pat Hall",
+          "recipients": [
+            {
+              "name": "Sam",
+              "email": "sam@w.test",
+              "wholesalerName": "W Ltd"
+            }
+          ],
+          "lines": [
+            {
+              "materialId": "M1",
+              "name": "Cable",
+              "quantity": 2,
+              "unit": "Drum",
+              "lengthDisplay": "50 m",
+              "quantityText": "2no 50m drums"
+            }
+          ],
+          "materialsDate": 1766404801000
+        },
+        "timestampFields": [
+          "sentAt",
+          "materialsDate"
+        ]
+      }
+    },
+    {
+      "function": "materialSendRecordCreateDocument",
+      "name": "no instant: nothing to write",
+      "input": {
+        "id": "S1",
+        "projectId": "P1",
+        "requestType": "order",
+        "sentAt": null,
+        "sentBy": "Pat Hall",
+        "materialsDate": 1766404801000,
+        "deliveryRequiredAt": 1766404802000,
+        "recipients": [
+          {
+            "name": "Sam",
+            "email": "sam@w.test",
+            "wholesalerName": "W Ltd"
+          }
+        ],
+        "lines": [
+          {
+            "materialId": "M1",
+            "name": "Cable",
+            "quantity": 2,
+            "unit": "Drum",
+            "orderUnit": "Drum",
+            "contentAmount": 50,
+            "contentMeasure": "m",
+            "lengthDisplay": "50 m"
+          }
+        ]
+      },
+      "expected": null
+    },
+    {
+      "function": "materialSendStatusUpdate",
+      "name": "a quote on a draft line",
+      "input": null,
+      "args": [
+        "draft",
+        "quote",
+        1766404800000
+      ],
+      "expected": {
+        "set": {
+          "status": "sentForQuote",
+          "lastSentRequestType": "Quote",
+          "lastSentAt": 1766404800000
+        },
+        "timestampFields": [
+          "lastSentAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "function": "materialSendStatusUpdate",
+      "name": "a quote never moves an ordered line back",
+      "input": null,
+      "args": [
+        "ordered",
+        "quote",
+        1766404800000
+      ],
+      "expected": {
+        "set": {
+          "status": "ordered",
+          "lastSentRequestType": "Quote",
+          "lastSentAt": 1766404800000
+        },
+        "timestampFields": [
+          "lastSentAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "function": "materialSendStatusUpdate",
+      "name": "an order",
+      "input": null,
+      "args": [
+        "sentForQuote",
+        "order",
+        1766404800000
+      ],
+      "expected": {
+        "set": {
+          "status": "ordered",
+          "lastSentRequestType": "Order",
+          "lastSentAt": 1766404800000
+        },
+        "timestampFields": [
+          "lastSentAt"
+        ],
+        "serverTimeFields": [
+          "updatedAt"
+        ]
+      }
+    },
+    {
+      "function": "materialSendFailureMessage",
+      "name": "Missing or insufficient permissions.",
+      "input": null,
+      "args": [
+        "Missing or insufficient permissions."
+      ],
+      "expected": "Could not send this list. Check you are signed in to this organisation and try again."
+    },
+    {
+      "function": "materialSendFailureMessage",
+      "name": "PERMISSION-DENIED",
+      "input": null,
+      "args": [
+        "PERMISSION-DENIED"
+      ],
+      "expected": "Could not send this list. Check you are signed in to this organisation and try again."
+    },
+    {
+      "function": "materialSendFailureMessage",
+      "name": "Job not found.",
+      "input": null,
+      "args": [
+        "Job not found."
+      ],
+      "expected": "Job not found."
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "dropped: first retry",
+      "input": {
+        "failure": "connection",
+        "isOnline": true,
+        "retriesSoFar": 0,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "retry",
+        "afterSeconds": 0.5
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "dropped: second retry",
+      "input": {
+        "failure": "connection",
+        "isOnline": true,
+        "retriesSoFar": 1,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "retry",
+        "afterSeconds": 1.5
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "dropped: stop after two",
+      "input": {
+        "failure": "connection",
+        "isOnline": true,
+        "retriesSoFar": 2,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "stop",
+        "reason": "offline"
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "not confirmed: one retry",
+      "input": {
+        "failure": "unconfirmed",
+        "isOnline": true,
+        "retriesSoFar": 0,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "retry",
+        "afterSeconds": 0.5
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "not confirmed twice",
+      "input": {
+        "failure": "unconfirmed",
+        "isOnline": true,
+        "retriesSoFar": 1,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "stop",
+        "reason": "unconfirmed"
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "no request id: never sent again",
+      "input": {
+        "failure": "connection",
+        "isOnline": true,
+        "retriesSoFar": 0,
+        "hasRequestId": false
+      },
+      "expected": {
+        "action": "stop",
+        "reason": "offline"
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "offline",
+      "input": {
+        "failure": "connection",
+        "isOnline": false,
+        "retriesSoFar": 0,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "stop",
+        "reason": "offline"
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "still sending",
+      "input": {
+        "failure": "stillSending",
+        "isOnline": true,
+        "retriesSoFar": 0,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "stop",
+        "reason": "stillSending"
+      }
+    },
+    {
+      "function": "materialSendRetryStep",
+      "name": "refused",
+      "input": {
+        "failure": "refused",
+        "isOnline": true,
+        "retriesSoFar": 0,
+        "hasRequestId": true
+      },
+      "expected": {
+        "action": "stop",
+        "reason": "refused"
+      }
+    },
+    {
+      "function": "offlineRetryDelaySeconds",
+      "name": "pass 0",
+      "input": null,
+      "args": [
+        0
+      ],
+      "expected": 60
+    },
+    {
+      "function": "offlineRetryDelaySeconds",
+      "name": "pass 1",
+      "input": null,
+      "args": [
+        1
+      ],
+      "expected": 120
+    },
+    {
+      "function": "offlineRetryDelaySeconds",
+      "name": "pass 2",
+      "input": null,
+      "args": [
+        2
+      ],
+      "expected": 300
+    },
+    {
+      "function": "offlineRetryDelaySeconds",
+      "name": "pass 3",
+      "input": null,
+      "args": [
+        3
+      ],
+      "expected": 600
+    },
+    {
+      "function": "offlineRetryDelaySeconds",
+      "name": "pass 9",
+      "input": null,
+      "args": [
+        9
+      ],
+      "expected": 600
+    },
+    {
+      "function": "inviteNeedsTrade",
+      "name": "admin",
+      "input": null,
+      "args": [
+        "admin"
+      ],
+      "expected": false
+    },
+    {
+      "function": "inviteNeedsTrade",
+      "name": "manager",
+      "input": null,
+      "args": [
+        "manager"
+      ],
+      "expected": true
+    },
+    {
+      "function": "inviteNeedsTrade",
+      "name": "operative",
+      "input": null,
+      "args": [
+        "operative"
+      ],
+      "expected": true
+    },
+    {
+      "function": "inviteNeedsTrade",
+      "name": "null",
+      "input": null,
+      "args": [
+        null
+      ],
+      "expected": true
+    },
+    {
+      "function": "editUserAccess",
+      "name": "Super Admin card: the creator with nothing stored",
+      "input": null,
+      "args": [
+        {
+          "id": "boss",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "id": "FOUNDER",
+          "role": "manager"
+        },
+        {
+          "creatorUserId": "founder"
+        }
+      ],
+      "expected": {
+        "canEdit": false,
+        "targetIsSuperAdmin": true,
+        "sections": {
+          "lineManagers": false,
+          "allowance": false,
+          "sensitive": false,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": false,
+          "adminMembershipWrite": false,
+          "trade": false
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "Super Admin card: marked Super Admin, no viewer",
+      "input": null,
+      "args": [
+        null,
+        {
+          "id": "s",
+          "role": "admin",
+          "isSuperAdmin": true
+        },
+        {}
+      ],
+      "expected": {
+        "canEdit": false,
+        "targetIsSuperAdmin": true,
+        "sections": {
+          "lineManagers": false,
+          "allowance": false,
+          "sensitive": false,
+          "permissions": false,
+          "changeUserType": false,
+          "activeAction": false,
+          "adminMembershipWrite": false,
+          "trade": false
+        }
+      }
+    },
+    {
+      "function": "editUserAccess",
+      "name": "Super Admin card: an ordinary admin",
+      "input": null,
+      "args": [
+        {
+          "id": "boss",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "id": "b",
+          "role": "admin",
+          "adminAccess": true
+        },
+        {
+          "creatorUserId": "founder"
+        }
+      ],
+      "expected": {
+        "canEdit": true,
+        "targetIsSuperAdmin": false,
+        "sections": {
+          "lineManagers": true,
+          "allowance": true,
+          "sensitive": true,
+          "permissions": true,
+          "changeUserType": true,
+          "activeAction": true,
+          "adminMembershipWrite": true,
+          "trade": true
         }
       }
     }
