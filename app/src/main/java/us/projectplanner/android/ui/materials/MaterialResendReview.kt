@@ -44,12 +44,12 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.ppNavyPlainBar
 
-/** "Review materials" presented as a sheet over the Send list (iOS `.sheet(item: $resendDialog)`); a swipe down cancels. */
+/** "Review materials" presented as a sheet over the Send list (iOS `.sheet(item: $resendDialog)`, no drag handle); a swipe down cancels. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ResendReviewSheet(review: ResendReviewUi, onToggle: (String) -> Unit, onCancel: () -> Unit, onContinue: () -> Unit) {
     val state = rememberModalBottomSheetState()
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = state, containerColor = PPInk.Page, modifier = Modifier.testTag("$REVIEW.sheet")) {
+    ModalBottomSheet(onDismissRequest = onCancel, sheetState = state, containerColor = PPInk.Page, dragHandle = null, modifier = Modifier.testTag("$REVIEW.sheet")) {
         ResendReviewContent(review, onToggle, onCancel, onContinue)
     }
 }

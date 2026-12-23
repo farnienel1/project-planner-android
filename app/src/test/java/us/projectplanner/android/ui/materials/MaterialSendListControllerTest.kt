@@ -435,6 +435,23 @@ class MaterialSendListControllerTest {
         assertEquals("quote", email.sent.single().requestType)
     }
 
+    @Test fun aTickedWholesalerWithNoIdIsNotGuessed() = runTest {
+        // Two wholesalers the reader gave no id: dropping the blanks would pass them as one wholesaler.
+        val noIds = list.copy(wholesalers = list.wholesalers.map { JsonObject(it - "id") })
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleLine("m2")
+        c.toggleContact("c1")
+        c.toggleContact("c3")
+        c.beginSend(MaterialRequestType.Order, noIds, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.RulesUnavailable, c.email.value.error)
+        assertNull(c.email.value.oneWholesaler)
+        assertTrue(email.sent.isEmpty())
+        assertFalse(c.email.value.sending)
+    }
+
     @Test fun theSendersChecksComeFirstAsOnTheIPhone() = runTest {
         // iOS `beginSend`: who may send and the recipient check before the wholesaler check and the review.
         val refused = MaterialSendResult.Refused("Every recipient must be a valid email address.")

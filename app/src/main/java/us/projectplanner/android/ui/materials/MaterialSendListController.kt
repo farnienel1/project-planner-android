@@ -297,7 +297,10 @@ class MaterialSendListController(
         scope.launch {
             val refused = sending.check(s, input)
             if (refused != null) return@launch stop(refused)
-            val wholesalerCheck = engine.materialOrderWholesalerCheck(type.script, tickedWholesalers.mapNotNull { it.text("id") })
+            // The rulebook ignores blank ids, so a ticked wholesaler the reader gave no id cannot be counted: two of them
+            // would pass as one. Nothing is guessed: no id is no answer.
+            val wholesalerIds = tickedWholesalers.map { it.text("id")?.takeIf(String::isNotBlank) ?: return@launch stop(MaterialSendResult.RulesUnavailable) }
+            val wholesalerCheck = engine.materialOrderWholesalerCheck(type.script, wholesalerIds)
                 ?: return@launch stop(MaterialSendResult.RulesUnavailable)
             if (!wholesalerCheck.ok) {
                 val title = engine.materialOrderOneWholesalerTitle() ?: return@launch stop(MaterialSendResult.RulesUnavailable)
