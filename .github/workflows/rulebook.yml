@@ -21,8 +21,9 @@ on:
 permissions:
   contents: read
 
+# On main one run at a time: a newer merge replaces the run still waiting, never the one running (see app-ui-tests.yml).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('rulebook-pr-{0}', github.event.pull_request.number) || format('rulebook-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('rulebook-pr-{0}', github.event.pull_request.number) || format('rulebook-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
