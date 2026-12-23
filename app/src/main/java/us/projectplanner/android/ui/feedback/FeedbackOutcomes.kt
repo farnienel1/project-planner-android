@@ -114,7 +114,7 @@ object FeedbackOutcomes {
     fun variation(result: VariationSave): SaveFeedback? = when (result) {
         is VariationSave.Saved -> saved
         VariationSave.Unchanged -> null
-        is VariationSave.Offline, is VariationSave.Refused, VariationSave.RulesUnavailable, is VariationSave.Failed -> refused
+        is VariationSave.Offline, is VariationSave.Refused, VariationSave.NoName, VariationSave.RulesUnavailable, is VariationSave.Failed -> refused
     }
 
     /**

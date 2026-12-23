@@ -181,13 +181,19 @@ class VariationEditorContentTest {
         reach("variationEditor.labour.commit").assertIsEnabled()
     }
 
-    @Test fun aTradeAlreadyThereAsksBeforeASecondLine() {
-        show(full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8", duplicateOf = "L1")))
-        reach("variationEditor.labour.duplicate")
-        rule.onNodeWithText("Electrician is already on this variation at 4 hrs each. Add a second line if this was a separate visit.").assertExists()
+    @Test fun aTradeAlreadyThereIsAddedLikeAnyOther() {
+        show(full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8")))
         reach("variationEditor.labour.cancel").performClick()
-        reach("variationEditor.labour.separate").performClick()
-        assertEquals(listOf("cancelLabour()", "addLabour()"), calls)
+        reach("variationEditor.labour.commit").performClick()
+        assertEquals(listOf("cancelLabour()", "commitLabour()"), calls)
+    }
+
+    @Test fun withoutANameSaveIsOffAndSaysWhy() {
+        show(empty.copy(noName = true))
+        rule.onNodeWithTag("variationEditor.noName").assertIsDisplayed()
+        rule.onNodeWithText("Your profile has no name, and your name is saved with the variation. Add your name first, then try again.").assertIsDisplayed()
+        rule.onNodeWithTag("variationEditor.save").assertIsNotEnabled()
+        rule.onNodeWithTag("variationEditor.saveVariation").assertIsNotEnabled()
     }
 
     @Test fun aMaterialIsTypedOrPicked() {

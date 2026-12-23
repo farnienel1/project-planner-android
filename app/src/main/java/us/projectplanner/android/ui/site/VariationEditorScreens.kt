@@ -101,7 +101,6 @@ interface VariationEditorActions {
     fun setHours(text: String)
     fun bumpHours(by: Double)
     fun commitLabour()
-    fun addLabour()
     fun editLabour(id: String)
     fun removeLabour(id: String)
     fun setMaterial(value: MaterialComposer)
@@ -155,6 +154,7 @@ internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEdi
                 },
             ) {
                 ui.blocked?.let { item { Box(Modifier.padding(horizontal = 16.dp)) { OfflineNote(it, "variationEditor.offline") } } }
+                if (ui.noName) item { ErrorLine(VariationEditorError.NoName, "variationEditor.noName") }
                 if (ui.rulesUnavailable) item { RulesRetry("variationEditor", actions::retry) }
                 item { DetailsCard(ui, actions) }
                 item { LabourCard(ui, actions, onPick = { picking = true }) }
@@ -461,28 +461,15 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
         ui.fullDayHours?.takeIf { it > 0 }?.let { full ->
             Chip(stringResource(R.string.variation_editor_full_day), "variationEditor.labour.fullDay", PPInk.BlueText) { actions.setHours(numberInput(full)) }
         }
-        val twin = ui.labour.firstOrNull { it.id == composer.duplicateOf }
-        if (twin != null) {
-            Text(
-                stringResource(R.string.variation_editor_duplicate, composer.trade, SiteText.hours(twin.number("hoursEach") ?: twin.number("hours") ?: 0.0)),
-                fontSize = 12.5.sp, color = PPInk.Ink2,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(PPInk.AmberTint).padding(horizontal = 12.dp, vertical = 10.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite }.testTag("variationEditor.labour.duplicate"),
-            )
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editing || composer.trade.isNotEmpty()) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.labour.cancel", onClick = actions::cancelLabour)
-            if (twin != null) {
-                ComposerButton(stringResource(R.string.variation_editor_add_separate), true, "variationEditor.labour.separate", enabled = composer.canCommit, onClick = actions::addLabour)
-            } else {
-                val total = ui.figures.composerHours
-                val title = when {
-                    editing -> stringResource(R.string.variation_editor_update_line)
-                    total != null && total > 0 -> stringResource(R.string.variation_editor_add_hours, SiteText.hours(total))
-                    else -> stringResource(R.string.variation_editor_add)
-                }
-                ComposerButton(title, true, "variationEditor.labour.commit", enabled = composer.canCommit, onClick = actions::commitLabour)
+            val total = ui.figures.composerHours
+            val title = when {
+                editing -> stringResource(R.string.variation_editor_update_line)
+                total != null && total > 0 -> stringResource(R.string.variation_editor_add_hours, SiteText.hours(total))
+                else -> stringResource(R.string.variation_editor_add)
             }
+            ComposerButton(title, true, "variationEditor.labour.commit", enabled = composer.canCommit, onClick = actions::commitLabour)
         }
     }
 }
@@ -699,14 +686,15 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
     is VariationEditorError.Words -> error.text
     VariationEditorError.Hours -> stringResource(R.string.variation_editor_hours_unavailable)
     VariationEditorError.Rules -> stringResource(R.string.engine_failed)
+    VariationEditorError.NoName -> stringResource(R.string.variation_editor_no_name)
     VariationEditorError.NotRead -> stringResource(R.string.variation_editor_not_read)
 }
 
 @Composable
-private fun ErrorLine(error: VariationEditorError) {
+private fun ErrorLine(error: VariationEditorError, tag: String = "variationEditor.error") {
     Text(
         variationErrorText(error), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.RedText,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }.testTag("variationEditor.error"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Assertive }.testTag(tag),
     )
 }
 

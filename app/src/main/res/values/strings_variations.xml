@@ -122,8 +122,6 @@
     <string name="variation_editor_fewer_hours">Fewer hours</string>
     <string name="variation_editor_more_hours">More hours</string>
     <string name="variation_editor_full_day">Full day</string>
-    <string name="variation_editor_duplicate">%1$s is already on this variation at %2$s hrs each. Add a second line if this was a separate visit.</string>
-    <string name="variation_editor_add_separate">Add separate</string>
     <string name="variation_editor_add">Add</string>
     <string name="variation_editor_add_hours">Add · %1$s hrs</string>
     <string name="variation_editor_update_line">Update line item</string>
@@ -172,6 +170,7 @@
     <string name="variation_editor_updated">%1$s updated</string>
     <string name="variation_editor_undo">Undo</string>
     <string name="variation_editor_hours_unavailable">The labour hours could not be worked out. Nothing was saved — please try again.</string>
+    <string name="variation_editor_no_name">Your profile has no name, and your name is saved with the variation. Add your name first, then try again.</string>
     <string name="variation_editor_not_read">This variation could not be opened to edit. Check your connection and try again.</string>
     <string name="variation_editor_search_trades">Search trades</string>
     <string name="variation_editor_custom_trade">+ Custom trade</string>

@@ -27,6 +27,7 @@ import us.projectplanner.android.data.VariationOpened
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.VariationSaving
 import us.projectplanner.android.data.VariationsPage
+import us.projectplanner.android.data.variationActorName
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationCostInput
@@ -57,8 +58,6 @@ data class LabourComposer(
     val operatives: String = "1",
     val hours: String = "",
     val editId: String? = null,
-    /** The trade is already on the variation: that line's id. "Add separate" is asked first. */
-    val duplicateOf: String? = null,
 ) {
     /** The people typed; null while the box is empty or holds no whole number of at least one. */
     val crew: Int? get() = operatives.trim().toIntOrNull()?.takeIf { it >= 1 }
@@ -102,6 +101,9 @@ sealed interface VariationEditorError {
 
     /** "Couldn't load the rules — try again". */
     data object Rules : VariationEditorError
+
+    /** The person has no name to store with it (P596, known issue #519). */
+    data object NoName : VariationEditorError
 
     /** The variation could not be read to edit it, or is only in the older settings copies (known issue #511). */
     data object NotRead : VariationEditorError
@@ -156,11 +158,13 @@ data class VariationEditorUi(
     val busy: Boolean = false,
     /** Offline: the rulebook's words, and Save is greyed out. */
     val blocked: String? = null,
+    /** A new variation stores who added it, and this person has no name ([variationActorName]): Save is off. */
+    val noName: Boolean = false,
     /** No rulebook answer for the form: "Couldn't load the rules — try again" with Try again. */
     val rulesUnavailable: Boolean = false,
 ) {
-    /** iOS `canSave` (a heading, nothing on its way), online and with a number to save. */
-    val canSave: Boolean get() = heading.isNotBlank() && !busy && blocked == null && !rulesUnavailable && number != null
+    /** iOS `canSave` (a heading, nothing on its way), online, with a number and the person's name to save. */
+    val canSave: Boolean get() = heading.isNotBlank() && !busy && blocked == null && !noName && !rulesUnavailable && number != null
 
     /** iOS `tradeChips`: the first six. */
     val tradeChips: List<String> get() = trades.take(6)
@@ -255,6 +259,7 @@ class VariationEditorController(
                 jobName = jobLine(page.job.jobNumber, page.job.siteName),
                 number = null,
                 numberNote = if (page.trackerEnabled) VariationNumberNote.NEXT_IN_TRACKER else VariationNumberNote.NEXT,
+                noName = variationActorName(session) == null,
             ),
             page,
             adding = saving.newId(),
@@ -453,7 +458,7 @@ class VariationEditorController(
 
     override fun cancelLabour() = change { it.copy(labourComposer = freshLabour(open = false)) }
 
-    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade, duplicateOf = null)) }
+    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade)) }
 
     /** "+ Custom trade": used on this form; the organisation's saved list is not changed (P590, known issue #512). */
     override fun addTrade(typed: String) {
@@ -483,25 +488,11 @@ class VariationEditorController(
     }
 
     /**
-     * "Add · 8 hrs" / "Update line item"; a trade already on the variation asks first. iOS also offers "Merge", worked out
-     * in Swift: not in the rulebook (P594, known issue #517).
+     * "Add · 8 hrs" / "Update line item". Every add is a line of its own. iOS asks "Add separate" or "Merge" when the trade
+     * is already there: when two trades are the same, and what a merge makes, are not in the rulebook (P594, P596, known
+     * issue #517).
      */
     override fun commitLabour() {
-        val ui = _editor.value ?: return
-        val composer = ui.labourComposer
-        if (!composer.canCommit) return
-        if (composer.editId == null) {
-            // The same text, as iOS (P596, known issue #519).
-            ui.labour.firstOrNull { it.text("trade") == composer.trade }?.let { twin ->
-                change { it.copy(labourComposer = it.labourComposer.copy(duplicateOf = twin.id)) }
-                return
-            }
-        }
-        addLabour()
-    }
-
-    /** "Add separate", and an add or update with no twin. */
-    override fun addLabour() {
         val composer = _editor.value?.labourComposer ?: return
         val crew = composer.crew
         if (!composer.canCommit || crew == null) return
@@ -525,7 +516,7 @@ class VariationEditorController(
     }
 
     override fun removeLabour(id: String) = remove(id, { it.labour }, { ui, lines -> ui.copy(labour = lines) }, "trade") { ui ->
-        if (ui.labourComposer.editId == id || ui.labourComposer.duplicateOf == id) ui.copy(labourComposer = freshLabour(open = false)) else ui
+        if (ui.labourComposer.editId == id) ui.copy(labourComposer = freshLabour(open = false)) else ui
     }
 
     // MARK: - Materials
@@ -747,6 +738,7 @@ class VariationEditorController(
         is VariationSave.Offline -> VariationEditorError.Words(result.message)
         is VariationSave.Refused -> VariationEditorError.Words(result.message)
         is VariationSave.Failed -> VariationEditorError.Words(result.message)
+        VariationSave.NoName -> VariationEditorError.NoName
         VariationSave.RulesUnavailable -> VariationEditorError.Rules
     }
 

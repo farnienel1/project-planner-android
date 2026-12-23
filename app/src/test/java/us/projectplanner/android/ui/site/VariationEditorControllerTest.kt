@@ -132,7 +132,7 @@ class VariationEditorControllerTest {
 
     private val session = Session(
         uid = "u1", email = null, organizationId = "org1", organizationName = "Test organisation",
-        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+        timeZone = "Europe/London", permissionLevel = "admin", user = JsonObject(mapOf("displayName" to JsonPrimitive("Sam Lee"))), userDocument = JsonObject(emptyMap()),
     )
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
     private val stored = json("""{"id":"v1","voNumber":"VO-001"}""")
@@ -144,7 +144,7 @@ class VariationEditorControllerTest {
     private val rules = Rules()
     private val saving = Saving()
 
-    private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page, scope: CoroutineScope = backgroundScope): VariationEditorController {
+    private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page, scope: CoroutineScope = backgroundScope, session: Session = this@VariationEditorControllerTest.session): VariationEditorController {
         var id = 0
         return VariationEditorController(rules, saving, MaterialSuggestions(rules), scope, session, newId = { "N${++id}" }).apply { setPage(page) }
     }
@@ -343,20 +343,34 @@ class VariationEditorControllerTest {
         assertTrue(c.ui.labour.isEmpty())
     }
 
-    @Test fun aTradeAlreadyThereIsAddedSeparatelyOnlyWhenAsked() = test {
+    /** When two trades are the same is not in the rulebook (P596): every add is a line of its own. */
+    @Test fun aTradeAddedTwiceIsTwoLines() = test {
         val c = controller()
         c.openNew()
-        fun again() { c.openLabour(); c.chooseTrade("Electrician"); c.commitLabour() }
-        again()
-        again()
-        assertEquals("asked first", "N1", c.ui.labourComposer.duplicateOf)
-        assertEquals(1, c.ui.labour.size)
-        c.cancelLabour()
-        assertEquals("nothing added", 1, c.ui.labour.size)
-        again()
+        c.chooseTrade("Electrician")
+        c.commitLabour()
+        c.chooseTrade("Electrician")
         c.setHours("3")
-        c.addLabour()
-        assertEquals(listOf(8.0, 3.0), c.ui.labour.map { it.number("hours") })
+        c.commitLabour()
+        assertEquals(listOf("Electrician" to 8.0, "Electrician" to 3.0), c.ui.labour.map { it.text("trade") to it.number("hours") })
+        c.removeLabour("N1")
+        assertEquals("only the line that was removed", listOf(3.0), c.ui.labour.map { it.number("hours") })
+    }
+
+    /** A new variation stores who added it, and no rule says what to store for a person with no name (P596). */
+    @Test fun withoutANameSaveIsOffOnANewVariationOnly() = test {
+        saving.opens = VariationOpened.Ready(json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"","parentName":"J-1"}"""))
+        val c = controller(session = session.copy(email = "s@x.test", user = JsonObject(emptyMap())))
+        c.openNew()
+        c.setHeading("Extra lighting")
+        assertTrue(c.ui.noName)
+        assertFalse(c.ui.canSave)
+        c.save()
+        assertTrue(saving.added.isEmpty())
+        c.cancel()
+        c.openEdit("v1")
+        assertFalse(c.ui.noName)
+        assertTrue("an edit stores the person's id only", c.ui.canSave)
     }
 
     @Test fun anOldLineIsEditedAsOnePersonForItsHours() = test {
@@ -546,6 +560,7 @@ class VariationEditorControllerTest {
             VariationSave.Refused("VO-002 is already used.") to VariationEditorError.Words("VO-002 is already used."),
             VariationSave.Failed("No permission.") to VariationEditorError.Words("No permission."),
             VariationSave.Offline("Offline.") to VariationEditorError.Words("Offline."),
+            VariationSave.NoName to VariationEditorError.NoName,
             VariationSave.RulesUnavailable to VariationEditorError.Rules,
         )
         for ((answer, error) in reasons) {

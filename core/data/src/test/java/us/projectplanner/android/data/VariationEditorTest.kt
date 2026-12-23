@@ -99,6 +99,8 @@ class VariationEditorTest {
 
     private fun editor(engine: Canned, sink: FakeSink, reader: DocumentReader = Reader(mapOf("$base/variations/v1" to found(ref("stored")))), online: Boolean = true): VariationEditor {
         val connected = MutableStateFlow(online)
+        // Web's rules: `variations/{id}` reads its own `parentId`, so a read of one that is not there is refused.
+        sink.refusesMissingRead = { it.startsWith("$base/variations/") }
         return VariationEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, OfflineGate(engine), connected,
             { _, j, row -> told += j to row }, nowMs = { now },
@@ -159,6 +161,24 @@ class VariationEditorTest {
         assertEquals("SERVER_TIME", log["updatedAt"])
         // Told once it is saved, with the row as saved.
         assertEquals(listOf(job to ref("added")), told)
+    }
+
+    /** What is stored for a person with no name is not in the rulebook (P596): not their email, not "Unknown". */
+    @Test fun aPersonWithNoNameSavesNothingThatStoresOne() = runTest {
+        val engine = Canned()
+        val sink = storedSink()
+        val editor = editor(engine, sink)
+        for (user in listOf("{}", """{"displayName":" ","email":"s@x.test"}""")) {
+            val nameless = session.copy(user = Json.parseToJsonElement(user).jsonObject)
+            assertEquals(VariationSave.NoName, editor.add(nameless, "NEW-1", job, form, existing, "VO-", 3))
+            assertEquals(VariationSave.NoName, editor.setStatus(nameless, "v1", "submitted"))
+        }
+        assertEquals(0, sink.transactionRuns)
+        assertTrue(told.isEmpty())
+        // An edit stores the person's id only.
+        val opened = editor.opened()
+        val nameless = session.copy(user = JsonObject(emptyMap()))
+        assertEquals(VariationSave.Saved("v1"), editor.edit(nameless, opened, opened.form().copy(heading = "Extra double socket")))
     }
 
     @Test fun theFirstVariationOfAJobStartsItsLog() = runTest {
@@ -328,6 +348,9 @@ class VariationEditorTest {
         val sink = FakeSink()
         val editor = editor(Canned(), sink)
         val opened = editor.opened()
+        val refused = editor.edit(session, opened, opened.form().copy(heading = "Extra double socket"))
+        assertTrue("web's rules refuse the read itself: $refused", refused is VariationSave.Failed)
+        sink.refusesMissingRead = { false }
         val gone = canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"] == JsonPrimitive("EDIT_OF_MISSING_DOCUMENT_MESSAGE") }["answer"]!!.jsonPrimitive.content
         assertEquals(VariationSave.Refused(gone), editor.edit(session, opened, opened.form().copy(heading = "Extra double socket")))
         assertTrue(sink.docs.isEmpty())

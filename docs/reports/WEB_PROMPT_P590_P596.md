@@ -2,8 +2,9 @@
 
 Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.148.0. Android branch `variations-save-146`
 (parity A52) adds, edits and changes the status of a variation with the rulebook's answers (1.146.0). A few small
-things are still decided separately by the iPhone and the web app. Android leaves P590 to P595 out (known issues #512 to
-#514 and #516 to #518) and does P596 the iPhone's way until the rulebook answers (known issue #519).
+things are still decided separately by the iPhone and the web app. Android leaves them out until the rulebook answers (known
+issues #512 to #514 and #516 to #519), except one: the job's name stored on a new variation (P596 (c)), which every new
+variation needs.
 
 ## For you
 
@@ -15,8 +16,8 @@ things are still decided separately by the iPhone and the web app. Android leave
    uses the new exports.
 
 Low priority: until then a trade is typed instead of picked, the hours have one shortcut, the unit is one tap, two lines of
-the same trade are not merged, a material needs its quantity typed, and Add variation is off on a job with neither a number
-nor a name.
+the same trade are not noticed or merged, a material needs its quantity typed, and Add variation is off on a job with neither
+a number nor a name and for a person with no name on their profile.
 
 ```text
 Task: Android proposals P590 to P596 (RULEBOOK §22, variations). Keep every other answer as it is.

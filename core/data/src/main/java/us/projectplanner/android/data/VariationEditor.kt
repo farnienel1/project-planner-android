@@ -74,6 +74,9 @@ sealed interface VariationSave {
     /** The rulebook refused it (the number is taken, or the variation is gone); its own words. Nothing written. */
     data class Refused(val message: String) : VariationSave
 
+    /** The person has no name to store as who did it ([variationActorName]). Nothing written. */
+    data object NoName : VariationSave
+
     /** "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : VariationSave
 
@@ -90,6 +93,13 @@ sealed interface VariationOpened {
     /** It could not be read, or it is only in the settings copies (known issue #511). */
     data object NotRead : VariationOpened
 }
+
+/**
+ * The name a new variation and a status change store for who did it: the rulebook's `parseUserDocument` `displayName`.
+ * Null for a person with no name: what to store then is not in the rulebook (iOS stores their email, else "Unknown";
+ * P596, known issue #519), so nothing that stores a name is saved for them.
+ */
+fun variationActorName(session: Session): String? = session.user.text("displayName")?.trim()?.ifEmpty { null }
 
 /** Saving variations, as the editor and the detail page use it (a fake in their tests). */
 interface VariationSaving {
@@ -165,6 +175,7 @@ class VariationEditor(
 
     override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave {
         blocked()?.let { return it }
+        val who = actor(session) ?: return VariationSave.NoName
         val org = session.organizationId
         val input = JsonObject(
             mapOf(
@@ -183,7 +194,7 @@ class VariationEditor(
                 "subcontractorLines" to JsonArray(form.subcontractorLines),
                 "existing" to JsonArray(existing.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)),
                 "tracker" to JsonObject(mapOf("prefix" to JsonPrimitive(prefix), "padding" to JsonPrimitive(padding))),
-                "actor" to actor(session).json,
+                "actor" to who.json,
                 "nowMs" to JsonPrimitive(nowMs()),
             ),
         )
@@ -198,7 +209,9 @@ class VariationEditor(
         val paths = paths(org, id, job.id) ?: return VariationSave.RulesUnavailable
         var earlier: JsonObject? = null
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            earlier = read(paths.variation)
+            // The item copy first: web's rules refuse a read of a `variations` document that is not there, and allow one
+            // of a missing settings document. The copy is created with the variation, so it is there only after a save.
+            earlier = if (read(paths.item) != null) read(paths.variation) else null
             if (earlier != null) return@transaction VariationSave.Saved(id)
             val log = read(paths.log)
             createWhole(paths.variation, whole)
@@ -240,11 +253,11 @@ class VariationEditor(
 
     override suspend fun setStatus(session: Session, variationId: String, status: String): VariationSave {
         blocked()?.let { return it }
+        val who = actor(session) ?: return VariationSave.NoName
         val at = nowMs()
         return change(session, variationId) { stored ->
             val row = engine.variationSaveRow(variationId, stored, at) ?: noAnswer()
             if (row.text("status") == status) return@change null
-            val who = actor(session)
             Change(
                 base = row,
                 next = engine.variationRowWithStatus(row, status, who, at) ?: noAnswer(),
@@ -336,11 +349,8 @@ class VariationEditor(
     /** Only what a new number is worked out from, of a variation the page holds. */
     private fun numberRow(row: JsonObject) = JsonObject(listOf("id", "voNumber", "sequence", "numberHistory").associateWith { row[it] ?: JsonNull })
 
-    /** The person as stored on what they save (iOS: full name, else email, else "Unknown"; P596, known issue #519). */
-    private fun actor(session: Session) = VariationActor(
-        session.uid,
-        listOf(session.user.text("displayName"), session.user.text("email"), session.email).firstOrNull { !it.isNullOrBlank() }?.trim() ?: "Unknown",
-    )
+    /** The person as stored on what they add or set the status of; null when they have no name. */
+    private fun actor(session: Session): VariationActor? = variationActorName(session)?.let { VariationActor(session.uid, it) }
 
     private fun variation(org: String, id: String) = siteDocumentPath(org, "variations", id)
 
