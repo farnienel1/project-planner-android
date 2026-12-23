@@ -69,7 +69,7 @@ isn't ready) until each is on `main`. Report to him by finished screens, never b
 1. **Set up the tools** (`docs/coordinator/README.md`): copy them to a folder, set `COORD_TMP`, clone the web and iPhone repos read
    only at `/home/user/farnienel1/project-planner-web` and `/home/user/farnienel1/project-planner-ios` (the briefs use these paths), and subscribe to the open PRs. The old chat has let go of them.
 2. **Check the table above against GitHub.** #386, #388 and #389 were the only merges left at 19:25 UTC. The old chat's merge scripts may
-   finish them by themselves; if they haven't, finish them yourself. No review is outstanding.
+   finish them by themselves; if they haven't, finish them yourself. No review is outstanding except #387's (step 4).
 3. **Finish combined run 4 (#388, branch `train4-23dec`).** Everything is joined, and its text says which joins were made by hand. The separate PRs in it have
    nothing left to run. #381 and #386 are inside it too, so it needs nothing from `main` unless something else merges first. When every check is green (App UI,
    Firebase rules and Rulebook included), merge it with a merge commit (`autoland.sh`): each PR in it then shows as merged.
