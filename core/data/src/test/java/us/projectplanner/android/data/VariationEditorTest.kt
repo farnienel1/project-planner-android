@@ -340,6 +340,7 @@ class VariationEditorTest {
         val copy = sink.committed.single().toMap().getValue("$base/settings/variationItem_v1")!!
         assertEquals("Extra double socket", copy["heading"])
         assertEquals("variationItem", copy["recordType"])
+        assertEquals("the job's name as the variation has it", ref("stored").jsonObject.text("parentName"), copy["parentName"])
         assertEquals("VO-001", copy["voNumber"])
         assertEquals("TIMESTAMP(1797000000123)", copy["createdAt"])
     }

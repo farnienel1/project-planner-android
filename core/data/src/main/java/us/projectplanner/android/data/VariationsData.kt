@@ -133,6 +133,11 @@ data class VariationsPage(
     val numberPadding: Int = 0,
     /** Today's paid weekday (`weekdayPaidHours`), the labour form's "Full day"; null without an answer (iOS: no shortcut). */
     val fullDayHours: Double? = null,
+    /**
+     * The job's name as a new variation stores it (`parentName`): the rulebook's answer, never put together here. Null: it
+     * has no function for it yet (P596, known issue #519), so nothing can be added.
+     */
+    val jobStoredName: String? = null,
 )
 
 /**

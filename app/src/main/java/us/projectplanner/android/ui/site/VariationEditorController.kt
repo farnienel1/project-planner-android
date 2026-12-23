@@ -20,7 +20,6 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.MaterialSuggestionPool
 import us.projectplanner.android.data.MaterialSuggestions
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.VariationFormInput
 import us.projectplanner.android.data.VariationJob
 import us.projectplanner.android.data.VariationOpened
@@ -123,7 +122,7 @@ sealed interface VariationToast {
 /** The form (iOS `VariationEditorSheet`): New variation, or Edit variation for [editingId]. */
 data class VariationEditorUi(
     val editingId: String?,
-    /** "J-1 · Station Road" as saved on a new variation. */
+    /** The job's name: as a new variation stores it ([VariationsPage.jobStoredName]), or as the one being edited has it. */
     val jobName: String,
     /** The number shown and saved: typed, else the next one; null while the rulebook has not answered. */
     val number: String?,
@@ -249,14 +248,15 @@ class VariationEditorController(
         }
     }
 
-    /** "Add variation". Off when the job shows neither a number nor a site name ([canAdd]). */
+    /** "Add variation" ([OFFER_ADD_VARIATION]). Does nothing without the rulebook's name for the job ([canAdd]). */
     fun openNew() {
         val page = page ?: return
-        if (!canAdd(page)) return
+        val jobName = page.jobStoredName
+        if (jobName == null || !canAdd(page)) return
         start(
             VariationEditorUi(
                 editingId = null,
-                jobName = jobLine(page.job.jobNumber, page.job.siteName),
+                jobName = jobName,
                 number = null,
                 numberNote = if (page.trackerEnabled) VariationNumberNote.NEXT_IN_TRACKER else VariationNumberNote.NEXT,
                 noName = variationActorName(session) == null,
@@ -769,11 +769,10 @@ class VariationEditorController(
         const val TOAST_MS = 5_000L
 
         /**
-         * A new variation is saved with its job's name. With neither a job number nor a site name the iPhone stores a blank
-         * name and the web "Job": the owner decides which (P591), so until then Add stays off.
+         * A new variation is saved with its job's name, the rulebook's ([VariationsPage.jobStoredName]). With neither a job
+         * number nor a site name the iPhone stores a blank name and the web "Job": the owner decides which (P591, known issue
+         * #516), so Add stays off for a blank one.
          */
-        fun canAdd(page: VariationsPage): Boolean = page.allowed && canAdd(page.job)
-
-        private fun canAdd(job: SiteJob): Boolean = jobLine(job.jobNumber, job.siteName).isNotEmpty()
+        fun canAdd(page: VariationsPage): Boolean = page.allowed && !page.jobStoredName.isNullOrBlank()
     }
 }

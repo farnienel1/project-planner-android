@@ -35,7 +35,10 @@ import us.projectplanner.android.rulebook.variationSaveRow
 import us.projectplanner.android.rulebook.variationStatusChangeFields
 import us.projectplanner.android.rulebook.variationTradesDocumentId
 
-/** The job a variation belongs to. [name] is the job as stored on it ("J-1 · Station Road", iOS `VariationNumbering.parentName`). */
+/**
+ * The job a variation belongs to. [name] is the job as stored on it (`parentName`; iOS `VariationNumbering.parentName`): the
+ * rulebook's answer ([VariationsPage.jobStoredName]), never put together by a caller (P596).
+ */
 data class VariationJob(val id: String, val kind: String, val name: String) {
     /** The stored `parentType`. */
     internal val parentType: String get() = if (kind == SMALL_WORKS) "smallWork" else "project"

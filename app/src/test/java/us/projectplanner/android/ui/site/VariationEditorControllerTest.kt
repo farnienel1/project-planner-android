@@ -139,7 +139,7 @@ class VariationEditorControllerTest {
     private val page = VariationsPage(
         job = SiteJob("j1", "projects", "J-1", "Station Road"), allowed = true, trackerEnabled = false, variations = emptyList(),
         openCount = 0, hours = 0.0, cost = null, exportRows = listOf(stored), canSeeCosts = true, currency = "GBP",
-        numberPrefix = "VO-", numberPadding = 3, fullDayHours = 8.0,
+        numberPrefix = "VO-", numberPadding = 3, fullDayHours = 8.0, jobStoredName = "The rulebook's name",
     )
     private val rules = Rules()
     private val saving = Saving()
@@ -159,7 +159,7 @@ class VariationEditorControllerTest {
         c.openNew()
         assertEquals("VO-002", c.ui.number)
         assertEquals(VariationNumberNote.NEXT, c.ui.numberNote)
-        assertEquals("J-1 · Station Road", c.ui.jobName)
+        assertEquals("The rulebook's name", c.ui.jobName)
         assertEquals(listOf("no", "m", "box", "kg"), c.ui.units)
         assertEquals("no", c.ui.materialComposer.unit)
         assertEquals(listOf("Electrician", "Plumber"), c.ui.trades)
@@ -201,15 +201,21 @@ class VariationEditorControllerTest {
         assertEquals("EX-9", saving.added.single().form.voNumber)
     }
 
-    @Test fun aJobWithNoNumberAndNoNameCannotBeAddedTo() = test {
-        for ((number, site, can) in listOf(Triple("J-1", "Station Road", true), Triple("J-1", " ", true), Triple("", "Station Road", true), Triple(" ", "", false))) {
-            val page = page.copy(job = SiteJob("j1", "projects", number, site))
-            assertEquals("$number/$site", can, VariationEditorController.canAdd(page))
+    /** The job has a number and a site name, and still nothing is put together from them (P596). */
+    @Test fun withoutTheRulebooksNameForTheJobNothingCanBeAdded() = test {
+        for (name in listOf(null, "", " ")) {
+            val page = page.copy(jobStoredName = name)
+            assertFalse("$name", VariationEditorController.canAdd(page))
             val c = controller(page)
             c.openNew()
-            assertEquals("$number/$site", if (can) jobLine(number, site) else null, c.editor.value?.jobName)
+            assertNull("$name", c.editor.value)
         }
+        assertTrue(VariationEditorController.canAdd(page))
         assertFalse(VariationEditorController.canAdd(page.copy(allowed = false)))
+    }
+
+    @Test fun addIsNotOfferedYet() {
+        assertFalse("waits on the rulebook's job name (P596)", OFFER_ADD_VARIATION)
     }
 
     @Test fun withoutTheRulesNothingCanBeSavedUntilTryAgain() = test {
@@ -494,7 +500,7 @@ class VariationEditorControllerTest {
         saving.hold!!.complete(Unit)
         assertNull(c.editor.value)
         val sent = saving.added.single()
-        assertEquals(VariationJob("j1", "projects", "J-1 · Station Road"), sent.job)
+        assertEquals(VariationJob("j1", "projects", "The rulebook's name"), sent.job)
         assertEquals("NEW-1", sent.id)
         assertEquals("VO-002", sent.form.voNumber)
         assertEquals("Extra lighting" to "In the hall", sent.form.heading to sent.form.description)

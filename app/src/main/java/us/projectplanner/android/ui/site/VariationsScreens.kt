@@ -317,6 +317,13 @@ private fun variationEditorPage(viewModel: VariationsViewModel, state: SiteState
 }
 
 /**
+ * "Add variation" is built and not offered: a new variation stores its job's name (`parentName`), and the rulebook has no
+ * function for it yet (P596, known issue #519). When it has one, fill [VariationsPage.jobStoredName] from it and set this to
+ * true.
+ */
+internal const val OFFER_ADD_VARIATION = false
+
+/**
  * The list for one state (tests drive this). [filter] is `all`, `open`, `submitted` or `closed`; the segments group the
  * rulebook's own status of each variation (display only).
  */
@@ -331,10 +338,11 @@ internal fun VariationsListContent(
     onExport: (VariationsPage) -> Unit = {},
     onTracker: () -> Unit = {},
     onAdd: () -> Unit = {},
+    offerAdd: Boolean = OFFER_ADD_VARIATION,
 ) = Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) { VariationsListPage(state, filter, onFilter, onBack, onOpen, export, onExport, onTracker) }
     // iOS: "Add variation" stays at the foot of the list for everyone who may see the page (`WorkAccess.canAccessVariations`).
-    (state as? PageState.Ready)?.value?.takeIf { it.allowed }?.let { AddVariationBar(VariationEditorController.canAdd(it), onAdd) }
+    (state as? PageState.Ready)?.value?.takeIf { offerAdd && it.allowed }?.let { AddVariationBar(VariationEditorController.canAdd(it), onAdd) }
 }
 
 @Composable
