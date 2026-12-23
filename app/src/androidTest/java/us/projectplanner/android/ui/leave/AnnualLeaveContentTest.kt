@@ -87,8 +87,9 @@ class AnnualLeaveContentTest {
         rule.onNodeWithTag("leave.day.2026-12-11").assertIsDisplayed()
         // iOS `calendarGrid`: three-letter weekdays, Monday first.
         listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        rule.onNodeWithTag("leave.screen").performScrollToNode(hasText("Upcoming leave"))
+        rule.onNodeWithText("Upcoming leave").assertIsDisplayed()
         scrollTo("leave.upcoming.h1")
-        rule.onNodeWithText("Upcoming leave").assertExists()
         rule.onNodeWithTag("leave.upcoming.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
         rule.onNodeWithTag("leave.upcoming.h1.slot").assertTextEquals("Full day")
         rule.onNodeWithTag("leave.upcoming.h1.status").assertTextEquals("Approved")
@@ -97,8 +98,9 @@ class AnnualLeaveContentTest {
     /** Parity A61, iOS `ownRequestsSection`: what waits and what was declined, in the rulebook's words, with no buttons. */
     @Test fun yourRequestsShowsWhatWaitsAndWhatWasDeclined() {
         show(ready())
+        rule.onNodeWithTag("leave.screen").performScrollToNode(hasText("Your requests"))
+        rule.onNodeWithText("Your requests").assertIsDisplayed()
         scrollTo("leave.requests.note")
-        rule.onNodeWithText("Your requests").assertExists()
         rule.onNodeWithText("These are waiting on your line manager, including cancellations.").assertIsDisplayed()
         scrollTo("leave.request.h2")
         rule.onNodeWithTag("leave.request.h2.title").assertTextEquals("Fri 18 Dec")

@@ -390,7 +390,7 @@ class AnnualLeaveData(
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
         // My leave's lists: the rulebook's rows, one per record, from the organisation's today.
-        val lists = engine.leaveRowsForPerson(mineRecords, today, zone, nonWorking) ?: return unavailable
+        val myLists = engine.leaveRowsForPerson(mineRecords, today, zone, nonWorking) ?: return unavailable
         // Each day as TalkBack says it ("14 December 2026", iOS `date.formatted(date: .long)`); without an answer the
         // cells keep their plain label.
         val spokenDays = engine.englishDayKeyTexts(dayKeys, SPOKEN_DAY_STYLE)?.let { dayKeys.zip(it).toMap() }.orEmpty()
@@ -495,7 +495,7 @@ class AnnualLeaveData(
             weekendDayKeys = weekend,
             request = request,
             spokenDays = spokenDays,
-            lists = lists,
+            lists = myLists,
             dayColours = dayColours,
         )
     }
