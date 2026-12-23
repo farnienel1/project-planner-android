@@ -40,7 +40,12 @@ import us.projectplanner.android.rulebook.companyLogoStoragePath
 import us.projectplanner.android.rulebook.companyLogoWriteFields
 import us.projectplanner.android.rulebook.uploadAllowedHint
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import us.projectplanner.android.rulebook.uploadMaxBytes
+import us.projectplanner.android.rulebook.uploadRefusalMessage
+import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.invoicingToFirestore
@@ -90,10 +95,31 @@ enum class OrgSettingsSave(val actionId: String) {
  * `logoRemoved`): a picked file already allowed by `uploadAllowed('company_logo')` ([source]), or Remove logo.
  */
 sealed interface CompanyLogoChange {
+    /**
+     * [source] is the file to upload as it stands: for a photo, the phone's redraw (RULEBOOK §24: no EXIF or GPS, at
+     * most 2560 px, JPEG kept or PNG), never the picked file; a PDF as picked.
+     */
     data class Upload(val source: UploadSource, val contentType: String) : CompanyLogoChange
 
     data object Remove : CompanyLogoChange
 }
+
+/** What [OrgSettingsSaves.logoPhotoCheck] came to for a picked photo. */
+sealed interface LogoPhotoCheck {
+    /** It may be redrawn: [sourceType] is the type read from its bytes (null: not known), [maxBytes] the logo's cap. */
+    data class Ready(val sourceType: String?, val maxBytes: Long) : LogoPhotoCheck
+
+    /** `photoPrepareRefusal`'s words. */
+    data class Refused(val message: String) : LogoPhotoCheck
+
+    data object RulesUnavailable : LogoPhotoCheck
+}
+
+/**
+ * [SettingsSave.Failed]'s code when the logo's upload or its download link failed (Storage's own words, which may be
+ * blank), so the page words only that failure as the logo's.
+ */
+const val LOGO_UPLOAD_FAILED_CODE = "logo-upload"
 
 /** What one Organisation settings save came to. The page words each one; none of them is a guess. */
 sealed interface SettingsSave {
@@ -397,6 +423,16 @@ interface OrgSettingsSaves {
     /** The logo card's footer: `uploadAllowedHint('company_logo')`. Null without an answer. */
     suspend fun logoHint(): String? = null
 
+    /**
+     * A picked photo before it is redrawn (RULEBOOK §24): `photoPrepareRefusal` (40 MB / 50 megapixels), the type read
+     * from its first bytes (`detectUploadContentType`: a JPEG stays JPEG, anything else becomes PNG) and the logo's cap
+     * (`UPLOAD_ALLOWED_TYPES.company_logo.maxBytes`). No answer by default (a test's fake).
+     */
+    suspend fun logoPhotoCheck(file: File): LogoPhotoCheck = LogoPhotoCheck.RulesUnavailable
+
+    /** `uploadRefusalMessage('company_logo', 'too_large')`: a redrawn photo still over the cap. Null without an answer. */
+    suspend fun logoTooLarge(): String? = null
+
     /** Uploads or removes the company logo ([CompanyLogoChange]). No answer by default (a test's fake). */
     suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave = SettingsSave.RulesUnavailable
 
@@ -544,11 +580,12 @@ class OrganisationSettingsEditor(
         write: RulebookWrite,
         serverTimeFields: List<String> = emptyList(),
         withMetadata: Boolean = true,
+        onSending: (() -> Unit)? = null,
     ): SettingsSave {
         val late = LateServerAnswer()
         val r = writer.update(
             path(session), write, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = withMetadata,
-            serverTimeFields = serverTimeFields, wait = null, onSettledAfterTimeout = late.onSettled,
+            serverTimeFields = serverTimeFields, wait = null, onSettledAfterTimeout = late.onSettled, onSending = onSending,
         )
         if (r != WriteResult.PendingSync) return answer(r)
         // No answer within the limit (known issue #128): the page waits for the server's late answer.
@@ -638,6 +675,20 @@ class OrganisationSettingsEditor(
 
     override suspend fun logoHint(): String? = engine.uploadAllowedHint(COMPANY_LOGO_UPLOAD_KIND)
 
+    override suspend fun logoPhotoCheck(file: File): LogoPhotoCheck {
+        val up = uploader ?: return LogoPhotoCheck.RulesUnavailable
+        when (val refused = up.photoPrepareCheck(file)) {
+            is UploadCheckResult.Refused -> return LogoPhotoCheck.Refused(refused.message)
+            UploadCheckResult.RulesUnavailable -> return LogoPhotoCheck.RulesUnavailable
+            null, is UploadCheckResult.Allowed -> Unit
+        }
+        val type = up.detectedType(file) ?: return LogoPhotoCheck.RulesUnavailable
+        val max = engine.uploadMaxBytes(COMPANY_LOGO_UPLOAD_KIND) ?: return LogoPhotoCheck.RulesUnavailable
+        return LogoPhotoCheck.Ready(type.value, max)
+    }
+
+    override suspend fun logoTooLarge(): String? = engine.uploadRefusalMessage(COMPANY_LOGO_UPLOAD_KIND, "too_large")
+
     /**
      * The company logo (RULEBOOK §24, P111 b), in iOS's order (`CompanyDetailsEditView.save` after the details:
      * `uploadOrganizationLogo` / `uploadOrganizationLogoFile`, then `updateOrganizationCompanyLogoURL`):
@@ -651,7 +702,8 @@ class OrganisationSettingsEditor(
      *
      * The logo it replaces, or a removed one, stays in Storage (the rulebook: a new object for every upload; iOS deletes
      * none). A failed link or write after a good upload leaves the new file in Storage and the stored URL as it was, as
-     * iOS. Once the bytes are in Storage the rest finishes even if the caller is cancelled.
+     * iOS. Cancelling (the page's Discard) stops it at any point before the write is handed to Firestore: nothing is
+     * written, and a file already uploaded is deleted again, best effort (its uploader may, within the undo window).
      */
     override suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave {
         refusal(session, OrgSettingsSave.Company)?.let { return it }
@@ -668,17 +720,25 @@ class OrganisationSettingsEditor(
                     is UploadOutcome.Uploaded -> uploaded.path
                     is UploadOutcome.Refused -> return SettingsSave.Invalid(uploaded.message)
                     UploadOutcome.RulesUnavailable -> return SettingsSave.RulesUnavailable
-                    is UploadOutcome.Failed -> return SettingsSave.Failed(uploaded.message.orEmpty())
+                    is UploadOutcome.Failed -> return SettingsSave.Failed(uploaded.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
                 }
-                return withContext(NonCancellable) {
+                var sent = false
+                try {
                     val link = try {
                         l.downloadUrl(path)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        return@withContext SettingsSave.Failed(e.message.orEmpty())
+                        return SettingsSave.Failed(e.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
                     }
-                    writeLogo(session, link)
+                    val fields = engine.companyLogoWriteFields(link) ?: return SettingsSave.RulesUnavailable
+                    // The last point a Discard can stop it: past here the write is Firestore's.
+                    currentCoroutineContext().ensureActive()
+                    return write(session, RulebookWrite(fields.set, fields.remove), fields.serverTimeFields, fields.withWriteMetadata) { sent = true }
+                } catch (e: CancellationException) {
+                    // Only while nothing points at it: once the write is sent, the new link is (or will be) stored.
+                    if (!sent) withContext(NonCancellable) { up.deleteEach(listOf(path)) }
+                    throw e
                 }
             }
         }

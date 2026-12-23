@@ -1,6 +1,9 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -8,10 +11,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -52,7 +58,21 @@ class CompanyLogoSaveTest {
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "imageDimensionsFromHeader" to { _ -> JsonObject(mapOf("width" to JsonPrimitive(800), "height" to JsonPrimitive(400))) },
-        "photoPrepareRefusal" to { _ -> JsonNull },
+        "photoPrepareRefusal" to { a ->
+            if (a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > 40) {
+                JsonObject(mapOf("reason" to JsonPrimitive("bytes"), "message" to JsonPrimitive("This photo is too large to prepare.")))
+            } else JsonNull
+        },
+        // As `detectUploadContentType` reads these test files' first byte (JPEG 0xFF, HEIC 0x00, else unknown).
+        "detectUploadContentType" to { a ->
+            when (a[0].jsonArray.firstOrNull()?.jsonPrimitive?.int) {
+                0xFF -> JsonPrimitive("image/jpeg")
+                0 -> JsonPrimitive("image/heic")
+                else -> JsonNull
+            }
+        },
+        "UPLOAD_ALLOWED_TYPES" to { _ -> JsonObject(mapOf("company_logo" to JsonObject(mapOf("maxBytes" to JsonPrimitive(5L * 1024 * 1024))))) },
+        "uploadRefusalMessage" to { a -> JsonPrimitive(if (a[1].jsonPrimitive.content == "too_large") tooLarge else "refused") },
         "uploadAllowed" to { a ->
             val input = a[0].jsonObject
             when {
@@ -87,6 +107,7 @@ class CompanyLogoSaveTest {
     private val online = MutableStateFlow(true)
     private val linksAsked = mutableListOf<String>()
     private var linkFails = false
+    private var linkHold: CompletableDeferred<Unit>? = null
 
     private fun editor(engine: CannedEngine = CannedEngine(answers)) = OrganisationSettingsEditor(
         engine,
@@ -97,6 +118,7 @@ class CompanyLogoSaveTest {
         uploader = StorageUploader(engine, store, Dispatchers.Unconfined),
         links = FileLinks { p ->
             linksAsked += p
+            linkHold?.await()
             if (linkFails) throw IllegalStateException("Object does not exist") else url
         },
     )
@@ -160,11 +182,15 @@ class CompanyLogoSaveTest {
 
     @Test fun aFailedUploadOrLinkWritesNothing() = runTest {
         store.fail = IllegalStateException("User does not have permission to access this object.")
-        assertEquals(SettingsSave.Failed("User does not have permission to access this object."), editor().saveCompanyLogo(session(), upload()))
+        assertEquals(
+            "worded as the logo's failure (LOGO_UPLOAD_FAILED_CODE)",
+            SettingsSave.Failed("User does not have permission to access this object.", LOGO_UPLOAD_FAILED_CODE),
+            editor().saveCompanyLogo(session(), upload()),
+        )
         assertTrue(linksAsked.isEmpty())
         store.fail = null
         linkFails = true
-        assertEquals(SettingsSave.Failed("Object does not exist"), editor().saveCompanyLogo(session(), upload()))
+        assertEquals(SettingsSave.Failed("Object does not exist", LOGO_UPLOAD_FAILED_CODE), editor().saveCompanyLogo(session(), upload()))
         assertEquals(1, store.puts.size)
         assertTrue(store.deletes.isEmpty())
         assertTrue(sink.written.isEmpty())
@@ -184,5 +210,30 @@ class CompanyLogoSaveTest {
         val bare = OrganisationSettingsEditor(e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(e), online)
         assertEquals(SettingsSave.RulesUnavailable, bare.saveCompanyLogo(session(), upload()))
         assertEquals(UploadCheckResult.RulesUnavailable, bare.checkLogo(png()))
+    }
+
+    /** Review of #353 (3): Discard while the logo is on its way writes nothing, and the new object is deleted again. */
+    @Test fun cancelledAfterTheUploadWritesNothingAndDeletesTheNewObject() = runTest(UnconfinedTestDispatcher()) {
+        linkHold = CompletableDeferred()
+        var answer: SettingsSave? = null
+        val job = launch { answer = editor().saveCompanyLogo(session(), upload()) }
+        assertEquals(1, store.puts.size)
+        job.cancel()
+        linkHold!!.complete(Unit)
+        assertNull(answer)
+        assertTrue("a late finish never writes", sink.written.isEmpty())
+        assertEquals(listOf("organizations/o1/branding/company_logo/u1_1700000000000.png"), store.deletes)
+    }
+
+    /** Review of #353 (1): a picked photo is checked before its redraw, and its type read from its bytes. */
+    @Test fun aPhotoIsCheckedAndItsTypeReadBeforeTheRedraw() = runTest {
+        val jpeg = File.createTempFile("logo", ".jpg").apply { deleteOnExit(); writeBytes(ByteArray(10) { if (it == 0) 0xFF.toByte() else 1 }) }
+        val heic = File.createTempFile("logo", ".heic").apply { deleteOnExit(); writeBytes(ByteArray(10) { if (it == 0) 0 else 1 }) }
+        val big = File.createTempFile("logo", ".png").apply { deleteOnExit(); writeBytes(ByteArray(50) { 1 }) }
+        assertEquals(LogoPhotoCheck.Ready("image/jpeg", 5L * 1024 * 1024), editor().logoPhotoCheck(jpeg))
+        assertEquals(LogoPhotoCheck.Ready("image/heic", 5L * 1024 * 1024), editor().logoPhotoCheck(heic))
+        assertEquals(LogoPhotoCheck.Refused("This photo is too large to prepare."), editor().logoPhotoCheck(big))
+        assertEquals(tooLarge, editor().logoTooLarge())
+        assertEquals(LogoPhotoCheck.RulesUnavailable, editor(CannedEngine(answers - "detectUploadContentType")).logoPhotoCheck(jpeg))
     }
 }

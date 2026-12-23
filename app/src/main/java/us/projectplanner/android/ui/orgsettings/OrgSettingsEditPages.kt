@@ -173,8 +173,10 @@ internal fun OrgSettingsEditContent(
             bar = {
                 // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                 val waiting = edit.notes[page] is OrgNote.WaitingForServer
+                // Company details: off while a picked logo is still copied or checked, so Save never drops it.
+                val picking = page == OrgSettingsSave.Company && edit.logoChecking
                 StickySaveBar(
-                    dirty = dirty && !waiting,
+                    dirty = dirty && !waiting && !picking,
                     saving = edit.saving == page && !waiting,
                     onSave = { if (page == OrgSettingsSave.Hours) askApply = true else actions.save(page) },
                     tag = "$tag.save",
@@ -286,8 +288,9 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
         // No `invoicing` map on the server: the plan's words, as iOS has none (it writes the whole map, P111 (d)).
         OrgNote.ReadOnly -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
-        // Storage gave no words for a failed logo upload (iOS shows `error.localizedDescription`).
-        is OrgNote.Failed -> {
+        is OrgNote.Failed -> SaveNoteLine(note.message, ok = false, tag = tag)
+        // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
+        is OrgNote.LogoFailed -> {
             val fallback = stringResource(R.string.org_logo_failed)
             SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag)
         }

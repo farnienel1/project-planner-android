@@ -124,6 +124,36 @@ class OrgSettingsLogoTest {
         rule.onNodeWithTag("$tag.removeLogo").assertIsNotEnabled()
     }
 
+    /** Review of #353 (2): Save stays off while a picked logo is still being copied or checked. */
+    @Test fun saveStaysOffWhileALogoIsBeingPicked() {
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Company, settings,
+                OrgEditState(
+                    mayEdit = true, gates = mapOf(OrgSettingsSave.Company to ActionGate.Enabled),
+                    company = base.company.copy(name = "Acme Ltd"), logoChecking = true,
+                ),
+                OrgEditActions(), onBack = {},
+            )
+        }
+        rule.onNodeWithTag("$tag.save").assertIsNotEnabled()
+        scrollTo("$tag.logoChecking")
+        rule.onNodeWithTag("$tag.logoChecking").assertTextEquals("Checking the file…")
+    }
+
+    /** Review of #353 (5): the logo's own words for a Storage failure with no message. */
+    @Test fun aLogoUploadFailureWithNoWordsSaysSo() {
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Company, settings,
+                OrgEditState(mayEdit = true, notes = mapOf(OrgSettingsSave.Company to OrgNote.LogoFailed(""))),
+                OrgEditActions(), onBack = {},
+            )
+        }
+        scrollTo("$tag.note")
+        rule.onNodeWithTag("$tag.note").assertTextEquals("Couldn't upload the logo — try again")
+    }
+
     @Test fun theLogoCardFitsEveryPhone() = rule.showUnderEachCondition(content = {
         OrgSettingsEditContent(
             OrgSection.Company, settings,

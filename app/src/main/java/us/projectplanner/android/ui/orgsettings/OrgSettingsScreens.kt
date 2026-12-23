@@ -147,7 +147,7 @@ class OrgSettingsViewModel @Inject constructor(
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val editor = OrgSettingsEditController(saves, viewModelScope)
+    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder))
     val edit: StateFlow<OrgEditState> = editor.state
 
     private val users = MutableStateFlow<Flow<Live>?>(null)
@@ -180,17 +180,22 @@ class OrgSettingsViewModel @Inject constructor(
     private fun logoFolder(): File = File(context.cacheDir, "company-logo-picks").apply { mkdirs() }
 
     /**
-     * A logo picked from Photos ([photo]) or Files (a PDF): copied into the app's cache with the picker's name and type,
-     * then [OrgSettingsEditController.logoPicked] checks it with the rulebook. Runs in [viewModelScope], so a rotation
-     * does not drop it.
+     * A logo picked from Photos ([photo]) or Files (a PDF): [OrgSettingsEditController.pickLogo] copies it into the
+     * app's cache with the picker's name and type, then redraws (a photo) and checks it with the rulebook. Runs in
+     * [viewModelScope], so a rotation does not drop it; Save waits for it.
      */
     fun pickLogo(uri: Uri, photo: Boolean) {
-        viewModelScope.launch {
-            val picked = pickedFacts(context, uri)
-            val copied = picked?.let { copyPicked(context, uri, ::logoFolder, "logo", it.name) }
-            if (picked == null || copied == null) editor.logoUnreadable()
-            else editor.logoPicked(UploadSource(copied, picked.name, picked.type, photo))
+        editor.pickLogo {
+            val picked = pickedFacts(context, uri) ?: return@pickLogo null
+            val copied = copyPicked(context, uri, ::logoFolder, "logo", picked.name) ?: return@pickLogo null
+            UploadSource(copied, picked.name, picked.type, photo)
         }
+    }
+
+    override fun onCleared() {
+        // viewModelScope is already cancelled here: the kept copy is deleted now.
+        editor.release()
+        super.onCleared()
     }
 
     /**

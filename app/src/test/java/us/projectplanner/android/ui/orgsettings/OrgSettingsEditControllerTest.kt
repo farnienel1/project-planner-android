@@ -15,6 +15,8 @@ import org.junit.Test
 import us.projectplanner.android.data.CompanyChoices
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.LOGO_UPLOAD_FAILED_CODE
+import us.projectplanner.android.data.LogoPhotoCheck
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
 import java.io.File
@@ -103,19 +105,58 @@ class OrgSettingsEditControllerTest {
         }
 
         var logoCheck: UploadCheckResult = UploadCheckResult.Allowed("image/png")
+        val logoChecked = mutableListOf<UploadSource>()
+        var photoCheck: LogoPhotoCheck = LogoPhotoCheck.Ready("image/png", 5L * 1024 * 1024)
         var logoAnswer: SettingsSave = SettingsSave.Saved
+        var logoHold: CompletableDeferred<Unit>? = null
+        var logoCancelled = false
         val logoCalls = mutableListOf<CompanyLogoChange>()
-        override suspend fun checkLogo(source: UploadSource) = logoCheck
+        /** What reached Firestore: a logo save that ran to its end (the editor writes only there). */
+        val logoWritten = mutableListOf<CompanyLogoChange>()
+        override suspend fun checkLogo(source: UploadSource): UploadCheckResult {
+            logoChecked += source
+            return logoCheck
+        }
         override suspend fun logoHint() = "Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB"
+        override suspend fun logoPhotoCheck(file: File) = photoCheck
+        override suspend fun logoTooLarge() = "This file is too large."
         override suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave {
             calls += "logo"
             logoCalls += change
+            try {
+                logoHold?.await()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                logoCancelled = true
+                throw e
+            }
+            logoWritten += change
             return logoAnswer
         }
     }
 
-    private fun picked(name: String = "logo.png"): UploadSource =
-        UploadSource(File.createTempFile("logo", name).apply { writeBytes(byteArrayOf(1, 2, 3)) }, name, "image/png", photo = true)
+    /** A fake redraw: a new file named as the rulebook's type says (JPEG kept, anything else PNG), or [result]. */
+    private class FakeRedraw : LogoRedraw {
+        val asked = mutableListOf<Pair<File, String?>>()
+        var result: LogoRedrawResult? = null
+        val made = mutableListOf<File>()
+        override suspend fun redraw(source: File, sourceType: String?, maxBytes: Long): LogoRedrawResult {
+            asked += source to sourceType
+            result?.let { return it }
+            val jpeg = sourceType == "image/jpeg"
+            val out = File.createTempFile("redrawn", if (jpeg) ".jpg" else ".png").apply { writeBytes(byteArrayOf(9)) }
+            made += out
+            return LogoRedrawResult.Ready(UploadSource(out, if (jpeg) "logo.jpg" else "logo.png", if (jpeg) "image/jpeg" else "image/png", photo = true))
+        }
+    }
+
+    private val redraw = FakeRedraw()
+
+    private fun picked(name: String = "logo.png", photo: Boolean = true, type: String = "image/png"): UploadSource =
+        UploadSource(File.createTempFile("logo", name).apply { writeBytes(byteArrayOf(1, 2, 3)) }, name, type, photo = photo)
+
+    private fun pdf(): UploadSource = picked("letterhead.pdf", photo = false, type = "application/pdf")
+
+    private fun OrgSettingsEditController.pick(source: UploadSource) = pickLogo { source }
 
     private val session = Session("u1", null, "o1", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
     private val policy = JsonObject(mapOf("standardDayStart" to JsonPrimitive("07:30"), "saturday" to JsonObject(mapOf("breakPaid" to JsonPrimitive(true)))))
@@ -133,7 +174,7 @@ class OrgSettingsEditControllerTest {
     )
 
     private fun TestScope.controller(saves: FakeSaves = FakeSaves(), edit: OrgSettingsEditBase = base()): Pair<OrgSettingsEditController, FakeSaves> {
-        val c = OrgSettingsEditController(saves, backgroundScope)
+        val c = OrgSettingsEditController(saves, backgroundScope, redraw)
         c.open(session)
         c.baseChanged(edit)
         return c to saves
@@ -389,8 +430,8 @@ class OrgSettingsEditControllerTest {
     @Test fun anAllowedLogoIsKeptUntilSaveAndMakesThePageDirty() = scope {
         val (c, saves) = controller()
         assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", c.state.value.logoHint)
-        val source = picked()
-        c.logoPicked(source)
+        val source = pdf()
+        c.pick(source)
         assertEquals(CompanyLogoChange.Upload(source, "image/png"), c.state.value.logo)
         assertTrue(c.state.value.dirty(OrgSettingsSave.Company, base()))
         assertEquals(emptyList<String>(), saves.calls)
@@ -400,10 +441,79 @@ class OrgSettingsEditControllerTest {
         assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
     }
 
+    /** Review of #353 (1): a photo is redrawn (no EXIF / GPS) and only the redraw is checked, kept and uploaded. */
+    @Test fun aPhotoIsRedrawnAndThePickedCopyIsNeverKept() = scope {
+        val (c, saves) = controller()
+        saves.photoCheck = LogoPhotoCheck.Ready("image/jpeg", 5L * 1024 * 1024)
+        val source = picked("IMG_0001.jpg", type = "image/jpeg")
+        c.pick(source)
+        assertEquals(listOf(source.file to "image/jpeg"), redraw.asked)
+        val kept = (c.state.value.logo as CompanyLogoChange.Upload).source
+        assertEquals(redraw.made.single(), kept.file)
+        assertEquals("logo.jpg", kept.fileName)
+        assertEquals(listOf(kept), saves.logoChecked)
+        assertFalse("the picked copy, with its metadata, is deleted", source.file.exists())
+        c.save(OrgSettingsSave.Company)
+        assertEquals(kept, (saves.logoWritten.single() as CompanyLogoChange.Upload).source)
+    }
+
+    /** Review of #353 (1): a HEIC photo becomes a PNG; one the phone cannot redraw is refused, never sent as picked. */
+    @Test fun aHeicPhotoIsRedrawnAsPngOrRefused() = scope {
+        val (c, saves) = controller()
+        saves.photoCheck = LogoPhotoCheck.Ready("image/heic", 5L * 1024 * 1024)
+        c.pick(picked("IMG_0002.HEIC", type = "image/heic"))
+        assertEquals("image/heic", redraw.asked.single().second)
+        assertEquals("logo.png", (c.state.value.logo as CompanyLogoChange.Upload).source.fileName)
+        c.discard()
+        redraw.result = LogoRedrawResult.Failed
+        val heic = picked("IMG_0003.HEIC", type = "image/heic")
+        c.pick(heic)
+        assertNull(c.state.value.logo)
+        assertEquals(LogoProblem.Unreadable, c.state.value.logoProblem)
+        assertFalse(heic.file.exists())
+        assertTrue("nothing is checked or uploaded as picked", saves.logoChecked.none { it.file == heic.file })
+        redraw.result = LogoRedrawResult.TooLarge
+        c.pick(picked())
+        assertEquals(LogoProblem.Words("This file is too large."), c.state.value.logoProblem)
+    }
+
+    @Test fun aPhotoTooBigToPrepareIsRefusedBeforeItsRedraw() = scope {
+        val (c, saves) = controller()
+        saves.photoCheck = LogoPhotoCheck.Refused("This photo is too large to prepare.")
+        c.pick(picked())
+        assertTrue(redraw.asked.isEmpty())
+        assertEquals(LogoProblem.Words("This photo is too large to prepare."), c.state.value.logoProblem)
+    }
+
+    @Test fun aPdfGoesAsPicked() = scope {
+        val (c, saves) = controller()
+        val source = pdf()
+        c.pick(source)
+        assertTrue(redraw.asked.isEmpty())
+        assertEquals(listOf(source), saves.logoChecked)
+        assertEquals(source, (c.state.value.logo as CompanyLogoChange.Upload).source)
+    }
+
+    /** Review of #353 (2): Save while the logo is still being copied or checked waits; it never drops the logo. */
+    @Test fun saveWaitsForALogoStillBeingPicked() = scope {
+        val (c, saves) = controller()
+        val copying = CompletableDeferred<UploadSource>()
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.pickLogo { copying.await() }
+        assertTrue(c.state.value.logoChecking)
+        c.save(OrgSettingsSave.Company)
+        assertEquals("nothing is saved while the logo is not ready", emptyList<String>(), saves.calls)
+        assertNull(c.state.value.notes[OrgSettingsSave.Company])
+        copying.complete(pdf())
+        assertFalse(c.state.value.logoChecking)
+        c.save(OrgSettingsSave.Company)
+        assertEquals(listOf("company", "logo"), saves.calls)
+    }
+
     @Test fun theDetailsAreSavedFirstThenTheLogo() = scope {
         val (c, saves) = controller()
         c.company(base().company.copy(name = "Acme Ltd"))
-        c.logoPicked(picked())
+        c.pick(pdf())
         c.save(OrgSettingsSave.Company)
         assertEquals(listOf("company", "logo"), saves.calls)
         assertNull(c.state.value.company)
@@ -414,55 +524,79 @@ class OrgSettingsEditControllerTest {
         val (c, saves) = controller()
         saves.answer = SettingsSave.Invalid("Name, country, address line 1 and town are required.")
         c.company(base().company.copy(name = ""))
-        c.logoPicked(picked())
+        c.pick(pdf())
         c.save(OrgSettingsSave.Company)
         assertEquals(listOf("company"), saves.calls)
         assertTrue(c.state.value.logo is CompanyLogoChange.Upload)
         assertEquals(OrgNote.Failed("Name, country, address line 1 and town are required."), c.state.value.notes[OrgSettingsSave.Company])
     }
 
-    @Test fun aFailedLogoKeepsItForAnotherTry() = scope {
+    /** Review of #353 (5): only the logo's own upload failure gets the logo's words; other pages keep theirs. */
+    @Test fun aFailedLogoKeepsItForAnotherTryWithItsOwnNote() = scope {
         val (c, saves) = controller()
-        saves.logoAnswer = SettingsSave.Failed("")
-        c.logoPicked(picked())
+        saves.logoAnswer = SettingsSave.Failed("", LOGO_UPLOAD_FAILED_CODE)
+        c.pick(pdf())
         c.save(OrgSettingsSave.Company)
         assertTrue(c.state.value.logo is CompanyLogoChange.Upload)
-        assertEquals(OrgNote.Failed(""), c.state.value.notes[OrgSettingsSave.Company])
+        assertEquals(OrgNote.LogoFailed(""), c.state.value.notes[OrgSettingsSave.Company])
+        saves.answer = SettingsSave.Failed("")
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        assertEquals(OrgNote.Failed(""), c.state.value.notes[OrgSettingsSave.Currency])
     }
 
     @Test fun aRefusedPickShowsTheRulebooksWordsAndKeepsNothing() = scope {
         val (c, saves) = controller()
         saves.logoCheck = UploadCheckResult.Refused("This file is too large.")
-        val source = picked()
-        c.logoPicked(source)
+        val source = pdf()
+        c.pick(source)
         assertNull(c.state.value.logo)
         assertEquals(LogoProblem.Words("This file is too large."), c.state.value.logoProblem)
         assertFalse("the copy is deleted", source.file.exists())
         assertFalse(c.state.value.dirty(OrgSettingsSave.Company, base()))
         saves.logoCheck = UploadCheckResult.RulesUnavailable
-        c.logoPicked(picked())
+        c.pick(pdf())
         assertEquals(LogoProblem.RulesUnavailable, c.state.value.logoProblem)
+        c.pickLogo { null }
+        assertEquals(LogoProblem.Unreadable, c.state.value.logoProblem)
     }
 
     @Test fun aNewPickReplacesTheLastAndDeletesItsCopy() = scope {
         val (c, _) = controller()
-        val first = picked()
-        c.logoPicked(first)
-        val second = picked("letterhead.pdf")
-        c.logoPicked(second)
+        val first = pdf()
+        c.pick(first)
+        val second = pdf()
+        c.pick(second)
         assertEquals(second, (c.state.value.logo as CompanyLogoChange.Upload).source)
         assertFalse(first.file.exists())
     }
 
     @Test fun removeLogoIsSavedAsARemoval() = scope {
         val (c, saves) = controller()
-        val source = picked()
-        c.logoPicked(source)
+        val source = pdf()
+        c.pick(source)
         c.removeLogo()
         assertEquals(CompanyLogoChange.Remove, c.state.value.logo)
         assertFalse(source.file.exists())
         c.save(OrgSettingsSave.Company)
         assertEquals(listOf<CompanyLogoChange>(CompanyLogoChange.Remove), saves.logoCalls)
+    }
+
+    /** Review of #353 (6): the kept copy is deleted once saved, on Discard, and when the page's view model goes. */
+    @Test fun theKeptCopyIsDeletedAfterSaveDiscardOrRelease() = scope {
+        val (c, _) = controller()
+        val saved = pdf()
+        c.pick(saved)
+        c.save(OrgSettingsSave.Company)
+        assertFalse(saved.file.exists())
+        val discarded = pdf()
+        c.pick(discarded)
+        c.discard()
+        assertFalse(discarded.file.exists())
+        val released = pdf()
+        c.pick(released)
+        c.release()
+        assertFalse(released.file.exists())
     }
 
     @Test fun discardDropsTheLogoChangeButKeepsTheHint() = scope {
@@ -473,13 +607,40 @@ class OrgSettingsEditControllerTest {
         assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", c.state.value.logoHint)
     }
 
+    /** Review of #353 (3): Discard while the logo uploads stops it; its late finish never writes. */
+    @Test fun discardWhileTheLogoUploadsStopsItAndNothingIsWritten() = scope {
+        val (c, saves) = controller()
+        saves.logoHold = CompletableDeferred()
+        c.pick(pdf())
+        c.save(OrgSettingsSave.Company)
+        assertEquals(listOf("logo"), saves.calls)
+        assertEquals(OrgSettingsSave.Company, c.state.value.saving)
+        c.discard()
+        assertTrue(saves.logoCancelled)
+        saves.logoHold!!.complete(Unit)
+        assertTrue("a late finish never writes", saves.logoWritten.isEmpty())
+        assertNull(c.state.value.saving)
+        assertNull(c.state.value.notes[OrgSettingsSave.Company])
+    }
+
+    @Test fun discardWhileAPickIsMadeStopsIt() = scope {
+        val (c, _) = controller()
+        val copying = CompletableDeferred<UploadSource>()
+        c.pickLogo { copying.await() }
+        c.discard()
+        val late = pdf()
+        copying.complete(late)
+        assertNull(c.state.value.logo)
+        assertFalse(c.state.value.logoChecking)
+    }
+
     /** Details waiting for the server (known issue #128): the logo follows their late answer, under one waiting note. */
     @Test fun whileTheDetailsWaitTheLogoFollowsTheirLateAnswer() = scope {
         val (c, saves) = controller()
         val late = CompletableDeferred<SettingsSave>()
         saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
         c.company(base().company.copy(name = "Acme Ltd"))
-        c.logoPicked(picked())
+        c.pick(pdf())
         c.save(OrgSettingsSave.Company)
         assertEquals(listOf("company"), saves.calls)
         assertEquals(OrgNote.WaitingForServer(red = false), c.state.value.notes[OrgSettingsSave.Company])
@@ -489,12 +650,27 @@ class OrgSettingsEditControllerTest {
         assertNull(c.state.value.logo)
     }
 
+    /** Review of #353 (3): discarded while the details wait, the logo never goes up after their late answer. */
+    @Test fun discardedWhileTheDetailsWaitTheLogoNeverGoesUp() = scope {
+        val (c, saves) = controller()
+        val late = CompletableDeferred<SettingsSave>()
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.company(base().company.copy(name = "Acme Ltd"))
+        c.pick(pdf())
+        c.save(OrgSettingsSave.Company)
+        c.discard()
+        late.complete(SettingsSave.Saved)
+        assertEquals(listOf("company"), saves.calls)
+        assertTrue(saves.logoWritten.isEmpty())
+        assertNull(c.state.value.saving)
+    }
+
     @Test fun aLateRefusalOfTheDetailsNeverUploadsTheLogo() = scope {
         val (c, saves) = controller()
         val late = CompletableDeferred<SettingsSave>()
         saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
         c.company(base().company.copy(name = "Acme Ltd"))
-        c.logoPicked(picked())
+        c.pick(pdf())
         c.save(OrgSettingsSave.Company)
         late.complete(SettingsSave.Failed("Missing or insufficient permissions.", "permission-denied"))
         assertEquals(listOf("company"), saves.calls)
