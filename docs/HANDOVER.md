@@ -154,7 +154,7 @@ Nothing here stops other work. Ask again only when he brings it up or when it be
 - After the last merge, `main` needs one complete run of its own (App UI, Firebase rules, Rulebook) on its last commit: earlier
   ones were stopped to save time.
 - **Compile and run the unit tests here before you push** (`docs/coordinator/local-build/`: `setup.sh` once, then `build.sh` in a worktree). The whole
-  app with every unit test takes 7 minutes the first time and about a minute after that, against 12 minutes and a queue on GitHub. Only the emulator tests need GitHub. The old chat found this
+  app with every unit test takes 7 minutes the first time and one to three after that, against 12 minutes and a queue on GitHub. Only the emulator tests need GitHub. The old chat found this
   out on its last evening; most of its waiting was for compile errors and unit tests it could have run here.
 - Red on a PR: read the failing test before changing it. Decide whether the app or the test is wrong; most on 23 Dec were
   test data, but not all.

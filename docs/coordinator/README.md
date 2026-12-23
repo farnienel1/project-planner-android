@@ -48,8 +48,8 @@ docs/coordinator/local-build/build.sh
 
 - With nothing after it: compiles the app, the unit tests and the emulator tests, and runs every unit test. Or name the tasks:
   `build.sh :app:testDebugUnitTest --tests '*BookLabourModelTest'`.
-- Times on 23 Dec (4 cores, 15 GB): first build in a new container 7 minutes, downloads included; a full run after changing one file 43 seconds;
-  one test class 4 seconds. That run was 2,751 unit tests.
+- Times on 23 Dec (4 cores, 15 GB): first build in a new container 7 minutes, downloads included; a full run when only a comment changed 43 seconds; two modules
+  recompiled for a real change, with their tests, 2 min 22 s; one test class 4 seconds. That run was 2,751 unit tests.
 - One build runs at a time; a second one waits its turn. Two together ran out of memory.
 - `cloud.init.gradle.kts` takes the libraries from Google's own copy of Maven Central. Maven Central itself limits the containers' shared address and
   answers "not found" for files that exist, which is why building here kept failing before.
