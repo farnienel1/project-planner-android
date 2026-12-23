@@ -4,6 +4,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,44 +191,17 @@ class OfflineSyncViewModel @Inject constructor(
 
     fun acknowledge(ids: Set<String>) = control.acknowledge(ids)
 
-    private val finishing = MutableStateFlow(false)
-    private val askAgainEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-
     /**
      * The sign-out flow with changes waiting (iOS `SignOutConfirmation`). It runs in this view model, which lives as
      * long as the signed-in screens, so turning the phone during "Finishing sync…" never drops it.
      */
-    val signOutQueue: SignOutQueue = object : SignOutQueue {
-        override val waiting: StateFlow<Int> = control.entries.map { it.size }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-        override val finishing: StateFlow<Boolean> = this@OfflineSyncViewModel.finishing.asStateFlow()
-
-        override val askAgain: Flow<Unit> = askAgainEvents
-
-        override fun syncNow() = finish {
-            val left = control.syncBeforeSignOut(auth.user.first()?.uid)
-            // Still waiting (offline or refused): ask again with the new count.
-            if (left > 0) askAgainEvents.tryEmit(Unit) else signOut()
-        }
-
-        override fun signOutAnyway() = finish {
-            control.waitUntilIdle()
-            signOut()
-        }
-    }
-
-    private fun finish(block: suspend () -> Unit) {
-        if (finishing.value) return
-        finishing.value = true
-        viewModelScope.launch {
-            try {
-                block()
-            } finally {
-                finishing.value = false
-            }
-        }
-    }
+    val signOutQueue: SignOutQueue = SignOutFlow(
+        scope = viewModelScope,
+        waiting = control.entries.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0),
+        syncFirst = { control.syncBeforeSignOut(auth.user.first()?.uid) },
+        waitUntilIdle = control::waitUntilIdle,
+        signOut = ::signOut,
+    )
 
     /** As `SessionViewModel.signOut`: the queue goes first, then Firebase signs out. */
     private suspend fun signOut() {
@@ -252,6 +226,47 @@ interface SignOutQueue {
 
     /** Lets a send in progress finish (at most the iOS limit), then signs out, discarding what is waiting. */
     fun signOutAnyway()
+}
+
+/**
+ * iOS `SignOutConfirmationModifier`'s two buttons with changes waiting, one at a time (iOS `guard !isSyncing`):
+ * "Sync now" sends what is waiting ([syncFirst], how many are left), then signs out, or asks again when some are left
+ * (offline or refused); "Sign out anyway" lets a send in progress finish ([waitUntilIdle]), then signs out.
+ */
+internal class SignOutFlow(
+    private val scope: CoroutineScope,
+    override val waiting: StateFlow<Int>,
+    private val syncFirst: suspend () -> Int,
+    private val waitUntilIdle: suspend () -> Unit,
+    private val signOut: suspend () -> Unit,
+) : SignOutQueue {
+    private val busy = MutableStateFlow(false)
+    override val finishing: StateFlow<Boolean> = busy.asStateFlow()
+
+    private val askAgainEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val askAgain: Flow<Unit> = askAgainEvents
+
+    override fun syncNow() = finish {
+        // Still waiting (offline or refused): ask again with the new count.
+        if (syncFirst() > 0) askAgainEvents.tryEmit(Unit) else signOut()
+    }
+
+    override fun signOutAnyway() = finish {
+        waitUntilIdle()
+        signOut()
+    }
+
+    private fun finish(block: suspend () -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            try {
+                block()
+            } finally {
+                busy.value = false
+            }
+        }
+    }
 }
 
 /** Nothing queued: screens shown before the queue exists (and tests) sign out as before. */

@@ -2,7 +2,19 @@ package us.projectplanner.android.ui.applock
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.unit.dp
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.textOf
 import androidx.compose.ui.test.assert
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
@@ -73,6 +85,54 @@ class AppLockContentTest {
         rule.onNodeWithTag("appLock.signOut").performClick()
         rule.onNodeWithTag("appLock.signOutConfirm").performClick()
         assertTrue(signedOut)
+    }
+
+    /** iOS `.frame(maxWidth: 280)`: the blue fill itself is 280 wide (it was 248). */
+    @Test fun theUnlockButtonIsAsWideAsTheIphones() {
+        rule.setContent { AppLockContent(fingerprint, onUnlock = {}, onSignOut = {}) }
+        rule.onNodeWithTag("appLock.unlock").assertWidthIsEqualTo(280.dp)
+    }
+
+    /** The longest error too: at the largest text on a small phone the page scrolls and Sign out stays on screen. */
+    @Test fun theLockScreenUnderEachCondition() {
+        val state = fingerprint.copy(lastError = AppLockError.NoScreenLock)
+        rule.showUnderEachCondition(content = { AppLockContent(state, onUnlock = {}, onSignOut = {}) }) { condition ->
+            // Sign out never needs a scroll (a phone whose screen lock was removed gets back in with it).
+            rule.onNodeWithTag("appLock.signOut").assertIsDisplayed()
+            // Each text is looked at while it is scrolled into view.
+            for (tag in listOf("appLock.title", "appLock.error", "appLock.signOut")) {
+                rule.onNodeWithTag(tag).assertUsable()
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("appLock.unlock").assertUsable()
+            rule.assertTextsNotCut("appLock")
+            rule.onNodeWithTag("appLock.signOut").performClick()
+            rule.assertTextsNotCut("appLock.signOutQuestion")
+            rule.onNodeWithTag("appLock.signOutConfirm").assertUsable()
+            rule.onNodeWithTag("appLock.signOutCancel").assertUsable().performClick()
+        }
+    }
+
+    @Test fun theSignInOfferUnderEachCondition() {
+        val offer = AppLockState(uid = "alice", biometry = Biometry.Fingerprint, showSignInOffer = true, lastError = AppLockError.NotConfirmed)
+        rule.showUnderEachCondition(content = {
+            // The sheet's own colour behind it, as `AppLockSignInOfferHost` draws it.
+            Box(Modifier.fillMaxSize().background(RevampColors.Canvas)) { AppLockSignInOfferContent(offer, onTurnOn = {}, onNotNow = {}) }
+        }) { condition ->
+            for (tag in listOf("appLockOffer.title", "appLockOffer.body", "appLockOffer.error")) {
+                rule.onNodeWithTag(tag).assertUsable()
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+            rule.onNodeWithTag("appLockOffer.turnOn").assertUsable()
+            rule.onNodeWithTag("appLockOffer.notNow").assertUsable()
+            rule.assertTextsNotCut("appLockOffer")
+        }
+    }
+
+    @Test fun thePrivacyCoverUnderEachCondition() {
+        rule.showUnderEachCondition(content = { AppPrivacyCover() }) {
+            rule.onNodeWithTag("appLock.privacyCover").assertIsDisplayed()
+        }
     }
 
     @Test fun privacyCoverIsTheLogoOnly() {
