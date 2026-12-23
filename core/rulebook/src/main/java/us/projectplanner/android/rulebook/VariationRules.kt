@@ -212,24 +212,35 @@ suspend fun RulebookEngine.canRenumberVariations(role: JsonObject, managesJob: B
 /** One row of `variationRenumberPlan`: the tracker's place ([sequence]) and number ([to]) of a variation. iOS: `RulebookVariationPlanRow`. */
 data class VariationPlanRow(val id: String, val from: String, val to: String, val changed: Boolean, val pinned: Boolean, val sequence: Int)
 
+/** `variationRenumberPlan`'s answer: every live row in its place, those that change, and why the order is refused (null: it is not). */
+data class VariationRenumberPlan(val rows: List<VariationPlanRow>, val changes: List<VariationPlanRow>, val refused: String?)
+
 /**
- * `variationRenumberPlan({ rows, order: [], prefix, padding, orderLocked })` with no new order: the tracker's rows in
- * their stored order with their numbers, pinned (Submitted and Closed) rows in their places. [rows] are every stored
- * variation, removed ones included (their numbers stay reserved). iOS: `CanonicalBusinessEngine.variationRenumberPlan`
- * (`VariationTrackerView.planRows`).
+ * `variationRenumberPlan({ rows, order, prefix, padding, orderLocked })`: the tracker's rows and numbers for a new
+ * [order] of the Open variations (empty: the stored order), pinned (Submitted and Closed) rows in their places. [rows]
+ * are every stored variation as [variationRenumberInput] gives them, removed ones included (their numbers stay reserved).
+ * The preview while an order is not saved and the save itself use this same plan. iOS:
+ * `CanonicalBusinessEngine.variationRenumberPlan` (`VariationTrackerView.planRows`) and `variationRenumberPlanChanges`
+ * (`FirebaseBackend.applyVariationOrder`).
  */
-suspend fun RulebookEngine.variationRenumberPlan(rows: List<JsonObject>, prefix: String?, padding: Int?, orderLocked: Boolean): List<VariationPlanRow>? {
+suspend fun RulebookEngine.variationRenumberPlan(
+    rows: List<JsonObject>,
+    prefix: String?,
+    padding: Int?,
+    orderLocked: Boolean,
+    order: List<String> = emptyList(),
+): VariationRenumberPlan? {
     val input = JsonObject(
         mapOf(
             "rows" to JsonArray(rows),
-            "order" to JsonArray(emptyList()),
+            "order" to JsonArray(order.map(::JsonPrimitive)),
             "prefix" to (prefix?.let(::JsonPrimitive) ?: JsonNull),
             "padding" to (padding?.let(::JsonPrimitive) ?: JsonNull),
             "orderLocked" to JsonPrimitive(orderLocked),
         ),
     )
     val plan = call("variationRenumberPlan", args(input)).valueOrNull() as? JsonObject ?: return null
-    return plan["rows"].objects()?.map { row ->
+    fun rowsOf(name: String): List<VariationPlanRow>? = plan[name].objects()?.map { row ->
         VariationPlanRow(
             id = row["id"].textOrNull() ?: return null,
             from = row["from"].textOrNull() ?: return null,
@@ -239,6 +250,7 @@ suspend fun RulebookEngine.variationRenumberPlan(rows: List<JsonObject>, prefix:
             sequence = row["sequence"].numberOrNull()?.toInt() ?: return null,
         )
     }
+    return VariationRenumberPlan(rowsOf("rows") ?: return null, rowsOf("changes") ?: return null, plan["refused"].textOrNull()?.takeIf { it.isNotEmpty() })
 }
 
 /**

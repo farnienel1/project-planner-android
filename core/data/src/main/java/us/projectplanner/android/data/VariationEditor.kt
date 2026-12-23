@@ -299,18 +299,8 @@ class VariationEditor(
         else update(path, log.write, withMetadata = true, tokens = log.tokens)
     }
 
-    /** The rulebook's fields with every date in [dates] ("statusHistory.0.at") as an SDK Timestamp. */
-    private fun TransactionWriter.converted(set: JsonObject, remove: List<String>, dates: List<String>): SavePlanWrite {
-        val plan = JsonObject(
-            mapOf(
-                "update" to set,
-                "timestampFields" to JsonArray(dates.map(::JsonPrimitive)),
-                "deleteKeys" to JsonArray(remove.map(::JsonPrimitive)),
-                "serverTimestampFields" to JsonArray(emptyList()),
-            ),
-        )
-        return SavePlanWrite.from(plan, { ms -> timestampOf(ms) }) { s, n -> timestamp(s, n) } ?: noAnswer()
-    }
+    private fun TransactionWriter.converted(set: JsonObject, remove: List<String>, dates: List<String>): SavePlanWrite =
+        variationWrite(set, remove, dates) ?: noAnswer()
 
     private class Paths(val variation: String, val item: String, val log: String)
 
@@ -350,4 +340,17 @@ class VariationEditor(
         /** Not in `OFFLINE_ACTIONS`: the rulebook answers online only. */
         const val ACTION = "variations.save"
     }
+}
+
+/** The rulebook's fields with every date in [dates] ("statusHistory.0.at") as an SDK Timestamp; null when one is not a date. */
+internal fun TransactionWriter.variationWrite(set: JsonObject, remove: List<String>, dates: List<String>): SavePlanWrite? {
+    val plan = JsonObject(
+        mapOf(
+            "update" to set,
+            "timestampFields" to JsonArray(dates.map(::JsonPrimitive)),
+            "deleteKeys" to JsonArray(remove.map(::JsonPrimitive)),
+            "serverTimestampFields" to JsonArray(emptyList()),
+        ),
+    )
+    return SavePlanWrite.from(plan, { ms -> timestampOf(ms) }) { s, n -> timestamp(s, n) }
 }

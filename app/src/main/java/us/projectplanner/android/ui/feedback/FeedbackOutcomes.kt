@@ -16,6 +16,7 @@ import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.data.VariationRenumber
 import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.WholesalerSave
 
@@ -115,6 +116,13 @@ object FeedbackOutcomes {
         is VariationSave.Saved -> saved
         VariationSave.Unchanged -> null
         is VariationSave.Offline, is VariationSave.Refused, VariationSave.RulesUnavailable, is VariationSave.Failed -> refused
+    }
+
+    /** A new order or number on the Tracker page (iOS `VariationTrackerView.save`, `changeNumber`). A question is not an outcome yet. */
+    fun variationRenumber(result: VariationRenumber): SaveFeedback? = when (result) {
+        is VariationRenumber.Saved -> saved
+        is VariationRenumber.Question -> null
+        is VariationRenumber.Refused, is VariationRenumber.Offline, VariationRenumber.RulesUnavailable -> refused
     }
 
     /**

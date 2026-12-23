@@ -38,7 +38,7 @@ data class VariationWrite(val set: JsonObject, val remove: List<String>, val tim
     val isEmpty: Boolean get() = set.isEmpty() && remove.isEmpty()
 }
 
-private fun saveFields(answer: JsonElement?): VariationSaveFields? {
+internal fun variationSaveFields(answer: JsonElement?): VariationSaveFields? {
     val row = answer as? JsonObject ?: return null
     return VariationSaveFields(row["fields"] as? JsonObject ?: return null, row.paths("timestampFields") ?: return null)
 }
@@ -65,7 +65,7 @@ suspend fun RulebookEngine.variationRowWithCounters(row: JsonObject): JsonObject
 
 /** `variationFields(row)`: the whole document of `variations/{id}`. iOS: `VariationCodec.map`. */
 suspend fun RulebookEngine.variationFields(row: JsonObject): VariationSaveFields? =
-    saveFields(call("variationFields", args(row)).valueOrNull())
+    variationSaveFields(call("variationFields", args(row)).valueOrNull())
 
 /** `variationItemCopyFields(row, organizationId)`: what `settings/variationItem_{id}` carries beside the variation's own fields. */
 suspend fun RulebookEngine.variationItemCopyFields(row: JsonObject, organizationId: String): JsonObject? =
@@ -86,7 +86,7 @@ suspend fun RulebookEngine.variationEditFields(opened: JsonObject, next: JsonObj
 
 /** `variationLogEntryFields(base, next)`: the settings log's entry — whole with [base] null, else the id and what changed. */
 suspend fun RulebookEngine.variationLogEntryFields(base: JsonObject?, next: JsonObject): VariationSaveFields? =
-    saveFields(call("variationLogEntryFields", args(base ?: JsonNull, next)).valueOrNull())
+    variationSaveFields(call("variationLogEntryFields", args(base ?: JsonNull, next)).valueOrNull())
 
 /**
  * `variationLogSave(stored, entry, { parentId, parentType, organizationId })`: the job's settings log
@@ -95,7 +95,7 @@ suspend fun RulebookEngine.variationLogEntryFields(base: JsonObject?, next: Json
  */
 suspend fun RulebookEngine.variationLogSave(stored: JsonObject?, entry: VariationSaveFields, parentId: String, parentType: String, organizationId: String): VariationSaveFields? {
     val context = obj("parentId" to JsonPrimitive(parentId), "parentType" to JsonPrimitive(parentType), "organizationId" to JsonPrimitive(organizationId))
-    return saveFields(call("variationLogSave", args(stored ?: JsonNull, entry.json(), context)).valueOrNull())
+    return variationSaveFields(call("variationLogSave", args(stored ?: JsonNull, entry.json(), context)).valueOrNull())
 }
 
 // MARK: - A new variation

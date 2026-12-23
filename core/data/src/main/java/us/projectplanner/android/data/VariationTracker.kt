@@ -10,6 +10,7 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.VariationNumbering
 import us.projectplanner.android.rulebook.VariationTrackerText
 import us.projectplanner.android.rulebook.canRenumberVariations
 import us.projectplanner.android.rulebook.flag
@@ -18,6 +19,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationDateTextEach
 import us.projectplanner.android.rulebook.variationPinnedMoveTextEach
+import us.projectplanner.android.rulebook.variationRenumberInput
 import us.projectplanner.android.rulebook.variationRenumberPlan
 import us.projectplanner.android.rulebook.variationTrackerUnlockOrderFields
 
@@ -64,7 +66,28 @@ data class VariationTracker(
     val unlockLabel: String,
     /** `VARIATION_TRACKER_NUMBER_NOTE`. */
     val numberNote: String,
-)
+    /** Every variation of the job as read, removed ones included: what a new order or number is worked out from. */
+    val variations: List<JsonObject> = emptyList(),
+    /** The tracker's `prefix`, `padding` and `orderLocked`. */
+    val numbering: VariationNumbering? = null,
+    /** The viewer's role and `isJobManager`, as `variationNumberChangeChoice` takes them. */
+    val role: JsonObject = JsonObject(emptyMap()),
+    val managesJob: Boolean = false,
+) {
+    /** The Open variations in the tracker's order: the ones that move (iOS `storedOpenIds`). */
+    val openIds: List<String> get() = rows.filterNot { it.pinned }.map { it.id }
+}
+
+/**
+ * [tracker]'s rows with its Open variations in [order], numbered as saving that order would number them
+ * (`variationRenumberPlan`; iOS `planRows` while dragging). Null without a rulebook answer.
+ */
+suspend fun RulebookEngine.reorderedRows(tracker: VariationTracker, order: List<String>): List<VariationTrackerRow>? {
+    val numbering = tracker.numbering ?: return null
+    val plan = variationRenumberPlan(tracker.variations.map(::variationRenumberInput), numbering.prefix, numbering.padding, numbering.orderLocked, order) ?: return null
+    val byId = tracker.rows.associateBy { it.id.lowercase() }
+    return plan.rows.mapNotNull { row -> byId[row.id.lowercase()]?.let { it.copy(number = row.to.ifEmpty { it.number }, pinned = row.pinned) } }
+}
 
 /**
  * Builds the Tracker page from what [VariationsData] already read (iOS `VariationTrackerView`). Every decision is the
@@ -92,25 +115,21 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
     ): VariationTracker? {
         // iOS passes the job itself (`Project`); without it the tracker is read only (`canReorder` false).
         val jobRow = SiteJob.row(jobs, jobId)
-        val canReorder = if (jobRow == null) false else {
+        val managesJob = if (jobRow == null) false else {
             val catalogue = managers.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
-            val managesJob = engine.isJobManager(viewer, jobRow, catalogue) ?: return null
-            engine.canRenumberVariations(role, managesJob) ?: return null
+            engine.isJobManager(viewer, jobRow, catalogue) ?: return null
         }
-        val orderLocked = trackerRow.flag("orderLocked") ?: return null
-        val plan = engine.variationRenumberPlan(
-            merged,
-            prefix = trackerRow.text("prefix"),
-            padding = trackerRow.siteNumber("padding")?.toInt(),
-            orderLocked = orderLocked,
-        ) ?: return null
+        val canReorder = if (jobRow == null) false else engine.canRenumberVariations(role, managesJob) ?: return null
+        val numbering = variationNumbering(trackerRow) ?: return null
+        val orderLocked = numbering.orderLocked
+        val plan = engine.variationRenumberPlan(merged.map(::variationRenumberInput), numbering.prefix, numbering.padding, orderLocked)?.rows ?: return null
         // iOS shows the plan's rows of the variations not removed (`byId` over `liveVariations`).
         val byId = live.associateBy { it.text("id").orEmpty().lowercase() }
         val shown = plan.mapNotNull { row -> byId[row.id.lowercase()]?.let { row to it } }
         val pinnedTexts = if (canReorder) {
-            // `mayReopen: false` while Android has no Reopen: the words say who can (`VARIATION_REOPEN_ASK_TEXT`), never
-            // "reopen it" (iOS passes `canEditVariation`; known issue #159).
-            engine.variationPinnedMoveTextEach(shown.filter { it.first.pinned }.map { it.second }, mayReopen = false) ?: return null
+            // iOS `mayReopen: canEditVariation`: who may change a status is who sees variations (`canSeeVariations`), and
+            // this page is built for nobody else.
+            engine.variationPinnedMoveTextEach(shown.filter { it.first.pinned }.map { it.second }, mayReopen = true) ?: return null
         } else emptyList()
         var pinnedAt = 0
         val rows = shown.map { (row, variation) ->
@@ -140,6 +159,10 @@ class VariationTrackerBuilder(private val engine: RulebookEngine, private val ti
             lockedMessage = engine.textConstant(VariationTrackerText.ORDER_LOCKED_MESSAGE) ?: return null,
             unlockLabel = engine.textConstant(VariationTrackerText.UNLOCK_ORDER_BUTTON_LABEL) ?: return null,
             numberNote = engine.textConstant(VariationTrackerText.NUMBER_NOTE) ?: return null,
+            variations = merged,
+            numbering = numbering,
+            role = role,
+            managesJob = managesJob,
         )
     }
 }

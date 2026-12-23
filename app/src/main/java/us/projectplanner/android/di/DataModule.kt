@@ -142,6 +142,7 @@ import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
 import us.projectplanner.android.data.VariationEditor
 import us.projectplanner.android.data.VariationNotifier
+import us.projectplanner.android.data.VariationRenumberer
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
@@ -343,19 +344,34 @@ object DataModule {
         reader: DocumentReader,
         gate: OfflineGate,
         connectivity: Connectivity,
+        notices: VariationNotifier,
+    ): VariationEditor = VariationEditor(engine, writer, reader, gate, connectivity.isOnline, notices)
+
+    /** The tracker's order and Change number (parity A52; iOS `FirebaseBackend.applyVariationOrder`, `changeVariationNumber`), then "Variation numbers updated". */
+    @Provides @Singleton
+    fun provideVariationRenumberer(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        notices: VariationNotifier,
+    ): VariationRenumberer = VariationRenumberer(engine, writer, FirestoreUserDeleteReads(Firebase.firestore), gate, connectivity.isOnline, notices)
+
+    /** Who hears about a variation change ([VariationNotifier]), through the notice writer every other notice uses. */
+    @Provides @Singleton
+    fun provideVariationNotifier(
+        engine: RulebookEngine,
+        reader: DocumentReader,
         replayContext: ReplaySessionContext,
         auth: AuthRepository,
         notices: BookingLeaveNotices,
-    ): VariationEditor = VariationEditor(
-        engine, writer, reader, gate, connectivity.isOnline,
-        VariationNotifier(
-            engine = engine,
-            context = replayContext,
-            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
-            reader = reader,
-            rows = notices,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        ),
+    ): VariationNotifier = VariationNotifier(
+        engine = engine,
+        context = replayContext,
+        rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+        reader = reader,
+        rows = notices,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
 
     /**

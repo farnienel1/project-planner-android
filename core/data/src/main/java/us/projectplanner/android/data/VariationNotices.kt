@@ -11,24 +11,26 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.jobManagerUserIds
+import us.projectplanner.android.rulebook.noticePersonName
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.variationAddedNotices
+import us.projectplanner.android.rulebook.variationRenumberedNotices
 
 /** Who hears about a variation change, told once it is saved. Returns at once and never holds up or fails the save. */
-fun interface VariationNotices {
+interface VariationNotices {
     /** "New variation added" for the saved [row]. */
     fun added(session: Session, job: VariationJob, row: JsonObject)
 
-    companion object {
-        val None = VariationNotices { _, _, _ -> }
-    }
+    /** "Variation numbers updated", after a saved order or number that changed one. [parentName]: the job as stored on its variations. */
+    fun renumbered(session: Session, job: VariationJob, parentName: String?)
 }
 
 /**
- * [VariationNotices] through the rulebook (RULEBOOK §22 "Notices", §13; iOS `NotificationService.notifyVariationAdded`, web
- * `createVariation`). `variationAddedNotices` decides who is told (admins and the job's own managers by
- * `receivesJobNotification`, never the person who added it) and the words. Kotlin gathers its inputs: the organisation's
+ * [VariationNotices] through the rulebook (RULEBOOK §22 "Notices", §13; iOS `NotificationService.notifyVariationAdded` and
+ * `notifyVariationRenumbered`, web `createVariation` and `variationStorage.ts`). `variationAddedNotices` and
+ * `variationRenumberedNotices` decide who is told (admins and the job's own managers by `receivesJobNotification`, never
+ * the person who did it) and the words; the person is named by `noticePersonName`. Kotlin gathers its inputs: the organisation's
  * people ([NoticeRosterSource]) and the job's managers' user ids (`jobManagerUserIds` over the job as the open session
  * holds it, else as stored). Each row is written by the notice writer every other notice uses ([NoticeRowWriter],
  * `notificationCreateDocument`), at a new document id. Best effort: no answer or no roster writes nothing.
@@ -43,10 +45,14 @@ class VariationNotifier(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
 ) : VariationNotices {
 
-    override fun added(session: Session, job: VariationJob, row: JsonObject) {
+    override fun added(session: Session, job: VariationJob, row: JsonObject) = later { sendAdded(session, job, row) }
+
+    override fun renumbered(session: Session, job: VariationJob, parentName: String?) = later { sendRenumbered(session, job, parentName) }
+
+    private fun later(send: suspend () -> Unit) {
         scope.launch {
             try {
-                sendAdded(session, job, row)
+                send()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -61,6 +67,16 @@ class VariationNotifier(
         val roster = rosters.roster(org) ?: return NoticeReport(notWritten = 1)
         val managers = managerUserIds(session, job, roster) ?: return NoticeReport(rulesUnavailable = true)
         val notices = engine.variationAddedNotices(org, row, roster, managers, session.uid) ?: return NoticeReport(rulesUnavailable = true)
+        return write(session, notices)
+    }
+
+    /** The rows after a renumber, written; what was written. */
+    suspend fun sendRenumbered(session: Session, job: VariationJob, parentName: String?): NoticeReport {
+        val org = session.organizationId
+        val roster = rosters.roster(org) ?: return NoticeReport(notWritten = 1)
+        val managers = managerUserIds(session, job, roster) ?: return NoticeReport(rulesUnavailable = true)
+        val name = engine.noticePersonName(session.user) ?: return NoticeReport(rulesUnavailable = true)
+        val notices = engine.variationRenumberedNotices(org, job.id, parentName, name, roster, managers, session.uid) ?: return NoticeReport(rulesUnavailable = true)
         return write(session, notices)
     }
 
