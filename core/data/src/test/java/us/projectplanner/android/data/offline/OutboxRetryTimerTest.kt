@@ -66,6 +66,27 @@ class OutboxRetryTimerTest {
         assertEquals(1, passes)
     }
 
+    /**
+     * The rulebook not running yet (or failed until "Try again"): no wait is guessed, and once it runs with the phone
+     * online the timer asks again and keeps to the rulebook's waits.
+     */
+    @Test fun theTimerAsksAgainOnceTheRulebookRuns() = runTest(UnconfinedTestDispatcher()) {
+        val ready = MutableStateFlow(false)
+        var passes = 0
+        val passesAt = mutableListOf<Long>()
+        OutboxRetryTimer(MutableStateFlow(1), ready, { pass -> if (ready.value) rulebookWaits(pass) else null }) {
+            passes++
+            passesAt += testScheduler.currentTime
+        }.start(backgroundScope)
+        testScheduler.advanceTimeBy(30 * minute)
+        testScheduler.runCurrent()
+        assertEquals(0, passes)
+        ready.value = true
+        testScheduler.advanceTimeBy(3 * minute)
+        testScheduler.runCurrent()
+        assertEquals(listOf(31L, 33L), passesAt.map { it / minute })
+    }
+
     /** An answer that is not a wait (0 or less) is treated as no answer, so the timer never spins. */
     @Test fun aWaitOfNothingIsNoAnswer() = runTest(UnconfinedTestDispatcher()) {
         var passes = 0

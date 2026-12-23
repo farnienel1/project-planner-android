@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -21,8 +22,9 @@ import kotlinx.coroutines.withContext
  *
  * - The timer runs while [retryable] is above 0, and stops itself when it falls to 0.
  * - Each pass waits what the rulebook says ([delayMillis], `offlineRetryDelaySeconds(pass)`, 1.147.0 P150: 1, 2, 5,
- *   then every 10 minutes). With no answer the timer stops rather than guess a wait; the other triggers still send,
- *   and the next change in the count starts it again.
+ *   then every 10 minutes). With no answer no wait is guessed: the timer asks again for the same pass once [online]
+ *   (online with the rulebook running) comes back, for example after the rulebook's "Try again", or when a newly
+ *   queued change restarts it. The other triggers still send meanwhile.
  * - A newly queued change (the count goes up) starts the waits again from the first pass ([restartsBackoff]).
  * - A timer pass runs only while [online]; it never counts a failure as one of a change's tries (iOS
  *   `performSync(countsAsAttempt: false)`): [pass] sends with `countsAsAttempt = false`.
@@ -57,8 +59,14 @@ class OutboxRetryTimer(
                 timer = launch {
                     var passIndex = 0
                     while (true) {
-                        // No answer (or one that is not a wait): no timer pass is guessed.
-                        val wait = waitBefore(passIndex) ?: return@launch
+                        // No answer (or one that is not a wait): no wait is guessed. Ask again for the same pass once
+                        // the phone is online with the rulebook running again (after a drop, if it is now).
+                        val wait = waitBefore(passIndex)
+                        if (wait == null) {
+                            if (onlineNow.value) onlineNow.first { !it }
+                            onlineNow.first { it }
+                            continue
+                        }
                         delay(wait)
                         passIndex++
                         if (waiting.value <= 0) return@launch
