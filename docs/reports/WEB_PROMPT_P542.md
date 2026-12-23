@@ -1,6 +1,6 @@
-# Web prompt: P542, P543 (23 Dec 2026)
+# Web prompt: P542 (23 Dec 2026)
 
-Written from the Android chat against Android `main` (rulebook mirror 1.143.0). Rulebook 1.143.0 (P236) moved the Weekly report's figures, sections and words into `lib/canonical`. Two parts are still outside it, so Android's Weekly report cannot produce a report yet (owner rule, 23 Dec: every shared decision lives in the rulebook; Android builds no temporary version).
+Written from the Android chat against Android `main` (rulebook mirror 1.143.0). Rulebook 1.143.0 (P236) moved the Weekly report's figures, sections and words into `lib/canonical`. One part is still outside it, the timesheet inputs, so Android's Weekly report cannot produce a report yet (owner rule, 23 Dec: every shared decision lives in the rulebook; Android builds no temporary version).
 
 ## For you
 
@@ -8,13 +8,13 @@ Written from the Android chat against Android `main` (rulebook mirror 1.143.0). 
 2. Merge it once it is green and reviewed, then tell the Android chat the version.
 
 ```text
-Task: one rulebook minor release with two Android proposals for the Weekly report (RULEBOOK §7, after 1.143.0 / P236). Move web's behaviour unchanged (the p236Golden record must still match); plain JSON in and out (day keys YYYY-MM-DD, instants ISO-8601 or epoch ms, the organisation's zone); contract ruleCalls, changelog and iOS hand-off as usual.
+Task: one rulebook minor release with one Android proposal for the Weekly report (RULEBOOK §7, after 1.143.0 / P236). Move web's behaviour unchanged (the p236Golden record must still match); plain JSON in and out (day keys YYYY-MM-DD, instants ISO-8601 or epoch ms, the organisation's zone); contract ruleCalls, changelog and iOS hand-off as usual.
 
 P542 — the report's timesheet inputs (timesheetWeeks and timesheetSheets for weeklyReportFigures)
 Today web lib/weekly-report/loadTimesheetFeed.ts (not canonical) decides all of this, and iOS does its own copy in Swift (WeeklyReportTimesheetFeed.swift, TimesheetWeeklyReportOverrideBuilder.swift):
- 1. Which pay runs the range touches: payPeriodsOverlapping (computeInvoicingPeriod for each day of the range, one run per start day, at most 80).
+ 1. Which pay runs the range touches: payPeriodsOverlapping (computeInvoicingPeriod run by run: from the range's first day, then the day after each run's end, keeping one run per start day, at most 80 runs).
  2. Who takes part in a run: participatesInPeriod (timesheetParticipant over the whole run, with name and operativeMode built from the users document).
- 3. Which stored sheet belongs to a run: listTimesheetStates(org, user.id, 80) (the newest 80 sheets under that one id), matched by the organisation day of weekStart against the run's first day.
+ 3. Which stored sheet belongs to a run: listTimesheetStates(org, user.id, 80) (the newest 80 sheets under that one id), matched by the organisation day of weekStart against the run's first day. listTimesheetStates keeps only each run's latest revision (versions 'latest', collapseVersionRows in lib/timesheets/timesheetStorage.ts:1365, timesheetVersionsForPeriod + timesheetLatestVersion), so the new rule must collapse the stored sheets itself; add a test with an original and its REV 1 for the same run (the p236Golden record has no revision, so it does not cover this). A failed read returns [] (timesheetStorage.ts:1474, logged only), so today the report silently leaves out that person's signed figures and shows the live lines instead; please raise with the owner whether a failed read should stop the report or be named on it, and give the rule a way to say which sheets could not be read.
  4. The person's other accounts: aliasUserIds = users with the same email (trimmed, any case).
  5. The person's own operatives row: findUserAndOperative.
  6. The change state: periodBookingChanges (liveLoaded true; a run counts as covered only when bookingsCoverFrom(its first day)).
@@ -29,6 +29,4 @@ Today web lib/weekly-report/loadTimesheetFeed.ts (not canonical) decides all of 
 15. The order and merge: weeklyReportFeedWeeks (already canonical).
 Ask: (a) weeklyReportTimesheetReads({ users, range, invoicing, timeZone }) → which people's sheets to read, under which ids and how many; (b) weeklyReportTimesheetInputs({ users, operatives, storedSheets: [{ documentId, data }], bookings, managerSiteBookings, jobs, payRateHistory, policyState, invoicing, scheduleOptions, range: { startDayKey, endDayKey }, timeZone, bookingsCoverFromDayKey }) → { weeks, sheets }, exactly what weeklyReportFigures takes. Web's loader becomes a thin wrapper. Android known issue #463.
 
-P543 — the report's PDF and Excel files, and the words around them
-Today web lib/weekly-report/weeklyReportPdf.ts, weeklyReportWorkbook.ts and the print page lay out the files, and iOS has its own WeeklyReportExportBuilder.swift. The rulebook gives only the sections (weeklyReportSections) and the Excel rows (weeklyReportSheetRows). Ask: the PDF page layout as plain drawing steps (page size, header band, each section's table with column weights, bold totals, tones, page breaks and page numbers), like other report layouts the apps draw, and the workbook's cells with their styles and column widths, so each app only turns them into bytes. Also the words in the Generate flow that are still literals on iOS: "Generates Excel (.xlsx) and PDF files ready to share.", "Generating Report…", "Report Generated Successfully", "Your weekly report is ready to share.", "File not ready", and the launch page's explanatory paragraph ("Period warnings and pay breakdown are calculated when you tap Generate …"). Android known issue #464.
 ```

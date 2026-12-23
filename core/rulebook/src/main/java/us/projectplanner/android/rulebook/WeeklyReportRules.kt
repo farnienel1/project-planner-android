@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 /*
@@ -17,10 +18,11 @@ import kotlinx.serialization.json.intOrNull
  * the answer back. A null return means the engine had no answer: the screen says "Couldn't load the rules — try again".
  *
  * Not called by a screen yet: the report's timesheet inputs (`timesheetWeeks`, `timesheetSheets`) have no rulebook
- * function (P542), and `weeklyReportGenerateCheck` needs the figures worked out before any section shows; the PDF and
- * Excel files have no builder (P543).
+ * function (P542), and `weeklyReportGenerateCheck` needs the figures worked out before any section shows. Drawing the
+ * PDF and writing the workbook stay in each app (web docs/CANONICAL_ARCHITECTURE.md, 1.143.0): Android draws them from
+ * these sections and the Excel rows.
  *
- * iOS twin: none at iOS 2fd7027 (rulebook 1.133.0). iOS builds its report in Swift (`WeeklyReportView.buildExportSections`,
+ * iOS twin: none at iOS main cd9b924 (rulebook 1.138.1). iOS builds its report in Swift (`WeeklyReportView.buildExportSections`,
  * `WeeklyReportExportBuilder`).
  */
 
@@ -44,6 +46,8 @@ data class WeeklyReportSection(
     val empty: String?,
     /** A line under the section (`note`). */
     val note: String?,
+    /** Relative column widths for the PDF (`weights`), or none. */
+    val weights: List<Double>? = null,
 ) {
     internal companion object {
         fun of(value: JsonElement?): WeeklyReportSection? {
@@ -52,7 +56,13 @@ data class WeeklyReportSection(
             val rows = (row["rows"] as? JsonArray)?.map { cells ->
                 (cells as? JsonArray)?.map { it.textOf() ?: return null } ?: return null
             } ?: return null
-            val totals = (row["totalRows"] as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull ?: return null }?.toSet() ?: emptySet()
+            // `totalRows` is always given (web `WeeklyReportSection`): a section without it is no answer, never "no totals".
+            val totals = (row["totalRows"] as? JsonArray)?.map { (it as? JsonPrimitive)?.intOrNull ?: return null }?.toSet() ?: return null
+            val weights = when (val w = row["weights"]) {
+                null, JsonNull -> null
+                is JsonArray -> w.map { (it as? JsonPrimitive)?.takeUnless { p -> p.isString }?.doubleOrNull ?: return null }
+                else -> return null
+            }
             return WeeklyReportSection(
                 key = row["key"].textOf() ?: return null,
                 title = row["title"].textOf() ?: return null,
@@ -62,6 +72,7 @@ data class WeeklyReportSection(
                 tones = (row["tones"] as? JsonArray)?.map { it.textOf() } ?: emptyList(),
                 empty = row["empty"].textOf(),
                 note = row["note"].textOf(),
+                weights = weights,
             )
         }
     }

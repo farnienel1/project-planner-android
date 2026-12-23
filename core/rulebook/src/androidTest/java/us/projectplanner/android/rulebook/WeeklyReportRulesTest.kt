@@ -52,14 +52,39 @@ class WeeklyReportRulesTest {
         }
     }
 
+    /**
+     * Each field of each section against the contract's raw JSON, read here without [WeeklyReportSection.of], so a field
+     * the wrapper misnames or drops (`note`, `tones`, `weights`, `totalRows`) fails (review of #354).
+     */
     @Test fun theSectionsAreTheContractsSections() = runTest {
         val calls = ruleCalls("weeklyReportSections")
         assertTrue(calls.size >= 3)
+        var notes = 0
+        var tones = 0
+        var weights = 0
         for (c in calls) {
-            val expected = c.getValue("expected").jsonArray.map { WeeklyReportSection.of(it) }
-            assertTrue(c.text("name"), expected.all { it != null })
-            assertEquals(c.text("name"), expected, engine.weeklyReportSections(c.getValue("input").jsonObject))
+            val name = c.text("name")
+            val raw = c.getValue("expected").jsonArray.map { it.jsonObject }
+            val sections = engine.weeklyReportSections(c.getValue("input").jsonObject)!!
+            assertEquals(name, raw.size, sections.size)
+            for ((want, got) in raw.zip(sections)) {
+                val at = "$name / ${want.text("key")}"
+                assertEquals(at, want.text("key"), got.key)
+                assertEquals(at, want.text("title"), got.title)
+                assertEquals(at, want.getValue("columns").jsonArray.map { it.jsonPrimitive.content }, got.columns)
+                assertEquals(at, want.getValue("rows").jsonArray.map { r -> r.jsonArray.map { it.jsonPrimitive.content } }, got.rows)
+                assertEquals(at, want.getValue("totalRows").jsonArray.map { it.jsonPrimitive.content.toInt() }.toSet(), got.totalRows)
+                assertEquals(at, want.textOrNull("empty"), got.empty)
+                assertEquals(at, want.textOrNull("note"), got.note)
+                assertEquals(at, (want["tones"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList<String?>(), got.tones)
+                assertEquals(at, (want["weights"] as? JsonArray)?.map { it.jsonPrimitive.content.toDouble() }, got.weights)
+                if (want.containsKey("note")) notes++
+                if (want.containsKey("tones")) tones++
+                if (want.containsKey("weights")) weights++
+            }
         }
+        // The contract carries every optional field at least once, so none of the checks above is empty.
+        assertTrue(notes > 0 && tones > 0 && weights > 0)
     }
 
     @Test fun theSectionsComeInTheRulebooksOrder() = runTest {
