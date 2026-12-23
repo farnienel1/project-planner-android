@@ -20,7 +20,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import us.projectplanner.android.data.offline.LinkedRowInputs
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.offline.OpenSessionReads
 import us.projectplanner.android.data.offline.ReplayBookingAccess
