@@ -32,9 +32,9 @@ data class RowDeleteUi(
 data class RowDeleteTarget(val id: String, val name: String)
 
 /**
- * Manage users' row Delete (parity A55, known issue #250). Every decision is the rulebook's, through the same pieces as
- * Edit user's Delete: whether the row offers Delete is [EditUserState.Ready.canDelete] (`editUserAccess`, not the Super
- * Admin, `userDeleteRefusal` null; iOS `userStore.canDeleteUser(user)`), and the delete is [UserDeleting]
+ * Manage users' row Delete (parity A55, known issue #250). Every decision is the rulebook's: whether the row offers
+ * Delete is [EditUserState.Ready.deleteAllowed], `userDeleteRefusal` alone (iOS `userStore.canDeleteUser(user)`, which
+ * asks the same rule), and the delete is [UserDeleting]
  * (`UserDeleter`: `userDeleteRefusal`, `lineManagerChangeBlock`, `userDeleteWrites`, `formerPersonRecordFields`; iOS
  * `UserStore.deleteUser`). Online only, as iOS (`smartCache.isOnline`).
  *
@@ -51,50 +51,61 @@ class ManageUsersDeleteController(
     private val _ui = MutableStateFlow(RowDeleteUi())
     val ui: StateFlow<RowDeleteUi> = _ui.asStateFlow()
 
-    /** The loaded person behind [RowDeleteUi.menuFor] / [RowDeleteUi.confirm]. */
-    private var loaded: EditUserState.Ready? = null
+    /** The loaded person behind [RowDeleteUi.menuFor], with the row id it was loaded for. */
+    private var loaded: Pair<String, EditUserState.Ready>? = null
+
+    /** The person "Delete User" names ([RowDeleteUi.confirm]); a later long press never replaces it. */
+    private var confirming: Pair<String, EditUserState.Ready>? = null
     private var asking: Job? = null
 
     /** A long press on a row: opens its menu when the rulebook allows the delete (else nothing, as iOS's empty menu). */
     fun longPress(id: String) {
-        if (!online.value || _ui.value.busy) return
+        if (!online.value || _ui.value.busy || _ui.value.confirm != null) return
         asking?.cancel()
+        loaded = null
+        _ui.value = _ui.value.copy(menuFor = null)
         asking = scope.launch {
             val state = withTimeoutOrNull(LOAD_WAIT_MS) { load(id).first { it !is EditUserState.Loading } }
             val ready = state as? EditUserState.Ready
-            if (ready == null || !ready.canDelete || !online.value) {
-                // No answer from the rules: the row offers nothing (never a guess).
+            if (ready == null || !ready.deleteAllowed || !online.value) {
+                // Refused, or no answer from the rules: the row offers nothing (never a guess).
                 return@launch
             }
-            loaded = ready
+            loaded = id to ready
             _ui.value = _ui.value.copy(menuFor = id)
         }
     }
 
     fun dismissMenu() {
+        loaded = null
         _ui.value = _ui.value.copy(menuFor = null)
     }
 
     /** The menu's Delete: iOS `userToDelete = user; showingDeleteConfirmation = true`. */
     fun chooseDelete(name: String) {
+        asking?.cancel()
         val id = _ui.value.menuFor ?: return
+        val person = loaded?.takeIf { it.first == id } ?: return
+        loaded = null
+        confirming = person
         _ui.value = _ui.value.copy(menuFor = null, confirm = RowDeleteTarget(id, name))
     }
 
     fun cancel() {
-        loaded = null
+        confirming = null
         _ui.value = _ui.value.copy(confirm = null)
     }
 
     /** The alert's Delete: the rulebook's delete, then "Could not delete" with its message when it did not go ahead. */
     fun confirm() {
-        if (_ui.value.confirm == null) return
-        val person = loaded ?: return
+        val target = _ui.value.confirm ?: return
+        // Only the person the alert names is ever deleted.
+        val person = confirming?.takeIf { it.first == target.id }?.second ?: return
         if (_ui.value.busy || !online.value) return
         _ui.value = _ui.value.copy(busy = true)
         scope.launch {
             val result = deleting.delete(session, person)
-            loaded = null
+            confirming = null
             val error = when (result) {
                 is UserDeleteResult.Deleted -> {
                     result.notice?.let { notices.post(session.organizationId, it) }

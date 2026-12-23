@@ -29,9 +29,8 @@ import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 
 /**
- * Manage users' row Delete (parity A55, known issue #250): the menu opens only when the person's Edit user state says
- * the rulebook allows the delete ([EditUserState.Ready.canDelete], standing in for `editUserAccess` and
- * `userDeleteRefusal`), and only online; Delete asks first; the delete is the rulebook's ([UserDeleting]) and a refusal
+ * Manage users' row Delete (parity A55, known issue #250): the menu opens only when the rulebook's `userDeleteRefusal`
+ * allows the delete ([EditUserState.Ready.deleteAllowed]), and only online; Delete asks first; the delete is the rulebook's ([UserDeleting]) and a refusal
  * shows its message.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -40,8 +39,8 @@ class ManageUsersDeleteControllerTest {
 
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", json("{}"), json("{}"))
 
-    private fun ready(canDelete: Boolean = true): EditUserState.Ready {
-        val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative"}""")
+    private fun ready(allowed: Boolean = true, id: String = "o1", canEditDelete: Boolean = allowed): EditUserState.Ready {
+        val person = json("""{"id":"$id","firstName":"Olly","surname":"Operative"}""")
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "Mia Manager", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = person, person = person, roster = emptyList(), storedRoster = emptyList(), members = null,
@@ -52,7 +51,7 @@ class ManageUsersDeleteControllerTest {
             outOfSyncMessage = null, repairLevel = null,
             allowance = AllowanceToggle("Annual leave allowance", "d", "n", on = true), sensitive = SensitiveFields.HeldByAdmin("HELD"), active = true,
             lineManagerLockedMessage = "LOCKED", adminLockedMessage = "ADMIN", nameRefusedMessage = "NAME",
-            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "Pending sync", offline = false, canDelete = canDelete,
+            onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "Pending sync", offline = false, canDelete = canEditDelete, deleteAllowed = allowed,
         )
     }
 
@@ -96,7 +95,7 @@ class ManageUsersDeleteControllerTest {
 
     @Test
     fun whenTheRulebookRefusesTheRowOffersNothing() = runTest {
-        val run = start(state = { flowOf(ready(canDelete = false)) })
+        val run = start(state = { flowOf(ready(allowed = false)) })
         run.controller.longPress("o1")
         runCurrent()
         assertNull(run.controller.ui.value.menuFor)
@@ -195,5 +194,47 @@ class ManageUsersDeleteControllerTest {
         runCurrent()
         assertEquals("NOTICE", run.notices.noticeFor("org1").first())
         assertNull(run.controller.ui.value.error)
+    }
+
+    /** The row asks `userDeleteRefusal` alone, as iOS's row: Edit user's own gate (`canDelete`) does not hide it. */
+    @Test
+    fun theRowAsksTheDeleteRuleAloneNotEditUsersGate() = runTest {
+        val run = start(state = { flowOf(ready(allowed = true, canEditDelete = false)) })
+        run.controller.longPress("o1")
+        runCurrent()
+        assertEquals("o1", run.controller.ui.value.menuFor)
+    }
+
+    /** A long press on another row while "Delete User" is open never changes who is deleted (review of #345). */
+    @Test
+    fun onlyThePersonTheAlertNamesIsDeleted() = runTest {
+        val run = start(state = { id -> flowOf(ready(id = id)) })
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.chooseDelete("Olly Operative")
+        run.controller.longPress("o2")
+        runCurrent()
+        run.controller.confirm()
+        runCurrent()
+        assertEquals(listOf("o1"), run.deleting.deleted)
+    }
+
+    /** A slow first long press is dropped by a second one: the menu, the alert and the delete are the second row's. */
+    @Test
+    fun aSlowFirstLongPressNeverOpensOverTheSecond() = runTest {
+        val slow = MutableStateFlow<EditUserState>(EditUserState.Loading)
+        val run = start(state = { id -> if (id == "o1") slow else flowOf(ready(id = id)) })
+        run.controller.longPress("o1")
+        runCurrent()
+        run.controller.longPress("o2")
+        runCurrent()
+        assertEquals("o2", run.controller.ui.value.menuFor)
+        run.controller.chooseDelete("Pat Person")
+        slow.value = ready(id = "o1")
+        runCurrent()
+        assertEquals(RowDeleteTarget("o2", "Pat Person"), run.controller.ui.value.confirm)
+        run.controller.confirm()
+        runCurrent()
+        assertEquals(listOf("o2"), run.deleting.deleted)
     }
 }

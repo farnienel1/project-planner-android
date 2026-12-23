@@ -7,7 +7,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -678,14 +677,11 @@ private fun Notice(title: String, message: String?, people: List<NoticePerson>, 
 @OptIn(ExperimentalLayoutApi::class)
 private fun ManageUserRow(row: PersonRowUi, tab: RoleTab, tag: String, rowDelete: RowDeleteBinding?, onClick: () -> Unit) {
     Box {
+        // The long press only asks the rulebook; "Delete" is named (and offered) once it allows it, so the press itself
+        // carries no "Delete" label.
         PPCard(
-            modifier = if (rowDelete != null) Modifier.combinedClickable(
-                role = Role.Button,
-                onLongClickLabel = stringResource(R.string.manage_users_delete),
-                onLongClick = { rowDelete.onLongPress(row.id) },
-                onClick = onClick,
-            ) else Modifier,
-            tag = "$tag.row.${row.id}", onClick = onClick.takeIf { rowDelete == null }, radius = 18.dp,
+            tag = "$tag.row.${row.id}", onClick = onClick, radius = 18.dp,
+            onLongClick = rowDelete?.let { binding -> { binding.onLongPress(row.id) } },
         ) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val colours = when (tab) {

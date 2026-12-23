@@ -125,6 +125,11 @@ sealed interface EditUserState {
          * is not the Super Admin (`isSuperAdminAccount`), and `userDeleteRefusal` is null (`canDeleteUser`).
          */
         val canDelete: Boolean = false,
+        /**
+         * Manage users' row "Delete" (iOS `ManageUsersView` `.contextMenu`, `userStore.canDeleteUser(user)`): the rulebook's
+         * `userDeleteRefusal` is null, and nothing else.
+         */
+        val deleteAllowed: Boolean = false,
     ) : EditUserState
 }
 
@@ -264,15 +269,15 @@ class EditUserData(
             SensitiveFields.HeldByAdmin(engine.textConstant("SENSITIVE_HELD_BY_ADMIN_COPY") ?: return unavailable)
         }
 
-        val canDelete = if (access.canEdit && !superAdmin) {
+        // `userDeleteRefusal` (RULEBOOK §11): it already refuses the viewer themself, the Super Admin and the creator.
+        val deleteRefusal = run {
             val actorRole = engine.taskViewerRole(session.userDocument) ?: return unavailable
             val targetRole = engine.taskViewerRole(stored) ?: return unavailable
             val managesOperatives = UserDeleter.actorManagesOperatives(engine, session, actorRole) ?: return unavailable
-            val refusal = UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
-            refusal.value == null
-        } else {
-            false
+            UserDeleter.refusalMessage(engine, session, person, roster, creatorUserId, actorRole, targetRole, managesOperatives) ?: return unavailable
         }
+        // Edit user's own gate is unchanged here (known issue #462).
+        val canDelete = access.canEdit && !superAdmin && deleteRefusal.value == null
 
         return EditUserState.Ready(
             summary = summary,
@@ -308,6 +313,7 @@ class EditUserData(
             offline = summary.offline,
             creatorUserId = creatorUserId,
             canDelete = canDelete,
+            deleteAllowed = deleteRefusal.value == null,
         )
     }
 

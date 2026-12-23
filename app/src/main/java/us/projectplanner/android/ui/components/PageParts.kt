@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -569,11 +570,26 @@ fun GroupTitle(text: String, modifier: Modifier = Modifier) {
  * `PPMetrics.cardRadius` (22) and no outline, in both modes. A caller passes [radius] where its iOS twin's card differs.
  */
 @Composable
-fun PPCard(modifier: Modifier = Modifier, tag: String? = null, onClick: (() -> Unit)? = null, radius: Dp = 22.dp, content: @Composable ColumnScope.() -> Unit) {
+fun PPCard(
+    modifier: Modifier = Modifier,
+    tag: String? = null,
+    onClick: (() -> Unit)? = null,
+    radius: Dp = 22.dp,
+    /** A long press (iOS `.contextMenu`), inside the card's rounded shape like [onClick]. */
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val shape = RoundedCornerShape(radius)
     Column(
         modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(shape).background(PPInk.Card)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                when {
+                    onLongClick != null -> Modifier.combinedClickable(role = Role.Button, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = onClick ?: {})
+                    onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+                    else -> Modifier
+                },
+            )
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         content = content,
     )
