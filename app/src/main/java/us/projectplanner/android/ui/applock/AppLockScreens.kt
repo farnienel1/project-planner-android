@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -67,6 +69,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.FamilyTile
 import us.projectplanner.android.ui.settings.SettingsText
@@ -166,8 +169,9 @@ fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hilt
 }
 
 /**
- * iOS `AppLockView`: 96-point logo (radius 22), "Project Planner is locked" (18 semibold), the last error (13, muted),
- * "Unlock with …" (blue fill, radius 14, at most 280 wide; faded to 40 % and off when the phone has no screen lock),
+ * iOS `AppLockView`, in iOS's colours for it (`ProjectWorksRevampColors`): 96-point logo (radius 22), "Project Planner
+ * is locked" (18 semibold), the last error (13, muted), "Unlock with …" (blue fill, radius 14, at most 280 wide; faded
+ * to 40 % and off when the phone has no screen lock),
  * and "Sign out" at the bottom, which asks first. Sign out is always offered, so a phone whose screen lock was
  * removed can still get back in with the account password.
  */
@@ -175,57 +179,65 @@ fun AppLockOverlayHost(onSignOut: () -> Unit, viewModel: AppLockViewModel = hilt
 fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> Unit) {
     var askingSignOut by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().background(PPInk.Page).systemBarsPadding().testTag("appLock"),
+        Modifier.fillMaxSize().background(RevampColors.Canvas).systemBarsPadding().testTag("appLock"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Spacer(Modifier.weight(1f))
-        AppLogo()
-        Text(
-            stringResource(R.string.app_lock_locked_title),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PPInk.Ink,
-            modifier = Modifier.testTag("appLock.title"),
-        )
-        state.lastError?.let { error ->
-            Text(
-                appLockErrorText(error),
-                fontSize = 13.sp,
-                color = PPInk.Ink2,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp).testTag("appLock.error"),
-            )
-        }
-        val name = biometryName(state.biometry)
-        Button(
-            onClick = onUnlock,
-            enabled = !state.authenticating && state.deviceCanLock,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = PPInk.BrandFill,
-                contentColor = Color.White,
-                disabledContainerColor = PPInk.BrandFill,
-                disabledContentColor = Color.White,
-            ),
-            modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 50.dp)
-                .alpha(if (state.deviceCanLock) 1f else 0.4f).testTag("appLock.unlock"),
+        // Centred above "Sign out" (iOS: a `Spacer` either side). It scrolls when the largest text is taller than the
+        // phone, so the unlock button and Sign out can always be reached.
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         ) {
-            Icon(biometryIcon(state.biometry), contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.app_lock_unlock_with, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            AppLogo()
+            Text(
+                stringResource(R.string.app_lock_locked_title),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = RevampColors.Ink,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("appLock.title"),
+            )
+            state.lastError?.let { error ->
+                Text(
+                    appLockErrorText(error),
+                    fontSize = 13.sp,
+                    color = RevampColors.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp).testTag("appLock.error"),
+                )
+            }
+            val name = biometryName(state.biometry)
+            Button(
+                onClick = onUnlock,
+                enabled = !state.authenticating && state.deviceCanLock,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RevampColors.BlueFill,
+                    contentColor = Color.White,
+                    disabledContainerColor = RevampColors.BlueFill,
+                    disabledContentColor = Color.White,
+                ),
+                modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 280.dp).fillMaxWidth().heightIn(min = 48.dp)
+                    .alpha(if (state.deviceCanLock) 1f else 0.4f).testTag("appLock.unlock"),
+            ) {
+                Icon(biometryIcon(state.biometry), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.app_lock_unlock_with, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            }
         }
-        Spacer(Modifier.weight(1f))
         TextButton(onClick = { askingSignOut = true }, modifier = Modifier.padding(bottom = 24.dp).testTag("appLock.signOut")) {
-            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+            Text(stringResource(R.string.app_lock_sign_out), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = RevampColors.Muted)
         }
     }
     if (askingSignOut) {
         // iOS: "Sign Out", "You'll need your email and password to sign back in.", Cancel / Sign Out (destructive).
         AlertDialog(
             onDismissRequest = { askingSignOut = false },
+            modifier = Modifier.testTag("appLock.signOutQuestion"),
             title = { Text(stringResource(R.string.app_lock_sign_out_title)) },
-            text = { Text(stringResource(R.string.app_lock_sign_out_message)) },
+            text = { Text(stringResource(R.string.app_lock_sign_out_message), modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { askingSignOut = false; onSignOut() }, modifier = Modifier.testTag("appLock.signOutConfirm")) {
                     Text(stringResource(R.string.app_lock_sign_out_title), color = PPInk.RedText)
@@ -240,10 +252,10 @@ fun AppLockContent(state: AppLockState, onUnlock: () -> Unit, onSignOut: () -> U
     }
 }
 
-/** iOS `AppPrivacyCover`: the logo only, on the page colour. */
+/** iOS `AppPrivacyCover`: the logo only, on iOS's `canvas`. */
 @Composable
 fun AppPrivacyCover() {
-    Box(Modifier.fillMaxSize().background(PPInk.Page).testTag("appLock.privacyCover"), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(RevampColors.Canvas).testTag("appLock.privacyCover"), contentAlignment = Alignment.Center) {
         AppLogo()
     }
 }
@@ -275,7 +287,7 @@ fun AppLockSignInOfferHost(viewModel: AppLockViewModel = hiltViewModel()) {
     ModalBottomSheet(
         onDismissRequest = { if (!authenticating) viewModel.dismissSignInOffer() },
         sheetState = sheet,
-        containerColor = PPInk.Page,
+        containerColor = RevampColors.Canvas,
         modifier = Modifier.testTag("appLockOffer.sheet"),
     ) {
         AppLockSignInOfferContent(state, onTurnOn = viewModel::acceptSignInOffer, onNotNow = viewModel::dismissSignInOffer)
@@ -290,23 +302,23 @@ fun AppLockSignInOfferHost(viewModel: AppLockViewModel = hiltViewModel()) {
 fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNow: () -> Unit) {
     val name = biometryName(state.biometry)
     Column(
-        Modifier.fillMaxWidth().heightIn(min = 380.dp).padding(bottom = 16.dp).testTag("appLockOffer"),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = 380.dp).padding(bottom = 16.dp).testTag("appLockOffer"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(biometryIcon(state.biometry), contentDescription = null, tint = PPInk.Blue, modifier = Modifier.padding(top = 12.dp).size(44.dp))
+        Icon(biometryIcon(state.biometry), contentDescription = null, tint = RevampColors.Blue, modifier = Modifier.padding(top = 12.dp).size(44.dp))
         Text(
             stringResource(R.string.app_lock_offer_title, name),
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
-            color = PPInk.Ink,
+            color = RevampColors.Ink,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.title"),
         )
         Text(
             stringResource(R.string.app_lock_offer_body, name),
             fontSize = 13.sp,
-            color = PPInk.Ink2,
+            color = RevampColors.Muted,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp).testTag("appLockOffer.body"),
         )
@@ -323,13 +335,13 @@ fun AppLockSignInOfferContent(state: AppLockState, onTurnOn: () -> Unit, onNotNo
             onClick = onTurnOn,
             enabled = !state.authenticating,
             shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = RevampColors.BlueFill, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 50.dp).testTag("appLockOffer.turnOn"),
         ) {
             Text(stringResource(R.string.app_lock_offer_turn_on, name), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = onNotNow, modifier = Modifier.testTag("appLockOffer.notNow")) {
-            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+            Text(stringResource(R.string.app_lock_offer_not_now), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = RevampColors.Muted)
         }
     }
 }

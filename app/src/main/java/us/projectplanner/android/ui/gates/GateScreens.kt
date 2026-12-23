@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Business
@@ -356,8 +358,9 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
         val buttons = question?.buttons?.takeIf { it.size == 3 }
         AlertDialog(
             onDismissRequest = { onAskingChange(false) },
+            modifier = Modifier.testTag("$tag.signOutQuestion"),
             title = question?.let { { Text(it.title) } },
-            text = { Text(question?.message ?: noRules) },
+            text = { QuestionMessage(question?.message ?: noRules) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     TextButton(onClick = { onAskingChange(false); syncedHere = true; startedHere = true; queue.syncNow() }, modifier = Modifier.testTag("$tag.syncNow")) {
@@ -377,31 +380,45 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
         val buttons = question?.buttons?.takeIf { it.size == 2 }
         AlertDialog(
             onDismissRequest = { onAskingChange(false) },
+            modifier = Modifier.testTag("$tag.signOutQuestion"),
             title = question?.let { { Text(it.title) } },
-            text = { Text(question?.message ?: noRules) },
+            text = { QuestionMessage(question?.message ?: noRules) },
             confirmButton = {
                 TextButton(onClick = { onAskingChange(false); onSignOut() }, modifier = Modifier.testTag("$tag.signOutConfirm")) {
                     Text(buttons?.get(1) ?: stringResource(R.string.sign_out), color = PPInk.RedText)
                 }
             },
-            dismissButton = { TextButton(onClick = { onAskingChange(false) }) { Text(buttons?.get(0) ?: stringResource(R.string.cancel)) } },
+            dismissButton = {
+                TextButton(onClick = { onAskingChange(false) }, modifier = Modifier.testTag("$tag.cancel")) {
+                    Text(buttons?.get(0) ?: stringResource(R.string.cancel))
+                }
+            },
         )
     }
     if (finishing && !covered && startedHere) {
-        // The screen is covered so taps don't stack (iOS "Finishing sync…").
+        // The screen is covered so taps don't stack (iOS "Finishing sync…": 20 of padding, radius 14, the spinner 10 above
+        // the words, `.subheadline` semibold).
         Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
-            Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, modifier = Modifier.testTag("$tag.finishingSync")) {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
+            Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 6.dp, modifier = Modifier.testTag("$tag.finishingSync")) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
                     Text(
                         words?.finishing ?: noRules,
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 10.dp),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPInk.Ink,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
         }
     }
+}
+
+/** The question's message: it scrolls when the phone's text is too large for the alert (iOS alerts scroll theirs). */
+@Composable
+private fun QuestionMessage(text: String) {
+    Text(text, modifier = Modifier.verticalScroll(rememberScrollState()))
 }
 
 @Composable

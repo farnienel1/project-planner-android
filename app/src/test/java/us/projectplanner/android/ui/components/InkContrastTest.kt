@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.ui.booking.LeaveTones
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.leave.LeavePalette
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.switchorg.TrialAmber
@@ -360,6 +361,16 @@ class InkContrastTest {
         for (mode in modes) inMode(mode) {
             val ratio = contrast(Color.White, PPSegmentedPillsSelected)
             assertTrue("chosen pill in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+        }
+    }
+
+    /** The lock screen, its privacy cover and the sign-in offer are drawn in iOS's `ProjectWorksRevampColors` (parity A6). */
+    @Test fun lockScreenWordsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            listOf("Ink" to RevampColors.Ink, "Muted" to RevampColors.Muted).forEach { (name, words) ->
+                assertTrue("$name on the lock's page in $mode", contrast(words, RevampColors.Canvas) >= 4.5)
+            }
+            assertTrue("white on the unlock button in $mode", contrast(Color.White, RevampColors.BlueFill) >= 4.5)
         }
     }
 
