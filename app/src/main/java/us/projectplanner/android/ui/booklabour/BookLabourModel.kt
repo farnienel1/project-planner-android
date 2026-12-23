@@ -14,10 +14,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookLabourCandidate
 import us.projectplanner.android.data.BookLabourData
+import us.projectplanner.android.data.BookLabourDraftSet
 import us.projectplanner.android.data.BookLabourLeaveCover
 import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
@@ -32,12 +37,19 @@ import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.secondBookingPromptInput
+import us.projectplanner.android.rulebook.BookLabourDraft
+import us.projectplanner.android.rulebook.BookLabourQuickSlot
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.rulebook.bookingAlreadyBookedLabel
+import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
+import us.projectplanner.android.rulebook.bookingWheelTimes
+import us.projectplanner.android.rulebook.customHoursBreakWarning
+import us.projectplanner.android.rulebook.customHoursTimesError
 import us.projectplanner.android.rulebook.bookingConflictsHeading
 import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
@@ -51,6 +63,10 @@ import us.projectplanner.android.rulebook.secondBookingCancelLabel
 import us.projectplanner.android.rulebook.secondBookingPrompt
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
+import us.projectplanner.android.ui.booking.BookingEditorController
+import us.projectplanner.android.ui.booking.Breakdown
+import us.projectplanner.android.ui.booking.breakdownOf
+import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.ui.schedulewizard.ScheduleBookingModel
@@ -78,7 +94,38 @@ sealed interface BookLabourStep {
 
     /** "Select slot" for [place]; Back returns to [back]. */
     data class Slot(val place: BookLabourPlace, val back: BookLabourStep) : BookLabourStep
+
+    /**
+     * One operative booked onto a job: the clock page (iOS `pickSlotOperative`, "Single operative keeps the
+     * daily-overview clock UI"), its hours from `bookLabourOperativeDraft` (P215). Back returns to [back].
+     */
+    data class Clock(val place: BookLabourPlace, val back: BookLabourStep) : BookLabourStep
 }
+
+/**
+ * The clock page (iOS `pickSlotOperativeView`): the job, the quick buttons, Start and End, "No break on this booking",
+ * the Existing / New / Total booked lines and the shortfall, all from `bookLabourOperativeDraft`.
+ */
+data class BookLabourClockUi(
+    val jobNumber: String,
+    val siteName: String,
+    val quickSlots: List<BookLabourQuickSlot>,
+    /** The times as the draft gives them ("HH:mm"), and where the quarter-hour wheels stand (`bookingWheelTimes`). */
+    val start: String,
+    val end: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val openField: TimeField?,
+    val showBreakToggle: Boolean,
+    val breakRemoved: Boolean,
+    val lines: List<PersonDayHoursLine>,
+    /** "How the hours add up" for the new booking (`bookingHoursBreakdownDays`); null when the rulebook gives none. */
+    val breakdown: Breakdown?,
+    /** The shortfall's "label: value" line ("Short of a full Tuesday (07:30–16:00): 1.5h"), null when nothing is short. */
+    val shortfall: String?,
+    /** `customHoursTimesError` has nothing against the times. */
+    val saveEnabled: Boolean,
+)
 
 /** What step 1 shows (iOS `pickPersonView`). */
 enum class BookLabourList {
@@ -94,7 +141,8 @@ enum class OtherNote { NO_LOCATIONS, NOT_ALLOWED }
 data class BookLabourPersonUi(
     val userId: String,
     val name: String,
-    val role: String,
+    /** The rulebook's chips (`personRoleChips`: "Operative", or "Manager" / "Admin", else "User"). */
+    val roleChips: List<String>,
     val trade: String?,
     /** Booked onto jobs through `bookings` (the blue operative avatar); else purple. */
     val labour: Boolean,
@@ -165,8 +213,11 @@ sealed interface BookLabourUi {
     /** "You can't open scheduling" (iOS `JobSchedulingAccessCopy`). */
     data object NotAllowed : BookLabourUi
 
-    /** A job-scoped viewer: Book labour arrives in a later update for them (known issue #144, web proposal P214). */
-    data object NotBuilt : BookLabourUi
+    /**
+     * The viewer's warning scope cannot list unbooked labour (`warningScopeListsUnbookedLabour`): "You can't see
+     * unbooked labour for the whole company" (iOS `BookLabourCopy`, web `bookLabourListPhase` `noAccess`).
+     */
+    data object NoAccess : BookLabourUi
 
     data class Ready(
         /** "Wednesday 16 Dec" (`englishDayKeyText`). */
@@ -174,8 +225,6 @@ sealed interface BookLabourUi {
         val step: BookLabourStep,
         val list: BookLabourList,
         val people: List<BookLabourPersonUi>,
-        /** The people the rulebook names as unbooked but does not identify (P214): shown, not bookable. */
-        val unlisted: List<String>,
         val coverCount: Int,
         val multiSelect: Boolean,
         val selectedCount: Int,
@@ -205,6 +254,8 @@ sealed interface BookLabourUi {
         /** Book yourself in: how many projects and small works may be booked ("N active"). */
         val projectsCount: Int = 0,
         val smallWorksCount: Int = 0,
+        /** The clock page, on [BookLabourStep.Clock]. */
+        val clock: BookLabourClockUi? = null,
     ) : BookLabourUi
 }
 
@@ -239,6 +290,9 @@ class BookLabourModel(
         val party: List<String> = emptyList(),
         val search: String = "",
         val saving: Boolean = false,
+        /** The clock page's hours once changed (`bookLabourOperativeDraft`'s `draft`); null: as the rulebook opens them. */
+        val clock: BookLabourDraftSet? = null,
+        val clockField: TimeField? = null,
     )
 
     /** A save waiting on its rows' decisions ("Check these days"). */
@@ -272,6 +326,14 @@ class BookLabourModel(
     /** Book yourself in's "Another booking this day" while it is open (iOS `secondBookingDialog`). */
     val secondBooking: StateFlow<SecondBookingAskUi?> = _second.asStateFlow()
 
+    private val _breakAsk = MutableStateFlow<String?>(null)
+
+    /** The clock page's "Unpaid break" confirm (`customHoursBreakWarning`'s words) while it is open. */
+    val breakAsk: StateFlow<String?> = _breakAsk.asStateFlow()
+
+    /** The clock page's hours as last shown (what Save books). */
+    @Volatile private var clockShown: BookLabourDraft? = null
+
     @Volatile private var snapshot: BookLabourSnapshot? = null
     private var started: Job? = null
     private var booked = false
@@ -289,14 +351,14 @@ class BookLabourModel(
     }
 
     private fun personUi(c: BookLabourCandidate, ticked: Boolean) =
-        BookLabourPersonUi(c.userId, c.name, c.role, c.trade, c.labour, c.leaveCover, ticked)
+        BookLabourPersonUi(c.userId, c.name, c.roleChips, c.trade, c.labour, c.leaveCover, ticked)
 
     private suspend fun present(state: BookLabourState, d: Draft): BookLabourUi {
         val snap = when (state) {
             BookLabourState.Loading -> return BookLabourUi.Loading
             BookLabourState.RulesUnavailable -> return BookLabourUi.RulesUnavailable
             BookLabourState.NotAllowed -> return BookLabourUi.NotAllowed
-            BookLabourState.NotBuilt -> return BookLabourUi.NotBuilt
+            BookLabourState.NoAccess -> return BookLabourUi.NoAccess
             is BookLabourState.Ready -> state.snapshot
         }
         snapshot = snap
@@ -306,10 +368,7 @@ class BookLabourModel(
         val selected = d.selected.filter { it in ids }
         val people = candidates.map { personUi(it, it.userId in selected) }
         val party = partyOf(snap, d)
-        val list = when {
-            candidates.isEmpty() && snap.unlisted.isEmpty() -> BookLabourList.EMPTY
-            else -> BookLabourList.LIST
-        }
+        val list = if (candidates.isEmpty()) BookLabourList.EMPTY else BookLabourList.LIST
         val removeLabel = engine.multiPersonAlreadyBookedRemoveLabel() ?: return unavailable
         // RULEBOOK §5 (iOS `personContinueBar`): with more than one ticked, who is already booked that day.
         val ticked = candidates.filter { it.userId in selected }
@@ -362,12 +421,17 @@ class BookLabourModel(
             slots = offered.filter { it != WizardSlot.CUSTOM }.map { WizardSlotUi(it, enabled = true) }
             notes = source.weekendNotes(snap) ?: return unavailable
         }
+        var clock: BookLabourClockUi? = null
+        if (step is BookLabourStep.Clock) {
+            val person = party.singleOrNull() ?: return unavailable
+            notes = source.weekendNotes(snap) ?: return unavailable
+            clock = clockUi(snap, step.place, person, d) ?: return unavailable
+        }
         return BookLabourUi.Ready(
             dayLine = snap.dayLine,
             step = step,
             list = list,
             people = people,
-            unlisted = snap.unlisted,
             coverCount = candidates.count { it.leaveCover != null },
             multiSelect = d.multiSelect,
             selectedCount = selected.size,
@@ -383,7 +447,7 @@ class BookLabourModel(
             jobsTotal = jobsTotal,
             search = d.search,
             slots = slots,
-            placeTitle = (step as? BookLabourStep.Slot)?.place?.title,
+            placeTitle = (step as? BookLabourStep.Slot)?.place?.title ?: (step as? BookLabourStep.Clock)?.place?.title,
             weekendNotes = notes,
             saving = d.saving,
             offline = snap.failedSources > 0,
@@ -391,6 +455,38 @@ class BookLabourModel(
             managedJobs = managedJobs,
             projectsCount = snap.projects.size,
             smallWorksCount = snap.smallWorks.size,
+            clock = clock,
+        )
+    }
+
+    /** The clock page for [person] at [place] (`bookLabourOperativeDraft`, `customHoursTimesError`, `bookingWheelTimes`). */
+    private suspend fun clockUi(snap: BookLabourSnapshot, place: BookLabourPlace, person: BookLabourCandidate, d: Draft): BookLabourClockUi? {
+        val draft = source.operativeDraft(snap, person, d.clock) ?: return null
+        clockShown = draft
+        val error = engine.customHoursTimesError(draft.start, draft.end) ?: return null
+        val wheels = engine.bookingWheelTimes(draft.start, draft.end) ?: return null
+        val policy = snap.settings["payrollPolicyState"] ?: JsonNull
+        val breakdown = engine.bookingHoursBreakdownDays(policy, listOf(snap.dayKey), draft.choice, session.timeZone) ?: return null
+        val shortfall = draft.hours.shortfall?.let { s ->
+            val label = s.text("label") ?: return null
+            val value = s.text("value") ?: return null
+            "$label: $value"
+        }
+        return BookLabourClockUi(
+            jobNumber = place.job?.text("jobNumber").orEmpty(),
+            siteName = place.job?.text("siteName").orEmpty(),
+            quickSlots = draft.quickSlots,
+            start = draft.start,
+            end = draft.end,
+            startMinutes = BookingEditorController.minutesOf(wheels.start) ?: return null,
+            endMinutes = BookingEditorController.minutesOf(wheels.end) ?: return null,
+            openField = d.clockField,
+            showBreakToggle = draft.showBreakToggle,
+            breakRemoved = draft.isBreakRemoved,
+            lines = draft.hours.lines,
+            breakdown = breakdownOf((breakdown.value?.get("groups") as? JsonArray)?.firstOrNull()),
+            shortfall = shortfall,
+            saveEnabled = error.value == null,
         )
     }
 
@@ -490,7 +586,97 @@ class BookLabourModel(
         val job = (if (step.smallWorks) snap.smallWorks else snap.projects).firstOrNull { it.text("id") == id } ?: return
         val party = partyOf(snap, draft.value)
         if (party.any { it.labour && it.labourPersonId == null }) return post(BookLabourAlert.NoOperative(one = party.size == 1))
-        toSlot(jobPlace(job, step.smallWorks), step)
+        val place = jobPlace(job, step.smallWorks)
+        val one = party.singleOrNull()
+        if (one == null || !one.labour) return toSlot(place, step)
+        // iOS: "Single operative keeps the daily-overview clock UI"; a "Half-day unbooked" person opens straight on the
+        // custom hours of their gap (`pickCustomOperative`), whose Back is the clock page.
+        draft.update { it.copy(step = BookLabourStep.Clock(place, step), search = "", clock = null, clockField = null) }
+        val start = one.leaveCover?.start
+        val end = one.leaveCover?.end
+        if (start != null && end != null) openHours(start to end)
+    }
+
+    // MARK: - The clock page (one operative on a job)
+
+    /** A quick button ("Full day"): its times, the break as set. */
+    fun clockQuick(key: String) {
+        val shown = clockShown ?: return
+        val slot = shown.quickSlots.firstOrNull { it.key == key } ?: return
+        setClock(shown, start = slot.start, end = slot.end)
+    }
+
+    /** Start or End tapped: its wheel opens (again: it closes). */
+    fun clockField(field: TimeField) = draft.update { it.copy(clockField = if (it.clockField == field) null else field) }
+
+    fun clockStart(minutes: Int) { clockShown?.let { setClock(it, start = BookingEditorController.clock(minutes)) } }
+
+    fun clockEnd(minutes: Int) { clockShown?.let { setClock(it, end = BookingEditorController.clock(minutes)) } }
+
+    /** "No break on this booking". */
+    fun clockBreak(removed: Boolean) { clockShown?.let { setClock(it, breakRemoved = removed) } }
+
+    private fun setClock(shown: BookLabourDraft, start: String = shown.start, end: String = shown.end, breakRemoved: Boolean = shown.isBreakRemoved) {
+        if (draft.value.step !is BookLabourStep.Clock) return
+        val rate = (shown.choice["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+        draft.update { it.copy(clock = BookLabourDraftSet(start, end, breakRemoved, rate)) }
+    }
+
+    /**
+     * "Save booking": the hours shown, after the rulebook's "Unpaid break" confirm when they cover the break with it on
+     * (`customHoursBreakWarning`, iOS `confirmingBreakWarning`).
+     */
+    fun clockSave() {
+        val step = draft.value.step as? BookLabourStep.Clock ?: return
+        val ready = _ui.value as? BookLabourUi.Ready ?: return
+        if (ready.clock?.saveEnabled != true || draft.value.saving) return
+        val shown = clockShown ?: return
+        val snap = snapshot ?: return
+        scope.launch {
+            val choice = clockChoice(shown) ?: return@launch post(BookLabourAlert.RulesUnavailable)
+            // The day's own working hours, as the Hours sheet takes them.
+            val policy = snap.daySettings[snap.dayKey]?.get("payrollPolicy") as? JsonObject ?: return@launch post(BookLabourAlert.RulesUnavailable)
+            val warning = engine.customHoursBreakWarning(policy, snap.dayKey, shown.choice, session.timeZone)
+                ?: return@launch post(BookLabourAlert.RulesUnavailable)
+            val message = warning.value
+            if (message != null) {
+                clockHeld = step.place to choice
+                _breakAsk.value = message
+            } else {
+                book(step.place, choice)
+            }
+        }
+    }
+
+    @Volatile private var clockHeld: Pair<BookLabourPlace, ScheduleHoursChoice>? = null
+
+    /** "Save anyway" on "Unpaid break". */
+    fun confirmBreak() {
+        val held = clockHeld ?: return
+        clockHeld = null
+        _breakAsk.value = null
+        book(held.first, held.second)
+    }
+
+    /** "Go back" on "Unpaid break": nothing is saved. */
+    fun cancelBreak() {
+        clockHeld = null
+        _breakAsk.value = null
+    }
+
+    /** "Advanced editor": the Hours sheet on the clock page's hours (iOS `pickCustomOperative`). */
+    fun clockAdvanced() {
+        val shown = clockShown ?: return
+        if (draft.value.step !is BookLabourStep.Clock) return
+        openHours(shown.start to shown.end, shown.isBreakRemoved, (shown.choice["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull)
+    }
+
+    /** The draft's booking as the rulebook gives it (`choice`: the custom slot word, the times, the break and the rate). */
+    private fun clockChoice(shown: BookLabourDraft): ScheduleHoursChoice? {
+        val c = shown.choice
+        val rate = (c["otMultiplierOverride"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+        val removed = (c["isBreakRemoved"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
+        return ScheduleHoursChoice(c.text("timeSlot") ?: return null, c.text("workStartTime") ?: return null, c.text("workEndTime") ?: return null, breakRemoved = removed, rate = rate)
     }
 
     /**
@@ -516,6 +702,7 @@ class BookLabourModel(
                 if (selfBooking) onClose(booked) else draft.update { it.copy(step = BookLabourStep.People, party = emptyList()) }
             BookLabourStep.Other, is BookLabourStep.Jobs -> draft.update { it.copy(step = BookLabourStep.Destination, search = "") }
             is BookLabourStep.Slot -> draft.update { it.copy(step = step.back) }
+            is BookLabourStep.Clock -> draft.update { it.copy(step = step.back, clock = null, clockField = null) }
         }
     }
 
@@ -532,10 +719,14 @@ class BookLabourModel(
     /** "Custom": the Hours sheet (iOS `pickCustomManager`), opening on the day's custom hours prefill. */
     fun openCustom() = openHours(null)
 
-    private fun openHours(gap: Pair<String, String>?) {
+    private fun openHours(gap: Pair<String, String>?, breakRemoved: Boolean = false, rate: Double? = null) {
         if (_sheet.value != null || draft.value.saving) return
         val snap = snapshot ?: return
-        val step = draft.value.step as? BookLabourStep.Slot ?: return
+        val place = when (val step = draft.value.step) {
+            is BookLabourStep.Slot -> step.place
+            is BookLabourStep.Clock -> step.place
+            else -> return
+        }
         scope.launch {
             val fail = { post(BookLabourAlert.RulesUnavailable) }
             val word = customWord() ?: return@launch fail()
@@ -552,12 +743,12 @@ class BookLabourModel(
                 weekendNotes = notes,
                 customWord = word,
                 opening = opening,
-                initial = gap?.let { ScheduleHoursChoice(word, it.first, it.second) },
+                initial = gap?.let { ScheduleHoursChoice(word, it.first, it.second, breakRemoved = breakRemoved, rate = rate) },
                 personName = party.singleOrNull()?.name,
             )
             _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
                 _sheet.value = null
-                if (chosen != null) book(step.place, chosen)
+                if (chosen != null) book(place, chosen)
             }
         }
     }

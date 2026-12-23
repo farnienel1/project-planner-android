@@ -529,7 +529,7 @@ private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (I
 }
 
 @Composable
-private fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier
@@ -551,7 +551,7 @@ private fun TimeTile(title: String, value: String, active: Boolean, tag: String,
 
 /** The quarter-hour wheel (iOS `BookingHMTimePickerColumn`): hours 0–23 and minutes 00, 15, 30, 45. */
 @Composable
-private fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null) {
+internal fun QuarterHourWheels(title: String, minutes: Int, onChange: (Int) -> Unit, tagPrefix: String? = null) {
     // Two wheels side by side (the inline hours) need their own tags; the tiles' single wheel keeps the plain ones.
     val tag = if (tagPrefix == null) "bookingEditor" else "bookingEditor.$tagPrefix"
     val hour = minutes / 60
