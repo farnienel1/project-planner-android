@@ -4,6 +4,8 @@ name: App UI tests
 # (build.yml "Compile the app's screen tests"); this runs them, on the same API 36 Google APIs emulator as
 # rulebook.yml's rulebook-parity. A job of its own so it runs beside build-and-test, release-build and
 # rulebook-parity instead of after them: the slowest job, not the sum, sets how long a PR waits.
+# The tests are split over several emulators at once (`screen-tests`, AndroidJUnitRunner's numShards / shardIndex: each
+# test runs in exactly one part). `app-ui-tests` then passes only when every part passed and every test class ran.
 # On a pull request it runs when the PR changes code the app is built from (app/, core/, the Gradle files) or
 # this file; docs-only PRs skip it. It always runs on main and by hand.
 
@@ -23,16 +25,25 @@ on:
 permissions:
   contents: read
 
+# On main one run at a time: a newer merge replaces the run still waiting (never the one running), so main's newest
+# commit is always tested without a queue of runs for commits it already contains holding up the pull requests.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('app-ui-tests-pr-{0}', github.event.pull_request.number) || format('app-ui-tests-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('app-ui-tests-pr-{0}', github.event.pull_request.number) || format('app-ui-tests-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  app-ui-tests:
+  screen-tests:
     runs-on: ubuntu-latest
-    # Passing runs took 44-55 minutes on 20 Dec 2026 and two runs of PR #276 were stopped at 60 with no failure reported before the stop.
-    # The suite grows with every screen, so the limit leaves room; a hung test still ends here.
-    timeout-minutes: 90
+    strategy:
+      # Every part runs to its end, so one run shows every failure.
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      # Must be the number of entries in `shard` above; "Every part of the tests is here" below fails otherwise.
+      SHARDS: 8
+    # The whole suite took about 50 minutes on one emulator (1,322 tests, 23 Dec 2026). A hung test still ends here.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -70,7 +81,7 @@ jobs:
             adb logcat -c
             adb shell settings put global hide_error_dialogs 1
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
-            ./gradlew --console=plain :app:connectedDebugAndroidTest || touch app/build/app-tests-failed
+            ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} || touch app/build/app-tests-failed
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             adb logcat -d -v time > app/build/app-logcat.txt
             test ! -f app/build/app-tests-failed
@@ -129,9 +140,35 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: app-ui-test-reports
+          name: app-ui-test-reports-${{ matrix.shard }}
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/app-logcat.txt
           retention-days: 14
+
+  # The one check a merge waits for. It is red unless every part succeeded, every part's results are here, no test ran
+  # twice and every test class in app/src/androidTest ran: a part that is missing or skipped is never a pass.
+  app-ui-tests:
+    needs: screen-tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.screen-tests.result }}
+        run: |
+          echo "screen-tests: $RESULT"
+          test "$RESULT" = success
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: app-ui-test-reports-*
+          path: parts
+      - name: Every part of the tests is here
+        shell: bash
+        run: |
+          set -o pipefail
+          bash scripts/test-check-app-test-parts.sh
+          python3 scripts/check-app-test-parts.py parts app/src/androidTest .github/workflows/app-ui-tests.yml | tee -a "$GITHUB_STEP_SUMMARY"
