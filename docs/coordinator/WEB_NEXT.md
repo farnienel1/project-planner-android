@@ -1,7 +1,7 @@
 # What the web chat is building, and where Android uses it (23 Dec 2026, 18:25 UTC)
 
 For planning only. Never call or build on a function until its version is in Android's mirror (`docs/RULEBOOK.md`'s
-`Version:` line). The web work is moving to a new chat too; how to reach it is in `docs/HANDOVER.md`. Its own state is in
+`Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
 **Merged on web `main`:** up to **1.149.0** (6053a827).
