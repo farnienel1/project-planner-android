@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.isJobManager
 import us.projectplanner.android.rulebook.multiPersonBookingBlocks
 import us.projectplanner.android.rulebook.projectLocalityText
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel

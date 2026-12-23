@@ -331,6 +331,15 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                             item { ClockHeader(r, clock) }
                             if (clock.quickSlots.isNotEmpty()) item { ClockQuick(r, clock, actions) }
                             item { ClockCard(r, clock, actions) }
+                            item {
+                                SlotButton(
+                                    stringResource(R.string.book_labour_advanced_editor),
+                                    enabled = !r.saving,
+                                    tag = "bookLabourFlow.advancedEditor",
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    onClick = actions.onClockAdvanced,
+                                )
+                            }
                         }
                     }
                     item { Spacer(Modifier.padding(bottom = 24.dp)) }
@@ -948,7 +957,6 @@ private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: 
             )
         }
     }
-    SlotButton(stringResource(R.string.book_labour_advanced_editor), enabled = !r.saving, tag = "bookLabourFlow.advancedEditor", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), onClick = actions.onClockAdvanced)
 }
 
 // MARK: - States

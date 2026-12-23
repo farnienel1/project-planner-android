@@ -117,15 +117,35 @@ class BookLabourDataTest {
         val session = adminSession()
         val (data, snap) = ready(session)
         val byId = snap.candidates.associateBy { it.userId }
-        // Pat's account is pending: `schedulablePeople` leaves them out, so never offered.
-        assertEquals(setOf("ann-uid", "ollie-uid", "mia-uid"), byId.keys)
+        // `bookLabourCandidates` (1.146.0): everyone unbooked that day in the admin's scope. Pat's account is pending
+        // (`isBookablePerson`), so never offered; Bo, the admin, has nothing booked and no leave.
+        assertEquals(setOf("admin-uid", "ann-uid", "ollie-uid", "mia-uid"), byId.keys)
+        assertNull(byId.getValue("admin-uid").leaveCover)
+        assertEquals(listOf("Admin"), byId.getValue("admin-uid").roleChips)
 
         val ann = byId.getValue("ann-uid")
         assertTrue(ann.labour)
         assertEquals("OP-ANN", ann.labourPersonId)
-        // `schedulablePeople`' trade: the Operatives row's (`staffTradeLabel`).
+        assertEquals(listOf("Operative"), ann.roleChips)
+        // The Operatives row's trade (`staffTradeLabel`), as the rulebook's row gives it.
         assertEquals("Electrician", ann.trade)
-        assertNotNull(ann.leaveCover)
+        // AM leave: "Half-day unbooked", the hours the rulebook says to book (`leaveCoverageRowsForDays`).
+        val cover = ann.leaveCover
+        assertNotNull(cover)
+        assertTrue(cover!!.line.isNotBlank())
+        assertNotNull(cover.start)
+        assertNotNull(cover.end)
+        assertTrue("OP-ANN" in ann.personIds && "ann-uid" in ann.personIds)
+
+        // The clock page (P215): one operative on a job opens on the gap's hours, then on the hours set.
+        val opening = withContext(Dispatchers.Default) { data.operativeDraft(snap, ann, null) }
+        assertNotNull("no draft", opening)
+        assertEquals(cover.start to cover.end, opening!!.start to opening.end)
+        assertEquals(listOf("existing", "new", "total"), opening.hours.lines.map { it.key })
+        val set = BookLabourDraftSet("13:00", "15:00", breakRemoved = false)
+        val changed = withContext(Dispatchers.Default) { data.operativeDraft(snap, ann, set) }
+        assertEquals("13:00" to "15:00", changed!!.start to changed.end)
+        assertEquals("15:00", changed.choice.text("workEndTime"))
 
         val ollie = byId.getValue("ollie-uid")
         assertTrue(ollie.labour)
@@ -133,6 +153,7 @@ class BookLabourDataTest {
         assertEquals("Plumber", ollie.trade)
 
         val mia = byId.getValue("mia-uid")
+        assertEquals(listOf("Manager"), mia.roleChips)
         assertTrue(!mia.labour)
         assertNull(mia.labourPersonId)
         // No trade anywhere: nothing shown (iOS `tradeDisplayString`).
@@ -179,7 +200,6 @@ class BookLabourDataTest {
         assertTrue(!me.labour)
         assertNull(me.labourPersonId)
         assertTrue("admin-uid" in me.personIds)
-        assertTrue(snap.unlisted.isEmpty())
         // An admin may book themself onto every job; nobody manages job-1, so "My projects and small works" is empty.
         assertEquals(listOf("job-1"), snap.projects.map { it.text("id") })
         assertTrue(snap.managedJobIds.isEmpty())

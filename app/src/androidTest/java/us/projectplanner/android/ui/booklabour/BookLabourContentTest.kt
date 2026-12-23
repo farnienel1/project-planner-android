@@ -23,9 +23,12 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.BookLabourLeaveCover
 import us.projectplanner.android.data.BookLabourLocation
 import us.projectplanner.android.data.BookLabourPlace
+import us.projectplanner.android.rulebook.BookLabourQuickSlot
+import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.schedulewizard.WizardBlock
 import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -44,9 +47,9 @@ class BookLabourContentTest {
         return rule.onNodeWithTag(tag)
     }
 
-    private val ann = BookLabourPersonUi("U-ANN", "Ann Ay", "Operative", "Joiner", labour = true, leaveCover = null, ticked = false)
+    private val ann = BookLabourPersonUi("U-ANN", "Ann Ay", listOf("Operative"), "Joiner", labour = true, leaveCover = null, ticked = false)
     private val bea = BookLabourPersonUi(
-        "U-BEA", "Bea Bee", "Manager", null, labour = false,
+        "U-BEA", "Bea Bee", listOf("Manager"), null, labour = false,
         leaveCover = BookLabourLeaveCover("AM annual leave · Not booked: 13:00–16:00", "13:00", "16:00"), ticked = false,
     )
 
@@ -61,12 +64,12 @@ class BookLabourContentTest {
         otherNote: OtherNote? = null,
         jobs: List<BookLabourJobUi> = emptyList(),
         jobsTotal: Int = 0,
+        clock: BookLabourClockUi? = null,
     ) = BookLabourUi.Ready(
         dayLine = "Wednesday 16 Dec",
         step = step,
         list = list,
         people = people,
-        unlisted = listOf("Zed Zee (missing 8h)"),
         coverCount = people.count { it.leaveCover != null },
         multiSelect = multiSelect,
         selectedCount = selected,
@@ -86,18 +89,22 @@ class BookLabourContentTest {
         weekendNotes = emptyList(),
         saving = false,
         offline = false,
+        clock = clock,
     )
 
     @Test fun theListBooksAPersonOnATap() {
         val tapped = mutableListOf<String>()
         rule.setContent { BookLabourContent(ready(), BookLabourActions(onPerson = { tapped += it })) }
         rule.onNodeWithText("Select a person").assertExists()
-        rule.onNodeWithText("Wednesday 16 Dec · 3 unbooked").assertExists()
+        rule.onNodeWithText("Wednesday 16 Dec · 2 unbooked").assertExists()
+        // The rulebook's chips as given (`personRoleChips`), with the trade.
+        rule.onNodeWithText("Operative", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Joiner", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Manager", useUnmergedTree = true).assertExists()
         // The leave-cover line is inside the tappable row, so it is found in the row's own (unmerged) tree.
         on("bookLabourFlow.row.U-BEA")
         rule.onNodeWithTag("bookLabourFlow.cover.U-BEA", useUnmergedTree = true).assertTextEquals("AM annual leave · Not booked: 13:00–16:00")
         on("bookLabourFlow.row.U-ANN").assertUsable().performClick()
-        on("bookLabourFlow.unlisted").assertUsable()
         assertEquals(listOf("U-ANN"), tapped)
     }
 
@@ -123,9 +130,122 @@ class BookLabourContentTest {
         rule.onNodeWithTag("bookLabourFlow.continue").assertIsNotEnabled()
     }
 
-    @Test fun aJobScopedViewerIsToldItArrivesLater() {
-        rule.setContent { BookLabourContent(BookLabourUi.NotBuilt, BookLabourActions()) }
-        rule.onNodeWithTag("bookLabourFlow.comingLater").assertTextEquals("This part of the Android app arrives in a later update.")
+    @Test fun aViewerWhoseScopeCannotListUnbookedLabourIsToldSo() {
+        rule.setContent { BookLabourContent(BookLabourUi.NoAccess, BookLabourActions()) }
+        rule.onNodeWithText("You can't see unbooked labour for the whole company").assertExists()
+        rule.onNodeWithText("Unbooked labour is listed for people who can see every booking. Ask an admin to book this day.").assertExists()
+        rule.onNodeWithText("Everyone is booked").assertDoesNotExist()
+    }
+
+    @Test fun noAccessUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookLabourContent(BookLabourUi.NoAccess, BookLabourActions()) }) { _ ->
+            rule.assertTextsNotCut("bookLabourFlow.noAccess")
+        }
+    }
+
+    // MARK: - The clock page (one operative on a job; iOS `pickSlotOperativeView`)
+
+    private val jobPlace = BookLabourPlace("project", "C1 One Riverside Walk", JsonObject(emptyMap()), "projects")
+
+    private fun clock(
+        openField: TimeField? = null,
+        saveEnabled: Boolean = true,
+        shortfall: String? = "Short of a full Wednesday (07:30–16:00): 1h",
+    ) = BookLabourClockUi(
+        jobNumber = "C1",
+        siteName = "One Riverside Walk",
+        quickSlots = listOf(BookLabourQuickSlot("full_day", "Full day", "07:30", "16:00")),
+        start = "07:30",
+        end = "15:00",
+        startMinutes = 7 * 60 + 30,
+        endMinutes = 15 * 60,
+        openField = openField,
+        showBreakToggle = true,
+        breakRemoved = false,
+        lines = listOf(
+            PersonDayHoursLine("existing", "Existing booked", "0h"),
+            PersonDayHoursLine("new", "New booking", "7h"),
+            PersonDayHoursLine("total", "Total booked", "7h"),
+        ),
+        breakdown = null,
+        shortfall = shortfall,
+        saveEnabled = saveEnabled,
+    )
+
+    private fun clockReady(c: BookLabourClockUi = clock()) =
+        ready(step = BookLabourStep.Clock(jobPlace, BookLabourStep.Jobs(false)), clock = c)
+
+    @Test fun theClockPageShowsTheDraftAndSaves() {
+        val tapped = mutableListOf<String>()
+        rule.setContent {
+            BookLabourContent(
+                clockReady(),
+                BookLabourActions(
+                    onClockQuick = { tapped += it },
+                    onClockField = { tapped += it.name },
+                    onClockBreak = { tapped += "break$it" },
+                    onClockSave = { tapped += "save" },
+                    onClockAdvanced = { tapped += "advanced" },
+                ),
+            )
+        }
+        on("bookLabourFlow.clock.job").assertExists()
+        rule.onNodeWithText("C1").assertExists()
+        on("bookLabourFlow.quick.full_day").assertUsable().assertTextEquals("Full day").performClick()
+        on("bookLabourFlow.end").assertUsable().performClick()
+        on("bookLabourFlow.noBreakOnThisBooking").assertUsable().performClick()
+        on("bookLabourFlow.line.existing").assertTextEquals("Existing booked: 0h")
+        on("bookLabourFlow.line.new").assertTextEquals("New booking: 7h")
+        on("bookLabourFlow.line.total").assertTextEquals("Total booked: 7h")
+        on("booking.shortfall").assertTextEquals("Short of a full Wednesday (07:30–16:00): 1h")
+        on("bookLabourFlow.saveBooking").assertUsable().assertTextEquals("Save booking").performClick()
+        on("bookLabourFlow.advancedEditor").assertUsable().assertTextEquals("Advanced editor").performClick()
+        assertEquals(listOf("full_day", "END", "breaktrue", "save", "advanced"), tapped)
+    }
+
+    @Test fun theClockPageWheelMovesTheEnd() {
+        val moved = mutableListOf<Int>()
+        rule.setContent { BookLabourContent(clockReady(clock(openField = TimeField.END)), BookLabourActions(onClockEnd = { moved += it })) }
+        on("bookingEditor.clockEnd.minute.45").assertUsable().performClick()
+        assertEquals(listOf(15 * 60 + 45), moved)
+    }
+
+    @Test fun timesTheRulebookRefusesCannotBeSaved() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { BookLabourContent(clockReady(clock(saveEnabled = false)), BookLabourActions(onClockSave = { tapped += "save" })) }
+        on("bookLabourFlow.saveBooking").assertIsNotEnabled()
+        assertEquals(emptyList<String>(), tapped)
+    }
+
+    @Test fun theClockPageUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BookLabourContent(clockReady(clock(openField = TimeField.START)), BookLabourActions()) }) { condition ->
+            on("bookLabourFlow.quick.full_day").assertUsable()
+            on("bookLabourFlow.start").assertUsable()
+            on("bookLabourFlow.end").assertUsable()
+            on("bookLabourFlow.noBreakOnThisBooking").assertUsable()
+            on("bookLabourFlow.saveBooking").assertUsable()
+            on("bookLabourFlow.advancedEditor").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.clock")
+            if (condition.dark) rule.textOf("booking.shortfall").assertStandsOutInDark()
+        }
+    }
+
+    @Test fun theUnpaidBreakConfirmShowsTheRulebooksWords() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { BreakWarningDialog("These hours cover the unpaid break.", onSave = { tapped += "save" }, onBack = { tapped += "back" }) }
+        rule.onNodeWithText("Unpaid break").assertExists()
+        rule.onNodeWithTag("bookLabourFlow.breakWarning.message").assertTextEquals("These hours cover the unpaid break.")
+        rule.onNodeWithTag("bookLabourFlow.breakWarning.back").assertTextEquals("Go back").performClick()
+        rule.onNodeWithTag("bookLabourFlow.breakWarning.save").assertTextEquals("Save anyway").performClick()
+        assertEquals(listOf("back", "save"), tapped)
+    }
+
+    @Test fun theUnpaidBreakConfirmUnderEachCondition() {
+        rule.showUnderEachCondition(content = { BreakWarningDialog("These hours cover the unpaid break.", onSave = {}, onBack = {}) }) { _ ->
+            rule.onNodeWithTag("bookLabourFlow.breakWarning.save").assertUsable()
+            rule.onNodeWithTag("bookLabourFlow.breakWarning.back").assertUsable()
+            rule.assertTextsNotCut("bookLabourFlow.breakWarning")
+        }
     }
 
     @Test fun everyoneIsBooked() {
