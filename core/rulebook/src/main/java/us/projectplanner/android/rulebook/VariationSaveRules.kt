@@ -1,0 +1,246 @@
+package us.projectplanner.android.rulebook
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+// Saving a variation (RULEBOOK §22 "Saving a variation" 1.146.0, "Line items" 1.52.0; web
+// `lib/canonical/variationSaves.ts`, `variations.ts`). iOS builds the same documents in Swift
+// (`FirebaseBackend+Variations.swift` `saveVariation`, `Variation.withStatus`, `NotificationService.notifyVariationAdded`)
+// and calls `variationLabourLineFields`, `variationMaterialQuantityError`, `variationCustomLineError` and
+// `variationSubcontractorLineError` through its `CanonicalBusinessEngine` wrappers. Kotlin only passes inputs and
+// returns answers.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
+private fun obj(vararg fields: Pair<String, JsonElement>) = JsonObject(mapOf(*fields))
+
+private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonElement?.asTexts(): List<String>? = (this as? JsonArray)?.map { it.asText() ?: return null }
+
+/** A list of field paths in an answer; null when it is not a list of texts. */
+private fun JsonObject.paths(name: String): List<String>? = when (val v = this[name]) {
+    null, is JsonNull -> emptyList()
+    else -> v.asTexts()
+}
+
+/**
+ * What a variation save writes: [fields] hold epoch milliseconds (or a stored `{ seconds, nanoseconds }`) at every path
+ * in [timestampFields] ("statusHistory.0.at"), which the app writes as its SDK Timestamps. Web: `VariationSaveFields`.
+ */
+data class VariationSaveFields(val fields: JsonObject, val timestampFields: List<String>)
+
+/** A partial update of a variation: `{ set, remove, timestampFields }` (`variationEditFields`, `variationStatusChangeFields`). */
+data class VariationWrite(val set: JsonObject, val remove: List<String>, val timestampFields: List<String>) {
+    val isEmpty: Boolean get() = set.isEmpty() && remove.isEmpty()
+}
+
+private fun saveFields(answer: JsonElement?): VariationSaveFields? {
+    val row = answer as? JsonObject ?: return null
+    return VariationSaveFields(row["fields"] as? JsonObject ?: return null, row.paths("timestampFields") ?: return null)
+}
+
+private fun write(answer: JsonElement?): VariationWrite? {
+    val row = answer as? JsonObject ?: return null
+    return VariationWrite(row["set"] as? JsonObject ?: return null, row.paths("remove") ?: return null, row.paths("timestampFields") ?: return null)
+}
+
+private fun VariationSaveFields.json() = obj("fields" to fields, "timestampFields" to JsonArray(timestampFields.map(::JsonPrimitive)))
+
+// MARK: - Reading and writing a variation
+
+/**
+ * `variationSaveRow(docId, data, { nowMs })`: a stored variation as a save reads it, a line's crew or quantity number only
+ * where the stored line has them. Null without an answer or an id.
+ */
+suspend fun RulebookEngine.variationSaveRow(docId: String, data: JsonObject, nowMs: Long): JsonObject? =
+    call("variationSaveRow", args(JsonPrimitive(docId), data, obj("nowMs" to JsonPrimitive(nowMs)))).valueOrNull() as? JsonObject
+
+/** `variationRowWithCounters(row)`: [row] with the three stored counters worked out from its lines (`variationTotals`). */
+suspend fun RulebookEngine.variationRowWithCounters(row: JsonObject): JsonObject? =
+    call("variationRowWithCounters", args(row)).valueOrNull() as? JsonObject
+
+/** `variationFields(row)`: the whole document of `variations/{id}`. iOS: `VariationCodec.map`. */
+suspend fun RulebookEngine.variationFields(row: JsonObject): VariationSaveFields? =
+    saveFields(call("variationFields", args(row)).valueOrNull())
+
+/** `variationItemCopyFields(row, organizationId)`: what `settings/variationItem_{id}` carries beside the variation's own fields. */
+suspend fun RulebookEngine.variationItemCopyFields(row: JsonObject, organizationId: String): JsonObject? =
+    call("variationItemCopyFields", args(row, JsonPrimitive(organizationId))).valueOrNull() as? JsonObject
+
+/** The settings document ids of a variation's two copies: [item] `variationItem_{id}`, [log] `variations_{parentId}`. */
+data class VariationCopyIds(val item: String, val log: String)
+
+/** `variationCopyDocumentIds({ variationId, parentId })`. */
+suspend fun RulebookEngine.variationCopyDocumentIds(variationId: String, parentId: String): VariationCopyIds? {
+    val answer = call("variationCopyDocumentIds", args(obj("variationId" to JsonPrimitive(variationId), "parentId" to JsonPrimitive(parentId)))).valueOrNull() as? JsonObject
+    return VariationCopyIds(answer?.text("item") ?: return null, answer.text("log") ?: return null)
+}
+
+/** `variationEditFields(opened, next)`: only what differs between the copy the editor opened and the edited one. */
+suspend fun RulebookEngine.variationEditFields(opened: JsonObject, next: JsonObject): VariationWrite? =
+    write(call("variationEditFields", args(opened, next)).valueOrNull())
+
+/** `variationLogEntryFields(base, next)`: the settings log's entry — whole with [base] null, else the id and what changed. */
+suspend fun RulebookEngine.variationLogEntryFields(base: JsonObject?, next: JsonObject): VariationSaveFields? =
+    saveFields(call("variationLogEntryFields", args(base ?: JsonNull, next)).valueOrNull())
+
+/**
+ * `variationLogSave(stored, entry, { parentId, parentType, organizationId })`: the job's settings log
+ * (`settings/variations_{parentId}`) with [entry] laid over its stored one. [stored] is the log document, null when there
+ * is none (then the answer also carries the log's own fields). Null without an answer (an entry always has an id here).
+ */
+suspend fun RulebookEngine.variationLogSave(stored: JsonObject?, entry: VariationSaveFields, parentId: String, parentType: String, organizationId: String): VariationSaveFields? {
+    val context = obj("parentId" to JsonPrimitive(parentId), "parentType" to JsonPrimitive(parentType), "organizationId" to JsonPrimitive(organizationId))
+    return saveFields(call("variationLogSave", args(stored ?: JsonNull, entry.json(), context)).valueOrNull())
+}
+
+// MARK: - A new variation
+
+/** `newVariationNumberChoice`'s answer: the number as it will be saved, and why it is refused (null: free). */
+data class VariationNumberChoice(val voNumber: String, val error: String?)
+
+/**
+ * `newVariationNumberChoice(typed, existing)`: a blank number, or one another variation of the job holds or ever held
+ * ([existing], removed ones included), is refused. iOS: `VariationStore.newVariationNumberChoice`.
+ */
+suspend fun RulebookEngine.newVariationNumberChoice(typed: String, existing: List<JsonObject>): VariationNumberChoice? {
+    val answer = call("newVariationNumberChoice", args(JsonPrimitive(typed), JsonArray(existing))).valueOrNull() as? JsonObject
+    return VariationNumberChoice(answer?.text("voNumber") ?: return null, answer.text("error"))
+}
+
+/**
+ * `nextVariationNumber(rows, prefix, padding)`: the number after the highest ever issued on the job. iOS:
+ * `VariationStore.nextVoNumber`.
+ */
+suspend fun RulebookEngine.nextVariationNumber(existing: List<JsonObject>, prefix: String?, padding: Int?): String? {
+    val given = listOfNotNull(JsonArray(existing), prefix?.let(::JsonPrimitive), if (prefix == null) null else padding?.let(::JsonPrimitive))
+    return call("nextVariationNumber", JsonArray(given)).valueOrNull().asText()
+}
+
+/** `newVariationRow`'s answer: the row to save whole, or why its number is refused. */
+sealed interface NewVariation {
+    data class Row(val row: JsonObject) : NewVariation
+    data class Refused(val message: String) : NewVariation
+}
+
+/** `newVariationRow(input)`: a new variation with its number, place, first status entry and counters. Web `NewVariationInput`. */
+suspend fun RulebookEngine.newVariationRow(input: JsonObject): NewVariation? {
+    val answer = call("newVariationRow", args(input)).valueOrNull() as? JsonObject ?: return null
+    (answer["row"] as? JsonObject)?.let { return NewVariation.Row(it) }
+    return NewVariation.Refused(answer.text("error") ?: return null)
+}
+
+// MARK: - The status
+
+/** The person a save is made by, as the variation stores them. */
+data class VariationActor(val uid: String, val name: String) {
+    val json: JsonObject get() = obj("uid" to JsonPrimitive(uid), "name" to JsonPrimitive(name))
+}
+
+private fun statusChange(status: String, actor: VariationActor, nowMs: Long) =
+    obj("status" to JsonPrimitive(status), "actor" to actor.json, "nowMs" to JsonPrimitive(nowMs))
+
+/** `variationRowWithStatus(row, change)`: the variation after its status change. iOS: `Variation.withStatus`. */
+suspend fun RulebookEngine.variationRowWithStatus(row: JsonObject, status: String, actor: VariationActor, nowMs: Long): JsonObject? =
+    call("variationRowWithStatus", args(row, statusChange(status, actor, nowMs))).valueOrNull() as? JsonObject
+
+/**
+ * `variationStatusChangeFields(row, change)`: the partial update of a status change — the status, its history, the number
+ * lock, and the submitted or closed date (reopening keeps both dates).
+ */
+suspend fun RulebookEngine.variationStatusChangeFields(row: JsonObject, status: String, actor: VariationActor, nowMs: Long): VariationWrite? =
+    write(call("variationStatusChangeFields", args(row, statusChange(status, actor, nowMs))).valueOrNull())
+
+// MARK: - Notices
+
+/**
+ * `variationNoticeRecipients({ roster, jobManagerUserIds, actorUserId })`: admins and the job's own managers, never the
+ * person who made the change. iOS works them out in `NotificationService.notifyVariationAdded`.
+ */
+suspend fun RulebookEngine.variationNoticeRecipients(roster: List<JsonObject>, jobManagerUserIds: List<String>, actorUserId: String): List<String>? =
+    call("variationNoticeRecipients", args(people(roster, jobManagerUserIds, actorUserId))).valueOrNull().asTexts()
+
+/**
+ * `variationAddedNotices({ …, organizationId, variation })`: "New variation added" for everyone of
+ * [variationNoticeRecipients], one `notificationCreateFields` input each. [variation] is the saved row.
+ */
+suspend fun RulebookEngine.variationAddedNotices(
+    organizationId: String,
+    variation: JsonObject,
+    roster: List<JsonObject>,
+    jobManagerUserIds: List<String>,
+    actorUserId: String,
+): List<JsonObject>? {
+    val named = JsonObject(listOf("id", "voNumber", "origin", "parentName", "parentType").associateWith { variation[it] ?: JsonNull })
+    val input = JsonObject(people(roster, jobManagerUserIds, actorUserId) + mapOf("organizationId" to JsonPrimitive(organizationId), "variation" to named))
+    return (call("variationAddedNotices", args(input)).valueOrNull() as? JsonArray)?.map { it as? JsonObject ?: return null }
+}
+
+private fun people(roster: List<JsonObject>, jobManagerUserIds: List<String>, actorUserId: String) = obj(
+    "roster" to JsonArray(roster),
+    "jobManagerUserIds" to JsonArray(jobManagerUserIds.map(::JsonPrimitive)),
+    "actorUserId" to JsonPrimitive(actorUserId),
+)
+
+// MARK: - The lines of the form
+
+/** `VARIATION_MATERIAL_UNITS`: `no`, `m`, `box`, `kg`. iOS: `CanonicalBusinessEngine.variationMaterialUnits`. */
+suspend fun RulebookEngine.variationMaterialUnits(): List<String>? = constant("VARIATION_MATERIAL_UNITS").valueOrNull().asTexts()
+
+/** `variationLabourLineFields`: the stored labour row, `hours` = operatives × hours each. iOS: same name. */
+suspend fun RulebookEngine.variationLabourLineFields(id: String, trade: String, operatives: Int, hoursEach: Double): JsonObject? =
+    call("variationLabourLineFields", args(obj("id" to JsonPrimitive(id), "trade" to JsonPrimitive(trade), "operatives" to JsonPrimitive(operatives), "hoursEach" to JsonPrimitive(hoursEach)))).valueOrNull() as? JsonObject
+
+/** `variationMaterialQuantityError(typed)`: why the quantity is refused, [Answered.value] null when it is fine. iOS: same name. */
+suspend fun RulebookEngine.variationMaterialQuantityError(typed: String): Answered<String>? =
+    refusal(call("variationMaterialQuantityError", args(JsonPrimitive(typed))).valueOrNull())
+
+/** `variationMaterialLineFields`: the stored material row (the text older builds read, the number and the unit). iOS: same name. */
+suspend fun RulebookEngine.variationMaterialLineFields(id: String, name: String, quantity: String, unit: String): JsonObject? =
+    call("variationMaterialLineFields", args(obj("id" to JsonPrimitive(id), "name" to JsonPrimitive(name), "quantity" to JsonPrimitive(quantity), "unit" to JsonPrimitive(unit)))).valueOrNull() as? JsonObject
+
+/** `variationMaterialQuantity(row)`: a line's text, number (null when the text is not a quantity) and unit, for the form. */
+suspend fun RulebookEngine.variationMaterialQuantity(row: JsonObject): JsonObject? =
+    call("variationMaterialQuantity", args(row)).valueOrNull() as? JsonObject
+
+/** A custom or subcontractor line as typed; the fields its kind does not have are left "". */
+data class VariationCostInput(
+    val id: String = "",
+    val name: String = "",
+    val description: String = "",
+    val subcontractorId: String = "",
+    val quoteNumber: String = "",
+    val quantity: String = "1",
+    val cost: String = "",
+) {
+    internal val json: JsonObject get() = obj(
+        "id" to JsonPrimitive(id), "name" to JsonPrimitive(name), "description" to JsonPrimitive(description),
+        "subcontractorId" to JsonPrimitive(subcontractorId), "quoteNumber" to JsonPrimitive(quoteNumber),
+        "quantity" to JsonPrimitive(quantity), "cost" to JsonPrimitive(cost),
+    )
+}
+
+/** `variationCustomLineError` / `variationSubcontractorLineError`: why the line is refused, [Answered.value] null when it is fine. iOS: same names. */
+suspend fun RulebookEngine.variationCostLineError(line: VariationCostInput, subcontractor: Boolean): Answered<String>? =
+    refusal(call(if (subcontractor) "variationSubcontractorLineError" else "variationCustomLineError", args(line.json)).valueOrNull())
+
+/** `variationCustomLineFields` / `variationSubcontractorLineFields`: the stored line. iOS: same names. */
+suspend fun RulebookEngine.variationCostLineFields(line: VariationCostInput, subcontractor: Boolean): JsonObject? =
+    call(if (subcontractor) "variationSubcontractorLineFields" else "variationCustomLineFields", args(line.json)).valueOrNull() as? JsonObject
+
+private fun refusal(answer: JsonElement?): Answered<String>? = when (answer) {
+    null -> null
+    JsonNull -> Answered(null)
+    else -> answer.asText()?.let { Answered(it) }
+}
+
+/** `parseVariationTrades(settings/variationTrades)`: the organisation's own trades. iOS: `VariationStore.customTrades`. */
+suspend fun RulebookEngine.parseVariationTrades(stored: JsonObject?): List<String>? =
+    (call("parseVariationTrades", args(stored ?: JsonNull)).valueOrNull() as? JsonObject)?.get("customTrades").asTexts()
+
+/** `VARIATION_TRADES_DOCUMENT_ID`: the settings document of [parseVariationTrades]. */
+suspend fun RulebookEngine.variationTradesDocumentId(): String? = constant("VARIATION_TRADES_DOCUMENT_ID").valueOrNull().asText()
