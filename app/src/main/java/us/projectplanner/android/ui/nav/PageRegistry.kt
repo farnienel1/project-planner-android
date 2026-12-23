@@ -47,6 +47,8 @@ import us.projectplanner.android.ui.deadlines.DeadlinesScreen
 import us.projectplanner.android.ui.job.JobDetailScreen
 import us.projectplanner.android.ui.job.JobLocationScreen
 import us.projectplanner.android.ui.job.JobSectionNotBuilt
+import us.projectplanner.android.ui.jobactive.JobActiveUserScreen
+import us.projectplanner.android.ui.jobactive.JobActiveUsersScreen
 import us.projectplanner.android.ui.jobedit.JobFormScreen
 import us.projectplanner.android.ui.leave.LeaveReportScreen
 import us.projectplanner.android.ui.leave.PersonLeaveScreen
@@ -354,6 +356,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                         JobTile.HealthSafety -> nav.open(Routes.JOB_HEALTH_SAFETY, "id" to id, "kind" to kind)
                         JobTile.Materials -> nav.open(Routes.JOB_MATERIALS, "id" to id, "kind" to kind)
                         JobTile.Visibility -> nav.open(Routes.JOB_VISIBILITY, "id" to id, "kind" to kind)
+                        JobTile.ActiveUsers -> nav.open(Routes.JOB_ACTIVE_USERS, "id" to id, "kind" to kind)
                         else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
                     }
                 },
@@ -401,6 +404,15 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.INSURANCE_ACCREDITATIONS -> InsuranceAccreditationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.JOB_VISIBILITY -> jobArgs(page)?.let { (id, kind) ->
             JobVisibilityScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back)
+        } ?: NotBuiltYet(page)
+        Routes.JOB_ACTIVE_USERS -> jobArgs(page)?.let { (id, kind) ->
+            JobActiveUsersScreen(
+                session, shared, hiltViewModel(key = page.encode()), id, kind, onBack = nav::back,
+                onOpen = { person -> nav.open(Routes.JOB_ACTIVE_USER, "id" to id, "kind" to kind, "person" to person) },
+            )
+        } ?: NotBuiltYet(page)
+        Routes.JOB_ACTIVE_USER -> jobArgs(page)?.let { (id, kind) ->
+            JobActiveUserScreen(session, shared, hiltViewModel(key = page.encode()), id, kind, page.arg("person").orEmpty(), onBack = nav::back)
         } ?: NotBuiltYet(page)
         Routes.LEAVE_REPORT -> LeaveReportScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         else -> NotBuiltYet(page)

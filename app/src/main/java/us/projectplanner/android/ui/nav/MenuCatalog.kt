@@ -183,6 +183,10 @@ object Routes {
     const val INSURANCE_ACCREDITATIONS = "insuranceAccreditations"
     /** A job's View page (who the job is hidden from, `JobTile.Visibility`): args `id` and `kind`. */
     const val JOB_VISIBILITY = "jobVisibility"
+    /** Everyone booked on a job (`JobTile.ActiveUsers`): args `id` and `kind`. */
+    const val JOB_ACTIVE_USERS = "jobActiveUsers"
+    /** One person's days on a job, from its Active users: args `id`, `kind` and `person` (the row's id). */
+    const val JOB_ACTIVE_USER = "jobActiveUser"
 }
 
 /**

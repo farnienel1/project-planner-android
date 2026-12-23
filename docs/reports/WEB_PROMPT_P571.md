@@ -1,0 +1,29 @@
+# iPhone and web prompt: a job's Active users (P571)
+
+Written 23 Dec 2026 from the Android chat, against the rulebook mirror 1.145.0. Android branch `job-active-users-144`
+(parity A39 / A41, known issue #491) shows a job's Active users from `jobActiveUsers` and `canViewJobActiveUsers`
+(1.144.0, P32). The iPhone still works both out in Swift, and one word means two things.
+
+## Your decision first
+
+Someone booked twice on one day (a day and an evening). The iPhone and web say "2 days" (they count bookings). The
+rulebook also answers different days, "1 day", which is what Android shows. Which should all three say?
+
+## For you
+
+1. Answer the question above and put it in place of `<DAYS or BOOKINGS>` in both blocks.
+2. Open a **web** chat and paste block 1; open an **iPhone** chat and paste block 2.
+
+```text
+Block 1 (web). Task: Android proposal P571. RULEBOOK §21 "A job's Active users": write down that the number beside
+"day(s)" on the list and on a person's page is <DAYS or BOOKINGS>, and use that field of jobActiveUsers on web
+(components/projects/features/ProjectActiveUsersSection.tsx shows bookingCount today). Bump the version and changelog.
+```
+
+```text
+Block 2 (iPhone). Task: Android proposal P571. ProjectActiveOperativesView and ProjectDetailView.canViewActiveOperatives
+decide in Swift who is booked on a job, their hours and who may look. Call jobActiveUsers and canViewJobActiveUsers from
+the packed rulebook instead, and show <DAYS or BOOKINGS>. Also ask for the whole booking history while the page is open
+(RULEBOOK §1: bookingLoadStart with fullHistory true), as web and Android do: today it lists only the bookings the
+iPhone has already downloaded, so people who worked only before that are missing.
+```

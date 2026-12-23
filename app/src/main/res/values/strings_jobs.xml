@@ -37,6 +37,7 @@
     <string name="job_tile_deadlines">Deadlines</string>
     <string name="job_tile_site_audit">Site Audit</string>
     <string name="job_tile_variations">Variations</string>
+    <string name="job_tile_active_users">Active users</string>
 
     <!-- Tasks inside a job (ProjectDetailView.tasksContent) -->
     <string name="job_tasks_title">Tasks</string>

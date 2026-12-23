@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.LocationOn
@@ -98,6 +99,7 @@ internal fun JobTile.label(operativeMode: Boolean): Int = when (this) {
     JobTile.Deadlines -> R.string.job_tile_deadlines
     JobTile.SiteAudit -> R.string.job_tile_site_audit
     JobTile.Variations -> R.string.job_tile_variations
+    JobTile.ActiveUsers -> R.string.job_tile_active_users
 }
 
 private fun JobTile.icon(): ImageVector = when (this) {
@@ -109,13 +111,14 @@ private fun JobTile.icon(): ImageVector = when (this) {
     JobTile.Deadlines -> Icons.Rounded.Event
     JobTile.SiteAudit -> Icons.Rounded.ContentPaste
     JobTile.Variations -> Icons.Rounded.LibraryAdd
+    JobTile.ActiveUsers -> Icons.Rounded.Groups
 }
 
 /** iOS `tileFamily` (`ProjectDetailView.swift:654–662`): the tile's gradient family. */
 private fun JobTile.family(): PPFamily = when (this) {
     JobTile.Scheduling, JobTile.Deadlines -> PPFamily.Plan
     JobTile.Tasks, JobTile.HealthSafety -> PPFamily.Sites
-    JobTile.Visibility -> PPFamily.People
+    JobTile.Visibility, JobTile.ActiveUsers -> PPFamily.People
     JobTile.Materials, JobTile.Variations -> PPFamily.Trade
     JobTile.SiteAudit -> PPFamily.System
 }
