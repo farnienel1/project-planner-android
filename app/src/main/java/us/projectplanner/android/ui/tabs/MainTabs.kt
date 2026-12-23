@@ -100,7 +100,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import us.projectplanner.android.R
+import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -191,6 +197,10 @@ fun MainTabs(
     onSignOut: () -> Unit = {},
     /** The "Quick create" job kinds this person may create (`canCreateJob`), in order; empty shows no card. */
     quickCreate: List<String> = emptyList(),
+    /** The More rows' details (`mainMenuRowDetails`), collected only while the sheet is open. */
+    details: Flow<MenuDetails> = NoMenuDetails,
+    /** Asks the details again after their "Couldn't load the rules — try again". */
+    onDetailsRetry: () -> Unit = {},
     content: @Composable (MainTab) -> Unit,
 ) {
     var moreOpen by rememberSaveable { mutableStateOf(false) }
@@ -239,10 +249,13 @@ fun MainTabs(
     }
 
     if (moreOpen) {
+        val shownDetails by details.collectAsStateWithLifecycle(MenuDetails.Loading)
         MoreSheet(
             menu = menu,
             quickCreate = quickCreate,
             onMenuRetry = onMenuRetry,
+            details = shownDetails,
+            onDetailsRetry = onDetailsRetry,
             onDismiss = { moreOpen = false },
             onSelect = onSelect,
             onAction = { target ->
@@ -514,6 +527,8 @@ private fun MoreSheet(
     menu: MenuState,
     quickCreate: List<String>,
     onMenuRetry: () -> Unit,
+    details: MenuDetails,
+    onDetailsRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSelect: (MainTab) -> Unit,
     onAction: (MenuTarget) -> Unit,
@@ -588,17 +603,33 @@ private fun MoreSheet(
                     }
                 }
             }
+            // The rows' details had no rulebook answer: one line says so and asks again; the rows still open.
+            if (menu is MenuState.Ready && details == MenuDetails.RulesUnavailable) item {
+                Text(
+                    stringResource(R.string.engine_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PPInk.Ink2,
+                    textAlign = TextAlign.Center,
+                    // At least 48 dp high: a touch target Android can press (the words keep their look).
+                    modifier = Modifier.testTag("more.details.rulesUnavailable").fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, onClick = onDetailsRetry)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
             (menu as? MenuState.Ready)?.let { MenuCatalog.sectionsFor(it.pages) }.orEmpty().forEach { section ->
                 item { GroupTitle(stringResource(section.title)) }
                 item {
                     PPCard {
                         section.entries.forEachIndexed { index, entry ->
                             if (index > 0) RowDivider()
+                            // iOS `moreRow`: the title and, on the right, the rulebook's detail (`subtitle ?? badge`);
+                            // no subtitle under the title (iOS shows `spec.detail` only on "Edit main menu bar").
                             MenuRow(
                                 title = stringResource(entry.title),
                                 icon = entry.icon,
                                 tag = entry.tag,
-                                subtitle = entry.subtitle?.let { stringResource(it) },
+                                detail = entry.detailIn(details),
                                 onClick = { rowClick(entry) },
                                 family = entry.family,
                             )
@@ -688,3 +719,6 @@ private fun QuickCreateTile(kind: String, modifier: Modifier, onClick: () -> Uni
         Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** No row details (the sheet shown without a session, as in tests). */
+private val NoMenuDetails: Flow<MenuDetails> = flowOf(MenuDetails.Loading)
