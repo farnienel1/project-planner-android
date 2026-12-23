@@ -550,6 +550,8 @@ class WarningsContentTest {
             listOf("warnings.clash.b1|b2" to "HIGH", "warnings.clash.mb1|mb2" to "MEDIUM", "warnings.notice.${lowQualification.key}" to "LOW").forEach { (card, word) ->
                 scrollTo(card)
                 rule.assertTextsNotCut("$card.priority")
+                // The clash card's title and day beside (or, at large text, under) its icon and badge: never split mid-word.
+                if (card.startsWith("warnings.clash.")) rule.assertTextsNotCut("$card.top")
                 if (condition.dark) rule.onNode(hasText(word) and hasAnyAncestor(hasTestTag("$card.priority")), useUnmergedTree = true).assertStandsOutInDark()
             }
         }

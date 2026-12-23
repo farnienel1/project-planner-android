@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import us.projectplanner.android.data.offline.ActionGate
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -422,6 +424,33 @@ private fun PriorityBadge(severity: String?, tag: String) {
     }
 }
 
+/**
+ * A warning card's icon, words and priority badge, on one line. With the phone's text well above standard the [words] go
+ * under the icon and the badge, at the card's full width: beside the badge a small phone left them about 90 dp, so
+ * "Booked" split mid-word (CI 23 Dec, LargeTextSmallScreen). Layout only.
+ */
+@Composable
+private fun WarningCardTop(icon: ImageVector, severity: String?, badgeTag: String, modifier: Modifier, words: @Composable ColumnScope.() -> Unit) {
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(modifier) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon, PPFamily.Alert)
+                PriorityBadge(severity, badgeTag)
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(content = words)
+        }
+    } else {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, PPFamily.Alert)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), content = words)
+            Spacer(Modifier.width(8.dp))
+            PriorityBadge(severity, badgeTag)
+        }
+    }
+}
+
 /** The card's coloured edge by priority, as iOS's header colours: red (high), orange (medium), graphite (low). */
 private fun severityStripe(severity: String?): Color = when (severity) {
     SEVERITY_HIGH -> PPInk.Red
@@ -519,15 +548,9 @@ private fun GateReason(gate: ActionGate, tag: String) {
 private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit = {}) {
     StripeCard(severityStripe(card.severity), tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.Warning, PPFamily.Alert)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                }
-                Spacer(Modifier.width(8.dp))
-                PriorityBadge(card.severity, "warnings.clash.${card.key}.priority")
+            WarningCardTop(Icons.Rounded.Warning, card.severity, "warnings.clash.${card.key}.priority", Modifier.testTag("warnings.clash.${card.key}.top")) {
+                Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             Text(
                 stringResource(R.string.warnings_clash_lede, card.personName, card.bookings.size, ScheduleFormat.fullDay(card.dayKey)),
@@ -593,30 +616,24 @@ private fun NoticeRowView(row: NoticeRow) {
         else -> Icons.Rounded.Badge
     }
     StripeCard(severityStripe(row.severity), tag = "warnings.notice.${row.key}") {
-        Row(Modifier.semantics(mergeDescendants = true) {}.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, PPFamily.Alert)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                val titled = row.title.isNotBlank()
-                if (titled) {
-                    Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                }
-                Text(
-                    row.message,
-                    style = if (titled) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (titled) null else FontWeight.SemiBold,
-                    color = if (titled) PPInk.Ink2 else PPInk.Ink,
-                    modifier = Modifier.padding(top = if (titled) 2.dp else 0.dp).testTag("warnings.notice.${row.key}.message"),
-                )
-                row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                    Text(detail, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.detail"))
-                }
-                if (row.dayKey.isNotEmpty()) {
-                    Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
-                }
+        WarningCardTop(icon, row.severity, "warnings.notice.${row.key}.priority", Modifier.semantics(mergeDescendants = true) {}.padding(14.dp)) {
+            val titled = row.title.isNotBlank()
+            if (titled) {
+                Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
             }
-            Spacer(Modifier.width(8.dp))
-            PriorityBadge(row.severity, "warnings.notice.${row.key}.priority")
+            Text(
+                row.message,
+                style = if (titled) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (titled) null else FontWeight.SemiBold,
+                color = if (titled) PPInk.Ink2 else PPInk.Ink,
+                modifier = Modifier.padding(top = if (titled) 2.dp else 0.dp).testTag("warnings.notice.${row.key}.message"),
+            )
+            row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                Text(detail, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.detail"))
+            }
+            if (row.dayKey.isNotEmpty()) {
+                Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
+            }
         }
     }
 }
