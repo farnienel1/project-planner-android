@@ -259,4 +259,32 @@ class BookLabourContentTest {
             }
         }
     }
+
+    // MARK: - Another booking this day (iOS `MyScheduleView` `secondBookingDialog`, RULEBOOK 1.137.0 P370)
+
+    private val second = SecondBookingAskUi(
+        title = "Another booking this day",
+        message = "You already have:\n• AM — C123 Station Rd\n• 07:00–09:00 · no break — Depot\n\nAdd: PM?",
+        addLabel = "Add booking",
+        cancelLabel = "Cancel",
+    )
+
+    @Test fun anotherBookingThisDayShowsTheRulebooksWordsAndItsTwoButtons() {
+        val tapped = mutableListOf<String>()
+        rule.setContent { SecondBookingDialog(second, onAdd = { tapped += "add" }, onCancel = { tapped += "cancel" }) }
+        rule.onNodeWithText("Another booking this day").assertExists()
+        rule.onNodeWithTag("managerScheduleContent.secondBookingMessage").assertTextEquals(second.message)
+        rule.onNodeWithTag("managerScheduleContent.addBooking").assertTextEquals("Add booking").performClick()
+        rule.onNodeWithTag("managerScheduleContent.cancel").assertTextEquals("Cancel").performClick()
+        assertEquals(listOf("add", "cancel"), tapped)
+    }
+
+    @Test fun anotherBookingThisDayUnderEachCondition() {
+        // As the save outcome alert's check (BookingSaveSheetsContentTest): a Material dialog in its own window.
+        rule.showUnderEachCondition(content = { SecondBookingDialog(second, onAdd = {}, onCancel = {}) }) { _ ->
+            rule.onNodeWithTag("managerScheduleContent.addBooking").assertUsable()
+            rule.onNodeWithTag("managerScheduleContent.cancel").assertUsable()
+            rule.assertTextsNotCut("managerScheduleContent.secondBooking")
+        }
+    }
 }
