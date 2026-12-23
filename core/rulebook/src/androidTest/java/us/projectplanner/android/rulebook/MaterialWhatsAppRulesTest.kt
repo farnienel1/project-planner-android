@@ -118,10 +118,10 @@ class MaterialWhatsAppRulesTest {
     }
 
     @Test fun aClockChangeDayKeepsTheRulebooksAnswer() = runTest {
-        // Known issue #340, web proposal P440: the rulebook adds the minutes to midnight, so on the last Sunday of March
-        // 09:00 comes back as 10:00 BST. Pinned so a fix in web shows up here.
+        // Known issue #340, fixed by web P440 (rulebook 1.135.0): the instant is the one the organisation's wall clock reads
+        // 09:00 on that day, so 09:00 BST on the last Sunday of March is 08:00 UTC and reads back as 09:00.
         val at = engine.materialDeliveryInstant("2026-03-29", 9 * 60, zone)
-        assertEquals("2026-03-29T09:00:00.000Z", at)
-        assertEquals("Sunday 29 March at 10:00", engine.formatMaterialDeliveryRequired(at!!, zone))
+        assertEquals("2026-03-29T08:00:00.000Z", at)
+        assertEquals("Sunday 29 March at 09:00", engine.formatMaterialDeliveryRequired(at!!, zone))
     }
 }

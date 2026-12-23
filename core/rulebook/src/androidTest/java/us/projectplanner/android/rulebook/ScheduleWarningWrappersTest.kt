@@ -129,7 +129,8 @@ class ScheduleWarningWrappersTest {
                 """[{"personKey":"account:u1","operativeId":"u1","dayKey":"2026-12-09",
                      "items":[{"bookingId":"b1","index":0,"interval":{"start":450,"end":720}},{"bookingId":"b2","index":1,"interval":{"start":450,"end":960}}],
                      "bookingIds":["b1","b2"],"pairKey":"b1|b2","bookingAId":"b1","bookingBId":"b2","resolutionKey":"b1|b2",
-                     "pairs":[{"bookingAId":"b1","bookingBId":"b2","clashPairKey":"b1|b2","clashResolutionKey":"b1|b2"}]}]""",
+                     "pairs":[{"bookingAId":"b1","bookingBId":"b2","clashPairKey":"b1|b2","clashResolutionKey":"b1|b2"}],
+                     "severity":"high"}]""",
             ),
             engine.operativeClashGroups(input),
         )
@@ -139,7 +140,7 @@ class ScheduleWarningWrappersTest {
                      "items":[{"kind":"manager","bookingId":"m1","pairId":"m-m1","index":0,"interval":{"start":450,"end":720}},
                        {"kind":"manager","bookingId":"m2","pairId":"m-m2","index":1,"interval":{"start":450,"end":960}},
                        {"kind":"operative","bookingId":"b5","pairId":"o-b5","index":4,"interval":{"start":450,"end":720}}],
-                     "pairKey":"m-m1|m-m2|o-b5","bookingAId":"m1","bookingBId":"m2","resolutionKey":"mgr-clash-boss-2026-12-09-0"}]""",
+                     "pairKey":"m-m1|m-m2|o-b5","bookingAId":"m1","bookingBId":"m2","resolutionKey":"mgr-clash-boss-2026-12-09-0","severity":"medium"}]""",
             ),
             engine.managerClashGroups(input),
         )
