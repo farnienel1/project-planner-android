@@ -70,6 +70,8 @@ sealed interface WarningsUi {
         val unapproving: String? = null,
         /** The checks that could not run this time ([WarningsState.Ready.skipped]): the page says so. */
         val skipped: List<String> = emptyList(),
+        /** The checks still loading their own inputs ([WarningsState.Ready.waiting]): "–" on their chips meanwhile. */
+        val waiting: List<String> = emptyList(),
         /**
          * The hero's figures (`warningSeverityCounts` over [active], [WarningsState.Ready.counts]). Null only in a list
          * made without them (tests): the hero then shows [active]'s size and no High / Medium / Low.
@@ -264,6 +266,7 @@ class WarningsViewModel @Inject constructor(
                 approving = approving,
                 unapproving = unapproving,
                 skipped = WarningsDiagnostics.loggedSkipped(state.skipped),
+                waiting = state.waiting,
                 counts = state.counts,
                 words = state.words,
             )

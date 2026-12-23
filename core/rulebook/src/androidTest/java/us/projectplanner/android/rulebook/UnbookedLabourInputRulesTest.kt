@@ -15,8 +15,8 @@ import org.junit.runner.RunWith
 /**
  * `unbookedLabourInputFromRecords` (WarningRowsRules.kt, rulebook 1.143.0) answers from the real packed rulebook, and
  * its answer feeds `unbookedLabourRows`. The contract has no `ruleCalls` case for it, so the expected values are what
- * node answered from the same packed 1.143.0 script for exactly this input (23 Dec 2026; the script was called through
- * `vm`, not opened).
+ * node answered from the packed 1.143.0 script, and again from 1.148.0 with the same answers, for exactly this input
+ * (23 Dec 2026; the script was called through `vm`, not opened).
  *
  * The records: Ada (operative mode) booked on Monday under her old same-email id (`userIdAliases`), on leave
  * Wednesday; Bob (manager) with a manager booking Monday, a cancelled labour booking Tuesday and one outside the

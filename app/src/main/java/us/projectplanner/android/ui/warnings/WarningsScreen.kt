@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Person
@@ -181,16 +182,15 @@ internal fun WarningsContent(
             } else stateItems(state, "warnings") { r ->
                 // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
                 if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
+                if (r.waiting.isNotEmpty()) item { WarningsWaitingNote(r.waiting) }
                 if (r.active.isEmpty()) {
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
-                    // then the approved clashes. Android also keeps its note that it lists no annual leave rows yet,
-                    // so the page never claims there are none (known issue #108).
+                    // then the approved clashes.
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
-                    if (r.skipped.isEmpty()) item { WarningsEmpty(r.words) }
+                    if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
-                    item { EmptyCard(stringResource(R.string.warnings_filter_not_listed), "warnings.notListed") }
                     approvedItems(r, actions)
                     return@stateItems
                 }
@@ -208,14 +208,11 @@ internal fun WarningsContent(
                         FILTER_MATERIALS -> row is NoticeRow && row.kind == NoticeRow.MATERIALS
                         FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind in QUALIFICATION_KINDS
                         FILTER_UNBOOKED -> row is NoticeRow && row.kind == NoticeRow.UNBOOKED
-                        // Android lists no annual leave rows yet (known issue #108).
-                        FILTER_ANNUAL_LEAVE -> false
+                        FILTER_ANNUAL_LEAVE -> row is NoticeRow && row.kind == NoticeRow.LEAVE
                         else -> true
                     }
                 }
-                if (filter in NOT_LISTED_FILTERS) {
-                    item { EmptyCard(stringResource(R.string.warnings_filter_not_listed), "warnings.notListed") }
-                } else if (rows.isEmpty() && !(filter == FILTER_UNBOOKED && WarningsData.CHECK_UNBOOKED in r.skipped)) {
+                if (rows.isEmpty() && SKIPPED_BY_FILTER[filter]?.let { it in r.skipped || it in r.waiting } != true) {
                     // A check that could not run is named in the note above; "No active warnings" under it would be a guess.
                     item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
                 }
@@ -263,6 +260,17 @@ private fun WarningsSkippedNote(skipped: List<String>) {
         style = MaterialTheme.typography.bodySmall,
         color = PPInk.AmberText,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.skipped"),
+    )
+}
+
+/** "Still checking: annual leave." Android only: iOS waits for every input before it shows the list (review of #373, L1). */
+@Composable
+private fun WarningsWaitingNote(waiting: List<String>) {
+    Text(
+        stringResource(R.string.warnings_checks_waiting, waiting.joinToString()),
+        style = MaterialTheme.typography.bodySmall,
+        color = PPInk.Ink2,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.waiting"),
     )
 }
 
@@ -590,6 +598,7 @@ private fun NoticeRowView(row: NoticeRow) {
         NoticeRow.MATERIALS -> Icons.Rounded.Inventory2
         NoticeRow.UNVERIFIED -> Icons.Rounded.Person
         NoticeRow.UNBOOKED -> Icons.Rounded.EventBusy
+        NoticeRow.LEAVE -> Icons.Rounded.BeachAccess
         else -> Icons.Rounded.Badge
     }
     StripeCard(severityStripe(row.severity), tag = "warnings.notice.${row.key}") {
@@ -630,9 +639,8 @@ private fun NoticeRowView(row: NoticeRow) {
  * its order (owner ruling 16 Dec, match the iPhone; #215 owner questions 1 and 4). The chosen fill is
  * [WarningsChosenChipFill]: iOS's `PPColor.brand` in light mode; in dark mode iOS's #5A8BFF gives white words only
  * about 3.2:1, so the readability rule wins and it is [PPInk.BrandFill] (#2A69FF, 4.6:1), the nearest iPhone blue that
- * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Annual leave
- * shows "–" because Android does not list those rows yet (known issue #108), and Unbooked shows "–" when its check could
- * not run, never a 0 it has not counted.
+ * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it;
+ * Unbooked and Annual leave show "–" when their check could not run, never a 0 it has not counted.
  */
 /** The chosen filter chip's fill, under white words: iOS `PPColor.brand` in light mode, [PPInk.BrandFill] in dark mode. */
 internal val WarningsChosenChipFill: Color get() = PPInk.BrandFill
@@ -645,19 +653,21 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
     val materials = r.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
     // iOS counts every unbooked row (each person and day), not the day cards (`filterCounts`).
     val unbooked = r.active.count { it is NoticeRow && it.kind == NoticeRow.UNBOOKED }
+    // iOS counts every annual-leave row, clash and half-day alike (`filterCounts` `.annualLeave`).
+    val onLeave = r.active.count { it is NoticeRow && it.kind == NoticeRow.LEAVE }
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     Row(
         // 20 under the content sheet's own 6 ([PPPage] `contentSheet`), as iOS.
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp).horizontalScroll(rememberScrollState()).testTag("warnings.filters"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val notListed = stringResource(R.string.warnings_filter_count_unknown)
+        val unknown = stringResource(R.string.warnings_filter_count_unknown)
         listOf(
             FILTER_ALL to stringResource(R.string.warnings_filter_all, r.activeCount),
             FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
-            // An unbooked check that could not run has no count: "–", never a 0 it has not counted.
-            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, if (WarningsData.CHECK_UNBOOKED in r.skipped) notListed else unbooked.toString()),
-            FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, notListed),
+            // A check that could not run has no count: "–", never a 0 it has not counted.
+            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, if (r.notRun(WarningsData.CHECK_UNBOOKED)) unknown else unbooked.toString()),
+            FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, if (r.notRun(WarningsData.CHECK_ANNUAL_LEAVE)) unknown else onLeave.toString()),
             FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, materials),
             FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, qualifications),
         ).forEach { (key, words) ->
@@ -745,8 +755,11 @@ private const val FILTER_MATERIALS = "materials"
 private const val FILTER_UNBOOKED = "unbooked"
 private const val FILTER_ANNUAL_LEAVE = "annualLeave"
 
-/** The chip whose rows Android does not list yet (known issue #108): no count, and no "No active warnings". */
-private val NOT_LISTED_FILTERS = setOf(FILTER_ANNUAL_LEAVE)
+/** A check that could not run or is still loading: its chip has no count yet. */
+private fun WarningsUi.Ready.notRun(check: String) = check in skipped || check in waiting
+
+/** The chips whose check can be named as not run or still loading: then no count, and no "No active warnings". */
+private val SKIPPED_BY_FILTER = mapOf(FILTER_UNBOOKED to WarningsData.CHECK_UNBOOKED, FILTER_ANNUAL_LEAVE to WarningsData.CHECK_ANNUAL_LEAVE)
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

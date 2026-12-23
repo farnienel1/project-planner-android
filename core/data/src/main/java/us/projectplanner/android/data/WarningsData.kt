@@ -107,12 +107,13 @@ data class ClashCard(
  * A warning row other than a clash, listed plainly with the rulebook's own [title] and [message] (no Dismiss yet,
  * known issue #23): qualification expiry rows (`qualificationExpiryRows`, `withoutDismissedQualificationRows`),
  * unverified accounts (`unverifiedOperativeRows`, no day: [dayKey] is empty, as iOS sorts them undated), material
- * cut-off rows (`materialCutOffWarningRows`, dated tomorrow) and unbooked labour (`unbookedLabourRows`, one row per
- * person and day, with no title: the rule gives none, known issue #108).
+ * cut-off rows (`materialCutOffWarningRows`, dated tomorrow), unbooked labour (`unbookedLabourRows`, one row per
+ * person and day, with no title: the rule gives none, known issue #108) and annual leave (`leaveCoverageRowsForDays`:
+ * "Booked during annual leave" and "Half-day unbooked", with the rule's title).
  */
 data class NoticeRow(
     override val key: String,
-    /** [QUALIFICATION], [UNVERIFIED], [MATERIALS] or [UNBOOKED]. */
+    /** [QUALIFICATION], [UNVERIFIED], [MATERIALS], [UNBOOKED] or [LEAVE]. */
     val kind: String,
     override val dayKey: String,
     val title: String,
@@ -128,6 +129,8 @@ data class NoticeRow(
         const val MATERIALS = "materials"
         /** Unbooked labour (`unbookedLabourRows`, [UnbookedWarningRows]): no title; the rulebook's `message`. */
         const val UNBOOKED = "unbooked"
+        /** Annual leave (`leaveCoverageRowsForDays`, [LeaveWarningRows]): the rulebook's `title` and `message`. */
+        const val LEAVE = "leave"
     }
 }
 
@@ -187,12 +190,11 @@ sealed interface WarningsState {
         /** The rulebook's words for the hero legend and the empty state ([WarningsWords]). */
         val words: WarningsWords? = null,
         /**
-         * The families of warnings Android cannot list yet, so a count of nothing is never "All clear" (owner report 21
-         * Dec, "the warnings count said 0 when there are many"): annual leave, whose rules (`leavePeopleFrom`,
-         * `leaveCoverageRowsForDays`, `managerSiteBookingDisplayTitle`) are not packed (known issue #108, P166). Unbooked
-         * labour is listed since rulebook 1.143.0 (`unbookedLabourInputFromRecords`).
+         * The checks still loading their own inputs ([WarningsData.CHECK_UNBOOKED], [WarningsData.CHECK_ANNUAL_LEAVE]:
+         * the leave records or the bank holidays): the rest of the list is shown, these chips show "–" and Home shows
+         * no figure until they have run.
          */
-        val unlisted: List<String> = WarningsData.UNLISTED_CHECKS,
+        val waiting: List<String> = emptyList(),
     ) : WarningsState
 }
 
@@ -234,12 +236,18 @@ data class WarningsWords(
  * Unbooked labour ([UnbookedWarningRows]): `unbookedScanDays` with the region's bank holidays, then
  * `unbookedLabourInputFromRecords` and `unbookedLabourRows` over the folded roster (`rosterPeople`), the labour and
  * manager bookings, the leave records and the viewer's scope, without dismissed rows (`isWarningActive`). It needs the
- * leave records and the bank holidays: while either loads the list waits; when either can't be read, or a rule has no
+ * leave records and the bank holidays: while either loads the family waits ([WarningsState.Ready.waiting]: the rest is
+ * listed, its chip shows "–"); when either can't be read, or a rule has no
  * answer, the family is left out and named ([WarningsState.Ready.skipped]), never a 0.
  *
- * Not here: annual leave (clash and half-day cover). Its people and booking rules are not packed (known issue #108,
- * proposal P166). Each row keeps the rulebook's `severity` and the
- * list's High / Medium / Low figures are `warningSeverityCounts` (1.137.0, P380); iOS's other card words are Swift (P64).
+ * Annual leave ([LeaveWarningRows], 1.148.0, P166): `leaveCoverageRowsForDays` over the clash window's days (the
+ * coverage window, as iOS and web scan leave) with the folded roster (`rosterPeople`), the leave records
+ * (`labourHolidayInput`), the bookings with their `dayKey`, the jobs and the region's bank holidays, then
+ * `isWarningRowInScope` and `isWarningActive`. Like unbooked labour it waits for the leave records and the bank
+ * holidays and is named as not run when either can't be read.
+ *
+ * Each row keeps the rulebook's `severity` and the list's High / Medium / Low figures are `warningSeverityCounts`
+ * (1.137.0, P380); iOS's other card words are Swift (P64).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WarningsData(
@@ -361,10 +369,20 @@ class WarningsData(
         }
         .distinctUntilChanged()
 
-    /** The region's bank holidays for the years of the unbooked window. */
+    /** The coverage window (`clashScanDays` without the booked days), which the leave rows scan. */
+    private val leaveWindow: Flow<JsonObject?> = combine(sources.organizationDocument, sources.midnight) { doc, now -> doc to now }
+        .mapLatest { (doc, now) ->
+            val orgData = (doc as? Live.Rows)?.items?.firstOrNull() ?: return@mapLatest null
+            clashScanDaysFor(engine, orgData, null, now, zone)
+        }
+        .distinctUntilChanged()
+
+    /** The region's bank holidays for the years of the unbooked and leave windows. */
     private val bankHolidays: Flow<BankHolidayYears> = watchHolidays(
         sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() },
-        unbookedWindow.map { window -> window?.let(UnbookedWarningRows::years) ?: emptySet() }.distinctUntilChanged(),
+        combine(unbookedWindow, leaveWindow) { unbooked, leave ->
+            listOfNotNull(unbooked, leave).flatMap { UnbookedWarningRows.years(it) ?: emptySet() }.toSet()
+        }.distinctUntilChanged(),
     )
 
     /**
@@ -491,8 +509,6 @@ class WarningsData(
         if (viewer !is ViewerState.Ready || decisions !is DecisionsState.Ready) return loading
         val approvals: DecisionsState.Ready = decisions
         if (materialReads is MaterialReads.Loading) return loading
-        // Unbooked labour needs the leave records: never a list without them (someone on leave would read unbooked).
-        if (leave == null) return loading
         val rows = ScheduleSources.ready(*lists.toTypedArray()) ?: return loading
         val orgDoc = rows[0]; val users = rows[1]; val operatives = rows[2]; val managers = rows[3]
         val labour = rows[4]; val schedule = rows[5]; val jobs = rows[6]
@@ -507,6 +523,9 @@ class WarningsData(
             (leaveRows != null && leaveRows.fromCache && leaveRows.failedSources == 0)
         val failed = rows.sumOf { it.failedSources }
         val skipped = ArrayList<String>()
+        // Families still loading their own inputs (the leave records, the bank holidays): the rest of the list is shown
+        // and these show "–" meanwhile, never a 0 (review of #373, L1).
+        val waiting = ArrayList<String>()
 
         val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return fail("parseWarningDetection")
         // The window first (every weekend day counted), then the days that hold bookings (`bookedDayKeys`).
@@ -534,17 +553,22 @@ class WarningsData(
         val qualifications = qualificationRows(operatives.items, scope, dismissedKeys, all, now) ?: emptyList<NoticeRow>().also { skipped += CHECK_QUALIFICATIONS }
         val unverified = unverifiedRows(operatives.items, users.items, scope, all, now) ?: emptyList<NoticeRow>().also { skipped += CHECK_UNVERIFIED }
         val unbooked = when (val family = unbookedRows(orgData, detection, now, today, users.items, operatives.items, labour.items, schedule.items, leave, holidays, scope, all)) {
-            UnbookedFamily.Waiting -> return loading
-            UnbookedFamily.Skipped -> emptyList<NoticeRow>().also { skipped += CHECK_UNBOOKED }
-            is UnbookedFamily.Rows -> family.rows
+            RowFamily.Waiting -> emptyList<NoticeRow>().also { waiting += CHECK_UNBOOKED }
+            RowFamily.Skipped -> emptyList<NoticeRow>().also { skipped += CHECK_UNBOOKED }
+            is RowFamily.Rows -> family.rows
         }
-        val notices = qualifications + unverified + unbooked
+        val onLeave = when (val family = leaveRows(first, last, detection, orgData, now, today, users.items, operatives.items, jobs.items, labour.items, schedule.items, leave, holidays, scope, all)) {
+            RowFamily.Waiting -> emptyList<NoticeRow>().also { waiting += CHECK_ANNUAL_LEAVE }
+            RowFamily.Skipped -> emptyList<NoticeRow>().also { skipped += CHECK_ANNUAL_LEAVE }
+            is RowFamily.Rows -> family.rows
+        }
+        val notices = qualifications + unverified + unbooked + onLeave
         // Tomorrow's material lines could not be read through the rulebook: no material rows, as iOS.
         val materialInput = (materialReads as? MaterialReads.Ready)?.let { materialInput(orgData, jobs.items, labour.items, it, scope, today) }
         if (materialInput == null) skipped += CHECK_MATERIALS
 
         fun ready(active: List<WarningRow>, approved: List<ClashCard>) =
-            Built(WarningsState.Ready(active, approved, notice, fromCache, failed, approvals, skipped.toList()), materialInput, all)
+            Built(WarningsState.Ready(active, approved, notice, fromCache, failed, approvals, skipped.toList(), waiting = waiting.toList()), materialInput, all)
 
         if (detection.flag("detectClashes") == false) {
             val sortedNotices = sorted(notices.map { it to it }, direction) ?: return fail("sortWarningsByDate")
@@ -566,14 +590,72 @@ class WarningsData(
         return ready(sortedActive, sortedApproved)
     }
 
-    /** Where the unbooked-labour family stands for one scan. */
-    private sealed interface UnbookedFamily {
-        /** The bank holidays are still loading: the list waits (never a list that names everyone on a bank holiday). */
-        data object Waiting : UnbookedFamily
+    /** Where the unbooked-labour or annual-leave family stands for one scan. */
+    private sealed interface RowFamily {
+        /**
+         * The leave records or the bank holidays are still loading: this family waits ([WarningsState.Ready.waiting]),
+         * never a list that names everyone on a bank holiday or on leave.
+         */
+        data object Waiting : RowFamily
 
         /** An input could not be read or a rule had no answer: left out and named. */
-        data object Skipped : UnbookedFamily
-        data class Rows(val rows: List<NoticeRow>) : UnbookedFamily
+        data object Skipped : RowFamily
+        data class Rows(val rows: List<NoticeRow>) : RowFamily
+    }
+
+    /**
+     * The annual-leave rows ([LeaveWarningRows]) over the coverage window [first]..[last] (the clash window's days, as iOS
+     * `leaveRows(coverageStart:coverageEnd:)` and web `computeWarningCoverageWindow`), with today's working hours
+     * (`dailyOverviewSettings`) and the region's bank holidays. The leave records and the bank holidays must have loaded
+     * (the family waits while they load); one that can't be read, or a rule with no answer, leaves the family out.
+     */
+    private suspend fun leaveRows(
+        first: String,
+        last: String,
+        detection: JsonObject,
+        orgData: JsonObject,
+        now: Long,
+        today: String,
+        users: List<JsonObject>,
+        operatives: List<JsonObject>,
+        jobs: List<JsonObject>,
+        labour: List<JsonObject>,
+        schedule: List<JsonObject>,
+        leave: Live?,
+        holidays: BankHolidayYears,
+        scope: JsonObject,
+        decisions: JsonObject,
+    ): RowFamily {
+        if (leave == null) return RowFamily.Waiting
+        val records = (leave as? Live.Rows)?.takeIf { it.failedSources == 0 } ?: return RowFamily.Skipped
+        val years = UnbookedWarningRows.years(JsonObject(mapOf("startDayKey" to JsonPrimitive(first), "endDayKey" to JsonPrimitive(last))))
+            ?: return RowFamily.Skipped
+        if (holidays.rulesUnavailable) return RowFamily.Skipped
+        when (holidays.status(years)) {
+            HolidayStatus.Loading -> return RowFamily.Waiting
+            HolidayStatus.Missing -> return RowFamily.Skipped
+            HolidayStatus.Loaded -> Unit
+        }
+        val daySettings = sources.settings(orgData, listOf(today), now)?.get(today) ?: return RowFamily.Skipped
+        val labourInWindow = sources.onDays(labour, first, last) ?: return RowFamily.Skipped
+        val scheduleInWindow = sources.onDays(schedule, first, last) ?: return RowFamily.Skipped
+        val rows = LeaveWarningRows(engine, zone).rows(
+            startDayKey = first,
+            endDayKey = last,
+            detection = detection,
+            daySettings = daySettings,
+            users = users,
+            operatives = operatives,
+            jobs = jobs,
+            labour = labourInWindow,
+            managerBookings = scheduleInWindow,
+            holidays = records.items,
+            scope = scope,
+            bankHolidayDayKeys = holidays.dayKeys,
+            decisions = decisions,
+            jobIdOf = sources::jobIdOf,
+        ) ?: return RowFamily.Skipped
+        return RowFamily.Rows(rows)
     }
 
     /**
@@ -590,29 +672,30 @@ class WarningsData(
         operatives: List<JsonObject>,
         labour: List<JsonObject>,
         schedule: List<JsonObject>,
-        leave: Live,
+        leave: Live?,
         holidays: BankHolidayYears,
         scope: JsonObject,
         decisions: JsonObject,
-    ): UnbookedFamily {
-        val records = (leave as? Live.Rows)?.takeIf { it.failedSources == 0 } ?: return UnbookedFamily.Skipped
-        val plain = UnbookedWarningRows.window(engine, orgData, detection, now, zone, null) ?: return UnbookedFamily.Skipped
-        val years = UnbookedWarningRows.years(plain) ?: return UnbookedFamily.Skipped
-        if (holidays.rulesUnavailable) return UnbookedFamily.Skipped
+    ): RowFamily {
+        if (leave == null) return RowFamily.Waiting
+        val records = (leave as? Live.Rows)?.takeIf { it.failedSources == 0 } ?: return RowFamily.Skipped
+        val plain = UnbookedWarningRows.window(engine, orgData, detection, now, zone, null) ?: return RowFamily.Skipped
+        val years = UnbookedWarningRows.years(plain) ?: return RowFamily.Skipped
+        if (holidays.rulesUnavailable) return RowFamily.Skipped
         when (holidays.status(years)) {
-            HolidayStatus.Loading -> return UnbookedFamily.Waiting
-            HolidayStatus.Missing -> return UnbookedFamily.Skipped
+            HolidayStatus.Loading -> return RowFamily.Waiting
+            HolidayStatus.Missing -> return RowFamily.Skipped
             HolidayStatus.Loaded -> Unit
         }
         val bankDays = holidays.dayKeys
-        val window = UnbookedWarningRows.window(engine, orgData, detection, now, zone, bankDays) ?: return UnbookedFamily.Skipped
-        val start = window.text("startDayKey") ?: return UnbookedFamily.Skipped
-        val end = window.text("endDayKey") ?: return UnbookedFamily.Skipped
-        val daySettings = sources.settings(orgData, listOf(today), now)?.get(today) ?: return UnbookedFamily.Skipped
+        val window = UnbookedWarningRows.window(engine, orgData, detection, now, zone, bankDays) ?: return RowFamily.Skipped
+        val start = window.text("startDayKey") ?: return RowFamily.Skipped
+        val end = window.text("endDayKey") ?: return RowFamily.Skipped
+        val daySettings = sources.settings(orgData, listOf(today), now)?.get(today) ?: return RowFamily.Skipped
         // Only the window's bookings are passed (the rule keeps the same days itself); a large organisation's other
         // bookings never cross into the engine for this.
-        val labourInWindow = sources.onDays(labour, start, end) ?: return UnbookedFamily.Skipped
-        val scheduleInWindow = sources.onDays(schedule, start, end) ?: return UnbookedFamily.Skipped
+        val labourInWindow = sources.onDays(labour, start, end) ?: return RowFamily.Skipped
+        val scheduleInWindow = sources.onDays(schedule, start, end) ?: return RowFamily.Skipped
         val rows = UnbookedWarningRows(engine, zone).rows(
             window = window,
             detection = detection,
@@ -625,8 +708,8 @@ class WarningsData(
             scope = scope,
             bankHolidayDayKeys = bankDays,
             decisions = decisions,
-        ) ?: return UnbookedFamily.Skipped
-        return UnbookedFamily.Rows(rows)
+        ) ?: return RowFamily.Skipped
+        return RowFamily.Rows(rows)
     }
 
     /** One family of clash rows: the active cards and the approved ones. */
@@ -910,9 +993,8 @@ class WarningsData(
         /** Unbooked labour, named in [WarningsState.Ready.skipped] when it could not run. */
         const val CHECK_UNBOOKED = "unbooked labour"
 
-        /** Families Android does not list yet ([WarningsState.Ready.unlisted]; known issue #108, P166). */
+        /** Annual leave: clash and half-day cover ([LeaveWarningRows], 1.148.0). */
         const val CHECK_ANNUAL_LEAVE = "annual leave"
-        val UNLISTED_CHECKS: List<String> = listOf(CHECK_ANNUAL_LEAVE)
 
         /** The stored warning detection settings (top level, else under `settings`), for `parseWarningDetection`. */
         internal fun detectionOf(orgData: JsonObject): JsonObject? =
