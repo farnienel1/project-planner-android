@@ -580,13 +580,14 @@ class MainTabsTest {
     /**
      * One tab's name as iOS draws it: a fixed 10 pt that never grows with the phone's text size (`.font(.system(size: 10,
      * weight: .medium))`, `ContentView.swift:948`, More :914, Done :893), with iOS's line limit and "…" for the tabs
-     * (:950) and none for More and Done (:913, :892), which must then be whole.
+     * (:950) and none for More and Done (:913, :892), which must then be whole. [phone320]: the bar is on a 320 dp phone.
      */
-    private fun assertNameAsOnIos(tag: String) {
+    private fun assertNameAsOnIos(tag: String, phone320: Boolean) {
         val lines = iosLines[tag]
-        // "Operatives" is one word wider than its share of a 320 dp bar. iOS gives it two lines and no
+        // "Operatives" is one word wider than its share of a 320 dp bar (45.6 dp). iOS gives it two lines and no
         // `minimumScaleFactor` (`ContentView.swift:950–951`, :1132), so SwiftUI breaks it on to the second, as here.
-        val breaks = tag == "tab.operatives"
+        // On any wider phone it must be whole.
+        val breaks = phone320 && tag == "tab.operatives"
         if (lines != null) rule.assertTextsMatchIosLimit(tag, lines, ellipsis = true, iosBreaksLongWords = breaks) else rule.assertTextsNotCut(tag)
         rule.assertTextsDrawnAt(tag, 10.dp)
     }
@@ -601,7 +602,7 @@ class MainTabsTest {
         rule.showUnderEachCondition(content = { Shell() }) { condition ->
             listOf("tab.home", "tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach {
                 rule.onNodeWithTag(it).assertUsable()
-                assertNameAsOnIos(it)
+                assertNameAsOnIos(it, phone320 = condition.small)
             }
             if (condition.dark) rule.textOf("tab.projects").assertStandsOutInDark()
             rule.onNodeWithTag("tab.projects").performClick()
@@ -715,7 +716,7 @@ class MainTabsTest {
                         rule.onNodeWithTag(tag).assertIsDisplayed()
                         val width = with(rule.density) { rule.onNodeWithTag(tag).fetchSemanticsNode().size.width.toDp() }
                         assertEquals("$tag's width (iOS: an equal share)", expected, width.value, 1f)
-                        assertNameAsOnIos(tag)
+                        assertNameAsOnIos(tag, phone320 = next.size.width == 320.dp)
                     }
                 }
             }
