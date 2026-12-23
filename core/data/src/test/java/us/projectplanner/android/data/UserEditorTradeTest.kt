@@ -128,7 +128,7 @@ class UserEditorTradeTest {
     )
 
     private fun loaded(
-        linkedRow: LinkedRowInputs? = LinkedRowInputs(person, listOf(person), listOf(row), privatePay = true),
+        linkedRow: LinkedRowInputs? = LinkedRowInputs(this.person, listOf(this.person), listOf(row), privatePay = true),
         trade: Boolean = true,
         person: JsonObject = this.person,
     ) =
