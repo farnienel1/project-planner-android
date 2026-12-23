@@ -95,7 +95,7 @@ class WarningNoticeRulesTest {
         // Gus: no creation time.
         val rows = answered(engine.unverifiedOperativeRows(unverified))
         assertEquals(listOf("unverified-o1"), rows.ids())
-        assertEquals(json("""{"id":"unverified-o1","operativeId":"o1","operativeName":"Ann Able","email":"ann@x.com","title":"Unverified operative","message":"Ann Able has not verified their account"}"""), rows[0])
+        assertEquals(json("""{"id":"unverified-o1","operativeId":"o1","operativeName":"Ann Able","email":"ann@x.com","title":"Unverified operative","message":"Ann Able has not verified their account","severity":"low"}"""), rows[0])
     }
 
     @Test fun threeWorkingDaysCountTheFirstDay() = runTest {

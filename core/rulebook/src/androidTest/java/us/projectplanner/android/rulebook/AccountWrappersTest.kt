@@ -202,7 +202,7 @@ class AccountWrappersTest {
             listOf(
                 "materialOrderCutOff", "annualLeaveRequested", "annualLeaveDecision", "bookingClashes", "materialOrderPlaced", "bookedOntoJob",
                 "tasksAssignedOrCompleted", "toolboxTalkIssued", "timesheetSignOff", "qualificationExpiry", "lineManagerPeerUpdates",
-                "timesheetSubmissionReminder", "variations", "companyActivity", "overtime",
+                "timesheetSubmissionReminder", "variations", "companyActivity", "overtime", "bookingCancelled",
             ),
             engine.visibleNotificationPreferenceKeys(audience("admin", projects = true, smallWorks = true, materials = true)),
         )
@@ -214,11 +214,12 @@ class AccountWrappersTest {
             engine.visibleNotificationPreferenceKeys(audience("operative", projects = true, smallWorks = false, materials = false)),
         )
         // A manager who cannot manage materials loses "Material order placed" (and has no company activity).
+        // 1.138.0: admins and managers have "Booking cancelled"; operatives never do (RULEBOOK §13).
         assertEquals(
             listOf(
                 "materialOrderCutOff", "annualLeaveRequested", "annualLeaveDecision", "bookingClashes", "bookedOntoJob", "tasksAssignedOrCompleted",
                 "toolboxTalkIssued", "timesheetSignOff", "qualificationExpiry", "lineManagerPeerUpdates", "timesheetSubmissionReminder",
-                "variations", "overtime",
+                "variations", "overtime", "bookingCancelled",
             ),
             engine.visibleNotificationPreferenceKeys(audience("manager", projects = true, smallWorks = true, materials = false)),
         )
@@ -244,7 +245,7 @@ class AccountWrappersTest {
             "materialOrderCutOff", "annualLeaveRequested", "annualLeaveDecision", "projectCreated", "smallWorksCreated", "bookingClashes",
             "materialOrderPlaced", "bookedOntoJob", "operativeCreated", "managerCreated", "clientCreated", "warningDismissed",
             "tasksAssignedOrCompleted", "toolboxTalkIssued", "timesheetSignOff", "qualificationExpiry", "lineManagerPeerUpdates",
-            "timesheetSubmissionReminder", "variations", "companyActivity", "overtime",
+            "timesheetSubmissionReminder", "variations", "companyActivity", "overtime", "bookingCancelled",
         ).associateWith { JsonPrimitive(true) }
         // An unknown key is dropped; "yes" reads as on.
         assertEquals(
