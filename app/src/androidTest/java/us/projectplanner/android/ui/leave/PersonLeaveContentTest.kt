@@ -50,7 +50,7 @@ class PersonLeaveContentTest {
         )
     }
 
-    private fun person(canOpenReport: Boolean = true, records: List<LeaveListRow> = listOf(LeaveListRow("h1", "11 Dec 2026 – 15 Dec 2026", "FULL DAY · 3 days", "approved", "Approved", "green"))) =
+    private fun person(canOpenReport: Boolean = true, records: List<LeaveListRow> = listOf(LeaveListRow("h1", "11 Dec 2026 – 15 Dec 2026", "Full day · 3 days", "approved", "Approved", "green"))) =
         PageState.Ready(
             PersonLeavePage.Shown(
                 "ollie", "Ollie Op", "ollie@example.test", canOpenReport, "December 2026", 1, days,
@@ -169,7 +169,7 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("personLeave.day.2026-12-11").assertExists()
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.record.h1"))
         rule.onNodeWithTag("personLeave.record.h1.title").assertTextEquals("11 Dec 2026 – 15 Dec 2026")
-        rule.onNodeWithTag("personLeave.record.h1.slot").assertTextEquals("FULL DAY · 3 days")
+        rule.onNodeWithTag("personLeave.record.h1.slot").assertTextEquals("Full day · 3 days")
         rule.onNodeWithTag("personLeave.record.h1.status").assertTextEquals("Approved")
     }
 
@@ -185,6 +185,15 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("Upcoming leave").assertIsDisplayed()
         scrollTo("personLeave.upcoming.h1")
         rule.onNodeWithTag("personLeave.upcoming.h1.title").assertTextEquals("Fri 11 Dec – Tue 15 Dec · 3 days")
+    }
+
+    /** iOS `leaveListCard`: a cancellation waiting is told by its status word; the line for the person who asked is My leave's. */
+    @Test fun aWaitingCancellationHasNoLineForThePersonWhoAsked() {
+        val waiting = LeaveListRow("h3", "Wed 30 Dec", "PM", "cancelling", "Cancellation pending", "amber")
+        show(PageState.Ready(person().value.copy(requests = listOf(waiting))))
+        scrollTo("personLeave.request.h3")
+        rule.onNodeWithTag("personLeave.request.h3.status").assertTextEquals("Cancellation pending")
+        rule.onNodeWithTag("personLeave.request.h3.cancellationWaiting").assertDoesNotExist()
     }
 
     @Test fun nothingPendingOrUpcomingSaysSo() {

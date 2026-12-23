@@ -610,7 +610,7 @@ private fun TeamHero(ui: LeaveUi.Ready) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            stringResource(R.string.leave_team_year, ui.teamYearLabel).uppercase(),
+            stringResource(R.string.leave_team_year, ui.teamYearLabel),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White,
             modifier = Modifier.clip(CircleShape).background(PPColor.OnNavyFill).border(0.5.dp, PPColor.OnNavyStroke, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
         )
@@ -911,6 +911,8 @@ private fun DayCell(cell: LeaveDayCell, tag: String, onDay: ((LeaveDayCell) -> U
         else -> stringResource(R.string.leave_book_slot_full_day)
     }
     val dayLabel = when {
+        // The day opened on a person's page has no slot picked (iOS `personDayAccessibility`: "…, selected").
+        cell.isSelected && cell.selectedSlot == null -> stringResource(R.string.leave_day_selected, spoken)
         cell.isSelected -> stringResource(R.string.leave_book_selected_day, spoken, slot)
         cell.bankHoliday != null -> stringResource(R.string.leave_day_bank_holiday, spoken, cell.bankHoliday)
         cell.isWeekend -> stringResource(R.string.leave_day_weekend, spoken)
@@ -999,6 +1001,8 @@ internal fun LeaveListCard(
     /** iOS `HolidayRowView` with `actionTitle: "Remove"` (a self-booker, 1.133.0 P300); null shows none. */
     onRemove: (() -> Unit)? = null,
     actionEnabled: Boolean = true,
+    /** My leave: "Cancellation pending manager approval" is said to the person who asked, never to who looks at their page. */
+    ownPage: Boolean = true,
 ) {
     val colour = when (row.tone) {
         LeaveRowTone.AMBER -> LeavePalette.Amber
@@ -1023,7 +1027,7 @@ internal fun LeaveListCard(
             onRequestCancellation?.let { RequestCancellationButton(actionEnabled, "$tag.requestCancellation", it) }
             onRemove?.let { RemoveOwnLeaveButton(actionEnabled, "$tag.remove", it) }
             // iOS: with no button, leave whose cancellation is waiting says who it waits for, in violet.
-            if (row.status == LeaveRowStatus.CANCELLING && onRequestCancellation == null && onRemove == null) {
+            if (ownPage && row.status == LeaveRowStatus.CANCELLING && onRequestCancellation == null && onRemove == null) {
                 Text(stringResource(R.string.leave_cancellation_waiting), style = MaterialTheme.typography.bodySmall, color = PPInk.VioletText, modifier = Modifier.testTag("$tag.cancellationWaiting"))
             }
         }

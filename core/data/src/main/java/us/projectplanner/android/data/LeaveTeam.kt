@@ -17,6 +17,16 @@ fun leavePersonName(person: JsonObject): String? =
     listOf("displayName", "name", "email").firstNotNullOfOrNull { person.text(it)?.takeIf(String::isNotBlank) }
 
 /**
+ * The calendar years of each of [records]' first and last day (its own day keys, as the rulebook read them): the bank
+ * holidays its days are counted with. Only those two per record, never every year in between, so a record with a wrong
+ * end (say 2099) asks for one more year, not dozens; a record running through three or more calendar years is counted
+ * without its middle years' holidays (known issue #95). Null when a record has no day key.
+ */
+internal fun leaveRecordYears(records: List<JsonObject>): Set<Int>? = records.flatMap { record ->
+    listOf("startDayKey", "endDayKey").map { record.text(it)?.take(4)?.toIntOrNull() ?: return null }
+}.toSet()
+
+/**
  * The viewer's Annual leave Team, as the rulebook gives it: who is on the list (`annualLeaveTeamPeople`), whether the
  * Team page shows (`annualLeaveTeamTabVisible`), and the inputs both were asked with. Shared by the Annual leave screen,
  * a person's leave calendar and the leave report, so every page lets the same people be opened.

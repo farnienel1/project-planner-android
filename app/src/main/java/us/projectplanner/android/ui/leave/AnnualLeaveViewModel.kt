@@ -73,7 +73,7 @@ data class LeaveDayCell(
     val isSelected: Boolean = false,
     /** The day in words for TalkBack ("14 December 2026", `englishDayKeyText`), or null without an answer. */
     val spokenDate: String? = null,
-    /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected]. */
+    /** The picked slot (`FULL DAY`, `AM`, `PM`) when [isSelected] for Book time off; null on a person's page, whose open day has none. */
     val selectedSlot: String? = null,
     /** `leaveDayKind`'s `recordId`: the person's record on this day (a half day opens its slot editor), or null. */
     val recordId: String? = null,

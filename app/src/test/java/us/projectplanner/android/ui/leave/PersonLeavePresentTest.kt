@@ -51,7 +51,7 @@ class PersonLeavePresentTest {
         },
         // The rulebook's lists and words as given (`leaveRowsForPerson`, `leaveRowStatus`, `leaveDaysText`).
         lists = LeavePersonRows(upcoming = listOf(xmas, asked), requests = listOf(asked), declined = emptyList(), months = emptyList()),
-        recordWords = mapOf("h-xmas" to LeaveRecordWords("Thu 24 Dec – Tue 29 Dec", "2 days", LeaveRowStatusAnswer("approved", "Approved", "green"))),
+        recordWords = mapOf("h-xmas" to LeaveRecordWords("Thu 24 Dec – Tue 29 Dec", "2 days", "Full day", LeaveRowStatusAnswer("approved", "Approved", "green"))),
     )
 
     private fun shown(state: PersonLeaveState) = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
@@ -70,10 +70,10 @@ class PersonLeavePresentTest {
         assertEquals(listOf("Thu 24 Dec – Tue 29 Dec · 2 days", "Thu 31 Dec"), page.upcoming.map { it.title })
     }
 
-    /** The full list names the year (it goes back years); the days and the status word are the rulebook's. */
+    /** The full list names the year (it goes back years); the slot, the days and the status word are the rulebook's. */
     @Test fun everyRecordHasItsYearDaysAndStatusWord() {
         assertEquals(
-            listOf(LeaveListRow("h-xmas", "24 Dec 2026 – 29 Dec 2026", "FULL DAY · 2 days", "approved", "Approved", "green")),
+            listOf(LeaveListRow("h-xmas", "24 Dec 2026 – 29 Dec 2026", "Full day · 2 days", "approved", "Approved", "green")),
             shown(state(HolidayStatus.Loaded)).records,
         )
     }

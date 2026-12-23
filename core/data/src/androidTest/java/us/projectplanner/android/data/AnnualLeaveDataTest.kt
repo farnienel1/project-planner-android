@@ -112,8 +112,9 @@ class AnnualLeaveDataTest {
         docs: Map<String, List<StoredDocument>> = stored(),
         monthOffset: Int = 0,
         nager: NagerDateSource = FakeNagerDate(),
+        now: String = "2026-12-08T10:00:00Z",
     ): AnnualLeaveState.Ready {
-        val result = data(uid, docs, nager = nager).state(monthOffset).first(::settled)
+        val result = data(uid, docs, nager = nager, nowIso = now).state(monthOffset).first(::settled)
         assertTrue("got $result", result is AnnualLeaveState.Ready)
         return result as AnnualLeaveState.Ready
     }
@@ -130,6 +131,7 @@ class AnnualLeaveDataTest {
         /** `platformConfig/app` as the balance reads it; by default the server's copy with the leave switch on. */
         config: Flow<PlatformConfigSnapshot> = flowOf(PlatformConfigSnapshot(FirestoreJson.document(leaveSwitch), fromCache = false, failed = false)),
         waitMs: Long = 5_000,
+        nowIso: String = "2026-12-08T10:00:00Z",
     ): AnnualLeaveData {
         val raw = docs.getValue("users").first { it.id == uid }.data
         val person = (engine.call("parseUserDocument", JsonArray(listOf(
@@ -137,7 +139,7 @@ class AnnualLeaveDataTest {
         ))) as RuleAnswer.Value).json as JsonObject
         val session = Session(uid, person.text("email"), "orgA", "Acme Build", zone, raw.text("role") ?: "operative", person, raw)
         val scope = CoroutineScope(Dispatchers.Default).also { scopes += it }
-        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val now = { Instant.parse(nowIso).toEpochMilli() }
         // The leave switch on for this organisation, so an operative's own leave is read (`operativeOwnLeaveEnabled`).
         val orgConfig = MutableStateFlow<JsonObject?>(FirestoreJson.document(leaveSwitch))
         val org = OrganizationData(engine, listener, session, orgConfig, flowOf(emptyList()), scope, nowMs = now)
@@ -230,7 +232,7 @@ class AnnualLeaveDataTest {
         assertEquals(listOf("h-pending"), s.waiting.map { it.text("id") })
         // The "Waiting for you" card in the rulebook's words (1.144.0, P20): its day, `leaveDaysInRange` over it (a morning), nobody else off.
         assertEquals(
-            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"))),
+            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"))),
             s.waitingWords,
         )
         assertEquals(mapOf("h-pending" to ""), s.alsoOff)
@@ -261,12 +263,15 @@ class AnnualLeaveDataTest {
         assertEquals("", state("mia", onMiasDay).alsoOff.getValue("h-22"))
     }
 
-    /** A colleague with two accounts on one email is named once, whichever of them the leave is under. */
+    /**
+     * A colleague with two accounts on one email is named once, whichever of them the leave is under, and is asked about as
+     * the roster's person (`rosterPeople`: the signed-in account). The old invite, read first, reports to someone else.
+     */
     @Test fun whoElseIsOffNamesAPersonOnce() = runTest(timeout = 120.seconds) {
         val base = withBob()
         val docs = base + mapOf(
-            "users" to base.getValue("users") + doc("ollie2", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "assignedManagerUserIds" to listOf("mia")),
-            "holidayBookings" to base.getValue("holidayBookings") + leave("h-ollie2", "ollie2", "2026-12-29", "2026-12-29", "Approved") +
+            "users" to listOf(doc("old-ollie", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "passwordSet" to false, "assignedManagerUserIds" to listOf("ada"))) + base.getValue("users"),
+            "holidayBookings" to base.getValue("holidayBookings") + leave("h-old", "old-ollie", "2026-12-29", "2026-12-29", "Approved") +
                 leave("h-bob3", "bob", "2026-12-29", "2026-12-29", "Pending"),
         )
         val s = state("mia", docs)
@@ -386,6 +391,31 @@ class AnnualLeaveDataTest {
             "users" to base.getValue("users").map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("employmentType" to JsonPrimitive("paye")))) else it },
             "holidayBookings" to base.getValue("holidayBookings") + leave("h-xmas", "ollie", "2026-12-24", "2026-12-29", "Approved"),
         )
+    }
+
+    private val withNewYear = FakeNagerDate(rows = FakeNagerDate.GB_2026 + FakeNagerDate.row("2027-01-01", "New Year's Day"))
+
+    /**
+     * Leave running into next year is counted with next year's bank holidays, on My leave and on "Waiting for you": Thursday
+     * 31 December to Monday 4 January is two days, not three (Friday 1 January is a bank holiday).
+     */
+    @Test fun leaveAcrossNewYearLeavesOutNextYearsBankHoliday() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-ny", "ollie", "2026-12-31", "2027-01-04", "Pending"))
+        val mine = state("ollie", docs, nager = withNewYear)
+        assertEquals(HolidayStatus.Loaded, mine.bankHolidayStatus)
+        assertEquals(2.0, mine.mine.first { it.record.text("id") == "h-ny" }.days, 0.0)
+        assertEquals("Thu 31 Dec – Mon 4 Jan · 2 days", mine.lists.upcoming.first { it.id == "h-ny" }.title)
+        assertEquals("2 days", state("mia", docs, nager = withNewYear).waitingWords.getValue("h-ny").daysText)
+        // Next year's could not be had: the page says so, never a quiet count without them.
+        assertEquals(HolidayStatus.Missing, state("mia", docs, nager = FakeNagerDate(failingYears = setOf(2027))).bankHolidayStatus)
+    }
+
+    /** The two weeks `teamLeaveSoon` looks ahead can reach next year: on 18 December, leave from Friday 1 January (a bank holiday) starts on the 4th. */
+    @Test fun awaySoonKnowsNextYearsBankHoliday() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-ny", "ollie", "2027-01-01", "2027-01-04", "Approved"))
+        assertEquals("0 soon", state("mia", docs, nager = withNewYear, now = "2026-12-18T10:00:00Z").teamSoon.soonText)
     }
 
     @Test fun bankHolidaysAreNotLeaveDays() = runTest(timeout = 120.seconds) {

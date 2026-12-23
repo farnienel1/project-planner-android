@@ -22,12 +22,12 @@ class TeamLeavePresentTest {
 
     /** iOS `teamRequestCard`: the days, a half day's slot, the day count; a full day names no slot. */
     @Test fun aWaitingCardIsTheRulebooksWords() {
-        val days = LeaveRecordWords("Mon 7 Dec – Fri 11 Dec", "5 days", pending)
+        val days = LeaveRecordWords("Mon 7 Dec – Fri 11 Dec", "5 days", "Full day", pending)
         assertEquals(
             LeaveRow("h1", "Ollie Op", "Mon 7 Dec – Fri 11 Dec · 5 days", cancellation = false, alsoOff = "Also off: Bob Fox"),
             AnnualLeaveViewModel.row(obj("id" to "h1", "timeSlot" to "FULL DAY"), "Ollie Op", days, "Also off: Bob Fox"),
         )
-        val morning = AnnualLeaveViewModel.row(obj("id" to "h2", "timeSlot" to "AM"), null, LeaveRecordWords("Fri 18 Dec", "0.5 days", pending), "")
+        val morning = AnnualLeaveViewModel.row(obj("id" to "h2", "timeSlot" to "AM"), null, LeaveRecordWords("Fri 18 Dec", "0.5 days", "AM", pending), "")
         assertEquals("Fri 18 Dec · AM · 0.5 days", morning.dates)
         // Nobody else off: no line at all, never an empty one.
         assertNull(morning.alsoOff)
@@ -35,10 +35,10 @@ class TeamLeavePresentTest {
 
     /** The tag follows the rulebook's `leaveRowStatus`, not the record's own flag. */
     @Test fun aCancellationIsWhatTheRulebookCallsOne() {
-        val cancelling = LeaveRecordWords("Wed 30 Dec", "0.5 days", LeaveRowStatusAnswer("cancelling", "Cancellation pending", "amber"))
+        val cancelling = LeaveRecordWords("Wed 30 Dec", "0.5 days", "PM", LeaveRowStatusAnswer("cancelling", "Cancellation pending", "amber"))
         assertEquals(true, AnnualLeaveViewModel.row(obj("id" to "h4", "timeSlot" to "PM"), null, cancelling, "").cancellation)
         val flagged = JsonObject(obj("id" to "h5") + ("cancellationRequested" to JsonPrimitive(true)))
-        assertEquals(false, AnnualLeaveViewModel.row(flagged, null, LeaveRecordWords("Wed 30 Dec", "1 day", pending), "").cancellation)
+        assertEquals(false, AnnualLeaveViewModel.row(flagged, null, LeaveRecordWords("Wed 30 Dec", "1 day", "Full day", pending), "").cancellation)
     }
 
     @Test fun theTeamCalendarKeepsTheRulebooksColoursAndWords() {

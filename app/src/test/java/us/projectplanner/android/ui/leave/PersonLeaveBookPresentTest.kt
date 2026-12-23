@@ -46,7 +46,7 @@ class PersonLeaveBookPresentTest {
         book = book,
         dayColours = (1..31).associate { d -> "2026-12-%02d".format(d) to LeaveDayColours(if (d == 21) "approvedHalf" else "none", "selected") },
         lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()),
-        recordWords = mapOf("h-am" to LeaveRecordWords("Mon 21 Dec", "0.5 days", LeaveRowStatusAnswer("approved", "Approved", "green"))),
+        recordWords = mapOf("h-am" to LeaveRecordWords("Mon 21 Dec", "0.5 days", "AM", LeaveRowStatusAnswer("approved", "Approved", "green"))),
     )
 
     private fun page(state: PersonLeaveState, saving: Boolean = false, availability: BookAvailability = BookAvailability(loaded = true)) =

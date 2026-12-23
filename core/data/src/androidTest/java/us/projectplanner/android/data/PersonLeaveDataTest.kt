@@ -223,8 +223,11 @@ class PersonLeaveDataTest {
         // Every record in the rulebook's words.
         assertEquals(s.records.map { it.record.text("id") }.toSet(), s.recordWords.keys)
         assertEquals(
-            listOf("3 days" to "Approved", "0.5 days" to "Awaiting approval", "1 day" to "Declined", "0.5 days" to "Approved"),
-            listOf("h-approved", "h-pending", "h-rejected", "h-last-year").map { id -> s.recordWords.getValue(id).let { it.daysText to it.status.text } },
+            listOf(
+                Triple("Full day", "3 days", "Approved"), Triple("AM", "0.5 days", "Awaiting approval"),
+                Triple("Full day", "1 day", "Declined"), Triple("PM", "0.5 days", "Approved"),
+            ),
+            listOf("h-approved", "h-pending", "h-rejected", "h-last-year").map { id -> s.recordWords.getValue(id).let { Triple(it.slotText, it.daysText, it.status.text) } },
         )
     }
 

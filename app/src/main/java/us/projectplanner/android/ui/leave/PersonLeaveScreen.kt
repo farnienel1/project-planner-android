@@ -280,13 +280,13 @@ internal fun PersonLeaveContent(
     blocked?.let { why -> DayBlockedAlert(why) { blocked = null } }
 }
 
-/** A titled list of the person's leave ([LeaveListCard], no buttons), or its empty sentence. */
+/** A titled list of the person's leave ([LeaveListCard], no buttons and, as the iPhone's page, no word on who a cancellation waits for), or its empty sentence. */
 private fun LazyListScope.leaveList(@StringRes title: Int, @StringRes empty: Int, rows: List<LeaveListRow>, tag: String, emptyTag: String) {
     item { SectionTitle(stringResource(title), rounded = false) }
     if (rows.isEmpty()) {
         item { EmptyCard(stringResource(empty), emptyTag) }
     } else {
-        items(rows, key = { "$tag.${it.id}" }) { LeaveListCard(it, "$tag.${it.id}") }
+        items(rows, key = { "$tag.${it.id}" }) { LeaveListCard(it, "$tag.${it.id}", ownPage = false) }
     }
 }
 

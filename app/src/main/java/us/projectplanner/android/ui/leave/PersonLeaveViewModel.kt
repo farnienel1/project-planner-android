@@ -634,7 +634,7 @@ class PersonLeaveViewModel @Inject constructor(
             return LeaveListRow(
                 id = record.text("id").orEmpty(),
                 title = if (start == end) start else "$start – $end",
-                slot = listOfNotNull(record.text("timeSlot")?.ifBlank { null }, words.daysText).joinToString(" · "),
+                slot = "${words.slotText} · ${words.daysText}",
                 status = words.status.status,
                 statusText = words.status.text,
                 tone = words.status.tone,

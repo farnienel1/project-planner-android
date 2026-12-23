@@ -95,8 +95,8 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
                 val years = state.years.map { yearTitle(it) ?: return@run PageState.RulesUnavailable }
                 val rows = (report?.get("rows") as? JsonArray).orEmpty().mapIndexed { i, item ->
                     val row = item as? JsonObject ?: return@run PageState.RulesUnavailable
-                    val start = AnnualLeaveViewModel.day(row.text("startDayKey"))
-                    val end = AnnualLeaveViewModel.day(row.text("endDayKey"))
+                    val start = AnnualLeaveViewModel.day(row.text("startDayKey") ?: return@run PageState.RulesUnavailable)
+                    val end = AnnualLeaveViewModel.day(row.text("endDayKey") ?: return@run PageState.RulesUnavailable)
                     ReportRow(row.text("id").orEmpty(), "$start – $end", state.rowDaysTexts.getOrNull(i) ?: return@run PageState.RulesUnavailable)
                 }
                 PageState.Ready(

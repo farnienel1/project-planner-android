@@ -325,9 +325,7 @@ class LeaveReportData(
         }
 
         // The total, then each row's days, in the rulebook's words (iOS `formatDays`).
-        val total = if (report == null) 0.0 else report.days("totalDays") ?: return unavailable
-        val rowDays = (report?.get("rows") as? JsonArray).orEmpty().map { (it as? JsonObject)?.days("days") ?: return unavailable }
-        val daysTexts = engine.leaveDaysTexts(listOf(total) + rowDays) ?: return unavailable
+        val daysTexts = engine.leaveDaysTexts(leaveReportDays(report) ?: return unavailable) ?: return unavailable
 
         val read = listOf(orgDoc, users, operatives, leave)
         return LeaveReportState.Ready(
@@ -344,5 +342,10 @@ class LeaveReportData(
     }
 }
 
-/** A number of days as `leaveReportRows` gives it, or null when it is not one. */
-private fun JsonObject.days(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+/** `leaveReportRows`' total, then each row's days, in its order; just 0 with no [report] (no year chosen). Null when any is not a number: never guessed. */
+internal fun leaveReportDays(report: JsonObject?): List<Double>? {
+    if (report == null) return listOf(0.0)
+    fun JsonObject.days(name: String) = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+    val rows = report["rows"] as? JsonArray ?: return null
+    return listOf(report.days("totalDays") ?: return null) + rows.map { (it as? JsonObject)?.days("days") ?: return null }
+}

@@ -224,7 +224,7 @@ class AnnualLeaveContentTest {
         show(ready(page = LeavePage.Team))
         rule.onNodeWithTag("leave.awayToday").assertTextEquals("2")
         rule.onNodeWithTag("leave.teamHero.soon").assertTextEquals("3 soon")
-        rule.onNodeWithText("TEAM · JAN 2026 – DEC 2026").assertIsDisplayed()
+        rule.onNodeWithText("TEAM · Jan 2026 – Dec 2026").assertIsDisplayed()
         scrollTo("leave.teamCalendar")
         rule.onNodeWithTag("leave.teamDay.2026-12-11").performClick()
         scrollTo("leave.teamDaySummary")
