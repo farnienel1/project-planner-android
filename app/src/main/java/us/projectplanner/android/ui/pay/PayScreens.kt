@@ -8,6 +8,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
@@ -787,38 +788,91 @@ private fun SheetLabourLineRow(line: SheetLabourLine) {
             is SheetLineRate.PerHour -> stringResource(R.string.pay_rate_per_hour, rate.money)
         },
     )
-    Row(
+    val day = PayFormat.day(line.dayKey)
+    val dayStyle = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold)
+    val smallStyle = MaterialTheme.typography.bodySmall
+    val rateStyle = smallStyle.copy(fontWeight = FontWeight.Medium)
+    val chipStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val overlapText = stringResource(R.string.pay_overlaps_booking)
+    val chipPadding = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val measurer = rememberTextMeasurer()
+    // The widest word of the line's texts (a word ends at a space, a hyphen or a slash): the column beside the amount
+    // must be at least this wide, or "07:30–16:00" would be split mid-word.
+    val longestWord = remember(measurer, day, line.title, line.times, rateText, line.overlapping, dayStyle, smallStyle, chipStyle) {
+        fun widest(text: String, style: androidx.compose.ui.text.TextStyle) = text.split(WORD_BREAK).filter { it.isNotBlank() }
+            .maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
+        maxOf(
+            widest(day, dayStyle), widest(line.title, smallStyle), widest(line.times, smallStyle), widest(rateText, rateStyle),
+            if (line.overlapping) widest(overlapText, chipStyle) + chipPadding else 0,
+        )
+    }
+    AmountBesideOrUnder(
         Modifier.fillMaxWidth()
             .background(if (line.overlapping) PPInk.AmberTint else Color.Transparent)
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag("pay.sheet.line.${line.id}"),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(PayFormat.day(line.dayKey), fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck)
-            Text(line.title, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = struck)
-            if (line.times.isNotBlank()) Text(line.times, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textDecoration = struck)
-            Text(
-                rateText,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = if (line.rateHighlighted) PPInk.AmberText else PPInk.Ink,
-                textDecoration = struck,
-                modifier = Modifier.testTag("pay.sheet.line.${line.id}.rate"),
-            )
-            if (line.overlapping) {
+        longestWord = longestWord,
+        main = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(day, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck)
+                Text(line.title, style = smallStyle, color = PPInk.Ink2, textDecoration = struck)
+                if (line.times.isNotBlank()) Text(line.times, style = smallStyle, color = PPInk.Ink2, textDecoration = struck)
                 Text(
-                    stringResource(R.string.pay_overlaps_booking),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PPInk.AmberText,
-                    modifier = Modifier.clip(CircleShape).background(PPInk.AmberTint).padding(horizontal = 8.dp, vertical = 3.dp)
-                        .testTag("pay.sheet.line.${line.id}.overlap"),
+                    rateText,
+                    style = smallStyle,
+                    fontWeight = FontWeight.Medium,
+                    color = if (line.rateHighlighted) PPInk.AmberText else PPInk.Ink,
+                    textDecoration = struck,
+                    modifier = Modifier.testTag("pay.sheet.line.${line.id}.rate"),
                 )
+                if (line.overlapping) {
+                    Text(
+                        overlapText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPInk.AmberText,
+                        modifier = Modifier.clip(CircleShape).background(PPInk.AmberTint).padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("pay.sheet.line.${line.id}.overlap"),
+                    )
+                }
+            }
+        },
+    ) {
+        Text(line.amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck, modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"))
+    }
+}
+
+/** Where a word may end on a line: after a space, a hyphen or a slash (the readability check's own rule). */
+private val WORD_BREAK = Regex("\\s+|(?<=[-/])")
+
+/**
+ * A labour line as iOS's `HStack(alignment: .top) { VStack { … }; Spacer(); amount }`: the words at the start and the
+ * amount at the top end, 8 apart, while the widest word ([longestWord]) fits beside the amount. With the largest text on
+ * a small phone it does not, so the words take the card's whole width and the amount goes under them at the end: no word
+ * is split and the text is never made smaller.
+ */
+@Composable
+private fun AmountBesideOrUnder(modifier: Modifier, longestWord: Int, main: @Composable () -> Unit, amount: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(main, amount), modifier = modifier) { (mainParts, amountParts), constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val amountPlaced = amountParts.single().measure(loose)
+        val beside = width - gap - amountPlaced.width
+        if (longestWord <= beside) {
+            val mainPlaced = mainParts.single().measure(loose.copy(maxWidth = beside))
+            layout(width, maxOf(mainPlaced.height, amountPlaced.height)) {
+                mainPlaced.placeRelative(0, 0)
+                amountPlaced.placeRelative(width - amountPlaced.width, 0)
+            }
+        } else {
+            val mainPlaced = mainParts.single().measure(loose)
+            val under = 2.dp.roundToPx()
+            layout(width, mainPlaced.height + under + amountPlaced.height) {
+                mainPlaced.placeRelative(0, 0)
+                amountPlaced.placeRelative(maxOf(0, width - amountPlaced.width), mainPlaced.height + under)
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Text(line.amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck, modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"))
     }
 }
 
