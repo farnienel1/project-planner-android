@@ -193,7 +193,7 @@ internal fun WholesalersContent(
             // iOS `addWholesalerButton`: "Add wholesaler" above the search and the list.
             if (onAdd != null) item {
                 PPCard(tag = "wholesalers.addCard") {
-                    MenuRow(stringResource(R.string.wholesaler_add), Icons.Rounded.Add, "wholesalers.addRow", onAdd, family = PPFamily.People)
+                    MenuRow(stringResource(R.string.wholesaler_add), Icons.Rounded.Add, "wholesalers.addRow", onAdd, family = PPFamily.People, titleWeight = FontWeight.Normal)
                 }
             }
             if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
