@@ -124,18 +124,75 @@ class WarningsContentTest {
     }
 
     /**
-     * Unbooked and Annual leave (iOS's chips; owner ruling 16 Dec): Android lists no such rows yet (known issue #108), so
-     * the chip shows "–", never a 0 it has not counted, and choosing it says so instead of "No active warnings".
+     * Annual leave (iOS's chip; owner ruling 16 Dec): Android lists no such rows yet (known issue #108), so the chip shows
+     * "–", never a 0 it has not counted, and choosing it says so instead of "No active warnings". Unbooked is counted
+     * since rulebook 1.143.0. Failed before (Unbooked): "Unbooked · –" and the not-listed note.
      */
-    @Test fun theUnbookedAndAnnualLeaveChipsNeverClaimNone() {
+    @Test fun theAnnualLeaveChipNeverClaimsNoneAndUnbookedIsCounted() {
         show(WarningsUi.Ready(listOf(clash, material, qualification), emptyList(), "oldest", null, false))
-        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
+        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · 0")
         rule.onNodeWithTag("warnings.filter.annualLeave").assertTextEquals("Annual leave · –")
-        for (chip in listOf("unbooked", "annualLeave")) {
-            rule.onNodeWithTag("warnings.filter.$chip").performScrollTo().performClick().assertIsSelected()
-            rule.onNodeWithTag("warnings.notListed").assertExists()
-            rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
-            rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.filter.annualLeave").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.notListed").assertExists()
+        rule.onNodeWithText("Annual leave warnings are not listed on Android yet. Check them on the iPhone or the website.").assertExists()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
+        // Every unbooked check ran and none is short: the iPhone's "No active warnings".
+        rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertExists()
+        rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
+    }
+
+    // The rulebook's own rows (`unbookedLabourRows` over `unbookedLabourInputFromRecords`, node, packed 1.143.0).
+    private val unbookedAda = NoticeRow("unbooked-2026-12-15-u-ada", NoticeRow.UNBOOKED, "2026-12-15", "", "Ada Booked is missing 8h on Tuesday 15 December.", severity = "high")
+    private val unbookedBob = NoticeRow("unbooked-2026-12-16-u-bob", NoticeRow.UNBOOKED, "2026-12-16", "", "Bob Free is missing 8h on Wednesday 16 December.", severity = "high")
+
+    @Test fun anUnbookedRowShowsTheRulebooksWordsItsDayAndPriority() {
+        show(WarningsUi.Ready(listOf(clash, unbookedAda, unbookedBob, material), emptyList(), "oldest", null, false))
+        // iOS `filterCounts` counts each unbooked row (each person and day).
+        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · 2")
+        rule.onNodeWithText("All · 4").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.${unbookedAda.key}"))
+        rule.onNodeWithTag("warnings.notice.${unbookedAda.key}.message", useUnmergedTree = true).assertTextEquals(unbookedAda.message)
+        rule.onNodeWithTag("warnings.notice.${unbookedAda.key}.day", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("warnings.notice.${unbookedAda.key}.priority", useUnmergedTree = true).assertExists()
+        // The rule gives no title, and the iPhone's "Unbooked labour" is a Swift word (P64): none is made up here.
+        rule.onNodeWithText("Unbooked labour").assertDoesNotExist()
+        // The chip lists only the unbooked rows.
+        rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.notice.${unbookedBob.key}"))
+        rule.onNodeWithTag("warnings.notice.${unbookedBob.key}").assertExists()
+        rule.onNodeWithTag("warnings.clash.b1|b2").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notice.${material.key}").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
+    /** The unbooked check could not run (bank holidays or leave unreadable, or no answer): "–" and no "No active warnings". */
+    @Test fun anUnbookedCheckThatCouldNotRunIsNeverNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("unbooked labour")))
+        rule.onNodeWithTag("warnings.skipped").assertTextEquals("Some checks could not run: unbooked labour. Their warnings are not listed.")
+        rule.onNodeWithTag("warnings.filter.unbooked").assertTextEquals("Unbooked · –")
+        rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.notListed").assertDoesNotExist()
+    }
+
+    /**
+     * Unbooked rows and their chip at the largest text, in dark mode, on a small phone and all together: each row drawn
+     * whole and reachable, its words wrapped between words (never mid-word), the day and priority readable in dark mode.
+     */
+    @Test fun unbookedRowsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(unbookedAda, unbookedBob), emptyList(), "oldest", null, false), onClose = {}, onSort = {}, actions = actions)
+        }) { condition ->
+            rule.onNodeWithTag("warnings.filter.unbooked").performScrollTo().assertUsable().assertTextNotCut()
+            listOf(unbookedAda, unbookedBob).forEach { row ->
+                scrollTo("warnings.notice.${row.key}")
+                rule.onNodeWithTag("warnings.notice.${row.key}").assertUsable()
+                // [assertTextNotCut] on every text: drawn whole, and each line but the last ends between words.
+                rule.assertTextsNotCut("warnings.notice.${row.key}")
+                if (condition.dark) rule.onNodeWithTag("warnings.notice.${row.key}.message", useUnmergedTree = true).assertStandsOutInDark()
+            }
         }
     }
 

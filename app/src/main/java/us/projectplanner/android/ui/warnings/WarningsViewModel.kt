@@ -177,7 +177,7 @@ class WarningsViewModel @Inject constructor(
             }
             direction.value = start
             need = { days -> shared.need("warnings", days) }
-            data.value = WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope))
+            data.value = WarningsData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope)) { organization, years -> shared.bankHolidays.watch(organization, years) }
             gate.value = Gate.Open
         }
     }
