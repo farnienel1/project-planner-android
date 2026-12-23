@@ -3,6 +3,8 @@ package us.projectplanner.android.rulebook
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // Warnings' unbooked-labour and annual-leave rows (RULEBOOK §5, §9, §17; parity A34). Web lib/canonical/warningRows.ts,
 // leaveCoverage.ts, warningScan (`unbookedScanDays`), holidayDocuments (`labourHolidayInput`). Each wrapper names the iOS
@@ -25,6 +27,32 @@ private fun JsonElement?.objects(): List<JsonObject>? = (this as? JsonArray)?.ma
  */
 suspend fun RulebookEngine.unbookedLabourRows(input: JsonObject): List<JsonObject>? =
     call("unbookedLabourRows", args(input)).valueOrNull().objects()
+
+/**
+ * `unbookedLabourInputFromRecords(input)` (1.143.0, web `lib/canonical/unbookedLabourInput.ts`): the
+ * `unbookedLabourRows` input from the records an app holds. The rulebook builds the people (`labourPersonFromUser`, with
+ * the roster fold's `userIdAliases`), the roster rows (`labourRosterOperative`), the leave (`holidayRecordLabourInput`),
+ * keeps only bookings that take the day (`bookingOccupiesDay`) inside `startDayKey`…`endDayKey` (organisation days), and
+ * reads the working day from `payrollPolicy` / `payrollPolicyState` and `warningDetection`. In: `bookings` (labour
+ * reader rows with `date` an instant: epoch ms or ISO-8601), `managerSiteBookings` (the same), `operatives`, `users`
+ * (the roster as `rosterPeople` folds it), `holidays` (`parseHolidayDocument` records), `warningDetection`
+ * (`parseWarningDetection`), `payrollPolicy`, `payrollPolicyState`, `startDayKey`, `endDayKey`, `timeZone`, `scope`
+ * (`warningScopeFor`), `userIdAliases`, `bankHolidayDayKeys`. iOS twin: none at iOS 2fd7027 (1.133.0): iOS builds the
+ * same input in Swift (`WarningsComputation.unbookedRows`).
+ */
+suspend fun RulebookEngine.unbookedLabourInputFromRecords(input: JsonObject): JsonObject? =
+    call("unbookedLabourInputFromRecords", args(input)).valueOrNull() as? JsonObject
+
+/**
+ * `isWarningActive(row, decisions)` for each of [rows], in trips ([batchInTrips]), so a large organisation's hundreds of
+ * unbooked rows are asked in a few engine trips rather than one each. In order; null when any answer is missing. iOS:
+ * `WarningResolutionStore` / `isWarningActive` per row (`WarningsService.activeWarnings`).
+ */
+suspend fun RulebookEngine.isWarningActiveEach(rows: List<JsonObject>, decisions: JsonObject): List<Boolean>? {
+    if (rows.isEmpty()) return emptyList()
+    val answers = batchInTrips(rows.map { RuleCall("isWarningActive", args(it, decisions)) })
+    return answers.map { answer -> ((answer.valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) ?: return null }
+}
 
 /**
  * `unbookedScanDays(input)`: the days the unbooked scan covers, `{ startDayKey, endDayKey, dayKeys, fallbackReason? }`

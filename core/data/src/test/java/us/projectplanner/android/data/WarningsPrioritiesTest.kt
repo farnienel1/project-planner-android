@@ -73,13 +73,13 @@ class WarningsPrioritiesTest {
     }
 
     /**
-     * The owner's "0": Android cannot list unbooked labour or annual leave yet (known issue #108, P166), the families
-     * that hold most of an organisation's warnings on the iPhone. A list with nothing else active is unknown ("–"), never
-     * "All clear" / 0. Failed before: Count(0).
+     * The owner's "0": Android cannot list annual leave yet (known issue #108, P166). Unbooked labour is listed since
+     * rulebook 1.143.0 (`unbookedLabourInputFromRecords`), so only annual leave is unlisted. A list with nothing else
+     * active is unknown ("–"), never "All clear" / 0. Failed before: Count(0).
      */
-    @Test fun nothingListedIsNeverAllClearWhileUnbookedAndLeaveAreNotChecked() {
+    @Test fun nothingListedIsNeverAllClearWhileLeaveIsNotChecked() {
         val clear = ready(emptyList(), WarningSeverityCounts(0, 0, 0, 0))
-        assertEquals(listOf(WarningsData.CHECK_UNBOOKED, WarningsData.CHECK_ANNUAL_LEAVE), clear.unlisted)
+        assertEquals(listOf(WarningsData.CHECK_ANNUAL_LEAVE), clear.unlisted)
         assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(clear))
         // Once P166 ships and every family is listed, a server's empty list is a real all clear.
         assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(clear.copy(unlisted = emptyList())))

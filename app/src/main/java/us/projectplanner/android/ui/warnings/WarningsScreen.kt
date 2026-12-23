@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.foundation.horizontalScroll
@@ -32,11 +33,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import us.projectplanner.android.data.NoticeRow
+import us.projectplanner.android.data.WarningsData
 import us.projectplanner.android.data.WarningsWords
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import us.projectplanner.android.data.offline.ActionGate
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -181,8 +185,8 @@ internal fun WarningsContent(
                 if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
                 if (r.active.isEmpty()) {
                     // iOS `emptyState`: no hero, chips or sort; the tick, "No active warnings" and the priorities line,
-                    // then the approved clashes. Android also keeps its note that it lists no unbooked or leave rows
-                    // yet, so the page never claims there are none (known issue #108).
+                    // then the approved clashes. Android also keeps its note that it lists no annual leave rows yet,
+                    // so the page never claims there are none (known issue #108).
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
                     if (r.skipped.isEmpty()) item { WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
@@ -205,14 +209,16 @@ internal fun WarningsContent(
                         FILTER_CLASHES -> row is ClashCard
                         FILTER_MATERIALS -> row is NoticeRow && row.kind == NoticeRow.MATERIALS
                         FILTER_QUALIFICATIONS -> row is NoticeRow && row.kind in QUALIFICATION_KINDS
-                        // Android lists no unbooked or annual leave rows yet (known issue #108).
-                        FILTER_UNBOOKED, FILTER_ANNUAL_LEAVE -> false
+                        FILTER_UNBOOKED -> row is NoticeRow && row.kind == NoticeRow.UNBOOKED
+                        // Android lists no annual leave rows yet (known issue #108).
+                        FILTER_ANNUAL_LEAVE -> false
                         else -> true
                     }
                 }
                 if (filter in NOT_LISTED_FILTERS) {
                     item { EmptyCard(stringResource(R.string.warnings_filter_not_listed), "warnings.notListed") }
-                } else if (rows.isEmpty()) {
+                } else if (rows.isEmpty() && !(filter == FILTER_UNBOOKED && WarningsData.CHECK_UNBOOKED in r.skipped)) {
+                    // A check that could not run is named in the note above; "No active warnings" under it would be a guess.
                     item { EmptyCard(stringResource(R.string.warnings_empty), "warnings.empty") }
                 }
                 for (row in rows) {
@@ -418,6 +424,33 @@ private fun PriorityBadge(severity: String?, tag: String) {
     }
 }
 
+/**
+ * A warning card's icon, words and priority badge, on one line. With the phone's text well above standard the [words] go
+ * under the icon and the badge, at the card's full width: beside the badge a small phone left them about 90 dp, so
+ * "Booked" split mid-word (CI 23 Dec, LargeTextSmallScreen). Layout only.
+ */
+@Composable
+private fun WarningCardTop(icon: ImageVector, severity: String?, badgeTag: String, modifier: Modifier, words: @Composable ColumnScope.() -> Unit) {
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column(modifier) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon, PPFamily.Alert)
+                PriorityBadge(severity, badgeTag)
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(content = words)
+        }
+    } else {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, PPFamily.Alert)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), content = words)
+            Spacer(Modifier.width(8.dp))
+            PriorityBadge(severity, badgeTag)
+        }
+    }
+}
+
 /** The card's coloured edge by priority, as iOS's header colours: red (high), orange (medium), graphite (low). */
 private fun severityStripe(severity: String?): Color = when (severity) {
     SEVERITY_HIGH -> PPInk.Red
@@ -515,15 +548,9 @@ private fun GateReason(gate: ActionGate, tag: String) {
 private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit = {}) {
     StripeCard(severityStripe(card.severity), tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.Warning, PPFamily.Alert)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                    Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                }
-                Spacer(Modifier.width(8.dp))
-                PriorityBadge(card.severity, "warnings.clash.${card.key}.priority")
+            WarningCardTop(Icons.Rounded.Warning, card.severity, "warnings.clash.${card.key}.priority", Modifier.testTag("warnings.clash.${card.key}.top")) {
+                Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+                Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             Text(
                 stringResource(R.string.warnings_clash_lede, card.personName, card.bookings.size, ScheduleFormat.fullDay(card.dayKey)),
@@ -573,33 +600,40 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
 }
 
 /**
- * A qualification, unverified-account or material cut-off row: the rulebook's own title and message, a material row's
- * job (`projectLabel`), and the day when the row has one (an unverified account has none). No Dismiss yet (known issue
- * #23); iOS's other card words are Swift (P64). TalkBack reads the card as one item.
+ * A qualification, unverified-account, material cut-off or unbooked-labour row: the rulebook's own title (an unbooked
+ * row has none: the rule gives only its `message`, and iOS's "Unbooked labour" is a Swift word, P64) and message, a
+ * material row's job (`projectLabel`), and the day when the row has one (an unverified account has none). No Dismiss
+ * yet (known issue #23, P63); iOS's other card words are Swift (P64), and iOS's one card per day for unbooked people is
+ * Swift grouping (`groupUnbookedLabourByDay`), so each person and day is its own row here. TalkBack reads the card as
+ * one item.
  */
 @Composable
 private fun NoticeRowView(row: NoticeRow) {
     val icon = when (row.kind) {
         NoticeRow.MATERIALS -> Icons.Rounded.Inventory2
         NoticeRow.UNVERIFIED -> Icons.Rounded.Person
+        NoticeRow.UNBOOKED -> Icons.Rounded.EventBusy
         else -> Icons.Rounded.Badge
     }
     StripeCard(severityStripe(row.severity), tag = "warnings.notice.${row.key}") {
-        Row(Modifier.semantics(mergeDescendants = true) {}.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, PPFamily.Alert)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+        WarningCardTop(icon, row.severity, "warnings.notice.${row.key}.priority", Modifier.semantics(mergeDescendants = true) {}.padding(14.dp)) {
+            val titled = row.title.isNotBlank()
+            if (titled) {
                 Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                Text(row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.message"))
-                row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                    Text(detail, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.detail"))
-                }
-                if (row.dayKey.isNotEmpty()) {
-                    Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
-                }
             }
-            Spacer(Modifier.width(8.dp))
-            PriorityBadge(row.severity, "warnings.notice.${row.key}.priority")
+            Text(
+                row.message,
+                style = if (titled) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (titled) null else FontWeight.SemiBold,
+                color = if (titled) PPInk.Ink2 else PPInk.Ink,
+                modifier = Modifier.padding(top = if (titled) 2.dp else 0.dp).testTag("warnings.notice.${row.key}.message"),
+            )
+            row.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                Text(detail, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(top = 2.dp).testTag("warnings.notice.${row.key}.detail"))
+            }
+            if (row.dayKey.isNotEmpty()) {
+                Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
+            }
         }
     }
 }
@@ -613,8 +647,9 @@ private fun NoticeRowView(row: NoticeRow) {
  * its order (owner ruling 16 Dec, match the iPhone; #215 owner questions 1 and 4). The chosen fill is
  * [WarningsChosenChipFill]: iOS's `PPColor.brand` in light mode; in dark mode iOS's #5A8BFF gives white words only
  * about 3.2:1, so the readability rule wins and it is [PPInk.BrandFill] (#2A69FF, 4.6:1), the nearest iPhone blue that
- * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Unbooked and Annual
- * leave show "–" because Android does not list those rows yet (known issue #108), never a 0 it has not counted.
+ * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Annual leave
+ * shows "–" because Android does not list those rows yet (known issue #108), and Unbooked shows "–" when its check could
+ * not run, never a 0 it has not counted.
  */
 /** The chosen filter chip's fill, under white words: iOS `PPColor.brand` in light mode, [PPInk.BrandFill] in dark mode. */
 internal val WarningsChosenChipFill: Color get() = PPInk.BrandFill
@@ -625,6 +660,8 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
     // iOS counts unverified accounts under Qualifications (`filterCounts`).
     val qualifications = r.active.count { it is NoticeRow && it.kind in QUALIFICATION_KINDS }
     val materials = r.active.count { it is NoticeRow && it.kind == NoticeRow.MATERIALS }
+    // iOS counts every unbooked row (each person and day), not the day cards (`filterCounts`).
+    val unbooked = r.active.count { it is NoticeRow && it.kind == NoticeRow.UNBOOKED }
     val style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
     Row(
         // 20 under the content sheet's own 6 ([PPPage] `contentSheet`), as iOS.
@@ -635,7 +672,8 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
         listOf(
             FILTER_ALL to stringResource(R.string.warnings_filter_all, r.activeCount),
             FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
-            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, notListed),
+            // An unbooked check that could not run has no count: "–", never a 0 it has not counted.
+            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, if (WarningsData.CHECK_UNBOOKED in r.skipped) notListed else unbooked.toString()),
             FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, notListed),
             FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, materials),
             FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, qualifications),
@@ -724,8 +762,8 @@ private const val FILTER_MATERIALS = "materials"
 private const val FILTER_UNBOOKED = "unbooked"
 private const val FILTER_ANNUAL_LEAVE = "annualLeave"
 
-/** The two chips whose rows Android does not list yet (known issue #108): no count, and no "No active warnings". */
-private val NOT_LISTED_FILTERS = setOf(FILTER_UNBOOKED, FILTER_ANNUAL_LEAVE)
+/** The chip whose rows Android does not list yet (known issue #108): no count, and no "No active warnings". */
+private val NOT_LISTED_FILTERS = setOf(FILTER_ANNUAL_LEAVE)
 
 /** The rows under iOS's Qualifications chip: qualification expiries and unverified accounts. */
 private val QUALIFICATION_KINDS = setOf(NoticeRow.QUALIFICATION, NoticeRow.UNVERIFIED)

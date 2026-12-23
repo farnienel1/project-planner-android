@@ -310,7 +310,7 @@ class AddUserControllerTest {
     @Test
     fun aNewLevelGetsItsOwnDefaultsAndLeaveYear() = runTest {
         val s = setup()
-        // The trade picker shows when `inviteDetailsError` asks a manager for a trade, and not for an admin (`inviteTradeRequired`).
+        // The trade picker shows for a manager and not for an admin (`inviteNeedsTrade`, 1.147.0).
         assertTrue(s.ui().tradeShown)
         s.controller.setToggle("weeklyReports", true)
         s.controller.update { it.copy(leaveDays = "30") }

@@ -42,7 +42,7 @@ import us.projectplanner.android.rulebook.ghostAddFormRows
 import us.projectplanner.android.rulebook.ghostCreateError
 import us.projectplanner.android.rulebook.ghostWords
 import us.projectplanner.android.rulebook.inviteDetailsError
-import us.projectplanner.android.rulebook.inviteTradeRequired
+import us.projectplanner.android.rulebook.inviteNeedsTrade
 import us.projectplanner.android.rulebook.inviteDraftLineManagerSubject
 import us.projectplanner.android.rulebook.leaveYearEndMonth
 import us.projectplanner.android.rulebook.lineManagerCandidates
@@ -147,7 +147,7 @@ data class AddUserUi(
     val lineManagerMessage: String?,
     /** `STAFF_TRADE_TYPES`: the trade picker's list (1.128.0, P227). */
     val tradeTypes: List<StaffTradeType> = emptyList(),
-    /** The trade picker shows: the ghost form, or an invite whose level needs a trade (`inviteTradeRequired`; iOS `StaffTradeTypeFormSection`). */
+    /** The trade picker shows: the ghost form, or an invite whose level needs a trade (`inviteNeedsTrade`; iOS `StaffTradeTypeFormSection`). */
     val tradeShown: Boolean = false,
     /** The chosen trade needs its own words (`staffTradeComplete(preset, "")` is false): the "Other" text field shows. */
     val tradeCustomShown: Boolean = false,
@@ -306,8 +306,8 @@ class AddUserController(
         // The trade picker (1.128.0, P227): the list, and whether the choice needs its own words ("Other").
         val tradeTypes = engine.staffTradeTypes() ?: return null
         // A ghost may name a trade (optional, iOS); an invite shows the picker when its level needs one, asked of
-        // `inviteDetailsError` (`inviteTradeRequired`; web proposal P285).
-        val tradeShown = ghostMode || (engine.inviteTradeRequired(f.level) ?: return null)
+        // `inviteNeedsTrade` (1.147.0, P285).
+        val tradeShown = ghostMode || (engine.inviteNeedsTrade(f.level) ?: return null)
         val tradeCustomShown = f.tradePreset.isNotBlank() && (engine.staffTradeComplete(f.tradePreset, "") ?: return null) == false
 
         // The details step's rule (iOS `footerBlockingMessage` / `canProceed`): a ghost's `ghostCreateError`; an invite's
@@ -508,7 +508,7 @@ class AddUserController(
         }
     }
 
-    /** [tradeShown]: the picker showed (`inviteTradeRequired`); a trade picked for a level that needs none is not sent. */
+    /** [tradeShown]: the picker showed (`inviteNeedsTrade`); a trade picked for a level that needs none is not sent. */
     private suspend fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean): NewInvite? {
         val operative = f.level == AddUserData.OPERATIVE || operativeOnly(c)
         return NewInvite(
