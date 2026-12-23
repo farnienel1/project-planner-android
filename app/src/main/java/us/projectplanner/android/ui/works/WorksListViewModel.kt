@@ -37,6 +37,7 @@ import us.projectplanner.android.rulebook.myWorksPicksAfterToggle
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.WorksCard
+import us.projectplanner.android.rulebook.WorksListUnmatchedWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.worksListSearch
 import us.projectplanner.android.ui.jobedit.JobEditFlags
@@ -73,6 +74,11 @@ sealed interface WorksUi {
         val pickerNote: PickerNote? = null,
         /** `canCreateJob`: the header's "+" opens Create project / Create small works (A40). */
         val canCreate: Boolean = false,
+        /**
+         * "Jobs couldn’t be matched to you" (`worksListUnmatchedOperative`, 1.137.0 P330): its words when the rulebook
+         * says this operative is not matched to an `operatives` row while jobs of the kind exist; null otherwise.
+         */
+        val unmatched: WorksListUnmatchedWords? = null,
     ) : WorksUi
 }
 
@@ -402,6 +408,7 @@ class WorksListViewModel @Inject constructor(
                 offline = state.failedSources > 0,
                 pickerNote = said,
                 canCreate = state.canCreate && JobEditFlags.ENABLED,
+                unmatched = state.unmatched,
             )
         }
     }

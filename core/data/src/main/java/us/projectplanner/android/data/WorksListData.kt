@@ -34,7 +34,10 @@ import us.projectplanner.android.rulebook.myWorksTabLabel
 import us.projectplanner.android.rulebook.parseMyWorksPicks
 import us.projectplanner.android.rulebook.visibleJobs
 import us.projectplanner.android.rulebook.worksCards
+import us.projectplanner.android.rulebook.WorksListUnmatchedWords
 import us.projectplanner.android.rulebook.worksListMembership
+import us.projectplanner.android.rulebook.worksListUnmatchedOperative
+import us.projectplanner.android.rulebook.worksListUnmatchedWords
 import us.projectplanner.android.rulebook.worksTabs
 
 /** A Projects or Small works list. */
@@ -77,6 +80,12 @@ sealed interface WorksListState {
         val picker: MyWorksPicker? = null,
         /** `canCreateJob(viewer, kind)`: the header's "+" (iOS `canCreateProject` / `canCreateSmallWorks`, A40). */
         val canCreate: Boolean = false,
+        /**
+         * `worksListUnmatchedOperative` said yes (an operative with no `operatives` row of theirs, while the organisation
+         * holds jobs of this kind): its words for the empty list (iOS `isUnmatchedOperativeWithJobs`, 1.137.0 P330).
+         * Null: not unmatched.
+         */
+        val unmatched: WorksListUnmatchedWords? = null,
     ) : WorksListState
 }
 
@@ -274,6 +283,13 @@ class WorksListData(
             ?: return WorksListState.RulesUnavailable
         // No answer hides the "+" only; the list itself does not need it.
         val canCreate = engine.canCreateJob(who, kind) == true
+        // RULEBOOK 1.137.0 (P330): an operative no `operatives` row matches, while jobs of this kind exist (every
+        // document of the kind: `worksListMembership`'s count).
+        val unmatched = when (engine.worksListUnmatchedOperative(who, operatives.items, members.size)) {
+            null -> return WorksListState.RulesUnavailable
+            true -> engine.worksListUnmatchedWords() ?: return WorksListState.RulesUnavailable
+            false -> null
+        }
         val role = who["role"] as? JsonObject
         val operativeMode = (role?.get("isOperativeMode") as? JsonPrimitive)?.takeUnless { it.isString }?.content == "true"
         return WorksListState.Ready(
@@ -298,6 +314,7 @@ class WorksListData(
             failedSources = rows.sumOf { it.failedSources },
             picker = picker,
             canCreate = canCreate,
+            unmatched = unmatched,
         )
     }
 }
