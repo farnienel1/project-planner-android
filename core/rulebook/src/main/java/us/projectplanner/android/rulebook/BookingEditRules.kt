@@ -228,6 +228,115 @@ suspend fun RulebookEngine.namedSlotKind(timeSlot: String?): String? =
 suspend fun RulebookEngine.halfDayWindows(policy: JsonObject): JsonObject? =
     call("halfDayWindows", args(policy), memo = true).valueOrNull() as? JsonObject
 
+/** One slot chip on Edit booking: [value] as `editSlotSave` takes it (`AM`, `PM`, `FULL DAY`, `CUSTOM`), [label] its words (`EDIT_BOOKING_SLOT_LABELS`). */
+data class EditSlotChip(val value: String, val label: String)
+
+/**
+ * `editSlotChoices`' answer: what Edit booking opens with. [selected] is a chip's value; [storedSlotKnown] false for a
+ * stored word that is no chip (Evening, Overtime); [openedStart] / [openedEnd] the times to show ("HH:mm"), null when
+ * the rulebook has none.
+ */
+data class EditSlotChoices(
+    val chips: List<EditSlotChip>,
+    val selected: String,
+    val storedSlotKnown: Boolean,
+    val openedStart: String?,
+    val openedEnd: String?,
+)
+
+/**
+ * `editSlotChoices({ storedTimeSlot, workStartTime, workEndTime, dayKey, timeZone, policyState })` (1.144.0 §4.3, P74):
+ * the chips to offer (the day's own slots plus the one the booking already stores), the one selected and the times to
+ * show: the booking's own, else the named slot's that day, else the day's custom hours. [policy] is the day's
+ * `OrgPayrollTimePolicy` (or the organisation's `PayrollTimePolicyState`). iOS twin: none yet; iOS still decides it in
+ * Swift (`CanonicalBusinessEngine.slotOffered` and `OperativeCustomHoursSheet.slotChoiceItems` / `namedSlotTimes`).
+ */
+suspend fun RulebookEngine.editSlotChoices(
+    storedTimeSlot: String?,
+    workStartTime: String?,
+    workEndTime: String?,
+    dayKey: String,
+    timeZone: String,
+    policy: JsonElement,
+): EditSlotChoices? {
+    val v = answer("editSlotChoices", JsonObject(mapOf(
+        "storedTimeSlot" to str(storedTimeSlot),
+        "workStartTime" to str(workStartTime),
+        "workEndTime" to str(workEndTime),
+        "dayKey" to JsonPrimitive(dayKey),
+        "timeZone" to JsonPrimitive(timeZone),
+        "policyState" to policy,
+    ))) as? JsonObject ?: return null
+    val chips = (v["chips"] as? JsonArray ?: return null).map {
+        val chip = it as? JsonObject ?: return null
+        EditSlotChip(chip["value"].asText() ?: return null, chip["label"].asText() ?: return null)
+    }
+    val opened = when (val times = v["openedTimes"]) {
+        is JsonObject -> times
+        JsonNull -> null
+        else -> return null
+    }
+    return EditSlotChoices(
+        chips = chips,
+        selected = v["selected"].asText() ?: return null,
+        storedSlotKnown = v["storedSlotKnown"].asBool() ?: return null,
+        openedStart = if (opened == null) null else opened["start"].asText() ?: return null,
+        openedEnd = if (opened == null) null else opened["end"].asText() ?: return null,
+    )
+}
+
+/** The slot group of a booking (`BOOKING_SLOT_WRITE_GROUP`): what is stored, or what `editSlotSave` says to store (a null time is a field to remove). */
+data class EditSlotFields(val timeSlot: String?, val workStartTime: String?, val workEndTime: String?, val isBreakRemoved: Boolean)
+
+/**
+ * `editSlotSave({ chip, collection, times, fullDayBreakRemoved, timesChanged, stored })` (1.144.0 §4.3, P74): the slot
+ * fields a save writes for [chip] (an [EditSlotChip.value]) in [collection] (`bookings` or `managerSiteBookings`).
+ * Custom writes [start], [end] and [breakRemoved]; AM / PM no times and the break kept on; a Full day no times and the
+ * break choice only when the screen shows it ([fullDayBreakRemoved], null when it does not). A [stored] word that is no
+ * chip is given back as stored while neither the slot nor the times changed ([timesChanged], the screen's own answer).
+ * The write itself stays [bookingUpdateWriteFields] / [managerSiteBookingUpdateWriteFields]. iOS twin: none yet; iOS
+ * decides it in Swift (`OperativeCustomHoursSheet.validateAndSave`, `ScheduleBookingEditSave`).
+ */
+suspend fun RulebookEngine.editSlotSave(
+    chip: String,
+    collection: String,
+    start: String,
+    end: String,
+    breakRemoved: Boolean,
+    fullDayBreakRemoved: Boolean?,
+    timesChanged: Boolean,
+    stored: EditSlotFields?,
+): EditSlotFields? {
+    val v = answer("editSlotSave", JsonObject(mapOf(
+        "chip" to JsonPrimitive(chip),
+        "collection" to JsonPrimitive(collection),
+        "times" to JsonObject(mapOf(
+            "workStartTime" to JsonPrimitive(start),
+            "workEndTime" to JsonPrimitive(end),
+            "isBreakRemoved" to JsonPrimitive(breakRemoved),
+        )),
+        "fullDayBreakRemoved" to (fullDayBreakRemoved?.let(::JsonPrimitive) ?: JsonNull),
+        "timesChanged" to JsonPrimitive(timesChanged),
+        "stored" to (stored?.let {
+            JsonObject(mapOf(
+                "collection" to JsonPrimitive(collection),
+                "timeSlot" to str(it.timeSlot),
+                "workStartTime" to str(it.workStartTime),
+                "workEndTime" to str(it.workEndTime),
+                "isBreakRemoved" to JsonPrimitive(it.isBreakRemoved),
+            ))
+        } ?: JsonNull),
+    ))) as? JsonObject ?: return null
+    // Both time keys must be in the answer: null is a time to remove, a missing key is no answer.
+    if ("workStartTime" !in v || "workEndTime" !in v) return null
+    return EditSlotFields(
+        timeSlot = v["timeSlot"].asText() ?: return null,
+        workStartTime = v["workStartTime"].asText(),
+        workEndTime = v["workEndTime"].asText(),
+        isBreakRemoved = v["isBreakRemoved"].asBool() ?: return null,
+    )
+}
+
 /**
  * `customHoursPrefillForDays(policy, dayKeys, timeZone)` → `{ start, end, kind }` ("HH:mm"; `kind` `weekday`,
  * `weekend` or `none` for a weekday and weekend mix): the times custom hours open on when the booking stores none.

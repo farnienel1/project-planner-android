@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.activity.compose.BackHandler
@@ -75,7 +76,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
+import us.projectplanner.android.ui.schedulewizard.EqualOrStacked
 import us.projectplanner.android.ui.theme.PPFont
+import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -451,34 +455,35 @@ private fun EditorCard(modifier: Modifier = Modifier, content: @Composable () ->
     Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface).padding(12.dp)) { content() }
 }
 
+/**
+ * The slot chips in the rulebook's words (`editSlotChoices`). Drawn as iOS `slotChoiceCard`'s `PPSegmentedPills`: a grey
+ * track, 4 inside and between, the chosen one a filled capsule. The rulebook's words are longer than iOS's ("Morning
+ * (AM)", "Custom hours"), so they wrap, or stack at large text on a small phone, instead of shrinking or losing letters.
+ */
 @Composable
 private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
-    Row(Modifier.fillMaxWidth().testTag("bookingEditor.slots"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ui.slotChips.forEach { slot ->
-            val selected = slot == ui.selectedSlot
+    EqualOrStacked(
+        4.dp,
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(PPSystem.TertiaryFill).padding(4.dp).testTag("bookingEditor.slots"),
+    ) {
+        ui.slotChips.forEach { chip ->
+            val selected = chip.value == ui.selectedSlot
             Box(
                 Modifier
-                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
-                    .background(if (selected) PPInk.BrandFill else MaterialTheme.colorScheme.surface)
-                    .semantics { this.selected = selected }
-                    .clickable(role = Role.Tab) { actions.onSlot(slot) }
-                    .testTag("bookingEditor.slot.$slot"),
+                    .background(if (selected) PPSegmentedPillsSelected else Color.Transparent)
+                    .selectable(selected = selected, role = Role.Tab) { actions.onSlot(chip.value) }
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("bookingEditor.slot.${chip.value.replace(' ', '_')}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    stringResource(
-                        when (slot) {
-                            BookingEditRouting.AM -> R.string.booking_edit_slot_am
-                            BookingEditRouting.PM -> R.string.booking_edit_slot_pm
-                            BookingEditRouting.FULL_DAY -> R.string.booking_edit_slot_full_day
-                            else -> R.string.booking_edit_slot_custom
-                        },
-                    ),
+                    chip.label,
                     textAlign = TextAlign.Center,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                    color = if (selected) Color.White else PPSystem.Label,
                 )
             }
         }

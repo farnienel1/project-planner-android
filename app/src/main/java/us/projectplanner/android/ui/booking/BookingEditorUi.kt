@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.booking
 
+import us.projectplanner.android.rulebook.EditSlotChip
+
 /**
  * What Edit booking shows (iOS `OperativeCustomHoursSheet`, docs/design/booking-ui 3.5). Shape only: every figure, label
  * and note is copied from a rulebook answer by [BookingEditorController]; the composable decides nothing.
@@ -25,8 +27,9 @@ data class BookingEditorUi(
     val timeline: Timeline? = null,
     val legendShowsBreak: Boolean = false,
     val weekendNotes: List<String> = emptyList(),
-    /** AM / PM / Full day / Custom chips (`allowedTimeSlotsOnDay` + the stored slot); empty: none shown. */
-    val slotChips: List<String> = emptyList(),
+    /** The slot chips and their words (`editSlotChoices`: the day's slots plus the stored one); empty: none shown. */
+    val slotChips: List<EditSlotChip> = emptyList(),
+    /** The selected chip's `EditSlotChip.value`. */
     val selectedSlot: String = BookingEditRouting.CUSTOM,
     /** Which wheel is open: [TimeField.START], [TimeField.END] or none. */
     val openField: TimeField? = null,

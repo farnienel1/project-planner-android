@@ -21,10 +21,6 @@
     <string name="booking_edit_legend_break">Break</string>
     <string name="booking_edit_timeline_ot">OT</string>
     <string name="booking_edit_hours">Hours</string>
-    <string name="booking_edit_slot_am">AM</string>
-    <string name="booking_edit_slot_pm">PM</string>
-    <string name="booking_edit_slot_full_day">Full day</string>
-    <string name="booking_edit_slot_custom">Custom</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>
     <string name="booking_edit_unpaid_break">Unpaid break</string>

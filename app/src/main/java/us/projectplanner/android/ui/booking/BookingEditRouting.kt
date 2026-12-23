@@ -8,6 +8,7 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.EditSlotFields
 
 /**
  * Edit booking's routing, with no rulebook call (JVM-tested): which fields go to [us.projectplanner.android.data.BookingEditor]
@@ -15,70 +16,45 @@ import us.projectplanner.android.rulebook.BookingCollection
  * the rulebook gave, the times on the wheels, the break switch). The only thing decided here is "what changed since the
  * editor opened" (RULEBOOK §1 "Never re-save what you didn't change"): a field the person did not touch is never sent.
  *
- * Not decided here (known issue #58, proposal P74): iOS's Swift-only slot rules (`slotOffered`, a newly picked AM / PM
- * writing `isBreakRemoved = false`, a chipless slot keeping its word). Android offers exactly `allowedTimeSlotsOnDay`'s
- * slots plus Custom and sends the break only when the switch moved.
+ * What a slot stores (its word, its times, its break) is `editSlotSave`'s answer (rulebook 1.144.0, P74); [next] only
+ * leaves out of it what the person did not change.
  *
  * iOS: `DailyOverviewView.saveOperativeBookingEdit` / `saveManagerBookingEdit` and `ScheduleBookingEditSave` build the
  * whole changed booking and the store writes only the fields that differ (`BookingWritePatch`).
  */
 object BookingEditRouting {
-    /** The slot kinds `namedSlotKind` answers that Edit booking can show as chips (iOS `RulebookBookingSlot`). */
-    const val FULL_DAY = "FULL_DAY"
-    const val AM = "AM"
-    const val PM = "PM"
+    /**
+     * The chip `editSlotChoices` gives for custom hours (an `EditSlotChip.value`; the others are `AM`, `PM` and
+     * `FULL DAY`): the one slot whose times are the person's own.
+     */
     const val CUSTOM = "CUSTOM"
-
-    /** The chip order (iOS `slotChoiceItems`: AM, PM, Full day, then Custom). Display order only. */
-    val CHIP_ORDER = listOf(AM, PM, FULL_DAY)
-
-    /** The booking as stored, as its document reader gives it. */
-    data class Stored(
-        /** `namedSlotKind(timeSlot)`. */
-        val slotKind: String,
-        val timeSlot: String?,
-        val start: String?,
-        val end: String?,
-        val breakRemoved: Boolean,
-        val rate: Double?,
-    )
 
     /** What the editor showed when it opened: the selected chip, the wheels ("HH:mm") and the break switch. */
     data class Opened(val slot: String, val start: String, val end: String, val breakRemoved: Boolean)
 
     /**
-     * `next` for a save: only what changed since the editor [opened].
-     * - A different named slot: its word ([slotWord], the collection's own from `BOOKING_TIME_SLOTS` /
-     *   `MANAGER_TIME_SLOTS`), and the stored clock times cleared.
-     * - Custom with the slot or a wheel moved: the custom word and the times, each only where it differs from [stored]
-     *   (the builder writes the slot group together).
-     * - Untouched slot and wheels: no `timeSlot`, `workStartTime` or `workEndTime` at all.
-     * - `isBreakRemoved` only when the switch moved.
+     * `next` for a save: [saved] (the rulebook's answer for what is on screen: `editSlotSave`, or `customHoursBookingFields`
+     * for a firm's booking) without what the person did not change since the editor [opened] (RULEBOOK §1).
+     * - The slot or a wheel moved ([slotOrTimesChanged]): each of the four fields that differs from [stored] (a null time
+     *   is a field to remove).
+     * - Only the break switch moved: the break alone, when it differs. The slot and times stay as stored, as on the
+     *   iPhone (known issue #490).
+     * - Nothing moved: nothing at all.
      */
-    fun next(
-        stored: Stored,
-        opened: Opened,
-        slot: String,
-        start: String,
-        end: String,
-        breakRemoved: Boolean,
-        slotWord: String,
-    ): JsonObject {
+    fun next(stored: EditSlotFields, saved: EditSlotFields, slotOrTimesChanged: Boolean, breakChanged: Boolean): JsonObject {
         val out = LinkedHashMap<String, JsonElement>()
-        if (slot != CUSTOM) {
-            if (slot != opened.slot) {
-                out["timeSlot"] = JsonPrimitive(slotWord)
-                if (stored.start != null) out["workStartTime"] = JsonNull
-                if (stored.end != null) out["workEndTime"] = JsonNull
-            }
-        } else if (slot != opened.slot || start != opened.start || end != opened.end) {
-            if (stored.timeSlot != slotWord) out["timeSlot"] = JsonPrimitive(slotWord)
-            if (stored.start != start) out["workStartTime"] = JsonPrimitive(start)
-            if (stored.end != end) out["workEndTime"] = JsonPrimitive(end)
+        if (slotOrTimesChanged) {
+            if (saved.timeSlot != stored.timeSlot) out["timeSlot"] = text(saved.timeSlot)
+            if (saved.workStartTime != stored.workStartTime) out["workStartTime"] = text(saved.workStartTime)
+            if (saved.workEndTime != stored.workEndTime) out["workEndTime"] = text(saved.workEndTime)
         }
-        if (breakRemoved != opened.breakRemoved) out["isBreakRemoved"] = JsonPrimitive(breakRemoved)
+        if ((slotOrTimesChanged || breakChanged) && saved.isBreakRemoved != stored.isBreakRemoved) {
+            out["isBreakRemoved"] = JsonPrimitive(saved.isBreakRemoved)
+        }
         return JsonObject(out)
     }
+
+    private fun text(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
 
     /**
      * The slot or times change with this save (iOS: `updated.timeSlot != booking.timeSlot || updated.workStartTime !=
