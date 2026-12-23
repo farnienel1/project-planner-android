@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetHost
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -798,9 +799,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
                         else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
                     },
                 ) {
-                    // Side by side as iOS; the site name moves under a long job number rather than split mid-word (look only).
+                    // Side by side as iOS; the site name moves under a long job number, and a number wider than the row is drawn
+                    // smaller, rather than split mid-word (look only).
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText)
+                        Text(
+                            job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText,
+                            autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyMedium.fontSize, minScale = 1f, lines = Int.MAX_VALUE),
+                        )
                         Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                     }
                     job.locality?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2) }

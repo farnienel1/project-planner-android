@@ -43,9 +43,17 @@ class VariationEditorContentTest {
 
     /** Every call the form makes, as "name(arguments)". */
     private val calls = mutableListOf<String>()
-    private val actions = Proxy.newProxyInstance(VariationEditorActions::class.java.classLoader, arrayOf(VariationEditorActions::class.java)) { _, method, args ->
-        calls += method.name + (args?.joinToString(",", "(", ")") ?: "()")
-        null
+    private val actions = Proxy.newProxyInstance(VariationEditorActions::class.java.classLoader, arrayOf(VariationEditorActions::class.java)) { self, method, args ->
+        when (method.name) {
+            // Compose compares and hashes what it is given: those are not calls the form makes.
+            "equals" -> self === args[0]
+            "hashCode" -> System.identityHashCode(self)
+            "toString" -> "the form's actions"
+            else -> {
+                calls += method.name + (args?.joinToString(",", "(", ")") ?: "()")
+                null
+            }
+        }
     } as VariationEditorActions
 
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
@@ -85,8 +93,9 @@ class VariationEditorContentTest {
             rule.onNodeWithTag("variationEditor.page").performScrollToNode(hasText(line))
         }
         reach("variationEditor.evidence.note").assertIsDisplayed()
-        rule.onNodeWithTag("variationEditor.save").assertIsEnabled().performClick()
+        // The bar scrolls with the page here (every `PPPage`); "Save variation" at the foot stays.
         rule.onNodeWithTag("variationEditor.saveVariation").assertIsEnabled().performClick()
+        reach("variationEditor.save").assertIsEnabled().performClick()
         assertEquals(listOf("save()", "save()"), calls)
     }
 

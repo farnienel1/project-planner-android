@@ -135,7 +135,9 @@ class CompanyLogoImageTest {
             saveAttributes()
         }
         val logo = CompanyLogoImage.prepare(picked, "image/jpeg", cap, folder) as LogoRedrawResult.Ready
-        assertNull("the turn is drawn in, not carried", ExifInterface(logo.source.file.path).getAttribute(ExifInterface.TAG_ORIENTATION))
+        // A JPEG with no EXIF reads as "0" (undefined), not null: ExifInterface fills that in itself.
+        val turn = ExifInterface(logo.source.file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
+        assertEquals("the turn is drawn in, not carried", ExifInterface.ORIENTATION_UNDEFINED, turn)
         assertUpright("logo", BitmapFactory.decodeFile(logo.source.file.path))
         val profile = ProfilePhotoJpeg.redraw(picked)!!
         assertUpright("profile photo", profile)

@@ -87,7 +87,8 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("23.5").assertIsDisplayed()
         rule.onNodeWithText("days left").assertIsDisplayed()
         // The person page's caption, as iOS `pendingCaption: "Awaiting approval"` (My leave says "Yours awaiting").
-        rule.onNodeWithText("Awaiting approval").assertIsDisplayed()
+        // (the leave row further down says "Awaiting approval" too, so only the balance card is asked).
+        rule.onNode(hasText("Awaiting approval") and hasAnyAncestor(hasTestTag("personLeave.balance")), useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Yours awaiting").assertDoesNotExist()
         // With adjustments there is no Allowance tile (iOS adds them in Swift: proposal), but the adjusted line shows.
         rule.onNodeWithTag("personLeave.balance.allowance").assertDoesNotExist()

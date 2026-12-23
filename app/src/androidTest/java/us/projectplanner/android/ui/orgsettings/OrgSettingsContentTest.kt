@@ -333,7 +333,8 @@ class OrgSettingsContentTest {
         rule.setContent {
             OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(payRunGlance = glance), OrgEditActions(), onBack = {})
         }
-        rule.onNodeWithText("At a glance").assertIsDisplayed()
+        // The settings pages draw their section names in capitals (`GroupTitle`).
+        rule.onNodeWithText("AT A GLANCE").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("Current run: Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan")
         glance = PayRunGlance.NotConfigured
         rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("No payment runs are set up for this company.")
@@ -372,6 +373,8 @@ class OrgSettingsContentTest {
     }) { _ ->
         rule.onNodeWithTag("orgSettings.payRuns.current").assertUsable()
         rule.assertTextsNotCut("orgSettings.payRuns.current")
+        // At the largest text the two ways start below the fold, so the list has not drawn them yet.
+        rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.date_ranges"))
         rule.onNodeWithTag("orgSettings.payRuns.mode.date_ranges").assertUsable()
         rule.assertTextsNotCut("orgSettings.payRuns.mode.date_ranges")
         rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.recurring_timeframe"))

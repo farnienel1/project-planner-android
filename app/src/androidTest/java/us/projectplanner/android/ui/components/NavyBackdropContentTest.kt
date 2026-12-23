@@ -88,7 +88,8 @@ class NavyBackdropContentTest {
     }
 
     @Test fun theProjectsAndAnnualLeaveHeadersDrawTheBackdrop() {
-        rule.showUnderEachCondition(content = { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}) }) {
+        // An operative's list keeps its header while it loads; everyone else's shows the bar alone (iOS `showsBlockingLoader`).
+        rule.showUnderEachCondition(content = { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}, operativeMode = true) }) {
             rule.assertNavyBackdrop(900f)
             rule.assertTextsNotCut("projects.title")
         }

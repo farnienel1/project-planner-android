@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
@@ -340,7 +341,11 @@ private fun PersonRow(person: SubPersonUi, enabled: Boolean, onToggle: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+            // It wraps between names; a name wider than the row on its own is drawn smaller rather than split (look only).
+            Text(
+                person.name, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink,
+                autoSize = WholeWordsAutoSize(MaterialTheme.typography.bodyLarge.fontSize, minScale = 1f, lines = Int.MAX_VALUE),
+            )
             person.trade?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))

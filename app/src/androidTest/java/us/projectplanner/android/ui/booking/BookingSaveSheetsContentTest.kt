@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -111,8 +112,8 @@ class BookingSaveSheetsContentTest {
             rule.onNodeWithTag("checkDays.row.r2.confirm").assertUsable()
             rule.assertTextsNotCut("checkDays")
             if (condition.dark) {
-                rule.textOf("checkDays.row.r1.title").assertStandsOutInDark()
-                rule.textOf("checkDays.row.r2.detail").assertStandsOutInDark()
+                rule.textOf("checkDays.row.r1.title").scrollIntoReach().assertStandsOutInDark()
+                rule.textOf("checkDays.row.r2.detail").scrollIntoReach().assertStandsOutInDark()
             }
         }
     }

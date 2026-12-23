@@ -117,6 +117,8 @@ class MyWorksPickerContentTest {
             rule.onNodeWithTag("myWorksPicker.intro").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("myWorksPicker.prefillNote").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("myWorksPicker.error").assertUsable().assertTextNotCut()
+            // The chips scroll sideways inside the list, so the list itself is brought to them first.
+            rule.onNodeWithTag("myWorksPicker.list").performScrollToNode(hasTestTag("myWorksPicker.filter.all"))
             rule.onNodeWithTag("myWorksPicker.filter.all").assertUsable()
             // At the largest text on a small phone the row starts below the fold, so the list has not drawn it yet.
             rule.onNodeWithTag("myWorksPicker.list").performScrollToNode(hasTestTag("myWorksPicker.row.j2"))

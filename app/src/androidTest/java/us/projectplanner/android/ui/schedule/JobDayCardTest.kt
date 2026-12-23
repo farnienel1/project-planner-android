@@ -72,10 +72,11 @@ class JobDayCardTest {
     /**
      * True when some of the text can't be seen: a line ends in "…", a line is wider than the text's box, or the lines
      * are taller than it. (Not `hasVisualOverflow`: a one-line text that may ellipsise lays out its paragraph at the
-     * full width it was offered, so that reads as overflowing even when every letter shows.)
+     * full width it was offered, so that reads as overflowing even when every letter shows. For the same reason a
+     * right-aligned line is measured by its own width, not by where it ends in that wider paragraph.)
      */
     private fun overflows(node: SemanticsNodeInteraction): Boolean = layout(node).let { l ->
-        l.didOverflowHeight || (0 until l.lineCount).any { l.isLineEllipsized(it) || l.getLineRight(it) > l.size.width + 0.5f }
+        l.didOverflowHeight || (0 until l.lineCount).any { l.isLineEllipsized(it) || l.getLineRight(it) - l.getLineLeft(it) > l.size.width + 0.5f }
     }
 
     /** What the text's layout came to, for a failure message. */

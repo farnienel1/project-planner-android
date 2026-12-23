@@ -20,6 +20,7 @@ import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import org.junit.Assert.assertEquals
@@ -138,8 +139,8 @@ class BookingLeaveGateContentTest {
             rule.onNodeWithTag("leaveGate.row.${pending.id}.drop").assertUsable().performClick()
             rule.assertTextsNotCut("leaveGate")
             if (condition.dark) {
-                rule.textOf("leaveGate.row.${approved.id}.title").assertStandsOutInDark()
-                rule.textOf("leaveGate.row.${pending.id}.detail").assertStandsOutInDark()
+                rule.textOf("leaveGate.row.${approved.id}.title").scrollIntoReach().assertStandsOutInDark()
+                rule.textOf("leaveGate.row.${pending.id}.detail").scrollIntoReach().assertStandsOutInDark()
             }
         }
         assertEquals(List(PhoneCondition.entries.size) { pending.id }, dropped)

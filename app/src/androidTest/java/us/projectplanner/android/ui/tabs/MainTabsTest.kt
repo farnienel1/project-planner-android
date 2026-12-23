@@ -584,7 +584,10 @@ class MainTabsTest {
      */
     private fun assertNameAsOnIos(tag: String) {
         val lines = iosLines[tag]
-        if (lines != null) rule.assertTextsMatchIosLimit(tag, lines, ellipsis = true) else rule.assertTextsNotCut(tag)
+        // "Operatives" is one word wider than its share of a 320 dp bar. iOS gives it two lines and no
+        // `minimumScaleFactor` (`ContentView.swift:950–951`, :1132), so SwiftUI breaks it on to the second, as here.
+        val breaks = tag == "tab.operatives"
+        if (lines != null) rule.assertTextsMatchIosLimit(tag, lines, ellipsis = true, iosBreaksLongWords = breaks) else rule.assertTextsNotCut(tag)
         rule.assertTextsDrawnAt(tag, 10.dp)
     }
 
@@ -756,7 +759,8 @@ class MainTabsTest {
     }
 
     @Test fun theTaskTileOpensTasks() {
-        rule.setContent { Shell(quickCreate = listOf("task")) }
+        // Someone the rulebook gives neither a job to create nor Add user.
+        rule.setContent { Shell(everyPage.copy(tiles = everyPage.tiles - "staff-add-user"), quickCreate = listOf("task")) }
         openMoreAndScrollTo("more.quick.task")
         rule.onNodeWithTag("more.quick.project").assertDoesNotExist()
         rule.onNodeWithTag("more.quick.user").assertDoesNotExist()
