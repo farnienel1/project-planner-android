@@ -1107,6 +1107,7 @@ var ProjectPlannerCanonical = (() => {
     WEEKLY_REPORT_PRINT_FAILED_MESSAGE: () => WEEKLY_REPORT_PRINT_FAILED_MESSAGE,
     WEEKLY_REPORT_RATE_NOT_SET: () => WEEKLY_REPORT_RATE_NOT_SET,
     WEEKLY_REPORT_SECTION_ICONS: () => WEEKLY_REPORT_SECTION_ICONS,
+    WEEKLY_REPORT_TIMESHEET_LIMIT: () => WEEKLY_REPORT_TIMESHEET_LIMIT,
     WEEKLY_REPORT_TIMESHEET_STATE_LABELS: () => WEEKLY_REPORT_TIMESHEET_STATE_LABELS,
     WEEKLY_REPORT_TITLE: () => WEEKLY_REPORT_TITLE,
     WEEKLY_REPORT_WARNING_OPEN: () => WEEKLY_REPORT_WARNING_OPEN,
@@ -2301,6 +2302,7 @@ var ProjectPlannerCanonical = (() => {
     payRateHistoryWriteFields: () => payRateHistoryWriteFields,
     payRateOnDay: () => payRateOnDay,
     payRateRequiredError: () => payRateRequiredError,
+    payRunsOverlapping: () => payRunsOverlapping,
     payeClaimDayKey: () => payeClaimDayKey,
     payeClaimEditDraft: () => payeClaimEditDraft,
     payeClaimEvidenceDrawAs: () => payeClaimEvidenceDrawAs,
@@ -2454,6 +2456,7 @@ var ProjectPlannerCanonical = (() => {
     removedEvidenceHeading: () => removedEvidenceHeading,
     removedQualificationCertificateIds: () => removedQualificationCertificateIds,
     replayRefusedIsFinal: () => replayRefusedIsFinal,
+    reportChangeFields: () => reportChangeFields,
     reportCheckWriteFields: () => reportCheckWriteFields,
     reportDayValue: () => reportDayValue,
     reportGeneratedText: () => reportGeneratedText,
@@ -2462,6 +2465,7 @@ var ProjectPlannerCanonical = (() => {
     reportPayForViewer: () => reportPayForViewer,
     reportPayTotal: () => reportPayTotal,
     reportPersonPayCell: () => reportPersonPayCell,
+    reportReadsCheck: () => reportReadsCheck,
     resendHeadline: () => resendHeadline,
     resendSubheadline: () => resendSubheadline,
     resolveBookingPerson: () => resolveBookingPerson,
@@ -2749,6 +2753,8 @@ var ProjectPlannerCanonical = (() => {
     timesheetListBucket: () => timesheetListBucket,
     timesheetListHoursText: () => timesheetListHoursText,
     timesheetLiveLinesFromBookings: () => timesheetLiveLinesFromBookings,
+    timesheetLoadedSheet: () => timesheetLoadedSheet,
+    timesheetLoadedSignedCopy: () => timesheetLoadedSignedCopy,
     timesheetMakeChangesAction: () => timesheetMakeChangesAction,
     timesheetMakeChangesHelp: () => timesheetMakeChangesHelp,
     timesheetNextStep: () => timesheetNextStep,
@@ -3061,6 +3067,8 @@ var ProjectPlannerCanonical = (() => {
     weeklyReportSections: () => weeklyReportSections,
     weeklyReportSheetRows: () => weeklyReportSheetRows,
     weeklyReportTimesheetFeed: () => weeklyReportTimesheetFeed,
+    weeklyReportTimesheetInputs: () => weeklyReportTimesheetInputs,
+    weeklyReportTimesheetReads: () => weeklyReportTimesheetReads,
     weeklyReportUserAndOperative: () => weeklyReportUserAndOperative,
     wholesalerContactId: () => wholesalerContactId,
     wholesalerFields: () => wholesalerFields,
@@ -3708,10 +3716,10 @@ var ProjectPlannerCanonical = (() => {
     if (mode === "endOfInvoicingPeriod") {
       return invoicingPeriod({ ...input, referenceIso: today.toISOString(), timeZone });
     }
-    const iso = isoWeekdayInZone(today, timeZone);
+    const iso3 = isoWeekdayInZone(today, timeZone);
     return {
-      startDayKey: dayKeyInZone(addDaysInZone(today, -(iso - 1), timeZone), timeZone),
-      endDayKey: dayKeyInZone(addDaysInZone(today, 5 - iso, timeZone), timeZone)
+      startDayKey: dayKeyInZone(addDaysInZone(today, -(iso3 - 1), timeZone), timeZone),
+      endDayKey: dayKeyInZone(addDaysInZone(today, 5 - iso3, timeZone), timeZone)
     };
   }
   function clashScanDays(input) {
@@ -3751,17 +3759,17 @@ var ProjectPlannerCanonical = (() => {
     let endDayKey = window.endDayKey;
     if (mode === "endOfWorkingWeek" && includeWeekends) {
       const end = dateFromDayKeyInZone(window.endDayKey, timeZone);
-      const iso = isoWeekdayInZone(end, timeZone);
-      if (iso >= 1 && iso <= 5) endDayKey = dayKeyInZone(addDaysInZone(end, 7 - iso, timeZone), timeZone);
+      const iso3 = isoWeekdayInZone(end, timeZone);
+      if (iso3 >= 1 && iso3 <= 5) endDayKey = dayKeyInZone(addDaysInZone(end, 7 - iso3, timeZone), timeZone);
     }
     const keys = [];
     let cursor = dateFromDayKeyInZone(window.startDayKey, timeZone);
     while (keys.length <= 400) {
       const key8 = dayKeyInZone(cursor, timeZone);
       if (key8 > endDayKey) break;
-      const iso = isoWeekdayInZone(cursor, timeZone);
-      const weekendOn = iso === 6 ? input.weekendCoverage?.saturday?.enabled !== false : iso === 7 ? input.weekendCoverage?.sunday?.enabled !== false : true;
-      if ((includeWeekends && weekendOn || iso >= 1 && iso <= 5) && !bankHolidays.has(key8)) keys.push(key8);
+      const iso3 = isoWeekdayInZone(cursor, timeZone);
+      const weekendOn = iso3 === 6 ? input.weekendCoverage?.saturday?.enabled !== false : iso3 === 7 ? input.weekendCoverage?.sunday?.enabled !== false : true;
+      if ((includeWeekends && weekendOn || iso3 >= 1 && iso3 <= 5) && !bankHolidays.has(key8)) keys.push(key8);
       cursor = addDaysInZone(cursor, 1, timeZone);
     }
     const result2 = { ...window, endDayKey, dayKeys: keys };
@@ -3881,9 +3889,9 @@ var ProjectPlannerCanonical = (() => {
     const zone3 = zoneOrLondon(timeZone);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dayKey || "").trim())) return { startDayKey: "", endDayKey: "", dayKeys: [] };
     const day = dateFromDayKeyInZone(dayKey.trim(), zone3);
-    const iso = isoWeekdayInZone(day, zone3);
-    const startDayKey = dayKeyInZone(addDaysInZone(day, -(iso - 1), zone3), zone3);
-    const endDayKey = dayKeyInZone(addDaysInZone(day, 7 - iso, zone3), zone3);
+    const iso3 = isoWeekdayInZone(day, zone3);
+    const startDayKey = dayKeyInZone(addDaysInZone(day, -(iso3 - 1), zone3), zone3);
+    const endDayKey = dayKeyInZone(addDaysInZone(day, 7 - iso3, zone3), zone3);
     return { startDayKey, endDayKey, dayKeys: eachDayKey(startDayKey, endDayKey, zone3, 7) };
   }
 
@@ -4538,8 +4546,8 @@ var ProjectPlannerCanonical = (() => {
     if (end === start) return [start];
     const skip = new Set((nonWorkingDayKeys || []).map(text));
     return eachDayKey(start, end, zone3).filter((key8) => {
-      const iso = isoWeekdayOfDayKey(key8, zone3);
-      return iso !== 6 && iso !== 7 && !skip.has(key8);
+      const iso3 = isoWeekdayOfDayKey(key8, zone3);
+      return iso3 !== 6 && iso3 !== 7 && !skip.has(key8);
     });
   }
   function leaveDaysInRange(record26, range, timeZone, nonWorkingDayKeys) {
@@ -7229,16 +7237,16 @@ var ProjectPlannerCanonical = (() => {
   function unpaidBreakAppliesOnDay(policy, dayKey, timeZone) {
     if (!policy) return false;
     const zone3 = zoneOrLondon(timeZone);
-    const iso = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, zone3), zone3);
-    const weekend = weekendFor(iso, policy);
+    const iso3 = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, zone3), zone3);
+    const weekend = weekendFor(iso3, policy);
     if (weekend) return weekendBreakUnpaid(policy, weekend);
     return Number(policy.unpaidBreakMinutes) > 0 && policy.breakPaid !== true;
   }
   function payrollBreakOnDay(policy, dayKey, timeZone) {
     if (!policy) return null;
     const zone3 = zoneOrLondon(timeZone);
-    const iso = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, zone3), zone3);
-    const weekend = weekendFor(iso, policy);
+    const iso3 = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, zone3), zone3);
+    const weekend = weekendFor(iso3, policy);
     if (weekend) {
       const own = weekendBreakFor(policy, weekend);
       const window2 = dayBreakOf(own.start, own.end, own.minutes);
@@ -7250,8 +7258,8 @@ var ProjectPlannerCanonical = (() => {
   function payrollDayWindows(policy, dayKey, timeZone) {
     if (!policy) return { paidWindow: null, unpaidBreak: null, allHoursMultiplier: null };
     const zone3 = zoneOrLondon(timeZone);
-    const iso = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, zone3), zone3);
-    const weekend = weekendFor(iso, policy);
+    const iso3 = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, zone3), zone3);
+    const weekend = weekendFor(iso3, policy);
     const dayBreak = payrollBreakOnDay(policy, dayKey, zone3);
     const unpaidBreak = unpaidBreakAppliesOnDay(policy, dayKey, zone3) && dayBreak ? { start: dayBreak.start, end: dayBreak.end } : null;
     if (weekend) {
@@ -7388,8 +7396,8 @@ var ProjectPlannerCanonical = (() => {
   }
   function payrollDayRateHours(input) {
     const zone3 = zoneOrLondon(input.timeZone);
-    const iso = isoWeekdayInZone(dateFromDayKeyInZone(input.dayKey, zone3), zone3);
-    return dayRateHoursFor(input.policy, weekendFor(iso, input.policy));
+    const iso3 = isoWeekdayInZone(dateFromDayKeyInZone(input.dayKey, zone3), zone3);
+    return dayRateHoursFor(input.policy, weekendFor(iso3, input.policy));
   }
   function dayRateHoursFor(policy, weekend) {
     const weekdayDay = standardPaid(policy);
@@ -7398,11 +7406,11 @@ var ProjectPlannerCanonical = (() => {
   }
   function payrollHoursResult(input) {
     const zone3 = zoneOrLondon(input.timeZone);
-    const iso = isoWeekdayInZone(dateFromDayKeyInZone(input.dayKey, zone3), zone3);
+    const iso3 = isoWeekdayInZone(dateFromDayKeyInZone(input.dayKey, zone3), zone3);
     const policy = input.policy;
     const booking = input.booking || {};
-    const multiplier = payrollOutsideMultiplier(booking, iso, policy);
-    const weekend = weekendFor(iso, policy);
+    const multiplier = payrollOutsideMultiplier(booking, iso3, policy);
+    const weekend = weekendFor(iso3, policy);
     const hours3 = weekend ? weekendDay(booking, policy, weekend, multiplier) : weekday(booking, policy, multiplier);
     const divisors = dayRateHoursFor(policy, weekend);
     const span = weekend ? (weekendFullDayOnly(booking) ? weekendFullDayWindow(policy, weekend) : null) ?? interval(booking, policy) : null;
@@ -7520,8 +7528,8 @@ var ProjectPlannerCanonical = (() => {
   function bookingStandardDayOn(day, dayKey) {
     const resolved = standardDayOn(day, dayKey);
     if (!resolved || !isWholePolicy(resolved) || typeof dayKey !== "string") return resolved;
-    const iso = isoWeekdayOfKey(dayKey);
-    const weekend = iso === 6 || iso === 7 ? weekendRuleForIsoWeekday(iso, resolved) : null;
+    const iso3 = isoWeekdayOfKey(dayKey);
+    const weekend = iso3 === 6 || iso3 === 7 ? weekendRuleForIsoWeekday(iso3, resolved) : null;
     if (!weekend) return resolved;
     const window = weekendFullDayWindow(resolved, weekend);
     if (!window) return resolved;
@@ -7905,8 +7913,8 @@ var ProjectPlannerCanonical = (() => {
   function emailKey(value) {
     return String(value || "").trim().toLowerCase();
   }
-  function dayKeyFromIso(iso, timeZone) {
-    const date = new Date(String(iso || ""));
+  function dayKeyFromIso(iso3, timeZone) {
+    const date = new Date(String(iso3 || ""));
     if (Number.isNaN(date.getTime())) return "";
     return dayKeyInZone(date, timeZone);
   }
@@ -7932,8 +7940,8 @@ var ProjectPlannerCanonical = (() => {
     let count2 = 0;
     let cursor = dateFromDayKeyInZone(startKey, timeZone);
     while (dayKeyInZone(cursor, timeZone) <= endKey) {
-      const iso = isoWeekdayInZone(cursor, timeZone);
-      if (iso >= 1 && iso <= 5) count2 += 1;
+      const iso3 = isoWeekdayInZone(cursor, timeZone);
+      if (iso3 >= 1 && iso3 <= 5) count2 += 1;
       cursor = addDaysInZone(cursor, 1, timeZone);
       if (count2 > 400) break;
     }
@@ -8092,7 +8100,7 @@ var ProjectPlannerCanonical = (() => {
       breakWindowStart: input.breakWindowStart,
       breakWindowEnd: input.breakWindowEnd
     };
-    const rulesOn = (dayKey, iso) => {
+    const rulesOn = (dayKey, iso3) => {
       const source = input.payrollPolicy;
       const policy = source ? isPayrollState(source) ? payrollTimePolicyForDayFromState(source, dayKey) : source : null;
       const dayPolicy = policy ? {
@@ -8101,7 +8109,7 @@ var ProjectPlannerCanonical = (() => {
         breakWindowStart: policy.breakWindowStart,
         breakWindowEnd: policy.breakWindowEnd
       } : flatDayPolicy;
-      if (iso !== 6 && iso !== 7) return { dayPolicy, weekendWindow: null, weekendBreak: null };
+      if (iso3 !== 6 && iso3 !== 7) return { dayPolicy, weekendWindow: null, weekendBreak: null };
       const resolved = resolveWeekendCoverageDay(
         input.weekendCoverage ?? null,
         input.includeWeekends,
@@ -8111,7 +8119,7 @@ var ProjectPlannerCanonical = (() => {
           saturday: { allHoursAtMultiplierMode: true, allHoursMultiplier: 1 },
           sunday: { allHoursAtMultiplierMode: true, allHoursMultiplier: 1 }
         },
-        iso === 6 ? "saturday" : "sunday"
+        iso3 === 6 ? "saturday" : "sunday"
       );
       const start = parseClockMinutes(resolved.start);
       const end = parseClockMinutes(resolved.end);
@@ -8224,10 +8232,10 @@ var ProjectPlannerCanonical = (() => {
     const bankHolidays = new Set(input.bankHolidayDayKeys || []);
     for (const dayKey of eachDayKey(input.startDayKey, input.endDayKey, timeZone)) {
       if (bankHolidays.has(dayKey)) continue;
-      const iso = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, timeZone), timeZone);
-      if (!input.includeWeekends && (iso < 1 || iso > 5)) continue;
-      const { dayPolicy, weekendWindow, weekendBreak } = rulesOn(dayKey, iso);
-      if (iso >= 6 && !weekendWindow) continue;
+      const iso3 = isoWeekdayInZone(dateFromDayKeyInZone(dayKey, timeZone), timeZone);
+      if (!input.includeWeekends && (iso3 < 1 || iso3 > 5)) continue;
+      const { dayPolicy, weekendWindow, weekendBreak } = rulesOn(dayKey, iso3);
+      if (iso3 >= 6 && !weekendWindow) continue;
       const seen = /* @__PURE__ */ new Set();
       let dayLabel = null;
       const append = (args) => {
@@ -8433,8 +8441,8 @@ var ProjectPlannerCanonical = (() => {
     const rows3 = [];
     const seen = /* @__PURE__ */ new Set();
     for (const dayKey of eachDayKey(input.startDayKey, input.endDayKey, timeZone)) {
-      const iso = isoWeekdayOfDayKey(dayKey, timeZone);
-      const weekend = iso === 6 || iso === 7;
+      const iso3 = isoWeekdayOfDayKey(dayKey, timeZone);
+      const weekend = iso3 === 6 || iso3 === 7;
       const day = bookingStandardDayOn(input.day, dayKey);
       const windows = leaveHalfDayWindows(day);
       const lunch = standardBreakWindow(day);
@@ -9857,8 +9865,8 @@ var ProjectPlannerCanonical = (() => {
   function mergeExpiryDates(previous, next, nextAssignmentIds) {
     const expiry = {};
     for (const [key8, value] of Object.entries(previous || {})) {
-      const iso = isoFromUnknown(value);
-      if (iso) expiry[key8] = iso;
+      const iso3 = isoFromUnknown(value);
+      if (iso3) expiry[key8] = iso3;
     }
     for (const id2 of nextAssignmentIds) {
       const target = id2.toLowerCase();
@@ -9867,8 +9875,8 @@ var ProjectPlannerCanonical = (() => {
       }
     }
     for (const [key8, value] of Object.entries(next || {})) {
-      const iso = isoFromUnknown(value);
-      if (iso) expiry[key8] = iso;
+      const iso3 = isoFromUnknown(value);
+      if (iso3) expiry[key8] = iso3;
     }
     return expiry;
   }
@@ -20357,8 +20365,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.149.0" : "",
-      sha256: true ? "1244b0c05af9075b0b688de15c54351ff680e91171f9c01cc662f6c3454485b4" : ""
+      version: true ? "1.150.0" : "",
+      sha256: true ? "b8ff61d7d18c80d7c9fce73d8eeda2809b2007bd9cd247fc53286218b29b4210" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -21709,9 +21717,9 @@ var ProjectPlannerCanonical = (() => {
   function dayKeyOf4(row3, timeZone) {
     const key8 = text30(row3.dayKey);
     if (DAY_KEY7.test(key8)) return key8;
-    const iso = text30(row3.dateIso);
-    if (!iso) return "";
-    const date = new Date(iso);
+    const iso3 = text30(row3.dateIso);
+    if (!iso3) return "";
+    const date = new Date(iso3);
     return Number.isNaN(date.getTime()) ? "" : dayKeyInZone(date, timeZone);
   }
   function orderedMaterialIds(records) {
@@ -21918,9 +21926,9 @@ var ProjectPlannerCanonical = (() => {
   function pad(value) {
     return String(value).padStart(2, "0");
   }
-  function offlineLastUpdatedLabel(iso, timeZone) {
-    if (iso == null || iso === "") return null;
-    const date = iso instanceof Date ? iso : new Date(iso);
+  function offlineLastUpdatedLabel(iso3, timeZone) {
+    if (iso3 == null || iso3 === "") return null;
+    const date = iso3 instanceof Date ? iso3 : new Date(iso3);
     if (Number.isNaN(date.getTime())) return null;
     const parts3 = partsInZone(date, zoneOrLondon(timeZone));
     return `${OFFLINE_LAST_UPDATED_PREFIX} ${parts3.d} ${MONTHS[parts3.m - 1]} ${parts3.y}, ${pad(parts3.h)}:${pad(parts3.min)}`;
@@ -25409,10 +25417,10 @@ var ProjectPlannerCanonical = (() => {
     return unpaidBreakAppliesOnDay(policy, dayKey, zone3) ? ` \u2212 ${dayBreak.minutes} min unpaid break (${window})` : `, ${dayBreak.minutes} min break paid (${window})`;
   }
   function dayRule(policy, dayKey, zone3) {
-    const iso = isoWeekdayOfDayKey(dayKey, zone3);
-    const label = WEEKDAY_NAMES[iso] || dayKey;
-    const rate = payrollOutsideMultiplier({}, iso, policy);
-    const weekend = weekendRuleForIsoWeekday(iso, policy);
+    const iso3 = isoWeekdayOfDayKey(dayKey, zone3);
+    const label = WEEKDAY_NAMES[iso3] || dayKey;
+    const rate = payrollOutsideMultiplier({}, iso3, policy);
+    const weekend = weekendRuleForIsoWeekday(iso3, policy);
     const brk = weekend ? breakSuffix(policy, dayKey, zone3) : "";
     if (weekend) {
       const window = weekend.allHoursAtMultiplierMode ? null : weekendFullDayWindow(policy, weekend);
@@ -25458,8 +25466,8 @@ var ProjectPlannerCanonical = (() => {
       policy: dayPolicy,
       timeZone: zone3
     });
-    const iso = isoWeekdayOfDayKey(key8, zone3);
-    const label = WEEKDAY_NAMES[iso] || key8;
+    const iso3 = isoWeekdayOfDayKey(key8, zone3);
+    const label = WEEKDAY_NAMES[iso3] || key8;
     const ruleOfDay = dayRule(dayPolicy, key8, zone3);
     const { kind, fullDayHours, windowHours } = ruleOfDay;
     const own = Number(booking.otMultiplierOverride);
@@ -25506,7 +25514,7 @@ var ProjectPlannerCanonical = (() => {
           const full = fullDayHours != null && Math.abs(round(credited) - fullDayHours) < 1e-3;
           const rowStart = parseClockMinutes(row3.clockStart ?? null);
           const rowEnd = parseClockMinutes(row3.clockEnd ?? null);
-          const weekendRule = weekendRuleForIsoWeekday(iso, dayPolicy);
+          const weekendRule = weekendRuleForIsoWeekday(iso3, dayPolicy);
           const setWindow = weekendRule ? weekendFullDayWindow(dayPolicy, weekendRule) : null;
           const lessBreak = unpaidApplies && booking.isBreakRemoved !== true && dayBreak && setWindow && rowStart != null && rowEnd != null ? {
             window: Math.max(0, Math.min(setWindow.end, dayBreak.end) - Math.max(setWindow.start, dayBreak.start)),
@@ -25562,14 +25570,14 @@ var ProjectPlannerCanonical = (() => {
     if (!policy || !key8 || !Array.isArray(bookings)) return null;
     const zone3 = zoneOrLondon(timeZone);
     const dayPolicy = dayPolicyOf(policy, key8);
-    const iso = isoWeekdayOfDayKey(key8, zone3);
-    const label = WEEKDAY_NAMES[iso] || key8;
+    const iso3 = isoWeekdayOfDayKey(key8, zone3);
+    const label = WEEKDAY_NAMES[iso3] || key8;
     const rows3 = bookings.filter(Boolean).map((booking) => ({
       timeSlot: booking.timeSlot ?? "CUSTOM_HOURS",
       workStartTime: booking.workStartTime ?? null,
       workEndTime: booking.workEndTime ?? null
     }));
-    const weekend = weekendRuleForIsoWeekday(iso, dayPolicy);
+    const weekend = weekendRuleForIsoWeekday(iso3, dayPolicy);
     let window;
     let coverage;
     if (weekend) {
@@ -25602,8 +25610,8 @@ var ProjectPlannerCanonical = (() => {
     return 0;
   }
   function isWeekendDayKey(dayKey, timeZone) {
-    const iso = isoWeekdayOf(dayKey, timeZone);
-    return iso === 6 || iso === 7;
+    const iso3 = isoWeekdayOf(dayKey, timeZone);
+    return iso3 === 6 || iso3 === 7;
   }
   function allowedTimeSlotsOnDay(dayKey, _policy, timeZone) {
     return [...isWeekendDayKey(dayKey, timeZone) ? WEEKEND_TIME_SLOTS : WEEKDAY_TIME_SLOTS];
@@ -25627,9 +25635,9 @@ var ProjectPlannerCanonical = (() => {
   }
   function weekendCustomHoursDefault(policy, weekday2, timeZone) {
     if (!policy) return null;
-    const iso = isoWeekdayOf(weekday2, timeZone);
-    if (iso !== 6 && iso !== 7) return null;
-    const weekend = weekendRuleForIsoWeekday(iso, policy);
+    const iso3 = isoWeekdayOf(weekday2, timeZone);
+    if (iso3 !== 6 && iso3 !== 7) return null;
+    const weekend = weekendRuleForIsoWeekday(iso3, policy);
     if (!weekend || weekend.allHoursAtMultiplierMode) return null;
     const window = weekendFullDayWindow(policy, weekend);
     return window ? { start: formatClockMinutes(window.start), end: formatClockMinutes(window.end) } : null;
@@ -25642,9 +25650,9 @@ var ProjectPlannerCanonical = (() => {
     const rounded = Math.round(Number(multiplier) * 100) / 100;
     return `${rounded}\xD7`;
   }
-  function weekendNoteBody(policy, iso) {
-    if (!policy || iso !== 6 && iso !== 7) return null;
-    const weekend = weekendRuleForIsoWeekday(iso, policy);
+  function weekendNoteBody(policy, iso3) {
+    if (!policy || iso3 !== 6 && iso3 !== 7) return null;
+    const weekend = weekendRuleForIsoWeekday(iso3, policy);
     if (!weekend) return null;
     if (weekend.allHoursAtMultiplierMode) {
       return ` is paid on the hours you enter, every hour at ${multiplierText(weekend.allHoursMultiplier)}. Change it in Working hours.`;
@@ -25657,10 +25665,10 @@ var ProjectPlannerCanonical = (() => {
     return ` is paid on the hours you enter: ${range} counts as ${hoursText2(Number.isFinite(countsAs2) ? countsAs2 : 0)}, hours outside it at ${multiplierText(outside)}. Change it in Working hours.`;
   }
   function weekendBookingNote(policy, weekday2, timeZone) {
-    const iso = isoWeekdayOf(weekday2, timeZone);
-    const body = weekendNoteBody(policy, iso);
+    const iso3 = isoWeekdayOf(weekday2, timeZone);
+    const body = weekendNoteBody(policy, iso3);
     if (!body) return null;
-    return `${iso === 6 ? "Saturday" : "Sunday"}${body}`;
+    return `${iso3 === 6 ? "Saturday" : "Sunday"}${body}`;
   }
   function isPolicyState2(value) {
     return Boolean(value && typeof value === "object" && "current" in value && "scheduled" in value);
@@ -25674,11 +25682,11 @@ var ProjectPlannerCanonical = (() => {
     ).sort();
     const bodies = { 6: [], 7: [] };
     for (const key8 of keys) {
-      const iso = isoWeekdayOf(key8, timeZone);
-      if (iso !== 6 && iso !== 7) continue;
+      const iso3 = isoWeekdayOf(key8, timeZone);
+      if (iso3 !== 6 && iso3 !== 7) continue;
       const dayPolicy = isPolicyState2(policy) ? payrollTimePolicyForDayFromState(policy, key8) : policy;
-      const body = weekendNoteBody(dayPolicy, iso);
-      if (body && !bodies[iso].includes(body)) bodies[iso].push(body);
+      const body = weekendNoteBody(dayPolicy, iso3);
+      if (body && !bodies[iso3].includes(body)) bodies[iso3].push(body);
     }
     if (bodies[6].length === 1 && bodies[7].length === 1 && bodies[6][0] === bodies[7][0]) {
       return [`Saturday/Sunday${bodies[6][0]}`];
@@ -25725,7 +25733,7 @@ var ProjectPlannerCanonical = (() => {
     ).sort();
     return keys.map((dayKey) => {
       const dayPolicy = isPolicyState2(policy) ? payrollTimePolicyForDayFromState(policy, dayKey) : policy;
-      const iso = isoWeekdayOf(dayKey, timeZone);
+      const iso3 = isoWeekdayOf(dayKey, timeZone);
       const paid = payrollHoursResult({
         booking: {
           timeSlot: "CUSTOM_HOURS",
@@ -25738,7 +25746,7 @@ var ProjectPlannerCanonical = (() => {
         policy: dayPolicy,
         timeZone
       });
-      const weekend = iso === 6 || iso === 7 ? weekendRuleForIsoWeekday(iso, dayPolicy) : null;
+      const weekend = iso3 === 6 || iso3 === 7 ? weekendRuleForIsoWeekday(iso3, dayPolicy) : null;
       const windowDay = Boolean(weekend && !weekend.allHoursAtMultiplierMode);
       const allHoursDay = Boolean(weekend && weekend.allHoursAtMultiplierMode);
       const standardHours = roundHours2(paid.standardHours);
@@ -25751,7 +25759,7 @@ var ProjectPlannerCanonical = (() => {
       const breakInStandard = roundHours2(Math.max(0, paid.unpaidBreakHours - outside.outsideBreakHours));
       const credit = weekend ? weekendCountsAsHours(weekend, dayPolicy) : NaN;
       const fullDay = windowDay && standardHours > 0 && Math.abs(standardHours - roundHours2(credit)) < 1e-3;
-      const label = WEEKDAY_NAMES2[iso] || dayKey;
+      const label = WEEKDAY_NAMES2[iso3] || dayKey;
       let line = `${label} ${startText}\u2013${endText} = `;
       if (unpaidBreakHours > 0) {
         const parts3 = [];
@@ -25828,8 +25836,8 @@ var ProjectPlannerCanonical = (() => {
     const rows3 = weekendBookingBreakdown(policy, [dayKey], span.start, span.end, false, zone3);
     if (rows3.length === 0) return null;
     const row3 = rows3[0];
-    const iso = weekday2 === "saturday" ? 6 : 7;
-    const rule = weekendRuleForIsoWeekday(iso, policy);
+    const iso3 = weekday2 === "saturday" ? 6 : 7;
+    const rule = weekendRuleForIsoWeekday(iso3, policy);
     const dayBreak = payrollBreakOnDay(policy, dayKey, zone3);
     const parts3 = [];
     if (rule?.allHoursAtMultiplierMode) parts3.push(`Every hour at \xD7${roundHours2(rule.allHoursMultiplier)}`);
@@ -25891,8 +25899,8 @@ var ProjectPlannerCanonical = (() => {
     );
     if (!span) return null;
     if (!intervalsOverlap(span, { start, end })) return null;
-    const iso = isoWeekdayOfDayKey(day, zoneOrLondon(timeZone));
-    const weekend = iso === 6 || iso === 7 ? weekendRuleForIsoWeekday(iso, policy) : null;
+    const iso3 = isoWeekdayOfDayKey(day, zoneOrLondon(timeZone));
+    const weekend = iso3 === 6 || iso3 === 7 ? weekendRuleForIsoWeekday(iso3, policy) : null;
     if (weekend && !weekend.allHoursAtMultiplierMode) {
       const priced = (isBreakRemoved) => payrollHoursResult({
         booking: { timeSlot: booking.timeSlot ?? "CUSTOM_HOURS", workStartTime: booking.workStartTime, workEndTime: booking.workEndTime, isBreakRemoved },
@@ -26032,9 +26040,9 @@ var ProjectPlannerCanonical = (() => {
       policy: dayPolicy,
       timeZone: zone3
     });
-    const iso = isoWeekdayOfDayKey(key8, zone3);
-    const weekdayLabel = WEEKDAY_NAMES3[iso] || key8;
-    const weekend = weekendRuleForIsoWeekday(iso, dayPolicy);
+    const iso3 = isoWeekdayOfDayKey(key8, zone3);
+    const weekdayLabel = WEEKDAY_NAMES3[iso3] || key8;
+    const weekend = weekendRuleForIsoWeekday(iso3, dayPolicy);
     const window = weekend && !weekend.allHoursAtMultiplierMode ? weekendFullDayWindow(dayPolicy, weekend) : null;
     const dayKind = weekend ? window ? "weekendWindow" : "weekendAllHours" : "weekday";
     const half = slotKind === "AM" || slotKind === "PM";
@@ -33829,12 +33837,12 @@ var ProjectPlannerCanonical = (() => {
       addByDay(labourByDay, person.id, dayKey, slice.pay);
       list4.set(key8, row3);
     };
-    const kindOf = (iso, overtime, everyHour) => {
-      if (iso !== 6 && iso !== 7) return overtime ? "weekdayOvertime" : "weekdayStandard";
+    const kindOf = (iso3, overtime, everyHour) => {
+      if (iso3 !== 6 && iso3 !== 7) return overtime ? "weekdayOvertime" : "weekdayStandard";
       if (!overtime) return "weekendWindow";
       return everyHour ? "weekendEveryHour" : "weekendOutside";
     };
-    const seedFor = (person, period, kind, basis, rate, source, divisor, multiplier, dayKey, iso) => {
+    const seedFor = (person, period, kind, basis, rate, source, divisor, multiplier, dayKey, iso3) => {
       const weekend = kind.startsWith("weekend");
       return {
         kind,
@@ -33855,7 +33863,7 @@ var ProjectPlannerCanonical = (() => {
         breakHours: 0,
         overtime: kind === "weekdayOvertime" || kind === "weekendOutside" || kind === "weekendEveryHour",
         weekendDayKey: weekend ? dayKey : null,
-        weekendIso: weekend ? iso : null,
+        weekendIso: weekend ? iso3 : null,
         creditHours: 0
       };
     };
@@ -33899,8 +33907,8 @@ var ProjectPlannerCanonical = (() => {
         unmatched.push(booking.id);
         continue;
       }
-      const iso = isoWeekdayOfDayKey(dayKey, zone3);
-      const everyHour = Boolean(weekendRuleForIsoWeekday(iso, policy)?.allHoursAtMultiplierMode);
+      const iso3 = isoWeekdayOfDayKey(dayKey, zone3);
+      const everyHour = Boolean(weekendRuleForIsoWeekday(iso3, policy)?.allHoursAtMultiplierMode);
       const slices = bookingPaySlices({
         hours: hours3,
         standardDayHours: weekday2,
@@ -33909,12 +33917,12 @@ var ProjectPlannerCanonical = (() => {
         hourlyRate: period.payBasis === "hourly" ? period.rate : null
       });
       for (const slice of slices) {
-        const kind = kindOf(iso, slice.isOvertime, everyHour);
+        const kind = kindOf(iso3, slice.isOvertime, everyHour);
         const multiplier = slice.isOvertime ? slice.otMultiplier ?? 1 : null;
         const divisor = slice.standardDayHours;
         const sliceHours = slice.isOvertime ? slice.paidHours * (multiplier ?? 1) : slice.paidHours;
         const key8 = ["live", period.index, period.payBasis, kind, kind.startsWith("weekend") ? dayKey : "", multiplier ?? "", round27(divisor)].join("|");
-        addRow(person, key8, () => seedFor(person, period, kind, period.payBasis, period.rate, "live", divisor, multiplier, dayKey, iso), slice, sliceHours, sliceHours / Math.max(divisor, 0.01), dayKey);
+        addRow(person, key8, () => seedFor(person, period, kind, period.payBasis, period.rate, "live", divisor, multiplier, dayKey, iso3), slice, sliceHours, sliceHours / Math.max(divisor, 0.01), dayKey);
       }
     }
     for (const { weekIndex, line } of timesheetFeedLabourLines(weeks, { start, end }, zone3)) {
@@ -33941,9 +33949,9 @@ var ProjectPlannerCanonical = (() => {
       const daysValue = paidHours / Math.max(divisor, 0.01);
       const quantity = basis === "hourly" ? paidHours : daysValue;
       const rate = quantity > 1e-4 ? roundPennies(amount / quantity) : 0;
-      const iso = isoWeekdayOfDayKey(dayKey, zone3);
-      const everyHour = Boolean(weekendRuleForIsoWeekday(iso, policy)?.allHoursAtMultiplierMode);
-      const kind = kindOf(iso, overtime, everyHour);
+      const iso3 = isoWeekdayOfDayKey(dayKey, zone3);
+      const everyHour = Boolean(weekendRuleForIsoWeekday(iso3, policy)?.allHoursAtMultiplierMode);
+      const kind = kindOf(iso3, overtime, everyHour);
       paidDays.push({
         personId: person.id,
         bookingPersonId: String(week?.userId ?? ""),
@@ -33965,7 +33973,7 @@ var ProjectPlannerCanonical = (() => {
         ...parsed && parsed.breakHours > 0 ? { clockHours: parsed.clockHours, breakHours: parsed.breakHours } : {}
       };
       const key8 = ["signed", period.index, basis, kind, kind.startsWith("weekend") ? dayKey : "", multiplier ?? "", round27(divisor), rate].join("|");
-      addRow(person, key8, () => seedFor(person, period, kind, basis, rate, "signed", divisor, multiplier, dayKey, iso), slice, paidHours, daysValue, dayKey);
+      addRow(person, key8, () => seedFor(person, period, kind, basis, rate, "signed", divisor, multiplier, dayKey, iso3), slice, paidHours, daysValue, dayKey);
     }
     for (const kind of ["priceWork", "expenses"]) {
       for (const { weekIndex, line } of timesheetFeedMoneyLines(weeks, kind, { start, end }, zone3)) {
@@ -37805,8 +37813,8 @@ var ProjectPlannerCanonical = (() => {
     return Math.max(0, Math.min(100, Math.round(scaled)));
   }
   function weekStartKey(dayKey) {
-    const iso = (keyDate(dayKey).getUTCDay() + 6) % 7 + 1;
-    return addCalendarDayKeys(dayKey, 1 - iso);
+    const iso3 = (keyDate(dayKey).getUTCDay() + 6) % 7 + 1;
+    return addCalendarDayKeys(dayKey, 1 - iso3);
   }
   function deadlineDisplay(item, nowMs2, timeZone) {
     const today = dueDayKey(Number.isFinite(nowMs2) ? nowMs2 : Date.now(), timeZone);
@@ -38229,8 +38237,8 @@ var ProjectPlannerCanonical = (() => {
     }
     const raw = String(hhmm).trim();
     if (!raw) return null;
-    const iso = raw.match(/T(\d{2}):(\d{2})(?::\d{2})?/);
-    if (iso) return Number(iso[1]) * 60 + Number(iso[2]);
+    const iso3 = raw.match(/T(\d{2}):(\d{2})(?::\d{2})?/);
+    if (iso3) return Number(iso3[1]) * 60 + Number(iso3[2]);
     const ampm = raw.match(/^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(AM|PM)$/i);
     if (ampm) {
       let hours3 = Number(ampm[1]);
@@ -38768,9 +38776,9 @@ var ProjectPlannerCanonical = (() => {
     }
     return out;
   }
-  function instantDayKey2(iso, timeZone) {
-    if (!iso) return "";
-    const ms = Date.parse(iso);
+  function instantDayKey2(iso3, timeZone) {
+    if (!iso3) return "";
+    const ms = Date.parse(iso3);
     return Number.isNaN(ms) ? "" : dayKeyInZone(new Date(ms), timeZone);
   }
   function cellFields(priced, booking, timeZone) {
@@ -38861,7 +38869,7 @@ var ProjectPlannerCanonical = (() => {
     const payroll = settings.payrollPolicy ?? (settings.payrollPolicyState ? effectivePayrollTimePolicy(settings.payrollPolicyState, dayKey, zone3) : DEFAULT_PAYROLL_POLICY);
     const bankHolidayDayKeys = settings.bankHolidayDayKeys ?? [];
     const includeWeekends = Boolean(settings.includeWeekendsForUnbookedLabour);
-    const iso = isoWeekdayOfDayKey(dayKey, zone3);
+    const iso3 = isoWeekdayOfDayKey(dayKey, zone3);
     const bookingDay2 = /* @__PURE__ */ new Map();
     const dayOf2 = (instant3) => {
       let key8 = bookingDay2.get(instant3);
@@ -39219,7 +39227,7 @@ var ProjectPlannerCanonical = (() => {
       overtimeWorkedHours += multiplied ? multiplied.clockHours : r.outsideHours;
       overtimeBreakHours += multiplied ? multiplied.breakHours : 0;
     }
-    const overtimeMultiplier = labourResults.filter((r) => r.outsideHours > 0).reduce((max, r) => Math.max(max, r.outsideMultiplier), 0) || payrollOutsideMultiplier({}, iso, payroll);
+    const overtimeMultiplier = labourResults.filter((r) => r.outsideHours > 0).reduce((max, r) => Math.max(max, r.outsideMultiplier), 0) || payrollOutsideMultiplier({}, iso3, payroll);
     const multipliers = new Set(labourResults.filter((r) => r.outsideHours > 0).map((r) => r.outsideMultiplier));
     const overtimeText = overtimeWorkedHours > 0 && multipliers.size <= 1 ? overtimeTotalText({ clockHours: overtimeWorkedHours, multiplier: overtimeMultiplier, breakHours: overtimeBreakHours }) || null : null;
     const placeRows = (list4) => list4.map((b) => {
@@ -39264,7 +39272,7 @@ var ProjectPlannerCanonical = (() => {
       dayLabel,
       isToday: instantDayKey2(input.now, zone3) === dayKey,
       // Rulebook §1 `WORKING_WEEK`: Monday–Friday in the organisation zone.
-      isWeekday: isStandardWorkingWeekday(iso),
+      isWeekday: isStandardWorkingWeekday(iso3),
       labourHours,
       standardWorkedHours,
       labourHoursText: formatOverviewHours(labourHours),
@@ -44739,8 +44747,8 @@ Add: ${secondBookingTimeLabel(request)}?`
     });
     if (!input.writerIsReviewer) return refused("notReviewer");
     const late = list4 === "lateExtras";
-    const storedExported = timesheetSheetStoredExported(sheet);
-    if (!timesheetLineReviewActionsAllowed({ exportedAt: sheet.exportedAt ?? sheet.exportedAtMs ?? null }) || late && storedExported) return refused("exported");
+    const storedExported2 = timesheetSheetStoredExported(sheet);
+    if (!timesheetLineReviewActionsAllowed({ exportedAt: sheet.exportedAt ?? sheet.exportedAtMs ?? null }) || late && storedExported2) return refused("exported");
     const amount = input.newAmount;
     if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || amount > TIMESHEET_ENTRY_AMOUNT_MAX) return refused("badAmount");
     const rows3 = Array.isArray(sheet[list4]) ? sheet[list4] : [];
@@ -44748,7 +44756,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (!found) return refused("notFound");
     if (late) {
       const state = found.lateState ?? found.lateDecision?.state ?? "pending";
-      if (!timesheetLateExtraReviewable({ state }, { exported: storedExported })) return refused("notReviewable");
+      if (!timesheetLateExtraReviewable({ state }, { exported: storedExported2 })) return refused("notReviewable");
     }
     const edit = (row3) => timesheetEntryAmountEdit({
       priorDecision: row3.managerDecision,
@@ -44761,7 +44769,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       entries: timesheetSheetReviewEntries(next),
       reviewedByUserId: input.writerUserId,
       reviewedAtMs: input.reviewedAtMs,
-      exported: storedExported,
+      exported: storedExported2,
       sheet: { priceWorkEntries: next.priceWorkEntries, expenseEntries: next.expenseEntries, lateExtras: next.lateExtras ?? [] }
     });
     const entryReviews = timesheetEntryReviewsAfterWrite(reviews, reviewWrite);
@@ -44775,7 +44783,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     const summary = timesheetLateExtrasSummary(
       { ...next, extraEntryReviews: entryReviews, managerSignedAt },
       {
-        exportedAtStored: storedExported,
+        exportedAtStored: storedExported2,
         entryFingerprints: {
           ...timesheetEntryFingerprintMap([...rowsOf7(next.priceWorkEntries), ...rowsOf7(next.expenseEntries)]),
           ...timesheetLateExtraFingerprintMap(rowsOf7(next.lateExtras))
@@ -46262,6 +46270,19 @@ Add: ${secondBookingTimeLabel(request)}?`
     }
     return { status: "ready", loadingNames, failedNames, message: null };
   }
+  function reportReadsCheck(input) {
+    const failedNames = [...new Set((input.timesheetsFailedNames ?? []).map((name) => String(name ?? "").trim() || "Unknown"))];
+    const missing = [
+      ...input.payRateHistoryFailed ? ["pay-rate history"] : [],
+      ...input.clashApprovalsFailed ? ["approved clashes"] : [],
+      ...input.payrunRecordsFailed ? ["overtime, price work and expense records"] : [],
+      ...failedNames.length > 0 ? [`timesheets for ${failedNames.join(", ")}`] : []
+    ];
+    if (missing.length === 0) return { ready: true, failedNames, message: null };
+    const last = missing[missing.length - 1];
+    const list4 = missing.length === 1 ? last : `${missing.slice(0, -1).join(", ")} and ${last}`;
+    return { ready: false, failedNames, message: `Could not load ${list4}, so this report cannot be built yet. Try again.` };
+  }
   function weeklyReportGenerateCheck(input) {
     const stop = (reason, message) => ({ ready: false, reason, message });
     if (!canOpenWeeklyReport(input.viewer)) return stop("access", null);
@@ -46274,6 +46295,423 @@ Add: ${secondBookingTimeLabel(request)}?`
     const pay = reportPayCheck({ organizationStatus: "ready", people: input.people });
     if (pay.status !== "ready") return stop("peoplePay", pay.message);
     return { ready: true, reason: null, message: null };
+  }
+
+  // lib/canonical/timesheetLoadedSheet.ts
+  function iso(ms) {
+    if (ms == null) return null;
+    const date = new Date(ms);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+  function rowOf(value) {
+    return value || {};
+  }
+  function isMap(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  function textOf(value) {
+    return typeof value === "string" ? value : "";
+  }
+  function numberOf2(value) {
+    const number = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(number) ? number : 0;
+  }
+  function decisionOf(value) {
+    return value === "pending" || value === "approved" || value === "declined" || value === "edited" ? value : "approved";
+  }
+  function signedMoneyLine(row3, now) {
+    const id2 = textOf(row3.id);
+    if (!id2) return null;
+    return {
+      id: id2,
+      title: textOf(row3.title),
+      details: textOf(row3.details),
+      jobNumber: textOf(row3.jobNumber),
+      date: iso(documentInstantMs(row3.date)) ?? now,
+      amount: numberOf2(row3.amount),
+      decision: decisionOf(row3.decision),
+      // Rulebook 1.54.0: an approved late extra's row (and its fingerprint when approved).
+      ...row3.lateExtra === true ? { lateExtra: true } : {},
+      ...textOf(row3.entryFingerprint) ? { entryFingerprint: textOf(row3.entryFingerprint) } : {}
+    };
+  }
+  function signedLabourLine(row3, now) {
+    const id2 = textOf(row3.id);
+    if (!id2) return null;
+    return {
+      id: id2,
+      date: iso(documentInstantMs(row3.date)) ?? now,
+      jobNumber: textOf(row3.jobNumber),
+      projectName: textOf(row3.projectName),
+      locationKind: textOf(row3.locationKind) || "project",
+      details: textOf(row3.details),
+      paidHours: numberOf2(row3.paidHours),
+      days: numberOf2(row3.days),
+      amount: numberOf2(row3.amount),
+      ...row3.payBasis === "hourly" || row3.payBasis === "day" ? { payBasis: row3.payBasis } : {},
+      isPayeDay: row3.isPayeDay === true,
+      isLeave: row3.isLeave === true,
+      isOvertime: row3.isOvertime === true,
+      otMultiplier: typeof row3.otMultiplier === "number" ? row3.otMultiplier : null,
+      ...typeof row3.otBaseDayRate === "number" && row3.otBaseDayRate > 0 ? { otBaseDayRate: row3.otBaseDayRate } : {},
+      ...typeof row3.otDayRateHours === "number" && row3.otDayRateHours > 0 ? { otDayRateHours: row3.otDayRateHours } : {},
+      decision: decisionOf(row3.decision),
+      bookingId: textOf(row3.bookingId).trim(),
+      // 1.46.0: the booking as signed, so a later Edit hours review of another version never re-prices the line.
+      ...textOf(row3.bookingFingerprint) ? { bookingFingerprint: textOf(row3.bookingFingerprint) } : {},
+      ...typeof row3.bookingHadOvertimeLine === "boolean" ? { bookingHadOvertimeLine: row3.bookingHadOvertimeLine } : {},
+      ...typeof row3.appliedReviewKey === "string" ? { appliedReviewKey: row3.appliedReviewKey } : {},
+      ...textOf(row3.reviewPartOf) ? { reviewPartOf: textOf(row3.reviewPartOf) } : {}
+    };
+  }
+  function timesheetLoadedSignedCopy(raw, nowMs2) {
+    if (!raw || typeof raw !== "object") return null;
+    const map = raw;
+    const now = new Date(nowMs2).toISOString();
+    const read = (value, line) => Array.isArray(value) ? value.map((row3) => line(rowOf(row3), now)).filter((row3) => row3 !== null) : [];
+    return {
+      approvedAt: iso(documentInstantMs(map.approvedAt)) ?? now,
+      approvedByUserId: textOf(map.approvedByUserId),
+      approvedByName: textOf(map.approvedByName),
+      selfSigned: map.selfSigned === true,
+      lines: read(map.lines, signedLabourLine),
+      priceWork: read(map.priceWork, signedMoneyLine),
+      expenses: read(map.expenses, signedMoneyLine)
+    };
+  }
+  function signedBookingsOf(raw) {
+    if (!Array.isArray(raw)) return null;
+    return raw.filter((row3) => Boolean(row3) && typeof row3 === "object").map((row3) => ({
+      bookingId: textOf(row3.bookingId),
+      collection: typeof row3.collection === "string" ? row3.collection : "bookings",
+      fingerprint: textOf(row3.fingerprint),
+      personId: textOf(row3.personId),
+      // Where the booking was when signed (missing on records written before it).
+      ...typeof row3.place === "string" ? { place: row3.place } : {},
+      // Rulebook 1.97.0: what the booking paid when signed (missing on records written before it).
+      ...typeof row3.amountPence === "number" && Number.isFinite(row3.amountPence) ? { amountPence: row3.amountPence } : {}
+    })).filter((row3) => row3.bookingId !== "");
+  }
+  function reviewerBookingEditsOf(raw) {
+    const out = {};
+    for (const [key8, value] of Object.entries(raw)) {
+      if (!value || typeof value !== "object") continue;
+      const row3 = { ...value };
+      if (row3.forSignedAtMs != null && typeof row3.forSignedAtMs !== "number") row3.forSignedAtMs = documentInstantMs(row3.forSignedAtMs);
+      delete row3.editedAt;
+      out[key8] = row3;
+    }
+    return out;
+  }
+  function payrollLineReviewsOf(raw) {
+    if (!raw || typeof raw !== "object") return {};
+    const out = {};
+    for (const [key8, value] of Object.entries(raw)) {
+      const row3 = rowOf(value);
+      out[key8] = {
+        decision: decisionOf(row3.decision),
+        revisedAmount: typeof row3.revisedAmount === "number" ? row3.revisedAmount : null,
+        // 1.46.0: Edit hours keeps its hours, parts and booking fingerprint (`PayrollLineEditReviewFields`).
+        ...payrollLineEditFieldsOf(row3)
+      };
+    }
+    return out;
+  }
+  function expenseOf(entry, now) {
+    return {
+      id: entry.id,
+      title: entry.title,
+      details: entry.details,
+      jobNumber: entry.jobNumber,
+      date: iso(entry.dateMs) ?? now,
+      amount: entry.amount,
+      receiptName: entry.receiptName,
+      evidence: entry.evidence,
+      reviewFingerprint: entry.reviewFingerprint,
+      managerDecision: entry.managerDecision,
+      managerRevisedAmount: entry.managerRevisedAmount
+    };
+  }
+  function priceWorkOf(entry, now) {
+    return {
+      id: entry.id,
+      title: entry.title,
+      details: entry.details,
+      jobNumber: entry.jobNumber,
+      agreedManagerName: entry.agreedManagerName,
+      startDate: iso(entry.startMs) ?? now,
+      endDate: iso(entry.endMs),
+      amount: entry.amount,
+      evidence: entry.evidence,
+      reviewFingerprint: entry.reviewFingerprint,
+      managerDecision: entry.managerDecision,
+      managerRevisedAmount: entry.managerRevisedAmount
+    };
+  }
+  function timesheetLoadedSheet(data, options) {
+    const documentId3 = String(options.documentId ?? "").trim();
+    const signatures2 = options.includeSignatures !== false;
+    const now = new Date(options.nowMs).toISOString();
+    const readerOptions = { timeZone: zoneOrLondon(options.timeZone), ownerUserIds: options.ownerUserIds ?? [] };
+    const status = parseTimesheetStatusFields(data);
+    const entries = parseTimesheetEntries(documentId3, data, readerOptions);
+    const lateFields = () => {
+      if (!Array.isArray(data[TIMESHEET_LATE_EXTRAS_FIELD])) return {};
+      const lateExtras = parseTimesheetLateExtras(documentId3, data, readerOptions).map((entry) => {
+        const late = { lateState: entry.lateDecision.state, lateReason: entry.lateDecision.reason };
+        return entry.kind === "priceWork" ? { ...priceWorkOf(entry, now), ...late, kind: "priceWork" } : { ...expenseOf(entry, now), ...late, kind: "expense" };
+      });
+      const lateExtrasUnread = unreadLateExtraRows(data, lateExtras);
+      return lateExtrasUnread.length > 0 ? { lateExtras, lateExtrasUnread, lateExtrasLayout: lateExtrasStoredLayout(data, lateExtras) } : { lateExtras };
+    };
+    return {
+      managerNote: textOf(data.managerNote),
+      operativeSignedAt: iso(status.operativeSignedAtMs || null),
+      operativeSignedByName: status.operativeSignedByName || null,
+      operativeSignatureImageBase64: signatures2 ? status.operativeSignatureImageBase64 || null : null,
+      // Rulebook 1.47.0 §8: what the person signed (missing before 1.47.0).
+      operativeSignedBookings: signedBookingsOf(data.operativeSignedBookings),
+      operativeSignedBookingsAt: iso(documentInstantMs(data.operativeSignedBookingsAt)),
+      operativeSignedBookingsSignedAt: iso(documentInstantMs(data.operativeSignedBookingsSignedAt)),
+      // Rulebook 1.74.0: the reviewer's own booking edits (read only; never written by a draft save).
+      ...isMap(data.reviewerBookingEdits) ? { reviewerBookingEdits: reviewerBookingEditsOf(data.reviewerBookingEdits) } : {},
+      // Rulebook 1.99.0: the server's pay-change marker (read only; never written by a draft save).
+      ...isMap(data.payChangeMarker) ? { payChangeMarker: { ...data.payChangeMarker } } : {},
+      managerSignedAt: iso(status.managerSignedAtMs || null),
+      managerSignedByName: status.managerSignedByName || null,
+      managerSignedByUserId: status.managerSignedByUserId || null,
+      managerSignatureImageBase64: signatures2 ? status.managerSignatureImageBase64 || null : null,
+      exportedAt: iso(status.exportedAtMs || null),
+      exportedAtStored: timesheetExportedFieldSet(data.exportedAt),
+      expenseEntries: entries.expenseEntries.map((entry) => expenseOf(entry, now)),
+      priceWorkEntries: entries.priceWorkEntries.map((entry) => priceWorkOf(entry, now)),
+      ...lateFields(),
+      payrollLineReviews: payrollLineReviewsOf(data.payrollLineReviews),
+      weeklyReportOverride: timesheetLoadedSignedCopy(data.weeklyReportOverride, options.nowMs),
+      extraEntryReviews: parseTimesheetEntryReviews(data),
+      // Rulebook 1.55.0: REV N read from the document id (0 for the original); never written.
+      ...options.documentId ? { revision: parseTimesheetRevisionDocId(options.documentId)?.revision ?? 0 } : {},
+      // Rulebook 1.90.0: a reviewer's draft revision (read only).
+      ...data.revisionDraft === true ? { revisionDraft: true } : {}
+    };
+  }
+
+  // lib/canonical/weeklyReportTimesheets.ts
+  var WEEKLY_REPORT_TIMESHEET_LIMIT = 80;
+  function payRunsOverlapping(input) {
+    const zone3 = zoneOrLondon(input.timeZone);
+    const runs = [];
+    let cursor = input.range.startDayKey;
+    for (let guard = 0; cursor <= input.range.endDayKey && guard < 80; guard += 1) {
+      const { startDayKey, endDayKey } = invoicingPeriod({
+        referenceIso: dateFromDayKeyInZone(cursor, zone3).toISOString(),
+        timeZone: zone3,
+        paymentRunMode: input.invoicing.paymentRunMode,
+        ranges: parsePaymentRunDateRanges({ paymentRunDateRanges: input.invoicing.paymentRunDateRanges }),
+        recurringRunStartDay: input.invoicing.recurringRunStartDay,
+        recurringRunEndDay: input.invoicing.recurringRunEndDay
+      });
+      if (!runs.some((run) => run.startDayKey === startDayKey)) runs.push({ startDayKey, endDayKey });
+      const next = dayKeyInZone(addDaysInZone(dateFromDayKeyInZone(endDayKey, zone3), 1, zone3), zone3);
+      if (next <= cursor) break;
+      cursor = next;
+    }
+    return runs;
+  }
+  function takesPart(user, run, zone3) {
+    return timesheetParticipant({ ...user, name: `${user.firstName ?? ""} ${user.surname ?? ""}`.trim() }, run, zone3);
+  }
+  function weeklyReportTimesheetReads(input) {
+    const zone3 = zoneOrLondon(input.timeZone);
+    const runs = payRunsOverlapping(input);
+    return input.users.filter((user) => runs.some((run) => takesPart(user, run, zone3))).map((user) => ({ personId: user.id, userIds: [user.id], limit: WEEKLY_REPORT_TIMESHEET_LIMIT }));
+  }
+  function sheetsByRunStart(stored, read, zone3, nowMs2) {
+    const rows3 = stored.flatMap((sheet) => {
+      if (!sheet.id.startsWith("timesheet_") || !read.userIds.includes(sheet.data.userId)) return [];
+      const startMs = documentInstantMs(sheet.data.weekStart);
+      return startMs == null ? [] : [{ documentId: sheet.id, data: sheet.data, startMs }];
+    });
+    rows3.sort((a, b) => a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0);
+    const latest = new Set(timesheetVersionsForPeriod(rows3).map((chain) => timesheetLatestVersion(chain)?.documentId));
+    return new Map(
+      rows3.filter((row3) => latest.has(row3.documentId) || !parseTimesheetRevisionDocId(row3.documentId)).sort((a, b) => b.startMs - a.startMs).slice(0, Math.max(1, read.limit)).map((row3) => [
+        dayKeyInZone(new Date(row3.startMs), zone3),
+        timesheetLoadedSheet(row3.data, { documentId: row3.documentId, timeZone: zone3, includeSignatures: false, nowMs: nowMs2 })
+      ])
+    );
+  }
+  function iso2(ms) {
+    return new Date(ms).toISOString();
+  }
+  function reportLine(line) {
+    const { dateMs, bookingCreatedAtMs, bookingUpdatedAtMs, locationType: _place, ...rest } = line;
+    void _place;
+    return {
+      ...rest,
+      date: iso2(dateMs),
+      ...bookingCreatedAtMs != null ? { bookingCreatedAt: iso2(bookingCreatedAtMs) } : {},
+      ...bookingUpdatedAtMs != null ? { bookingUpdatedAt: iso2(bookingUpdatedAtMs) } : {}
+    };
+  }
+  function builtCopy(copy) {
+    const dated = ({ dateMs, ...row3 }) => ({ ...row3, date: iso2(dateMs) });
+    const { approvedAtMs, lines, priceWork, expenses, ...rest } = copy;
+    return {
+      ...rest,
+      approvedAt: iso2(approvedAtMs),
+      lines: lines.map(dated),
+      priceWork: priceWork.map(dated),
+      expenses: expenses.map(dated)
+    };
+  }
+  function entryFingerprints(sheet) {
+    return {
+      ...timesheetEntryFingerprintMap([...sheet.priceWorkEntries, ...sheet.expenseEntries]),
+      ...timesheetLateExtraFingerprintMap(sheet.lateExtras ?? [])
+    };
+  }
+  function sheetFields2(sheet) {
+    return {
+      weeklyReportOverride: sheet.weeklyReportOverride,
+      payrollLineReviews: sheet.payrollLineReviews,
+      extraEntryReviews: sheet.extraEntryReviews ?? null,
+      priceWorkEntries: sheet.priceWorkEntries,
+      expenseEntries: sheet.expenseEntries,
+      ...sheet.lateExtras ? { lateExtras: sheet.lateExtras } : {},
+      managerSignedAt: sheet.managerSignedAt
+    };
+  }
+  function storedExported(sheet) {
+    return sheet.exportedAtStored || Boolean(sheet.exportedAt);
+  }
+  function withCurrentLateRows(sheet, fingerprints) {
+    const copy = sheet.weeklyReportOverride;
+    if (!copy) return sheet;
+    const fields = sheetFields2(sheet);
+    const options = { entryFingerprints: fingerprints, exportedAtStored: storedExported(sheet) };
+    const priceWork = timesheetSnapshotMoneyRowsCurrent(fields, copy.priceWork, options);
+    const expenses = timesheetSnapshotMoneyRowsCurrent(fields, copy.expenses, options);
+    if (priceWork.length === copy.priceWork.length && expenses.length === copy.expenses.length) return sheet;
+    return { ...sheet, weeklyReportOverride: { ...copy, priceWork, expenses } };
+  }
+  function statusFields(sheet) {
+    const ms = (value) => value ? new Date(value).getTime() : null;
+    return {
+      operativeSignedAtMs: ms(sheet.operativeSignedAt),
+      operativeSignedByName: sheet.operativeSignedByName || "",
+      operativeSignatureImageBase64: "",
+      managerSignedAtMs: ms(sheet.managerSignedAt),
+      managerSignedByName: sheet.managerSignedByName || "",
+      managerSignedByUserId: sheet.managerSignedByUserId || "",
+      managerSignatureImageBase64: "",
+      exportedAtMs: ms(sheet.exportedAt)
+    };
+  }
+  function reportChangeFields(change) {
+    return {
+      reopened: change.reopened,
+      waitingFor: change.waitingFor,
+      changed: change.changed ?? null,
+      exported: change.exported ?? null,
+      snapshotGapOnly: change.snapshotGapOnly ?? null,
+      lateExtrasWaiting: change.lateExtrasWaiting ?? null,
+      bookingsChanged: change.bookingsChanged ?? null,
+      changedBookingIds: change.changedBookingIds ?? null,
+      addedBookingIds: change.addedBookingIds ?? null,
+      removedBookingIds: change.removedBookingIds ?? null,
+      snapshotGapBookingIds: change.snapshotGapBookingIds ?? null,
+      payChangedBookingIds: change.payChangedBookingIds ?? null,
+      payChangeMarked: change.payChangeMarked ?? null
+    };
+  }
+  function weeklyReportTimesheetInputs(input) {
+    const zone3 = zoneOrLondon(input.timeZone);
+    const { users, operatives, nowMs: nowMs2 } = input;
+    const runs = payRunsOverlapping(input);
+    const usersById = new Map([...users].reverse().map((user) => [user.id, user]));
+    const weeks = [];
+    const sheets = [];
+    const evidenceCounts = {};
+    const emailKey10 = (user) => String(user.email ?? "").trim().toLowerCase();
+    for (const read of weeklyReportTimesheetReads(input)) {
+      const user = usersById.get(read.personId);
+      if (!user) continue;
+      const stored = sheetsByRunStart(input.storedSheets, read, zone3, nowMs2);
+      const { operative } = weeklyReportUserAndOperative(users, operatives, { userId: user.id });
+      const selfSigned = typeof user.timesheetSelfSigned === "boolean" ? user.timesheetSelfSigned : timesheetSelfSigned(user);
+      const linesInput = {
+        person: user,
+        bookings: input.bookings,
+        managerSiteBookings: input.managerSiteBookings,
+        operatives,
+        jobs: input.jobs,
+        payRateHistory: input.payRateHistory,
+        policyState: input.policyState,
+        timeZone: zone3
+      };
+      const aliasUserIds = users.filter((row3) => emailKey10(row3) === emailKey10(user)).map((row3) => row3.id);
+      for (const run of runs) {
+        if (!takesPart(user, run, zone3)) continue;
+        const sheet = stored.get(run.startDayKey) ?? null;
+        const fingerprints = sheet ? entryFingerprints(sheet) : null;
+        const change = sheet ? signedTimesheetChangeForPeriod({
+          ...linesInput,
+          roster: users,
+          period: run,
+          sheet,
+          liveLoaded: input.bookingsCoverFromDayKey != null && input.bookingsCoverFromDayKey <= run.startDayKey,
+          selfSigned,
+          entryFingerprints: fingerprints,
+          exportedAtStored: storedExported(sheet)
+        }) : null;
+        const { lines } = timesheetPayrollLinesOrThrow({ ...linesInput, aliasUserIds, period: run });
+        sheets.push({
+          personId: user.id,
+          ...run,
+          sheet: sheet ? sheetFields2(withCurrentLateRows(sheet, fingerprints)) : null,
+          status: sheet ? statusFields(sheet) : null,
+          change: change ? reportChangeFields(change) : null,
+          payrollLines: lines.map(reportLine),
+          entryFingerprints: fingerprints,
+          // Rulebook 1.55.0: the check line reads "· REV N", "Revision due" or "REV N waiting for signature".
+          revision: sheet?.revision ?? 0
+        });
+        if (!sheet || !isTimesheetFullySigned(statusFields(sheet), timesheetRequiresManagerCounterSign(!selfSigned))) continue;
+        if (!weeklyReportFeedKeepsSignedWeek({ revision: sheet.revision ?? 0, exported: Boolean(sheet.exportedAt), change })) continue;
+        let signed = sheet;
+        if (!signed.weeklyReportOverride) {
+          const snapshot = timesheetSignedSnapshot({
+            sheet,
+            lines,
+            approver: null,
+            person: { id: user.id, name: personSignatureName(user) || user.id },
+            approvedAtMs: nowMs2,
+            selfSigned,
+            policyState: input.policyState,
+            timeZone: zone3,
+            exportedAtStored: storedExported(sheet)
+          });
+          if (!snapshot || snapshot.unchanged) continue;
+          signed = { ...sheet, weeklyReportOverride: builtCopy(snapshot.signedCopy) };
+        }
+        for (const entry of [...signed.priceWorkEntries, ...signed.expenseEntries]) {
+          const count2 = entry.evidence?.length ?? 0;
+          if (count2 > 0) evidenceCounts[normalizeDocumentId(entry.id)] = count2;
+        }
+        weeks.push({
+          userId: user.id,
+          personName: weeklyReportPersonName(user, operative),
+          role: weeklyReportPersonRole(user, operative),
+          trade: weeklyReportPersonTrade(user, operative),
+          weekStart: dateFromDayKeyInZone(run.startDayKey, zone3).toISOString(),
+          weekEnd: dateFromDayKeyInZone(run.endDayKey, zone3).toISOString(),
+          override: withCurrentLateRows(signed, fingerprints).weeklyReportOverride,
+          evidenceCounts
+        });
+      }
+    }
+    return { weeks: weeklyReportFeedWeeks({ weeks, users, timeZone: zone3 }), sheets };
   }
 
   // lib/canonical/leaveDisplay.ts
