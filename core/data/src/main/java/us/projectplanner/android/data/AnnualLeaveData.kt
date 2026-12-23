@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
 import java.time.YearMonth
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.annualLeaveTeamEmptyMessage
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
@@ -405,8 +406,9 @@ class AnnualLeaveData(
         // on their own (the page redraws as they arrive). Until then the days are counted without them and the balance
         // waits.
         val rangeYears = balanceBase?.let { LeaveBalanceInputs.rangeYears(engine, it) ?: return unavailable }
-        val soonDays = engine.teamLeaveSoonDays() ?: return unavailable
-        val shownYears = setOf(month.year, teamMonth.year, LocalDate.parse(today).year, LocalDate.parse(today).plusDays(soonDays.toLong()).year)
+        val soonEnd = engine.addCalendarDayKeys(today, engine.teamLeaveSoonDays() ?: return unavailable) ?: return unavailable
+        val soonYears = listOf(today, soonEnd).map { it.take(4).toIntOrNull() ?: return unavailable }
+        val shownYears = setOf(month.year, teamMonth.year) + soonYears
         holidayYears.update { it + shownYears + rangeYears.orEmpty() }
         val nonWorking = holidays.dayKeys
 
