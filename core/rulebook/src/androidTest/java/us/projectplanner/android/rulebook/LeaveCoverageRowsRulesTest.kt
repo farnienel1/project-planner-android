@@ -38,6 +38,25 @@ class LeaveCoverageRowsRulesTest {
         }
     }
 
+    /**
+     * The leave rows' window (review of #382, M1): "Full week" is Monday to Friday, where `clashScanDays` without booked
+     * days runs to Sunday. Node's answers from the packed 1.148.0 script.
+     */
+    @Test fun theCoverageWindowIsTheWorkingWeekInFullWeekMode() = runTest {
+        val input = Json.parseToJsonElement("""{"referenceIso":"2026-12-08T10:00:00Z","timeZone":"Europe/London","clashLookaheadMode":"endOfWorkingWeek","clashLookaheadDays":7}""").jsonObject
+        assertEquals(Json.parseToJsonElement("""{"startDayKey":"2026-12-07","endDayKey":"2026-12-11"}"""), engine.coverageWindow(input))
+        assertEquals("2026-12-13", engine.clashScanDays(input)?.get("endDayKey")?.jsonPrimitive?.content)
+        // On the Saturday it is still this week's Monday to Friday.
+        assertEquals(
+            Json.parseToJsonElement("""{"startDayKey":"2026-12-07","endDayKey":"2026-12-11"}"""),
+            engine.coverageWindow(JsonObject(input + ("referenceIso" to JsonPrimitive("2026-12-12T10:00:00Z")))),
+        )
+        assertEquals(
+            Json.parseToJsonElement("""{"startDayKey":"2026-12-08","endDayKey":"2026-12-12"}"""),
+            engine.coverageWindow(JsonObject(input + ("clashLookaheadMode" to JsonPrimitive("numberOfDays")) + ("clashLookaheadDays" to JsonPrimitive(5)))),
+        )
+    }
+
     @Test fun aBadInputIsNoAnswer() = runTest {
         assertNull(engine.leaveCoverageRowsForDays(JsonObject(mapOf("bookings" to JsonPrimitive(3)))))
     }

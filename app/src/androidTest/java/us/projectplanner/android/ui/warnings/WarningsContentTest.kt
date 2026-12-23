@@ -161,6 +161,15 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
     }
 
+    /** Review of #382: a material or qualification check that could not run has no "· 0" and no "No active warnings". */
+    @Test fun materialsAndQualificationsThatCouldNotRunAreNeverNone() {
+        show(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, skipped = listOf("material cut-off", "unverified accounts")))
+        rule.onNodeWithTag("warnings.filter.materials").assertTextEquals("Materials · –")
+        rule.onNodeWithTag("warnings.filter.qualifications").assertTextEquals("Qualifications · –")
+        rule.onNodeWithTag("warnings.filter.materials").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
     /** Nothing else active while a check still loads: no "No active warnings" either, only "Still checking". */
     @Test fun anEmptyListWithACheckStillLoadingIsNotAllClear() {
         show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, waiting = listOf("annual leave")))

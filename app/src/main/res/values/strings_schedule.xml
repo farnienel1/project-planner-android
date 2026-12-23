@@ -96,8 +96,8 @@
     <string name="warnings_approved_section">Approved clashes</string>
     <string name="warnings_approved_caption">Noted on the weekly report. Un-approve to list a clash as a warning again.</string>
     <string name="warnings_approved_row">%1$s · %2$s</string>
-    <string name="warnings_filter_qualifications">Qualifications · %1$d</string>
-    <string name="warnings_filter_materials">Materials · %1$d</string>
+    <string name="warnings_filter_qualifications">Qualifications · %1$s</string>
+    <string name="warnings_filter_materials">Materials · %1$s</string>
     <!-- iOS WarningsFilterChip .unbooked / .annualLeave. A count is "–" when that check could not run. -->
     <string name="warnings_filter_unbooked">Unbooked · %1$s</string>
     <string name="warnings_filter_annual_leave">Annual leave · %1$s</string>

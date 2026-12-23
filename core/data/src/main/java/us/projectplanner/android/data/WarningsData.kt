@@ -369,11 +369,11 @@ class WarningsData(
         }
         .distinctUntilChanged()
 
-    /** The coverage window (`clashScanDays` without the booked days), which the leave rows scan. */
+    /** The rulebook's coverage window (`coverageWindow`, iOS and web the same), which the leave rows scan. */
     private val leaveWindow: Flow<JsonObject?> = combine(sources.organizationDocument, sources.midnight) { doc, now -> doc to now }
         .mapLatest { (doc, now) ->
             val orgData = (doc as? Live.Rows)?.items?.firstOrNull() ?: return@mapLatest null
-            clashScanDaysFor(engine, orgData, null, now, zone)
+            coverageWindowFor(engine, orgData, now, zone)
         }
         .distinctUntilChanged()
 
@@ -557,7 +557,7 @@ class WarningsData(
             RowFamily.Skipped -> emptyList<NoticeRow>().also { skipped += CHECK_UNBOOKED }
             is RowFamily.Rows -> family.rows
         }
-        val onLeave = when (val family = leaveRows(first, last, detection, orgData, now, today, users.items, operatives.items, jobs.items, labour.items, schedule.items, leave, holidays, scope, all)) {
+        val onLeave = when (val family = leaveRows(detection, orgData, now, today, users.items, operatives.items, jobs.items, labour.items, schedule.items, leave, holidays, scope, all)) {
             RowFamily.Waiting -> emptyList<NoticeRow>().also { waiting += CHECK_ANNUAL_LEAVE }
             RowFamily.Skipped -> emptyList<NoticeRow>().also { skipped += CHECK_ANNUAL_LEAVE }
             is RowFamily.Rows -> family.rows
@@ -604,14 +604,12 @@ class WarningsData(
     }
 
     /**
-     * The annual-leave rows ([LeaveWarningRows]) over the coverage window [first]..[last] (the clash window's days, as iOS
+     * The annual-leave rows ([LeaveWarningRows]) over the rulebook's coverage window (`coverageWindow`, as iOS
      * `leaveRows(coverageStart:coverageEnd:)` and web `computeWarningCoverageWindow`), with today's working hours
      * (`dailyOverviewSettings`) and the region's bank holidays. The leave records and the bank holidays must have loaded
      * (the family waits while they load); one that can't be read, or a rule with no answer, leaves the family out.
      */
     private suspend fun leaveRows(
-        first: String,
-        last: String,
         detection: JsonObject,
         orgData: JsonObject,
         now: Long,
@@ -628,8 +626,12 @@ class WarningsData(
     ): RowFamily {
         if (leave == null) return RowFamily.Waiting
         val records = (leave as? Live.Rows)?.takeIf { it.failedSources == 0 } ?: return RowFamily.Skipped
-        val years = UnbookedWarningRows.years(JsonObject(mapOf("startDayKey" to JsonPrimitive(first), "endDayKey" to JsonPrimitive(last))))
-            ?: return RowFamily.Skipped
+        // The rulebook's coverage window (iOS and web `coverageWindow`): in "Full week" mode Monday to Friday, where the
+        // clash window without booked days counts the weekend too (review of #382, M1).
+        val window = coverageWindowFor(engine, orgData, now, zone) ?: return RowFamily.Skipped
+        val first = window.text("startDayKey") ?: return RowFamily.Skipped
+        val last = window.text("endDayKey") ?: return RowFamily.Skipped
+        val years = UnbookedWarningRows.years(window) ?: return RowFamily.Skipped
         if (holidays.rulesUnavailable) return RowFamily.Skipped
         when (holidays.status(years)) {
             HolidayStatus.Loading -> return RowFamily.Waiting
@@ -1035,7 +1037,8 @@ class WarningsData(
             }
             emitAll(
                 combine(scan, online.distinctUntilChanged(), waited) { state, isOnline, timedOut ->
-                    if (state is WarningsState.Ready && (!state.fromCache || state.failedSources > 0)) answered = true
+                    // Not while a family still waits for its own inputs: its first rows could come from the cache (review of #382).
+                    if (state is WarningsState.Ready && state.waiting.isEmpty() && (!state.fromCache || state.failedSources > 0)) answered = true
                     untilServerAnswers(state, isOnline, answered, timedOut)
                 },
             )

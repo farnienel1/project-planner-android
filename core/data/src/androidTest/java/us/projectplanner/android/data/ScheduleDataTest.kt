@@ -461,6 +461,25 @@ class ScheduleDataTest {
      * (`rosterPeople`) Mia's leave is hers: "Booked during annual leave". Without the fold node gives
      * `leave-cover-2026-12-09-mia-2-h2`, a false "Half-day unbooked", and no clash for Mia.
      */
+    /**
+     * Review of #382, M1: in "Full week" mode the leave rows cover Monday to Friday (`coverageWindow`, as web and the
+     * iPhone). Ollie is booked on Saturday 12 December while on leave; node lists that clash over the clash window
+     * without booked days (to Sunday 13th) and not over the coverage window.
+     */
+    @Test fun inFullWeekModeLeaveOnABookedSaturdayIsNotListed() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
+            "warningDetection" to mapOf("clashLookaheadMode" to "endOfWorkingWeek")))) +
+            ("bookings" to stored.getValue("bookings") + doc("b4", "operativeId" to "ollie", "projectId" to "job-1", "date" to day("2026-12-12"), "status" to "Confirmed", "timeSlot" to "FULL DAY")) +
+            ("holidayBookings" to listOf(
+                doc("h1", "userId" to "ollie", "status" to "Approved", "timeSlot" to "FULL DAY", "startDate" to day("2026-12-08"), "endDate" to day("2026-12-08")),
+                doc("h3", "userId" to "ollie", "status" to "Approved", "timeSlot" to "FULL DAY", "startDate" to day("2026-12-12"), "endDate" to day("2026-12-12")),
+            ))
+        val ready = warnings(sources("ada", docs), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertTrue("skipped ${ready.skipped}", WarningsData.CHECK_ANNUAL_LEAVE !in ready.skipped)
+        val onLeave = ready.active.filterIsInstance<NoticeRow>().filter { it.kind == NoticeRow.LEAVE }.map { it.key }
+        assertEquals(listOf("leave-clash-2026-12-08-ollie-h1"), onLeave)
+    }
+
     @Test fun annualLeaveRowsAreTheRulebooksWithTheRosterFolded() = runTest(timeout = 120.seconds) {
         val docs = stored + ("users" to stored.getValue("users") + doc("mia-2", "organizationId" to "orgA", "email" to "Mia@example.test", "role" to "manager",
             "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true)) + ("holidayBookings" to listOf(
