@@ -4,13 +4,13 @@ For planning only. Never call or build on a function until its version is in And
 `Version:` line). The web chat is the owner's "WEB/IOS 2"; how to reach it is in `docs/HANDOVER.md`. Its own state is in
 `docs/HANDOVER.md` of project-planner-web, on branch `claude/handover-23dec` until that is merged. Its versions may still move.
 
-**Merged on web `main`:** up to **1.151.0** (e3a50f0f, 23 Dec 19:20 UTC, checked there). Android's sync of 1.150.0 is #386; nobody has started 1.151.0's.
+**Merged on web `main`:** up to **1.151.0** (e3a50f0f, 23 Dec 19:20 UTC, checked there). Android has 1.150.0; 1.151.0's sync is #390.
 
 | Release, in merge order | What | Android work it unblocks |
 |---|---|---|
 | **1.149.0**, merged (Android: #380) | P63 dismissing warnings, P64 card words, P157 job day list, P73 PAYE note | P157 and P73 are in #383, the wrappers for P63 / P64 in #384. Clash cards wait for P544 |
-| **1.150.0** = D, merged (Android: #386) | P542 weekly report figures | Weekly report: totals and files |
-| **1.151.0** = B, merged (Android: sync it next) | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
+| **1.150.0** = D, merged (Android: in) | P542 weekly report figures | Weekly report: totals and files |
+| **1.151.0** = B, merged (Android: #390) | P490-P496 signing your own timesheet, and `personPayProfileIds` / `personPayProfile` | Own timesheet: sign, add, edit and delete (A65). Two pay reads that use only the current id: `core/data/.../PayData.kt` (own timesheet labour, known issue #404) and `core/data/.../AccountData.kt` (My Account pay) |
 | **1.152.0 to 1.157.0**, in one web pull request (the web chat, 19:20 UTC: all reviewed, waiting for GitHub's checks) | G, E, F, I, K and J, the rows below | See each row |
 | **I** | P241, P242, P238-P240, P13, P113 | Deadlines (changing them) and tasks; the rest is per proposal in `docs/reports/` |
 | **G** | P482, P20, P500, P360, P472 | Leave remainders and issuing toolbox talks |
