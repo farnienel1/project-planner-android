@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.people
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -61,8 +62,9 @@ class AddUserContentTest {
         sameNameLines: List<String> = emptyList(),
         maySetPay: Boolean = true,
         invitesOn: Boolean = true,
+        currency: String = "",
     ) = AddUserUi(
-        form = form, context = context, operativeOnly = operativeOnly, ghostToggleShown = true, ghostMode = ghost,
+        form = form, context = context.copy(currencySymbol = currency), operativeOnly = operativeOnly, ghostToggleShown = true, ghostMode = ghost,
         visible = if (ghost) emptySet() else setOf("accountType", "email", "mobileNumber", "permissions", "taxIds"),
         ghostWords = ghostWords,
         duplicateWords = DuplicateNameWords("Someone has this name", "Check it is not the same person.", "Add anyway", "Cancel"),
@@ -170,6 +172,29 @@ class AddUserContentTest {
         rule.setContent { AddUserContent(PageState.Ready(ui(filled, maySetPay = false)), NoAddUserActions, onClose = {}) }
         rule.onNodeWithTag("addUser.employmentType.paye").assertExists()
         rule.onNodeWithTag("addUser.eG250").assertDoesNotExist()
+    }
+
+    @Test fun theRateShowsTheOrganisationsCurrencySign() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled, currency = "€")), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.eG250"))
+        rule.onNodeWithTag("addUser.eG250.currency").assertTextEquals("€")
+        rule.onNodeWithText("£").assertDoesNotExist()
+    }
+
+    @Test fun aGhostsRateShowsTheOrganisationsCurrencySign() {
+        rule.setContent {
+            AddUserContent(PageState.Ready(ui(filled.copy(ghost = true, email = "", ghostBasis = AddUserForm.HOURLY), ghost = true, currency = "$")), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.ghostHourlyRate"))
+        rule.onNodeWithTag("addUser.ghostHourlyRate.currency").assertTextEquals("$")
+    }
+
+    @Test fun noAnswerFromTheRulebookShowsNoSignRatherThanAGuess() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled)), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.eG250"))
+        rule.onNodeWithTag("addUser.eG250").assertExists()
+        rule.onNodeWithTag("addUser.eG250.currency").assertDoesNotExist()
+        rule.onNodeWithText("£").assertDoesNotExist()
     }
 
     @Test fun withInvitesOffTheGhostToggleCannotBeTurnedOff() {
