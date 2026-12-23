@@ -23,6 +23,16 @@ interface CacheClearMarker {
 
     fun done()
 
+    /**
+     * The accounts whose cache was kept at their sign-out (a change not yet on the server, or a sign-out Firebase
+     * started itself). Firestore keeps one file for every account, so while anyone is on this list nobody's sign-out
+     * marks the cache: clearing it would delete that person's unsent change.
+     */
+    fun keptFor(): Set<String>
+
+    /** Saved before this returns. */
+    fun keepFor(uids: Set<String>)
+
     companion object {
         const val SIGNED_OUT = ""
     }
@@ -52,8 +62,32 @@ class SignOutCacheClear(
      * any mark otherwise). Marked before Firebase Auth signs out, so the session's sign-out step always sees it.
      */
     suspend fun signOut(uid: String, authSignOut: () -> Unit) {
-        if (mayClear()) marker.request(uid) else marker.done()
+        signingOut = uid
+        val others = marker.keptFor() - uid
+        if (mayClear()) {
+            // Its own clean sign-out takes it off the list; another account's unsent change still keeps the file.
+            marker.keepFor(others)
+            if (others.isEmpty()) marker.request(uid) else marker.done()
+        } else {
+            marker.keepFor(others + uid)
+            marker.done()
+        }
         authSignOut()
+    }
+
+    /** The uid [signOut] is signing out, so the session's sign-out step can tell it from a sign-out Firebase started. */
+    @Volatile private var signingOut: String? = null
+
+    /**
+     * The session saw [uid] sign out. A sign-out Firebase started itself (not through [signOut]) can't tell whether a
+     * change is waiting, so that account goes on the kept list.
+     */
+    fun signedOut(uid: String) {
+        if (signingOut == uid) {
+            signingOut = null
+            return
+        }
+        marker.keepFor(marker.keptFor() + uid)
     }
 
     /** False when a write is still waiting, or when that couldn't be told. */
@@ -65,9 +99,12 @@ class SignOutCacheClear(
         false
     }
 
-    /** The session's sign-out step, [uid] having just signed out: restarts only when that sign-out marked the cache. */
-    fun restartIfMarked(uid: String, restart: () -> Unit) {
-        if (marker.requested() == uid) restart()
+    /**
+     * The session's sign-out step: restarts whenever a sign-out's mark holds a uid, so a mark is never left to act on
+     * that person later (the clear at the start only runs after a restart).
+     */
+    fun restartIfMarked(restart: () -> Unit) {
+        if (!marker.requested().isNullOrEmpty()) restart()
     }
 
     /** [uid] is signed in: a mark left by anyone else is dropped, so it can never clear this person's unsent writes. */
@@ -121,6 +158,11 @@ object CacheClearAtStart {
             if (mark != CacheClearMarker.SIGNED_OUT) marker.request(CacheClearMarker.SIGNED_OUT)
             clearFiles()
         } catch (e: Exception) {
+            // Tried again at the next start with nobody signed in; never a mark that restarts the app at every start.
+            try {
+                marker.request(CacheClearMarker.SIGNED_OUT)
+            } catch (_: Exception) {
+            }
             return false
         }
         val cleared = AtomicBoolean(false)

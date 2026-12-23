@@ -84,8 +84,11 @@ class SessionViewModel @Inject constructor(
                         // Our sign-out marked Firestore's on-phone cache for clearing (every write had reached the
                         // server): the app starts again and clears it before Firestore is used, so the next account
                         // never reads this one's cached documents (owner's request of 23 Dec 2026; an Android addition).
-                        previous.uid.let { uid -> cacheClear.restartIfMarked(uid, restart::now) }
+                        // A sign-out Firebase started itself keeps the cache for that account (its unsent changes).
+                        cacheClear.signedOut(previous.uid)
                     }
+                    // Whenever a sign-out's mark holds a uid, even with no account seen before (a mark is never left).
+                    cacheClear.restartIfMarked(restart::now)
                     // A tap kept across a switch belonged to the account that signed out.
                     pushTaps.dropAfterSwitch()
                     settled = null

@@ -29,6 +29,8 @@ class FirestoreCacheClearAtStartTest {
         override fun requested() = mark
         override fun request(uid: String) { mark = uid }
         override fun done() { mark = null }
+        override fun keptFor(): Set<String> = emptySet()
+        override fun keepFor(uids: Set<String>) {}
     }
 
     /** At a start with nobody signed in. */

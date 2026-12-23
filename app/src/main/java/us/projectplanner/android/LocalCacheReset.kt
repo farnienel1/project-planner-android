@@ -18,9 +18,16 @@ class SharedPreferencesCacheClearMarker(context: Context) : CacheClearMarker {
         prefs.edit().remove(KEY).commit()
     }
 
+    override fun keptFor(): Set<String> = prefs.getStringSet(KEPT_FOR, null)?.toSet().orEmpty()
+
+    override fun keepFor(uids: Set<String>) {
+        prefs.edit().putStringSet(KEPT_FOR, uids.toSet()).commit()
+    }
+
     private companion object {
         const val FILE = "local_cache_reset"
         const val KEY = "clearCachesAfterSignOutOf"
+        const val KEPT_FOR = "cacheKeptForUnsentChangesOf"
     }
 }
 
