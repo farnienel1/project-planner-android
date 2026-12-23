@@ -126,7 +126,7 @@ android app done by COP tomorrow", 23 Dec), and he wants the new chat to do the 
 
 Nothing here stops other work. Ask again only when he brings it up or when it becomes the next step.
 
-1. **Nothing to paste.** The web chat now reads Android's requests straight from `docs/reports/` (his instruction there, 23 Dec). It is building P561-P568 (Clients and Job types).
+1. **Nothing to paste.** The web chat now reads Android's requests straight from `docs/reports/` (his instruction there, 23 Dec). It has built P561-P568 (Clients and Job types).
 2. **Say yes in the web chat** to merging what it is holding for him (Clients and Job types, P544, P585, P583, P573 and P580), if he
    is happy with them. That chat may also ask him to confirm P598 (erased people), because it hides rows on the iPhone.
 3. **Leave Crashlytics off until #379 has merged.** Then give him these steps: (1) open the app's project in the Firebase console;
