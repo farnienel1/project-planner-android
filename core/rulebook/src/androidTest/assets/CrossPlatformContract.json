@@ -74144,6 +74144,2832 @@
       "name": "no history",
       "input": null,
       "expected": null
+    },
+    {
+      "function": "bookingPersonIsPayeOnDay",
+      "name": "PAYE, booked under a former id",
+      "input": {
+        "users": [
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "employmentType": "paye",
+            "formerUserIds": [
+              "old-ann"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "bo@site.test",
+            "employmentType": "self_employed",
+            "employmentTypeTransitionFrom": "paye",
+            "employmentTypeEffectiveAt": "2026-11-18T00:00:00Z"
+          },
+          {
+            "id": "U-3",
+            "email": "cy@site.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test"
+          }
+        ],
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "booking": {
+          "operativeId": "OLD-ANN"
+        }
+      },
+      "expected": true
+    },
+    {
+      "function": "bookingPersonIsPayeOnDay",
+      "name": "an Operatives row, PAYE until tomorrow",
+      "input": {
+        "users": [
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "employmentType": "paye",
+            "formerUserIds": [
+              "old-ann"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "bo@site.test",
+            "employmentType": "self_employed",
+            "employmentTypeTransitionFrom": "paye",
+            "employmentTypeEffectiveAt": "2026-11-18T00:00:00Z"
+          },
+          {
+            "id": "U-3",
+            "email": "cy@site.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test"
+          }
+        ],
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "booking": {
+          "operativeId": "op-2"
+        }
+      },
+      "expected": true
+    },
+    {
+      "function": "bookingPersonIsPayeOnDay",
+      "name": "the same row on the day of the change",
+      "input": {
+        "users": [
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "employmentType": "paye",
+            "formerUserIds": [
+              "old-ann"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "bo@site.test",
+            "employmentType": "self_employed",
+            "employmentTypeTransitionFrom": "paye",
+            "employmentTypeEffectiveAt": "2026-11-18T00:00:00Z"
+          },
+          {
+            "id": "U-3",
+            "email": "cy@site.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test"
+          }
+        ],
+        "dayKey": "2026-11-18",
+        "timeZone": "Europe/London",
+        "booking": {
+          "operativeId": "op-2"
+        }
+      },
+      "expected": false
+    },
+    {
+      "function": "bookingPersonIsPayeOnDay",
+      "name": "no employment type to read",
+      "input": {
+        "users": [
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "employmentType": "paye",
+            "formerUserIds": [
+              "old-ann"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "bo@site.test",
+            "employmentType": "self_employed",
+            "employmentTypeTransitionFrom": "paye",
+            "employmentTypeEffectiveAt": "2026-11-18T00:00:00Z"
+          },
+          {
+            "id": "U-3",
+            "email": "cy@site.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test"
+          }
+        ],
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "booking": {
+          "operativeId": "U-3"
+        }
+      },
+      "expected": null
+    },
+    {
+      "function": "bookingPersonIsPayeOnDay",
+      "name": "nobody matches",
+      "input": {
+        "users": [
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "employmentType": "paye",
+            "formerUserIds": [
+              "old-ann"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "bo@site.test",
+            "employmentType": "self_employed",
+            "employmentTypeTransitionFrom": "paye",
+            "employmentTypeEffectiveAt": "2026-11-18T00:00:00Z"
+          },
+          {
+            "id": "U-3",
+            "email": "cy@site.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test"
+          }
+        ],
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "booking": {
+          "operativeId": "gone"
+        }
+      },
+      "expected": null
+    },
+    {
+      "function": "bookingPersonIsPayeOnDay",
+      "name": "a day that does not exist",
+      "input": {
+        "users": [
+          {
+            "id": "U-1",
+            "email": "ann@site.test",
+            "employmentType": "paye",
+            "formerUserIds": [
+              "old-ann"
+            ]
+          },
+          {
+            "id": "U-2",
+            "email": "bo@site.test",
+            "employmentType": "self_employed",
+            "employmentTypeTransitionFrom": "paye",
+            "employmentTypeEffectiveAt": "2026-11-18T00:00:00Z"
+          },
+          {
+            "id": "U-3",
+            "email": "cy@site.test"
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-2",
+            "email": "BO@site.test"
+          }
+        ],
+        "dayKey": "2026-02-31",
+        "timeZone": "Europe/London",
+        "booking": {
+          "operativeId": "U-1"
+        }
+      },
+      "expected": null
+    },
+    {
+      "function": "jobScheduleDayList",
+      "name": "managers, a group of two, single bookings, then firms",
+      "input": {
+        "dayKeys": [
+          "2026-11-17"
+        ],
+        "jobId": "job-1",
+        "settings": {
+          "payrollPolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "id": "B9",
+            "operativeId": "op-B9",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "FULL_DAY"
+          },
+          {
+            "id": "B2",
+            "operativeId": "op-B2",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "PM",
+            "bookingGroupId": "G-2"
+          },
+          {
+            "id": "b1",
+            "operativeId": "op-b1",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "AM",
+            "bookingGroupId": "g-2"
+          },
+          {
+            "id": "B0",
+            "operativeId": "op-B0",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "FULL_DAY",
+            "bookingGroupId": "G-1"
+          },
+          {
+            "id": "B5",
+            "operativeId": "op-B5",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "06:00",
+            "workEndTime": "09:00",
+            "isBreakRemoved": true
+          }
+        ],
+        "managerSiteBookings": [
+          {
+            "id": "M2",
+            "userId": "pat",
+            "locationType": "project",
+            "locationId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "timeSlot": "PM"
+          },
+          {
+            "id": "M1",
+            "userId": "pat",
+            "locationType": "small_work",
+            "locationId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "timeSlot": "AM"
+          },
+          {
+            "id": "M3",
+            "userId": "pat",
+            "locationType": "office",
+            "locationId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "timeSlot": "AM"
+          }
+        ],
+        "subcontractorBookings": [
+          {
+            "id": "S2",
+            "subcontractorId": "firm-S2",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "FULL_DAY"
+          },
+          {
+            "id": "S1",
+            "subcontractorId": "firm-S1",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "AM"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "dayKey": "2026-11-17",
+          "title": "Tue · 17 Nov",
+          "shortTitle": "Tue 17",
+          "isToday": false,
+          "bookedCount": 9,
+          "countText": "9 booked",
+          "overtimeHours": 1.5,
+          "overtimeText": "+1.5h OT (x1.5)",
+          "rows": [
+            {
+              "kind": "manager",
+              "collection": "managerSiteBookings",
+              "bookingId": "M1",
+              "personId": "pat",
+              "timesText": "AM",
+              "hoursText": "4h",
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "manager",
+              "collection": "managerSiteBookings",
+              "bookingId": "M2",
+              "personId": "pat",
+              "timesText": "PM",
+              "hoursText": "4h",
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B0",
+              "personId": "op-B0",
+              "timesText": "FULL DAY",
+              "hoursText": "8h",
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "b1",
+              "personId": "op-b1",
+              "timesText": "07:30–12:00",
+              "hoursText": "4h",
+              "hasOvertime": false,
+              "group": {
+                "id": "g-2",
+                "size": 2,
+                "headerText": "Group booking · 2 people",
+                "editLabel": "Edit group"
+              },
+              "startsGroup": true
+            },
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B2",
+              "personId": "op-B2",
+              "timesText": "12:30–16:00",
+              "hoursText": "4h",
+              "hasOvertime": false,
+              "group": {
+                "id": "g-2",
+                "size": 2,
+                "headerText": "Group booking · 2 people",
+                "editLabel": "Edit group"
+              },
+              "startsGroup": false
+            },
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B5",
+              "personId": "op-B5",
+              "timesText": "06:00–09:00 · no break",
+              "hoursText": "3.75h (1.5h + 1.5h × 1.5)",
+              "hasOvertime": true,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B9",
+              "personId": "op-B9",
+              "timesText": "FULL DAY",
+              "hoursText": "8h",
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "subcontractor",
+              "collection": "subcontractorBookings",
+              "bookingId": "S1",
+              "personId": "firm-S1",
+              "timesText": "07:30–12:00",
+              "hoursText": null,
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "subcontractor",
+              "collection": "subcontractorBookings",
+              "bookingId": "S2",
+              "personId": "firm-S2",
+              "timesText": "07:30–16:00",
+              "hoursText": null,
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "jobScheduleDayList",
+      "name": "a firm past the working day: start to finish only, not in the overtime",
+      "input": {
+        "dayKeys": [
+          "2026-11-17"
+        ],
+        "jobId": "job-1",
+        "settings": {
+          "payrollPolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "op-B1",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "18:15"
+          }
+        ],
+        "subcontractorBookings": [
+          {
+            "id": "S1",
+            "subcontractorId": "firm-S1",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "18:15"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "dayKey": "2026-11-17",
+          "title": "Tue · 17 Nov",
+          "shortTitle": "Tue 17",
+          "isToday": false,
+          "bookedCount": 2,
+          "countText": "2 booked",
+          "overtimeHours": 2.25,
+          "overtimeText": "+2.5h OT (x1.5)",
+          "rows": [
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B1",
+              "personId": "op-B1",
+              "timesText": "07:30–18:15",
+              "hoursText": "11.38h (8h + 2.25h × 1.5)",
+              "hasOvertime": true,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "subcontractor",
+              "collection": "subcontractorBookings",
+              "bookingId": "S1",
+              "personId": "firm-S1",
+              "timesText": "07:30–18:15",
+              "hoursText": null,
+              "hasOvertime": false,
+              "group": null,
+              "startsGroup": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "jobScheduleDayList",
+      "name": "a week with today, a Sunday paid every hour, and nothing booked",
+      "input": {
+        "dayKeys": [
+          "2026-11-21",
+          "2026-11-22"
+        ],
+        "jobId": "job-1",
+        "settings": {
+          "payrollPolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "todayKey": "2026-11-21",
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "op-B1",
+            "projectId": "JOB-1",
+            "date": "2026-11-22T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "18:15"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "dayKey": "2026-11-21",
+          "title": "Sat · 21 Nov · Today",
+          "shortTitle": "Sat 21",
+          "isToday": true,
+          "bookedCount": 0,
+          "countText": "No bookings",
+          "overtimeHours": 0,
+          "overtimeText": null,
+          "rows": []
+        },
+        {
+          "dayKey": "2026-11-22",
+          "title": "Sun · 22 Nov",
+          "shortTitle": "Sun 22",
+          "isToday": false,
+          "bookedCount": 1,
+          "countText": "1 booked",
+          "overtimeHours": 10.75,
+          "overtimeText": "+11h OT (x2)",
+          "rows": [
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B1",
+              "personId": "op-B1",
+              "timesText": "07:30–18:15",
+              "hoursText": "21.5h (10.75h × 2)",
+              "hasOvertime": true,
+              "group": null,
+              "startsGroup": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "jobScheduleDayList",
+      "name": "a night shift, and a booking at its own rate, by epoch ms",
+      "input": {
+        "dayKeys": [
+          "2026-11-17"
+        ],
+        "jobId": "job-1",
+        "settings": {
+          "payrollPolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "op-B1",
+            "projectId": "JOB-1",
+            "date": null,
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "dateMs": 1794873600000,
+            "workStartTime": "22:00",
+            "workEndTime": "02:00"
+          },
+          {
+            "id": "B2",
+            "operativeId": "op-B2",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "18:15",
+            "otMultiplierOverride": 2
+          }
+        ]
+      },
+      "expected": [
+        {
+          "dayKey": "2026-11-17",
+          "title": "Tue · 17 Nov",
+          "shortTitle": "Tue 17",
+          "isToday": false,
+          "bookedCount": 2,
+          "countText": "2 booked",
+          "overtimeHours": 6.25,
+          "overtimeText": "+6.5h OT (x1.5)",
+          "rows": [
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B1",
+              "personId": "op-B1",
+              "timesText": "22:00–02:00",
+              "hoursText": "6h (4h × 1.5)",
+              "hasOvertime": true,
+              "group": null,
+              "startsGroup": false
+            },
+            {
+              "kind": "labour",
+              "collection": "bookings",
+              "bookingId": "B2",
+              "personId": "op-B2",
+              "timesText": "07:30–18:15",
+              "hoursText": "12.5h (8h + 2.25h × 2)",
+              "hasOvertime": true,
+              "group": null,
+              "startsGroup": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "function": "jobScheduleDayList",
+      "name": "another job, cancelled bookings",
+      "input": {
+        "dayKeys": [
+          "2026-11-17"
+        ],
+        "jobId": "job-1",
+        "settings": {
+          "payrollPolicy": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "16:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            }
+          }
+        },
+        "timeZone": "Europe/London",
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "op-B1",
+            "projectId": "other",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Confirmed",
+            "timeSlot": "FULL_DAY"
+          },
+          {
+            "id": "B2",
+            "operativeId": "op-B2",
+            "projectId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "status": "Cancelled",
+            "timeSlot": "FULL_DAY"
+          }
+        ],
+        "managerSiteBookings": [
+          {
+            "id": "M1",
+            "userId": "pat",
+            "locationType": "project",
+            "locationId": "JOB-1",
+            "date": "2026-11-17T00:00:00Z",
+            "timeSlot": "AM",
+            "status": "Cancelled"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "dayKey": "2026-11-17",
+          "title": "Tue · 17 Nov",
+          "shortTitle": "Tue 17",
+          "isToday": false,
+          "bookedCount": 0,
+          "countText": "No bookings",
+          "overtimeHours": 0,
+          "overtimeText": null,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "function": "bookingLeaveGroupWriteFields",
+      "name": "in a group",
+      "input": {
+        "id": "B1",
+        "bookingGroupId": "G-1"
+      },
+      "expected": {
+        "set": {},
+        "remove": [
+          "bookingGroupId"
+        ]
+      }
+    },
+    {
+      "function": "bookingLeaveGroupWriteFields",
+      "name": "in no group",
+      "input": {
+        "id": "B1",
+        "bookingGroupId": null
+      },
+      "expected": {
+        "set": {},
+        "remove": []
+      }
+    },
+    {
+      "function": "clashEntryTitle",
+      "name": "a job",
+      "input": {
+        "bookingId": "A",
+        "jobNumber": "J-1042",
+        "siteName": "Station Road",
+        "locationLabel": "J-1042 Station Road",
+        "timeLabel": "",
+        "startMinutes": 450,
+        "endMinutes": 600,
+        "hoursLabel": ""
+      },
+      "expected": "Station Road"
+    },
+    {
+      "function": "clashEntryTimeText",
+      "name": "a job",
+      "input": {
+        "bookingId": "A",
+        "jobNumber": "J-1042",
+        "siteName": "Station Road",
+        "locationLabel": "J-1042 Station Road",
+        "timeLabel": "",
+        "startMinutes": 450,
+        "endMinutes": 600,
+        "hoursLabel": ""
+      },
+      "expected": "07:30–10:00"
+    },
+    {
+      "function": "clashEntryIsAllDay",
+      "name": "a job",
+      "input": {
+        "bookingId": "A",
+        "jobNumber": "J-1042",
+        "siteName": "Station Road",
+        "locationLabel": "J-1042 Station Road",
+        "timeLabel": "",
+        "startMinutes": 450,
+        "endMinutes": 600,
+        "hoursLabel": ""
+      },
+      "expected": false
+    },
+    {
+      "function": "clashEntryInterval",
+      "name": "a job",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "A",
+          "jobNumber": "J-1042",
+          "siteName": "Station Road",
+          "locationLabel": "J-1042 Station Road",
+          "timeLabel": "",
+          "startMinutes": 450,
+          "endMinutes": 600,
+          "hoursLabel": ""
+        },
+        {
+          "startMinutes": 0,
+          "endMinutes": 1440
+        }
+      ],
+      "expected": {
+        "start": 450,
+        "end": 600
+      }
+    },
+    {
+      "function": "clashEntryTitle",
+      "name": "an office booking",
+      "input": {
+        "bookingId": "C",
+        "locationLabel": "Office",
+        "timeLabel": "",
+        "startMinutes": 540,
+        "endMinutes": 1020,
+        "hoursLabel": "",
+        "managerBookingId": "mC"
+      },
+      "expected": "Office"
+    },
+    {
+      "function": "clashEntryTimeText",
+      "name": "an office booking",
+      "input": {
+        "bookingId": "C",
+        "locationLabel": "Office",
+        "timeLabel": "",
+        "startMinutes": 540,
+        "endMinutes": 1020,
+        "hoursLabel": "",
+        "managerBookingId": "mC"
+      },
+      "expected": "09:00–17:00"
+    },
+    {
+      "function": "clashEntryIsAllDay",
+      "name": "an office booking",
+      "input": {
+        "bookingId": "C",
+        "locationLabel": "Office",
+        "timeLabel": "",
+        "startMinutes": 540,
+        "endMinutes": 1020,
+        "hoursLabel": "",
+        "managerBookingId": "mC"
+      },
+      "expected": false
+    },
+    {
+      "function": "clashEntryInterval",
+      "name": "an office booking",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "C",
+          "locationLabel": "Office",
+          "timeLabel": "",
+          "startMinutes": 540,
+          "endMinutes": 1020,
+          "hoursLabel": "",
+          "managerBookingId": "mC"
+        },
+        {
+          "startMinutes": 0,
+          "endMinutes": 1440
+        }
+      ],
+      "expected": {
+        "start": 540,
+        "end": 1020
+      }
+    },
+    {
+      "function": "clashEntryTitle",
+      "name": "the whole day",
+      "input": {
+        "bookingId": "D",
+        "jobNumber": "J-1042",
+        "siteName": "Station Road",
+        "locationLabel": "J-1042 Station Road",
+        "timeLabel": "Full day",
+        "startMinutes": 0,
+        "endMinutes": 1440,
+        "hoursLabel": ""
+      },
+      "expected": "Station Road"
+    },
+    {
+      "function": "clashEntryTimeText",
+      "name": "the whole day",
+      "input": {
+        "bookingId": "D",
+        "jobNumber": "J-1042",
+        "siteName": "Station Road",
+        "locationLabel": "J-1042 Station Road",
+        "timeLabel": "Full day",
+        "startMinutes": 0,
+        "endMinutes": 1440,
+        "hoursLabel": ""
+      },
+      "expected": "All day"
+    },
+    {
+      "function": "clashEntryIsAllDay",
+      "name": "the whole day",
+      "input": {
+        "bookingId": "D",
+        "jobNumber": "J-1042",
+        "siteName": "Station Road",
+        "locationLabel": "J-1042 Station Road",
+        "timeLabel": "Full day",
+        "startMinutes": 0,
+        "endMinutes": 1440,
+        "hoursLabel": ""
+      },
+      "expected": true
+    },
+    {
+      "function": "clashEntryInterval",
+      "name": "the whole day",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "D",
+          "jobNumber": "J-1042",
+          "siteName": "Station Road",
+          "locationLabel": "J-1042 Station Road",
+          "timeLabel": "Full day",
+          "startMinutes": 0,
+          "endMinutes": 1440,
+          "hoursLabel": ""
+        },
+        {
+          "startMinutes": 0,
+          "endMinutes": 1440
+        }
+      ],
+      "expected": {
+        "start": 0,
+        "end": 1440
+      }
+    },
+    {
+      "function": "clashDurationText",
+      "name": "0",
+      "input": null,
+      "args": [
+        0
+      ],
+      "expected": "0h"
+    },
+    {
+      "function": "clashDurationText",
+      "name": "15",
+      "input": null,
+      "args": [
+        15
+      ],
+      "expected": "15m"
+    },
+    {
+      "function": "clashDurationText",
+      "name": "60",
+      "input": null,
+      "args": [
+        60
+      ],
+      "expected": "1h"
+    },
+    {
+      "function": "clashDurationText",
+      "name": "150",
+      "input": null,
+      "args": [
+        150
+      ],
+      "expected": "2.5h"
+    },
+    {
+      "function": "clashDurationText",
+      "name": "510",
+      "input": null,
+      "args": [
+        510
+      ],
+      "expected": "8.5h"
+    },
+    {
+      "function": "clashPlacesWord",
+      "name": "2",
+      "input": null,
+      "args": [
+        2
+      ],
+      "expected": "two"
+    },
+    {
+      "function": "clashPlacesWord",
+      "name": "3",
+      "input": null,
+      "args": [
+        3
+      ],
+      "expected": "three"
+    },
+    {
+      "function": "clashPlacesWord",
+      "name": "12",
+      "input": null,
+      "args": [
+        12
+      ],
+      "expected": "12"
+    },
+    {
+      "function": "clashOverlapAnalysis",
+      "name": "two bookings",
+      "input": null,
+      "args": [
+        [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          }
+        ]
+      ],
+      "expected": {
+        "regions": [
+          {
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "concurrency": 2
+          }
+        ],
+        "minutes": 150,
+        "peak": 2,
+        "startMinutes": 450,
+        "endMinutes": 600
+      }
+    },
+    {
+      "function": "clashEntryOverlapMinutes",
+      "name": "two bookings",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "B",
+          "jobNumber": "J-2",
+          "siteName": "",
+          "locationLabel": "J-1042 Station Road",
+          "timeLabel": "",
+          "startMinutes": 450,
+          "endMinutes": 960,
+          "hoursLabel": ""
+        },
+        {
+          "startMinutes": 0,
+          "endMinutes": 1440
+        },
+        {
+          "regions": [
+            {
+              "startMinutes": 450,
+              "endMinutes": 600,
+              "concurrency": 2
+            }
+          ],
+          "minutes": 150,
+          "peak": 2,
+          "startMinutes": 450,
+          "endMinutes": 600
+        }
+      ],
+      "expected": 150
+    },
+    {
+      "function": "clashOverlapAnalysis",
+      "name": "three at once",
+      "input": null,
+      "args": [
+        [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "C",
+            "locationLabel": "Office",
+            "timeLabel": "",
+            "startMinutes": 540,
+            "endMinutes": 1020,
+            "hoursLabel": "",
+            "managerBookingId": "mC"
+          }
+        ]
+      ],
+      "expected": {
+        "regions": [
+          {
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "concurrency": 3
+          }
+        ],
+        "minutes": 510,
+        "peak": 3,
+        "startMinutes": 450,
+        "endMinutes": 960
+      }
+    },
+    {
+      "function": "clashEntryOverlapMinutes",
+      "name": "three at once",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "B",
+          "jobNumber": "J-2",
+          "siteName": "",
+          "locationLabel": "J-1042 Station Road",
+          "timeLabel": "",
+          "startMinutes": 450,
+          "endMinutes": 960,
+          "hoursLabel": ""
+        },
+        {
+          "startMinutes": 0,
+          "endMinutes": 1440
+        },
+        {
+          "regions": [
+            {
+              "startMinutes": 450,
+              "endMinutes": 960,
+              "concurrency": 3
+            }
+          ],
+          "minutes": 510,
+          "peak": 3,
+          "startMinutes": 450,
+          "endMinutes": 960
+        }
+      ],
+      "expected": 510
+    },
+    {
+      "function": "clashOverlapAnalysis",
+      "name": "no overlap",
+      "input": null,
+      "args": [
+        [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "E",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 600,
+            "endMinutes": 700,
+            "hoursLabel": ""
+          }
+        ]
+      ],
+      "expected": {
+        "regions": [],
+        "minutes": 0,
+        "peak": 0
+      }
+    },
+    {
+      "function": "clashEntryOverlapMinutes",
+      "name": "no overlap",
+      "input": null,
+      "args": [
+        {
+          "bookingId": "E",
+          "jobNumber": "J-1042",
+          "siteName": "Station Road",
+          "locationLabel": "J-1042 Station Road",
+          "timeLabel": "",
+          "startMinutes": 600,
+          "endMinutes": 700,
+          "hoursLabel": ""
+        },
+        {
+          "startMinutes": 0,
+          "endMinutes": 1440
+        },
+        {
+          "regions": [],
+          "minutes": 0,
+          "peak": 0
+        }
+      ],
+      "expected": 0
+    },
+    {
+      "function": "warningHoursText",
+      "name": "8",
+      "input": null,
+      "args": [
+        8
+      ],
+      "expected": "8"
+    },
+    {
+      "function": "warningHoursText",
+      "name": "3.5",
+      "input": null,
+      "args": [
+        3.5
+      ],
+      "expected": "3.5"
+    },
+    {
+      "function": "warningHoursText",
+      "name": "2.27",
+      "input": null,
+      "args": [
+        2.27
+      ],
+      "expected": "2.5"
+    },
+    {
+      "function": "warningDismissDayText",
+      "name": "2026-11-17",
+      "input": null,
+      "args": [
+        "2026-11-17"
+      ],
+      "expected": "Tue 17 Nov 2026"
+    },
+    {
+      "function": "warningDismissDayText",
+      "name": "blank",
+      "input": null,
+      "args": [
+        ""
+      ],
+      "expected": ""
+    },
+    {
+      "function": "uniqueResolutionKeys",
+      "name": "once each without case",
+      "input": null,
+      "args": [
+        [
+          "K1",
+          " k1 ",
+          "",
+          null,
+          "K2"
+        ]
+      ],
+      "expected": [
+        "K1",
+        "K2"
+      ]
+    },
+    {
+      "function": "clashWarningTitle",
+      "name": "operativeClash admin",
+      "input": null,
+      "args": [
+        "operativeClash",
+        "admin"
+      ],
+      "expected": "Operative booking clash"
+    },
+    {
+      "function": "clashWarningTitle",
+      "name": "managerClash manager",
+      "input": null,
+      "args": [
+        "managerClash",
+        "manager"
+      ],
+      "expected": "Manager booking clash"
+    },
+    {
+      "function": "clashWarningTitle",
+      "name": "managerClash admin",
+      "input": null,
+      "args": [
+        "managerClash",
+        "admin"
+      ],
+      "expected": "Admin booking clash"
+    },
+    {
+      "function": "clashWarningTitle",
+      "name": "managerClash",
+      "input": null,
+      "args": [
+        "managerClash"
+      ],
+      "expected": "Manager booking clash"
+    },
+    {
+      "function": "warningCard",
+      "name": "an operative clash",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-11-17",
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          }
+        ],
+        "resolutionKey": "booking-pair-A-B",
+        "pairs": [
+          {
+            "bookingAId": "A",
+            "bookingBId": "B"
+          }
+        ],
+        "kind": "operativeClash"
+      },
+      "expected": {
+        "kind": "operativeClash",
+        "title": "Operative booking clash",
+        "severity": "high",
+        "severityLabel": "HIGH",
+        "sentence": [
+          {
+            "text": "Pat Lee",
+            "strong": true
+          },
+          {
+            "text": " is booked in two places on Tue 17 Nov.",
+            "strong": false
+          }
+        ],
+        "sentenceText": "Pat Lee is booked in two places on Tue 17 Nov.",
+        "dayText": "Tue 17 Nov",
+        "people": [
+          {
+            "id": null,
+            "name": "Pat Lee",
+            "subtitle": "Tue 17 Nov",
+            "badge": null
+          }
+        ],
+        "overlap": {
+          "text": "2.5h overlap",
+          "window": "07:30–10:00",
+          "peak": null
+        },
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "title": "Station Road",
+            "time": "07:30–10:00",
+            "clashing": "2.5h clashing"
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "title": "J-1042 Station Road",
+            "time": "07:30–16:00",
+            "clashing": "2.5h clashing"
+          }
+        ],
+        "lines": [],
+        "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "an operative clash",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-11-17",
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          }
+        ],
+        "resolutionKey": "booking-pair-A-B",
+        "pairs": [
+          {
+            "bookingAId": "A",
+            "bookingBId": "B"
+          }
+        ],
+        "kind": "operativeClash"
+      },
+      "expected": {
+        "kind": "operativeClash",
+        "label": "Operative booking clash",
+        "keys": [
+          "booking-pair-A-B",
+          "A|B"
+        ],
+        "title": "Operative booking clash",
+        "detail": "Pat Lee on Tue 17 Nov 2026: Operative booking clash. J-1042 (Station Road) · J-2. 2.5h overlap."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "a manager clash, three at once",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-11-17",
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "C",
+            "locationLabel": "Office",
+            "timeLabel": "",
+            "startMinutes": 540,
+            "endMinutes": 1020,
+            "hoursLabel": "",
+            "managerBookingId": "mC"
+          }
+        ],
+        "resolutionKey": "booking-pair-A-B",
+        "pairs": null,
+        "kind": "managerClash",
+        "personLevel": "manager"
+      },
+      "expected": {
+        "kind": "managerClash",
+        "title": "Manager booking clash",
+        "severity": "medium",
+        "severityLabel": "MEDIUM",
+        "sentence": [
+          {
+            "text": "Pat Lee",
+            "strong": true
+          },
+          {
+            "text": " is booked in three places on Tue 17 Nov.",
+            "strong": false
+          }
+        ],
+        "sentenceText": "Pat Lee is booked in three places on Tue 17 Nov.",
+        "dayText": "Tue 17 Nov",
+        "people": [
+          {
+            "id": null,
+            "name": "Pat Lee",
+            "subtitle": "Tue 17 Nov",
+            "badge": null
+          }
+        ],
+        "overlap": {
+          "text": "8.5h overlap",
+          "window": "07:30–16:00",
+          "peak": "up to 3 at once"
+        },
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "title": "Station Road",
+            "time": "07:30–10:00",
+            "clashing": "2.5h clashing"
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "title": "J-1042 Station Road",
+            "time": "07:30–16:00",
+            "clashing": "8.5h clashing"
+          },
+          {
+            "bookingId": "mC",
+            "jobNumber": null,
+            "title": "Office",
+            "time": "09:00–17:00",
+            "clashing": "7h clashing"
+          }
+        ],
+        "lines": [],
+        "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "a manager clash, three at once",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-11-17",
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "C",
+            "locationLabel": "Office",
+            "timeLabel": "",
+            "startMinutes": 540,
+            "endMinutes": 1020,
+            "hoursLabel": "",
+            "managerBookingId": "mC"
+          }
+        ],
+        "resolutionKey": "booking-pair-A-B",
+        "pairs": null,
+        "kind": "managerClash",
+        "personLevel": "manager"
+      },
+      "expected": {
+        "kind": "managerClash",
+        "label": "Manager booking clash",
+        "keys": [
+          "booking-pair-A-B"
+        ],
+        "title": "Manager booking clash",
+        "detail": "Pat Lee on Tue 17 Nov 2026: Manager booking clash. J-1042 (Station Road) · J-2 · Office. 8.5h overlap."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "an admin clash",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-11-17",
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          }
+        ],
+        "resolutionKey": "booking-pair-A-B",
+        "pairs": null,
+        "kind": "managerClash",
+        "personLevel": "admin"
+      },
+      "expected": {
+        "kind": "managerClash",
+        "title": "Admin booking clash",
+        "severity": "medium",
+        "severityLabel": "MEDIUM",
+        "sentence": [
+          {
+            "text": "Pat Lee",
+            "strong": true
+          },
+          {
+            "text": " is booked in two places on Tue 17 Nov.",
+            "strong": false
+          }
+        ],
+        "sentenceText": "Pat Lee is booked in two places on Tue 17 Nov.",
+        "dayText": "Tue 17 Nov",
+        "people": [
+          {
+            "id": null,
+            "name": "Pat Lee",
+            "subtitle": "Tue 17 Nov",
+            "badge": null
+          }
+        ],
+        "overlap": {
+          "text": "2.5h overlap",
+          "window": "07:30–10:00",
+          "peak": null
+        },
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "title": "Station Road",
+            "time": "07:30–10:00",
+            "clashing": "2.5h clashing"
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "title": "J-1042 Station Road",
+            "time": "07:30–16:00",
+            "clashing": "2.5h clashing"
+          }
+        ],
+        "lines": [],
+        "note": "Approve if it's intentional and it'll be noted on the weekly report.",
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "an admin clash",
+      "input": {
+        "personName": "Pat Lee",
+        "dayKey": "2026-11-17",
+        "entries": [
+          {
+            "bookingId": "A",
+            "jobNumber": "J-1042",
+            "siteName": "Station Road",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 600,
+            "hoursLabel": ""
+          },
+          {
+            "bookingId": "B",
+            "jobNumber": "J-2",
+            "siteName": "",
+            "locationLabel": "J-1042 Station Road",
+            "timeLabel": "",
+            "startMinutes": 450,
+            "endMinutes": 960,
+            "hoursLabel": ""
+          }
+        ],
+        "resolutionKey": "booking-pair-A-B",
+        "pairs": null,
+        "kind": "managerClash",
+        "personLevel": "admin"
+      },
+      "expected": {
+        "kind": "managerClash",
+        "label": "Admin booking clash",
+        "keys": [
+          "booking-pair-A-B"
+        ],
+        "title": "Admin booking clash",
+        "detail": "Pat Lee on Tue 17 Nov 2026: Admin booking clash. J-1042 (Station Road) · J-2. 2.5h overlap."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "unbooked people",
+      "input": {
+        "kind": "unbooked",
+        "dayKey": "2026-11-17",
+        "people": [
+          {
+            "id": "k1",
+            "operativeName": "Ann Lee",
+            "missingHours": 8
+          },
+          {
+            "id": "k2",
+            "operativeName": "Bo Fox",
+            "missingHours": 3.5
+          }
+        ]
+      },
+      "expected": {
+        "kind": "unbooked",
+        "title": "Unbooked labour",
+        "severity": "high",
+        "severityLabel": "HIGH",
+        "sentence": [
+          {
+            "text": "2 people are not booked on ",
+            "strong": false
+          },
+          {
+            "text": "17 November 2026",
+            "strong": true
+          },
+          {
+            "text": ".",
+            "strong": false
+          }
+        ],
+        "sentenceText": "2 people are not booked on 17 November 2026.",
+        "dayText": "17 November 2026",
+        "people": [
+          {
+            "id": "k1",
+            "name": "Ann Lee",
+            "subtitle": "Unbooked labour",
+            "badge": "−8h"
+          },
+          {
+            "id": "k2",
+            "name": "Bo Fox",
+            "subtitle": "Unbooked labour",
+            "badge": "−3.5h"
+          }
+        ],
+        "overlap": null,
+        "entries": [],
+        "lines": [],
+        "note": null,
+        "bookLabel": "Book labour for this day",
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "unbooked people",
+      "input": {
+        "kind": "unbooked",
+        "dayKey": "2026-11-17",
+        "people": [
+          {
+            "id": "k1",
+            "operativeName": "Ann Lee",
+            "missingHours": 8
+          },
+          {
+            "id": "k2",
+            "operativeName": "Bo Fox",
+            "missingHours": 3.5
+          }
+        ]
+      },
+      "expected": {
+        "kind": "unbooked",
+        "label": "Unbooked labour",
+        "keys": [
+          "k1",
+          "k2"
+        ],
+        "title": "Unbooked labour",
+        "detail": "Unbooked labour on Tue 17 Nov 2026: Ann Lee, Bo Fox. 2 people are not booked."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "a half day unbooked",
+      "input": {
+        "kind": "leave",
+        "row": {
+          "id": "L1",
+          "kind": "leave_cover",
+          "title": "Half-day unbooked",
+          "personName": "Ann Lee",
+          "dayKey": "2026-11-17",
+          "leaveLabel": "AM",
+          "leaveSlot": "AM",
+          "message": "The PM is not booked.",
+          "clashes": [],
+          "workingWindow": {
+            "start": 705,
+            "end": 960
+          },
+          "missing": [
+            {
+              "start": 705,
+              "end": 720
+            },
+            {
+              "start": 750,
+              "end": 960
+            }
+          ],
+          "missingHours": 4
+        }
+      },
+      "expected": {
+        "kind": "leave",
+        "title": "Half-day unbooked",
+        "severity": "medium",
+        "severityLabel": "MEDIUM",
+        "sentence": [
+          {
+            "text": "The PM is not booked.",
+            "strong": false
+          }
+        ],
+        "sentenceText": "The PM is not booked.",
+        "dayText": "17 November 2026",
+        "people": [
+          {
+            "id": null,
+            "name": "Ann Lee",
+            "subtitle": "AM annual leave · 17 November 2026",
+            "badge": "−4h"
+          }
+        ],
+        "overlap": null,
+        "entries": [],
+        "lines": [],
+        "note": "Working half: 11:45–16:00 · Not booked: 11:45–12:00, 12:30–16:00",
+        "bookLabel": "Book the PM",
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "a half day unbooked",
+      "input": {
+        "kind": "leave",
+        "row": {
+          "id": "L1",
+          "kind": "leave_cover",
+          "title": "Half-day unbooked",
+          "personName": "Ann Lee",
+          "dayKey": "2026-11-17",
+          "leaveLabel": "AM",
+          "leaveSlot": "AM",
+          "message": "The PM is not booked.",
+          "clashes": [],
+          "workingWindow": {
+            "start": 705,
+            "end": 960
+          },
+          "missing": [
+            {
+              "start": 705,
+              "end": 720
+            },
+            {
+              "start": 750,
+              "end": 960
+            }
+          ],
+          "missingHours": 4
+        }
+      },
+      "expected": {
+        "kind": "leave",
+        "label": "Annual leave",
+        "keys": [
+          "L1"
+        ],
+        "title": "Half-day unbooked",
+        "detail": "Ann Lee on Tue 17 Nov 2026: Half-day unbooked. Missing 11:45–12:00, 12:30–16:00 (4h). The PM is not booked."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "booked during leave",
+      "input": {
+        "kind": "leave",
+        "row": {
+          "id": "L2",
+          "kind": "leave_clash",
+          "title": "Booked during annual leave",
+          "personName": "Ann Lee",
+          "dayKey": "2026-11-17",
+          "leaveLabel": "Full day",
+          "leaveSlot": "FULL DAY",
+          "message": "Ann Lee is booked during annual leave.",
+          "clashes": [
+            {
+              "label": "J-1042",
+              "start": 450,
+              "end": 960,
+              "overlapStart": 450,
+              "overlapEnd": 960
+            }
+          ],
+          "workingWindow": null,
+          "missing": [],
+          "missingHours": 0
+        }
+      },
+      "expected": {
+        "kind": "leave",
+        "title": "Booked during annual leave",
+        "severity": "high",
+        "severityLabel": "HIGH",
+        "sentence": [
+          {
+            "text": "Ann Lee is booked during annual leave.",
+            "strong": false
+          }
+        ],
+        "sentenceText": "Ann Lee is booked during annual leave.",
+        "dayText": "17 November 2026",
+        "people": [
+          {
+            "id": null,
+            "name": "Ann Lee",
+            "subtitle": "Full day annual leave · 17 November 2026",
+            "badge": null
+          }
+        ],
+        "overlap": null,
+        "entries": [],
+        "lines": [
+          [
+            {
+              "text": "J-1042",
+              "strong": true
+            },
+            {
+              "text": " 07:30–16:00 overlaps leave 07:30–16:00",
+              "strong": false
+            }
+          ]
+        ],
+        "note": null,
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "booked during leave",
+      "input": {
+        "kind": "leave",
+        "row": {
+          "id": "L2",
+          "kind": "leave_clash",
+          "title": "Booked during annual leave",
+          "personName": "Ann Lee",
+          "dayKey": "2026-11-17",
+          "leaveLabel": "Full day",
+          "leaveSlot": "FULL DAY",
+          "message": "Ann Lee is booked during annual leave.",
+          "clashes": [
+            {
+              "label": "J-1042",
+              "start": 450,
+              "end": 960,
+              "overlapStart": 450,
+              "overlapEnd": 960
+            }
+          ],
+          "workingWindow": null,
+          "missing": [],
+          "missingHours": 0
+        }
+      },
+      "expected": {
+        "kind": "leave",
+        "label": "Annual leave",
+        "keys": [
+          "L2"
+        ],
+        "title": "Booked during annual leave",
+        "detail": "Ann Lee on Tue 17 Nov 2026: Booked during annual leave. Ann Lee is booked during annual leave."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "materials",
+      "input": {
+        "kind": "materials",
+        "row": {
+          "id": "materials-P1-2026-11-18",
+          "title": "Material order not placed",
+          "projectLabel": "J-1042 Station Road",
+          "message": "No materials ordered."
+        }
+      },
+      "expected": {
+        "kind": "materials",
+        "title": "Material order not placed",
+        "severity": "low",
+        "severityLabel": "LOW",
+        "sentence": [
+          {
+            "text": "No materials ordered.",
+            "strong": false
+          }
+        ],
+        "sentenceText": "No materials ordered.",
+        "dayText": null,
+        "people": [],
+        "overlap": null,
+        "entries": [],
+        "lines": [
+          [
+            {
+              "text": "J-1042 Station Road",
+              "strong": true
+            }
+          ]
+        ],
+        "note": "Managers should confirm material lists with site teams.",
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "materials",
+      "input": {
+        "kind": "materials",
+        "row": {
+          "id": "materials-P1-2026-11-18",
+          "title": "Material order not placed",
+          "projectLabel": "J-1042 Station Road",
+          "message": "No materials ordered."
+        }
+      },
+      "expected": {
+        "kind": "materials",
+        "label": "Materials cut-off",
+        "keys": [
+          "materials-P1-2026-11-18"
+        ],
+        "title": "Material order not placed",
+        "detail": "Material order not placed: J-1042 Station Road. No materials ordered."
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "an unverified operative",
+      "input": {
+        "kind": "unverified",
+        "row": {
+          "id": "unverified-1",
+          "message": "Sam has not verified their account"
+        }
+      },
+      "expected": {
+        "kind": "unverified",
+        "title": "Unverified operative",
+        "severity": "low",
+        "severityLabel": "LOW",
+        "sentence": [
+          {
+            "text": "Sam has not verified their account",
+            "strong": false
+          }
+        ],
+        "sentenceText": "Sam has not verified their account",
+        "dayText": null,
+        "people": [],
+        "overlap": null,
+        "entries": [],
+        "lines": [],
+        "note": null,
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningDismissRequest",
+      "name": "an unverified operative",
+      "input": {
+        "kind": "unverified",
+        "row": {
+          "id": "unverified-1",
+          "message": "Sam has not verified their account"
+        }
+      },
+      "expected": {
+        "kind": "unverified",
+        "label": "Operative not verified",
+        "keys": [
+          "unverified-1"
+        ],
+        "title": "Unverified operative",
+        "detail": "Unverified operative. Sam has not verified their account"
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "a qualification, -3 days",
+      "input": {
+        "kind": "qualification",
+        "row": {
+          "title": "Qualification",
+          "message": "CSCS",
+          "daysUntilExpiry": -3
+        }
+      },
+      "expected": {
+        "kind": "qualification",
+        "title": "Qualification",
+        "severity": "low",
+        "severityLabel": "LOW",
+        "sentence": [
+          {
+            "text": "CSCS",
+            "strong": false
+          }
+        ],
+        "sentenceText": "CSCS",
+        "dayText": null,
+        "people": [],
+        "overlap": null,
+        "entries": [],
+        "lines": [],
+        "note": "Dismissing hides this on web and iOS until a new expiry date is saved.",
+        "bookLabel": null,
+        "dismissible": true
+      }
+    },
+    {
+      "function": "warningCard",
+      "name": "a qualification, 12 days",
+      "input": {
+        "kind": "qualification",
+        "row": {
+          "title": "Qualification",
+          "message": "CSCS",
+          "daysUntilExpiry": 12
+        }
+      },
+      "expected": {
+        "kind": "qualification",
+        "title": "Qualification",
+        "severity": "low",
+        "severityLabel": "LOW",
+        "sentence": [
+          {
+            "text": "CSCS",
+            "strong": false
+          }
+        ],
+        "sentenceText": "CSCS",
+        "dayText": null,
+        "people": [],
+        "overlap": null,
+        "entries": [],
+        "lines": [],
+        "note": null,
+        "bookLabel": null,
+        "dismissible": false
+      }
+    },
+    {
+      "function": "clashDismissKeys",
+      "name": "a cluster of three bookings",
+      "input": {
+        "resolutionKey": "G",
+        "pairs": [
+          {
+            "bookingAId": "A",
+            "bookingBId": "B"
+          },
+          {
+            "bookingAId": "b",
+            "bookingBId": "a"
+          },
+          {
+            "bookingAId": "B",
+            "bookingBId": "C"
+          }
+        ]
+      },
+      "expected": [
+        "G",
+        "A|B",
+        "B|C"
+      ]
+    },
+    {
+      "function": "warningDismissWrites",
+      "name": "one already approved stays approved",
+      "input": {
+        "keys": [
+          "K1",
+          "K2"
+        ],
+        "dismissedByUserId": "ADM",
+        "platform": "android",
+        "resolvedKeys": [
+          "k1"
+        ]
+      },
+      "expected": [
+        {
+          "collection": "warningResolutions",
+          "documentId": "K2",
+          "set": {
+            "resolutionKey": "K2",
+            "status": "dismissed",
+            "resolvedByUserId": "ADM",
+            "updatedBy": "ADM",
+            "updatedFrom": "android"
+          },
+          "serverTimeFields": [
+            "resolvedAt",
+            "updatedAt"
+          ],
+          "merge": false
+        }
+      ]
+    },
+    {
+      "function": "warningDismissWrites",
+      "name": "one key in two letter cases",
+      "input": {
+        "keys": [
+          "K1",
+          "k1"
+        ],
+        "dismissedByUserId": "ADM",
+        "platform": "android"
+      },
+      "expected": [
+        {
+          "collection": "warningResolutions",
+          "documentId": "K1",
+          "set": {
+            "resolutionKey": "K1",
+            "status": "dismissed",
+            "resolvedByUserId": "ADM",
+            "updatedBy": "ADM",
+            "updatedFrom": "android"
+          },
+          "serverTimeFields": [
+            "resolvedAt",
+            "updatedAt"
+          ],
+          "merge": false
+        }
+      ]
+    },
+    {
+      "function": "warningDismissWrites",
+      "name": "a pair approved in the older order stays approved",
+      "input": {
+        "keys": [
+          "a1|B2"
+        ],
+        "dismissedByUserId": "ADM",
+        "platform": "android",
+        "resolvedKeys": [
+          "B2|a1"
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "warningDismissWrites",
+      "name": "a key that cannot be a document id: nothing",
+      "input": {
+        "keys": [
+          "K1",
+          "a/b"
+        ],
+        "dismissedByUserId": "ADM",
+        "platform": "android"
+      },
+      "expected": null
+    },
+    {
+      "function": "qualificationDismissWriteFields",
+      "name": "an expired qualification",
+      "input": {
+        "operativeId": "OP-1",
+        "qualificationId": "Q-1",
+        "expiryDayKey": "2026-11-01",
+        "dismissedByUserId": "ADM",
+        "platform": "android"
+      },
+      "expected": {
+        "collection": "dismissedWarnings",
+        "documentId": "qual|OP-1|Q-1|2026-11-01",
+        "set": {
+          "kind": "qualification_expired",
+          "dismissKey": "qual|OP-1|Q-1|2026-11-01",
+          "operativeId": "OP-1",
+          "qualificationId": "Q-1",
+          "expiryDayKey": "2026-11-01",
+          "dismissedByUserId": "ADM",
+          "updatedBy": "ADM",
+          "updatedFrom": "android"
+        },
+        "serverTimeFields": [
+          "dismissedAt",
+          "updatedAt"
+        ],
+        "merge": true
+      }
+    },
+    {
+      "function": "qualificationDismissWriteFields",
+      "name": "no expiry day",
+      "input": {
+        "operativeId": "OP-1",
+        "qualificationId": "Q-1",
+        "expiryDayKey": "",
+        "dismissedByUserId": "ADM",
+        "platform": "android"
+      },
+      "expected": null
+    },
+    {
+      "function": "warningRemovedNotice",
+      "name": "an admin clash",
+      "input": {
+        "actorName": "Adi Min",
+        "request": {
+          "kind": "managerClash",
+          "label": "Admin booking clash",
+          "keys": [
+            "booking-pair-A-B"
+          ],
+          "title": "Admin booking clash",
+          "detail": "Pat Lee on Tue 17 Nov 2026: Admin booking clash. J-1042 (Station Road) · J-2. 2.5h overlap."
+        }
+      },
+      "expected": {
+        "type": "warning_removed",
+        "title": "Warning dismissed by Adi Min",
+        "message": "Adi Min dismissed an admin booking clash warning. Dismissed warnings do not reappear.\n\nPat Lee on Tue 17 Nov 2026: Admin booking clash. J-1042 (Station Road) · J-2. 2.5h overlap.",
+        "relatedId": "booking-pair-A-B",
+        "dedupeKey": "warningRemoved|booking-pair-a-b"
+      }
+    },
+    {
+      "function": "warningRemovedNotice",
+      "name": "unbooked people",
+      "input": {
+        "actorName": "Adi Min",
+        "request": {
+          "kind": "unbooked",
+          "label": "Unbooked labour",
+          "keys": [
+            "k1",
+            "k2"
+          ],
+          "title": "Unbooked labour",
+          "detail": "Unbooked labour on Tue 17 Nov 2026: Ann Lee, Bo Fox. 2 people are not booked."
+        }
+      },
+      "expected": {
+        "type": "warning_removed",
+        "title": "Warning dismissed by Adi Min",
+        "message": "Adi Min dismissed an unbooked labour warning. Dismissed warnings do not reappear.\n\nUnbooked labour on Tue 17 Nov 2026: Ann Lee, Bo Fox. 2 people are not booked.",
+        "relatedId": "k1",
+        "dedupeKey": "warningRemoved|k1,k2"
+      }
+    },
+    {
+      "function": "warningRemovedNotice",
+      "name": "an admin clash of two bookings",
+      "input": {
+        "actorName": "Adi Min",
+        "request": {
+          "kind": "operativeClash",
+          "detail": "Pat Lee",
+          "label": "Admin booking clash",
+          "keys": [
+            "A|B"
+          ]
+        }
+      },
+      "expected": {
+        "type": "warning_removed",
+        "title": "Warning dismissed by Adi Min",
+        "message": "Adi Min dismissed an admin booking clash warning. Dismissed warnings do not reappear.\n\nPat Lee",
+        "relatedId": "A|B",
+        "dedupeKey": "warningRemoved|a|b"
+      }
+    },
+    {
+      "function": "warningRemovedNotice",
+      "name": "the clash has grown: another key",
+      "input": {
+        "actorName": "Adi Min",
+        "request": {
+          "kind": "operativeClash",
+          "detail": "Pat Lee",
+          "label": "Operative booking clash",
+          "keys": [
+            "A|B",
+            "A|C",
+            "B|C"
+          ]
+        }
+      },
+      "expected": {
+        "type": "warning_removed",
+        "title": "Warning dismissed by Adi Min",
+        "message": "Adi Min dismissed an operative booking clash warning. Dismissed warnings do not reappear.\n\nPat Lee",
+        "relatedId": "A|B",
+        "dedupeKey": "warningRemoved|a|b,a|c,b|c"
+      }
+    },
+    {
+      "function": "warningRemovedNotice",
+      "name": "no key: no dedupe key",
+      "input": {
+        "actorName": "Adi Min",
+        "request": {
+          "kind": "operativeClash",
+          "detail": "Pat Lee",
+          "keys": []
+        }
+      },
+      "expected": {
+        "type": "warning_removed",
+        "title": "Warning dismissed by Adi Min",
+        "message": "Adi Min dismissed an operative booking clash warning. Dismissed warnings do not reappear.\n\nPat Lee",
+        "relatedId": null,
+        "dedupeKey": null
+      }
+    },
+    {
+      "function": "unbookedWarningDays",
+      "name": "two days",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "k3",
+            "dayKey": "2026-11-18",
+            "operativeName": "Bo Fox",
+            "missingHours": 8
+          },
+          {
+            "id": "k2",
+            "dayKey": "2026-11-17",
+            "operativeName": "Bo Fox",
+            "missingHours": 8
+          },
+          {
+            "id": "k1",
+            "dayKey": "2026-11-17",
+            "operativeName": "Ann Lee",
+            "missingHours": 3.5
+          }
+        ]
+      ],
+      "expected": [
+        {
+          "dayKey": "2026-11-17",
+          "people": [
+            {
+              "id": "k1",
+              "dayKey": "2026-11-17",
+              "operativeName": "Ann Lee",
+              "missingHours": 3.5
+            },
+            {
+              "id": "k2",
+              "dayKey": "2026-11-17",
+              "operativeName": "Bo Fox",
+              "missingHours": 8
+            }
+          ],
+          "card": {
+            "kind": "unbooked",
+            "title": "Unbooked labour",
+            "severity": "high",
+            "severityLabel": "HIGH",
+            "sentence": [
+              {
+                "text": "2 people are not booked on ",
+                "strong": false
+              },
+              {
+                "text": "17 November 2026",
+                "strong": true
+              },
+              {
+                "text": ".",
+                "strong": false
+              }
+            ],
+            "sentenceText": "2 people are not booked on 17 November 2026.",
+            "dayText": "17 November 2026",
+            "people": [
+              {
+                "id": "k1",
+                "name": "Ann Lee",
+                "subtitle": "Unbooked labour",
+                "badge": "−3.5h"
+              },
+              {
+                "id": "k2",
+                "name": "Bo Fox",
+                "subtitle": "Unbooked labour",
+                "badge": "−8h"
+              }
+            ],
+            "overlap": null,
+            "entries": [],
+            "lines": [],
+            "note": null,
+            "bookLabel": "Book labour for this day",
+            "dismissible": true
+          },
+          "dismiss": {
+            "kind": "unbooked",
+            "label": "Unbooked labour",
+            "keys": [
+              "k1",
+              "k2"
+            ],
+            "title": "Unbooked labour",
+            "detail": "Unbooked labour on Tue 17 Nov 2026: Ann Lee, Bo Fox. 2 people are not booked."
+          }
+        },
+        {
+          "dayKey": "2026-11-18",
+          "people": [
+            {
+              "id": "k3",
+              "dayKey": "2026-11-18",
+              "operativeName": "Bo Fox",
+              "missingHours": 8
+            }
+          ],
+          "card": {
+            "kind": "unbooked",
+            "title": "Unbooked labour",
+            "severity": "high",
+            "severityLabel": "HIGH",
+            "sentence": [
+              {
+                "text": "1 person is not booked on ",
+                "strong": false
+              },
+              {
+                "text": "18 November 2026",
+                "strong": true
+              },
+              {
+                "text": ".",
+                "strong": false
+              }
+            ],
+            "sentenceText": "1 person is not booked on 18 November 2026.",
+            "dayText": "18 November 2026",
+            "people": [
+              {
+                "id": "k3",
+                "name": "Bo Fox",
+                "subtitle": "Unbooked labour",
+                "badge": "−8h"
+              }
+            ],
+            "overlap": null,
+            "entries": [],
+            "lines": [],
+            "note": null,
+            "bookLabel": "Book labour for this day",
+            "dismissible": true
+          },
+          "dismiss": {
+            "kind": "unbooked",
+            "label": "Unbooked labour",
+            "keys": [
+              "k3"
+            ],
+            "title": "Unbooked labour",
+            "detail": "Unbooked labour on Wed 18 Nov 2026: Bo Fox. 1 person is not booked."
+          }
+        }
+      ]
     }
   ],
   "worksCards": [
