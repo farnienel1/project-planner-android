@@ -8,7 +8,7 @@ You are taking over as the coordinator of my Project Planner Android app. The la
 everything on GitHub. Carry on from where it stopped, without asking me to repeat anything.
 
 **Start with this, in order:**
-1. Read `docs/HANDOVER.md`, the section "START HERE: 23 Dec 2026, evening". It has the state of every open pull request, what to do next, my decisions and what waits for me.
+1. Read `docs/HANDOVER.md`, the section "START HERE: 23 Dec 2026, evening". It has the state of every open pull request, what to do next, my decisions and what waits for me. If #389 is still open, read it from its branch `local-build-recipe`, which is newer.
 2. Read `docs/coordinator/README.md` and set up its tools as it says. Then `docs/coordinator/WEB_NEXT.md` and `docs/coordinator/DOCS_TODO.md`.
 3. Check the open pull requests on GitHub yourself: the handover is a snapshot.
 4. Say hello to my web and iPhone chat (below). Then get on with "What to do next".

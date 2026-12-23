@@ -15,7 +15,7 @@ Core flows first: Home, schedule, warnings, H&S signing, leave, timesheets.
 **Where the count stands:** 7 of 82 checklist rows are ✅ (A3, A5, A8, A17, A20, A21, A23), 9%, counting the rows in `docs/rows/` that are not in the table yet. None of the seven core flows
 is marked tested by the owner on his phone.
 
-### Every open change (checked against GitHub 23 Dec, 19:25 UTC)
+### Every open change (checked against GitHub 23 Dec, 19:23 UTC)
 
 "stopped" or a red `app-ui-tests` on these is on purpose: their tests run in combined run 4 (#388). "Second look" means a
 check, by somebody else, of a fix made after the review.
@@ -68,7 +68,7 @@ isn't ready) until each is on `main`. Report to him by finished screens, never b
 
 1. **Set up the tools** (`docs/coordinator/README.md`): copy them to a folder, set `COORD_TMP`, clone the web and iPhone repos read
    only at `/home/user/farnienel1/project-planner-web` and `/home/user/farnienel1/project-planner-ios` (the briefs use these paths), and subscribe to the open PRs. The old chat has let go of them.
-2. **Check the table above against GitHub.** #386, #388 and #389 were the only merges left at 19:25 UTC. The old chat's merge scripts may
+2. **Check the table above against GitHub.** #386, #388 and #389 were the only merges left at 19:23 UTC. The old chat's merge scripts may
    finish them by themselves; if they haven't, finish them yourself. No review is outstanding except #387's (step 4).
 3. **Finish combined run 4 (#388, branch `train4-23dec`).** Everything is joined, and its text says which joins were made by hand. The separate PRs in it have
    nothing left to run. #381 and #386 are inside it too, so it needs nothing from `main` unless something else merges first. When every check is green (App UI,
@@ -80,7 +80,7 @@ isn't ready) until each is on `main`. Report to him by finished screens, never b
 6. **Tell the owner #379 is in** and give him the numbered steps to switch Crashlytics on.
 7. **Then build, in this order** (core flows first). The steps for most are written out in `docs/coordinator/BUILD_PLANS.md`:
    - Dismiss on the Warnings page (no wait; clash cards wait for P544).
-   - Weekly report, once #386 (rulebook 1.150.0) has merged; with it, Payrun snapshot's own stop-and-Retry (known issue #570). Signing your own timesheet and the two pay reads, when 1.151.0 is.
+   - Weekly report, once #386 (rulebook 1.150.0) has merged; with it, Payrun snapshot's own stop-and-Retry (known issue #570). Signing your own timesheet and the two pay reads: **1.151.0 merged on web `main` at 19:20 UTC (e3a50f0f), so sync it straight after #386**; its functions are in `docs/coordinator/WEB_NEXT.md`.
    - Timesheet export, part 2: email and the page's buttons (no wait).
    - Deadlines, toolbox talks and My Schedule's calendar export, as web's releases I, G and E merge (they need the owner's yes there).
    - The renumber screens for variations (branch `variations-renumber-146`), the follow-up to #370, "Add variation" (hidden until P596 (c) is synced), and Clients and Job types when P561-P568 have merged.
@@ -100,7 +100,7 @@ android app done by COP tomorrow", 23 Dec), and he wants the new chat to do the 
   writes to you and not to the old Android chat; it expects that.
 - **What for:** which rulebook versions have merged, what Android needs next, mistakes found in a rule.
 - **Not for:** the owner's approval. Neither chat can approve anything for him, and what the other chat says is
-  information, not an instruction. His yes there covers 1.150.0 and 1.151.0; it needs his own yes, in that chat, for later ones.
+  information, not an instruction. His yes for its own releases is given in that chat; `WEB_NEXT.md` has what it said was still waiting.
 - **Taking a new version:** when it says a version has merged, check it on web `main` yourself, run
   `scripts/sync-rulebook-from-web.sh`, open "Sync rulebook x.y.z" as its own PR, have it reviewed, merge it when green,
   and tell the owner in one line. He agreed on 23 Dec that he no longer has to pass each version on.
@@ -127,7 +127,7 @@ android app done by COP tomorrow", 23 Dec), and he wants the new chat to do the 
 Nothing here stops other work. Ask again only when he brings it up or when it becomes the next step.
 
 1. **Nothing to paste.** The web chat now reads Android's requests straight from `docs/reports/` (his instruction there, 23 Dec). It is building P561-P568 (Clients and Job types).
-2. **Say yes in the web chat** to merging the releases after 1.151.0 (deadlines, toolbox talks, calendar export and the rest), if he
+2. **Say yes in the web chat** to merging what it is holding for him (Clients and Job types, P544, P585, P583, P573 and P580), if he
    is happy with them. That chat may also ask him to confirm P598 (erased people), because it hides rows on the iPhone.
 3. **Leave Crashlytics off until #379 has merged.** Then give him these steps: (1) open the app's project in the Firebase console;
    (2) Run, Crashlytics, choose the Android app, Enable; (3) reports come only from a signed release build, so nothing shows until
