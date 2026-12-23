@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.filereport.FileReportMenuState
 import us.projectplanner.android.ui.filereport.reportableClickable
@@ -319,14 +320,17 @@ fun PPPage(
     roundedTitle: Boolean = false,
     /**
      * iOS `ToolbarItem(placement: .cancellationAction)` on the navy bar (a sheet's "Close"): drawn at the start of the
-     * bar in place of the back chevron, so [onBack] must be null (passing both fails). An [inlineTitle] is laid out as
+     * bar in place of the back chevron, so [onBack] must be null (passing both fails a debug build; a release build
+     * shows [leading]). An [inlineTitle] is laid out as
      * UIKit does ([LeadingBar]): centred when it fits beside the button, otherwise just past it. Navy bar only (not
      * [systemBar]); pages that pass it have no [actions].
      */
     leading: (@Composable RowScope.() -> Unit)? = null,
     body: LazyListScope.() -> Unit,
 ) {
-    require(onBack == null || leading == null) { "PPPage($tag): pass onBack or leading, not both" }
+    // A debug build fails at once on a page given both; a release build never crashes on it and shows [leading].
+    if (BuildConfig.DEBUG) check(onBack == null || leading == null) { "PPPage($tag): pass onBack or leading, not both" }
+    val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
             PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)

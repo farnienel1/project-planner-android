@@ -76,7 +76,8 @@ fun SwitchOrganisationContent(
         plainBar = true,
         title = stringResource(R.string.switch_org_title),
         tag = "switchOrganisation",
-        onBack = onBack,
+        // A gate passes Close ([onClose]), which takes Back's place.
+        onBack = onBack.takeIf { onClose == null },
         // iOS `.refreshable { await reloadMemberships() }`: the memberships are read again (no outbox pass, as iOS).
         refresh = PageRefresh(ui.refreshing, onRefresh),
         // A gate's sheet: iOS `ToolbarItem(placement: .cancellationAction)`, "Close" at the start of the bar.
