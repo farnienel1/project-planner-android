@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +40,7 @@ import us.projectplanner.android.rulebook.OrganizationSwitcherText
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.settings.FamilyTile
@@ -76,14 +76,15 @@ fun SwitchOrganisationContent(
         plainBar = true,
         title = stringResource(R.string.switch_org_title),
         tag = "switchOrganisation",
-        onBack = onBack,
+        // A gate passes Close ([onClose]), which takes Back's place.
+        onBack = onBack.takeIf { onClose == null },
         // iOS `.refreshable { await reloadMemberships() }`: the memberships are read again (no outbox pass, as iOS).
         refresh = PageRefresh(ui.refreshing, onRefresh),
         // A gate's sheet: iOS `ToolbarItem(placement: .cancellationAction)`, "Close" at the start of the bar.
         leading = if (onClose == null) null else ({
             TextButton(onClick = onClose, modifier = Modifier.testTag("switchOrganisation.close")) {
-                // UIKit's bar buttons are a fixed 17 pt (no Dynamic Type), so "Close" never grows into the title.
-                Text(stringResource(R.string.close), color = Color.White, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, maxLines = 1)
+                // 17, growing with the text size up to 1.3× ([barButtonFontSize]), so "Close" never crowds the title.
+                Text(stringResource(R.string.close), color = Color.White, fontSize = barButtonFontSize(), maxLines = 1)
             }
         }),
     ) {

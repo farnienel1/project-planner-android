@@ -116,7 +116,7 @@ class SwitchOrganisationContentTest {
         assertTrue(closed)
     }
 
-    /** A gate's Close (fixed 17, as UIKit's bar buttons) stays whole and pressable at the largest text, dark, small phone. */
+    /** A gate's Close (17, growing up to 1.3× with the text) stays whole and pressable at the largest text, dark, small phone. */
     @Test fun fromAGateCloseStaysWholeUnderEachCondition() {
         rule.showUnderEachCondition(content = {
             SwitchOrganisationContent(SwitchOrganisationUi(rows = listOf(home), text = words), onChoose = {}, onRefresh = {}, onClose = {})
