@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -881,6 +883,12 @@ class BookLabourModelTest {
 
     // MARK: - The clock page on a slow phone (taps before the page has redrawn)
 
+    /** Moves the clock past [Source.draftDelayMs]: `advanceUntilIdle` does not wait for delayed work in `backgroundScope`, where the model runs. */
+    private fun TestScope.slowPhoneAnswers() {
+        advanceTimeBy(10_000)
+        runCurrent()
+    }
+
     @Test
     fun saveRightAfterAChangeBooksTheNewHours() = runTest(UnconfinedTestDispatcher()) {
         val source = Source(snapshot())
@@ -891,7 +899,7 @@ class BookLabourModelTest {
         h.model.clockEnd(15 * 60)
         // Save before the page has redrawn on 15:00.
         h.model.clockSave()
-        advanceUntilIdle()
+        slowPhoneAnswers()
         assertEquals(ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "15:00", breakRemoved = false, rate = null), source.inputs.single().second)
         assertEquals(1, saver.saved.size)
     }
@@ -904,7 +912,7 @@ class BookLabourModelTest {
         source.draftDelayMs = 1_000
         h.model.clockEnd(15 * 60)
         h.model.clockStart(8 * 60)
-        advanceUntilIdle()
+        slowPhoneAnswers()
         assertEquals(BookLabourDraftSet("08:00", "15:00", breakRemoved = false), source.draftAsks.last().second)
         assertEquals("08:00" to "15:00", h.model.ready().clock!!.let { it.start to it.end })
     }
@@ -921,7 +929,7 @@ class BookLabourModelTest {
         // 07:30 to 07:00: the page still shows the 16:00 it opened on, with Save booking on.
         model.clockEnd(7 * 60)
         model.clockSave()
-        advanceUntilIdle()
+        slowPhoneAnswers()
         assertTrue(source.inputs.isEmpty())
         assertTrue(saver.saved.isEmpty())
         assertFalse((model.ui.value as BookLabourUi.Ready).clock!!.saveEnabled)
@@ -936,7 +944,7 @@ class BookLabourModelTest {
         source.draftDelayMs = 1_000
         h.model.clockSave()
         h.model.clockSave()
-        advanceUntilIdle()
+        slowPhoneAnswers()
         assertEquals(1, saver.saved.size)
     }
 
