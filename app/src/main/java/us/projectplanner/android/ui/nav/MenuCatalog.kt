@@ -168,8 +168,6 @@ object Routes {
     const val HOME_PROFILE = "homeProfile"
     /** Settings pushed over the Home profile page by its gear (iOS `SettingsView(popsNavigationOnBack: true)`), with Back. */
     const val SETTINGS = "settingsPage"
-    /** A Help topic: arg `id` (`projects`, `smallWorks`, `operatives`, `managers`, `bookings`, `clients`, `settings`). */
-    const val HELP_TOPIC = "helpTopic"
     /** An Organisation settings page: arg `section` (`company`, `currency`, `hours`, `leave`, `schedule`, `warnings`, `cutOff`, `payRuns`). */
     const val ORGANISATION_SETTINGS_PAGE = "organisationSettingsPage"
     /** A Team person's leave calendar (Annual leave › Your team): arg `id` (users id, or a catalogue operative's id). */
