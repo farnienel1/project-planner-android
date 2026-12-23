@@ -68,6 +68,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -823,7 +825,11 @@ private fun SheetLabourLineRow(line: SheetLabourLine) {
             .testTag("pay.sheet.line.${line.id}"),
         longestWord = longestWord,
         main = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // One group, so TalkBack reads all of the line's words before the amount beside them.
+            Column(
+                Modifier.semantics { isTraversalGroup = true }.testTag("pay.sheet.line.${line.id}.words"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(day, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck)
                 Text(line.title, style = smallStyle, color = PPInk.Ink2, textDecoration = struck)
                 if (line.times.isNotBlank()) Text(line.times, style = smallStyle, color = PPInk.Ink2, textDecoration = struck)

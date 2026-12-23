@@ -27,14 +27,14 @@ MY DECISIONS (owner, 23 Dec 2026)
 
 STEP 1: RULEBOOK (project-planner-web, lib/canonical + docs/RULEBOOK.md)
 Bump to the next free version. Add these exports. Reuse what exists, no second copy of anything.
-- P568 clientsListOrder(clients): parseClientDocument rows by name without case, then by id. Same comparison as the booking wizard's people list.
+- P568 clientsListOrder(clients): parseClientDocument rows by name without case or accents, then by id. Same comparison as the booking wizard's people list.
 - P561 clientJobs(client, jobs, viewer, context): jobs of both kinds whose client id (from parseJobDocument) is this client's, projects first, then small works, through visibleJobs. A person never sees a job they could not see before.
 - P562 clientCreateDocument(form, ...): the §1 "Create documents" shape ({ ok, documentId, set, timestampFields, serverTimeFields, withWriteMetadata }). Trimmed, empty = "", createdAt and updatedAt both set, a blank name refused, id in NEW_DOCUMENT_ID_FORM.
 - P563 clientEditFields(stored, form): { set, remove } through clientWriteFields, only what changed, contactPerson left alone. updatedAt is the server time, with writeMetadataFields. Nothing changed = no write.
 - P564 clientCreatedNotices(client, context): built like jobCreatedNotices. "New Client Created", "{name} added a new client: {client}", companyActivityRecipients, never the person who did it, name from noticePersonName, row id notificationDocumentId("clientCreated|{clientId}|{recipient}").
 - P565 canDeleteClient(user): admin level only (permissionLevelOf).
 - P566 jobTypesRecoveredFromJobs(documents): the names for mergeJobTypeCatalogues, from stored project and small works documents. Keep web's answer: jobType, type, worksType, projectWorksType, customJobType; canonicalJobTypeName; legacy placeholders skipped. Take the stored documents, not parseJobDocument rows, which drop the three older fields. No default for a job with no type stored.
-- P567 "settings.job_types": onlineOnly in OFFLINE_ACTIONS.
+- P567 "settings.job_types", and the client writes (save and delete): onlineOnly in OFFLINE_ACTIONS, as the iPhone treats them today.
 Update RULEBOOK §1, §13, §21, §35 and the changelog. Add contract ruleCalls for each: mixed-case names; a project, a small works job and another client's job; an admin, a manager and an operative; a blank and an emptied field; nothing changed; a retry giving the same notice id; an old worksType job.
 
 STEP 2: WEB (call the new exports, delete web's own versions)
