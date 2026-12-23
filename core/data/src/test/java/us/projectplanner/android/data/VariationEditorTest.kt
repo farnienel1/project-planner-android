@@ -101,7 +101,7 @@ class VariationEditorTest {
         val connected = MutableStateFlow(online)
         return VariationEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reader, OfflineGate(engine), connected,
-            { _, j, row -> told += j to row }, nowMs = { now }, newId = { "NEW-1" },
+            { _, j, row -> told += j to row }, nowMs = { now },
         )
     }
 
@@ -115,7 +115,8 @@ class VariationEditorTest {
     /** As `mergeVariationSources` gives it to the page: more fields than a new number needs. */
     private val existing = listOf(Json.parseToJsonElement("""{"id":"v1","voNumber":"VO-001","sequence":1,"numberHistory":[],"heading":"Extra socket"}""").jsonObject)
 
-    private suspend fun VariationEditor.addTo(j: VariationJob = job, f: VariationFormInput = form) = add(session, j, f, existing, "VO-", 3)
+    private suspend fun VariationEditor.addTo(j: VariationJob = job, f: VariationFormInput = form, others: List<JsonObject> = existing) =
+        add(session, "NEW-1", j, f, others, "VO-", 3)
 
     // MARK: - Add
 
@@ -187,6 +188,41 @@ class VariationEditorTest {
         assertEquals(VariationSave.Refused(words), result)
         assertEquals(0, sink.transactionRuns)
         assertTrue(told.isEmpty())
+    }
+
+    /** The first Save reached the server and its reply was lost; the page may show the variation by now. */
+    private fun savedAlready() = FakeSink().apply {
+        docs["$base/variations/NEW-1"] = ref("savedNew").jsonObject
+        docs["$base/settings/variationItem_NEW-1"] = ref("savedNew").jsonObject
+        docs["$base/settings/variations_j1"] = ref("log").jsonObject
+    }
+
+    private val shownToo = existing + JsonObject(mapOf("id" to JsonPrimitive("new-1"), "voNumber" to JsonPrimitive("VO-002"), "sequence" to JsonPrimitive(2), "numberHistory" to JsonArray(emptyList())))
+
+    @Test fun saveAgainAfterALostReplyIsTheSameVariation() = runTest {
+        val engine = Canned()
+        val sink = savedAlready().apply { transactionErrors += Refusal("deadline-exceeded") }
+        val editor = editor(engine, sink)
+        assertTrue(editor.addTo() is VariationSave.Failed)
+        assertTrue("nobody is told of a save that is not confirmed", told.isEmpty())
+        assertEquals(VariationSave.Saved("NEW-1"), editor.addTo(others = shownToo))
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals("nothing is written over it", emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+        assertEquals(setOf("$base/variations/NEW-1"), sink.docs.keys.filter { "/variations/" in it }.toSet())
+        assertEquals(listOf(job to ref("added")), told)
+    }
+
+    @Test fun whatWasTypedAfterALostReplyGoesInAsAnEdit() = runTest {
+        val engine = Canned()
+        val sink = savedAlready()
+        assertEquals(VariationSave.Saved("NEW-1"), editor(engine, sink).addTo(f = form.copy(heading = "Extra lighting, hall"), others = shownToo))
+        assertEquals(emptyList<String>(), engine.missed)
+        assertTrue("nothing is written whole", sink.committed.flatten().isEmpty())
+        val updates = sink.committedUpdates.toMap()
+        val change = mapOf("heading" to "Extra lighting, hall") + stamped
+        assertEquals(change, updates["$base/variations/NEW-1"])
+        assertEquals(change, updates["$base/settings/variationItem_NEW-1"])
+        assertEquals("Extra lighting, hall", told.single().second.text("heading"))
     }
 
     @Test fun aRefusedAddWritesNothingAndTellsNobody() = runTest {

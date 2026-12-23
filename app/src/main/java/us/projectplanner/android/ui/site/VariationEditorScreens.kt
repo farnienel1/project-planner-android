@@ -96,12 +96,12 @@ interface VariationEditorActions {
     fun cancelLabour()
     fun chooseTrade(trade: String)
     fun addTrade(typed: String)
-    fun setOperatives(count: Int)
+    fun setOperatives(text: String)
+    fun bumpOperatives(by: Int)
     fun setHours(text: String)
     fun bumpHours(by: Double)
     fun commitLabour()
     fun addLabour()
-    fun mergeLabour()
     fun editLabour(id: String)
     fun removeLabour(id: String)
     fun setMaterial(value: MaterialComposer)
@@ -150,7 +150,7 @@ internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEdi
                 onBack = null,
                 inlineTitle = true,
                 actions = {
-                    BarButton(stringResource(R.string.variation_editor_cancel), "variationEditor.cancel", enabled = !ui.busy, onClick = actions::cancel)
+                    BarButton(stringResource(R.string.variation_editor_cancel), "variationEditor.cancel", onClick = actions::cancel)
                     BarButton(stringResource(R.string.variation_editor_save), "variationEditor.save", enabled = ui.canSave, onClick = actions::save)
                 },
             ) {
@@ -183,7 +183,7 @@ internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEdi
 private const val PINNED_FOOTER_MAX_SCALE = 1.3f
 
 @Composable
-private fun BarButton(text: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+private fun BarButton(text: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.defaultMinSize(minWidth = 1.dp).testTag(tag)) {
         Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
     }
@@ -446,11 +446,10 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             }
         }
         Stepper(
-            stringResource(R.string.variation_editor_operatives), composer.operatives.toString(), "variationEditor.labour.operatives",
+            stringResource(R.string.variation_editor_operatives), composer.operatives, "variationEditor.labour.operatives",
             stringResource(R.string.variation_editor_operatives_field), stringResource(R.string.variation_editor_fewer_operatives), stringResource(R.string.variation_editor_more_operatives),
-            canLower = composer.operatives > 1, decimal = false,
-            onLower = { actions.setOperatives(composer.operatives - 1) }, onRaise = { actions.setOperatives(composer.operatives + 1) },
-            onType = { typed -> typed.trim().toIntOrNull()?.let(actions::setOperatives) },
+            canLower = (composer.crew ?: 1) > 1, decimal = false,
+            onLower = { actions.bumpOperatives(-1) }, onRaise = { actions.bumpOperatives(1) }, onType = actions::setOperatives,
         )
         Stepper(
             stringResource(R.string.variation_editor_hours_each), composer.hours, "variationEditor.labour.hours",
@@ -472,11 +471,10 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (editing || composer.trade.isNotEmpty()) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.labour.cancel", onClick = actions::cancelLabour)
             if (twin != null) {
-                ComposerButton(stringResource(R.string.variation_editor_add_separate), false, "variationEditor.labour.separate", onClick = actions::addLabour)
-                ComposerButton(stringResource(R.string.variation_editor_merge), true, "variationEditor.labour.merge", onClick = actions::mergeLabour)
+                ComposerButton(stringResource(R.string.variation_editor_add_separate), true, "variationEditor.labour.separate", enabled = composer.canCommit, onClick = actions::addLabour)
             } else {
-                if (editing || composer.trade.isNotEmpty()) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.labour.cancel", onClick = actions::cancelLabour)
                 val total = ui.figures.composerHours
                 val title = when {
                     editing -> stringResource(R.string.variation_editor_update_line)
@@ -743,7 +741,6 @@ private fun Toast(toast: VariationToast, onUndo: () -> Unit) {
     val text = when (toast) {
         is VariationToast.Removed -> stringResource(R.string.variation_editor_removed, toast.name)
         is VariationToast.Updated -> stringResource(R.string.variation_editor_updated, toast.name)
-        is VariationToast.Merged -> stringResource(R.string.variation_editor_merged, toast.trade, SiteText.hours(toast.hours))
     }
     Row(
         Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ToastNavy).padding(horizontal = 16.dp, vertical = 4.dp)
@@ -832,13 +829,18 @@ internal fun SubmitVariationDialog(onSubmit: () -> Unit, onCancel: () -> Unit) {
     )
 }
 
-/** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit. */
+/** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
 @Composable
-internal fun VariationAlertDialog(error: VariationEditorError, onDismiss: () -> Unit) {
+internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) {
+    val title = when (alert.about) {
+        VariationAlert.About.STATUS -> R.string.variation_status_failed
+        VariationAlert.About.EDIT -> R.string.variation_editor_edit
+        VariationAlert.About.SAVE -> R.string.variation_editor_save_variation
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (error == VariationEditorError.NotRead) R.string.variation_editor_edit else R.string.variation_status_failed), modifier = Modifier.testTag("variation.alert.title")) },
-        text = { Text(variationErrorText(error), modifier = Modifier.testTag("variation.alert.message")) },
+        title = { Text(stringResource(title), modifier = Modifier.testTag("variation.alert.title")) },
+        text = { Text(variationErrorText(alert.error), modifier = Modifier.testTag("variation.alert.message")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("variation.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )
 }

@@ -103,11 +103,14 @@ interface VariationSaving {
 
     suspend fun open(session: Session, variationId: String): VariationOpened
 
+    /** The id for a new variation: made once when its form opens, so pressing Save again is the same variation. */
+    fun newId(): String
+
     /**
-     * Add variation. [existing] is every variation of the job, removed ones included; [prefix] and [padding] are the
-     * tracker's.
+     * Add variation [id] ([newId]). [existing] is every variation of the job, removed ones included; [prefix] and
+     * [padding] are the tracker's. Already saved by an earlier press whose reply was lost: it is never written over.
      */
-    suspend fun add(session: Session, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave
+    suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave
 
     /** Edit: only what differs from [opened], the row the editor opened on. */
     suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput): VariationSave
@@ -138,8 +141,10 @@ class VariationEditor(
     override val online: StateFlow<Boolean>,
     private val notices: VariationNotices,
     private val nowMs: () -> Long = System::currentTimeMillis,
-    private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
+    private val makeId: () -> String = { UUID.randomUUID().toString().uppercase() },
 ) : VariationSaving {
+
+    override fun newId(): String = makeId()
 
     override suspend fun gate(): ActionGate = gate.gate(ACTION, online.value)
 
@@ -158,9 +163,8 @@ class VariationEditor(
         return VariationOpened.Ready(row)
     }
 
-    override suspend fun add(session: Session, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave {
+    override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave {
         blocked()?.let { return it }
-        val id = newId()
         val org = session.organizationId
         val input = JsonObject(
             mapOf(
@@ -177,7 +181,7 @@ class VariationEditor(
                 "materials" to JsonArray(form.materials),
                 "customLines" to JsonArray(form.customLines),
                 "subcontractorLines" to JsonArray(form.subcontractorLines),
-                "existing" to JsonArray(existing.map(::numberRow)),
+                "existing" to JsonArray(existing.filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)),
                 "tracker" to JsonObject(mapOf("prefix" to JsonPrimitive(prefix), "padding" to JsonPrimitive(padding))),
                 "actor" to actor(session).json,
                 "nowMs" to JsonPrimitive(nowMs()),
@@ -192,14 +196,24 @@ class VariationEditor(
         val entry = engine.variationLogEntryFields(null, row) ?: return VariationSave.RulesUnavailable
         val copy = engine.variationItemCopyFields(row, org) ?: return VariationSave.RulesUnavailable
         val paths = paths(org, id, job.id) ?: return VariationSave.RulesUnavailable
+        var earlier: JsonObject? = null
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            earlier = read(paths.variation)
+            if (earlier != null) return@transaction VariationSave.Saved(id)
             val log = read(paths.log)
             createWhole(paths.variation, whole)
             createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
             saveLog(paths.log, log, entry, job.id, job.parentType, org)
             VariationSave.Saved(id)
         }
-        return outcome(result).also { if (it is VariationSave.Saved) notices.added(session, job, row) }
+        val saved = outcome(result)
+        if (saved !is VariationSave.Saved) return saved
+        val stored = earlier?.let { engine.variationSaveRow(id, it, nowMs()) ?: return VariationSave.RulesUnavailable }
+        // Saved by the earlier press: what was typed since goes in as an edit.
+        val since = stored?.let { edit(session, it, form) }
+        if (since != null && since !is VariationSave.Saved && since != VariationSave.Unchanged) return since
+        notices.added(session, job, stored?.let { JsonObject(row + ("voNumber" to (it["voNumber"] ?: JsonNull))) } ?: row)
+        return saved
     }
 
     override suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput): VariationSave {
@@ -322,7 +336,7 @@ class VariationEditor(
     /** Only what a new number is worked out from, of a variation the page holds. */
     private fun numberRow(row: JsonObject) = JsonObject(listOf("id", "voNumber", "sequence", "numberHistory").associateWith { row[it] ?: JsonNull })
 
-    /** The person as stored on what they save (iOS: full name, else email, else "Unknown"). */
+    /** The person as stored on what they save (iOS: full name, else email, else "Unknown"; P596, known issue #519). */
     private fun actor(session: Session) = VariationActor(
         session.uid,
         listOf(session.user.text("displayName"), session.user.text("email"), session.email).firstOrNull { !it.isNullOrBlank() }?.trim() ?: "Unknown",

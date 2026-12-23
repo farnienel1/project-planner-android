@@ -5,12 +5,14 @@ import kotlin.math.max
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -48,20 +50,22 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 /** Beside the number (iOS `voNumberNote`): "next in tracker", "next number", "your number" or "fixed". */
 enum class VariationNumberNote { NEXT_IN_TRACKER, NEXT, OWN, FIXED }
 
-/** iOS `LabourComposerState`. [hours] is the hours each as typed. */
+/** iOS `LabourComposerState`. [operatives] and [hours] (each) are as typed, so either box can be cleared and typed again. */
 data class LabourComposer(
     val open: Boolean = false,
     val trade: String = "",
-    val operatives: Int = 1,
+    val operatives: String = "1",
     val hours: String = "",
     val editId: String? = null,
-    /** The trade is already on the variation: that line's id. Add separate / Merge are asked. */
+    /** The trade is already on the variation: that line's id. "Add separate" is asked first. */
     val duplicateOf: String? = null,
 ) {
+    /** The people typed; null while the box is empty or holds no whole number of at least one. */
+    val crew: Int? get() = operatives.trim().toIntOrNull()?.takeIf { it >= 1 }
     val hoursEach: Double get() = typedNumber(hours) ?: 0.0
 
     /** iOS `canCommit`: a trade, at least one person and some hours. */
-    val canCommit: Boolean get() = trade.isNotBlank() && operatives >= 1 && hoursEach > 0
+    val canCommit: Boolean get() = trade.isNotBlank() && crew != null && hoursEach > 0
 }
 
 /** iOS `MaterialComposerState`. */
@@ -103,11 +107,15 @@ sealed interface VariationEditorError {
     data object NotRead : VariationEditorError
 }
 
+/** The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed. */
+data class VariationAlert(val about: About, val error: VariationEditorError) {
+    enum class About { STATUS, EDIT, SAVE }
+}
+
 /** iOS `VariationUndoNotice`: five seconds at the foot of the form. */
 sealed interface VariationToast {
     data class Removed(val name: String) : VariationToast
     data class Updated(val name: String) : VariationToast
-    data class Merged(val trade: String, val hours: Double) : VariationToast
 }
 
 /** The form (iOS `VariationEditorSheet`): New variation, or Edit variation for [editingId]. */
@@ -199,14 +207,22 @@ class VariationEditorController(
     /** A status change is on its way: the control is greyed out. */
     val statusBusy: StateFlow<Boolean> = _statusBusy
 
-    private val _alert = MutableStateFlow<VariationEditorError?>(null)
+    private val _opening = MutableStateFlow<String?>(null)
+
+    /** The variation being read for Edit: its button shows it is on its way. */
+    val opening: StateFlow<String?> = _opening
+
+    private val _alert = MutableStateFlow<VariationAlert?>(null)
 
     /** "Could not update status", or the variation could not be opened for editing. */
-    val alert: StateFlow<VariationEditorError?> = _alert
+    val alert: StateFlow<VariationAlert?> = _alert
 
     private var page: VariationsPage? = null
     private var typedNumber: String? = null
     private var opened: JsonObject? = null
+
+    /** The id a new variation is saved with, one for the form's life (iOS): a second Save after a lost reply is the same variation. */
+    private var addingId: String? = null
     private var pool: MaterialSuggestionPool? = null
     private var extraTrades: List<String> = emptyList()
     private var savedTrades: List<String> = emptyList()
@@ -218,6 +234,7 @@ class VariationEditorController(
     private var working: Job? = null
     private var searching: Job? = null
     private var toasting: Job? = null
+    private var lineWork: Job? = null
 
     /** The page as it stands: a variation that loads while the form is open moves the next number on (iOS `shownVoNumber`). */
     fun setPage(value: VariationsPage) {
@@ -240,20 +257,24 @@ class VariationEditorController(
                 numberNote = if (page.trackerEnabled) VariationNumberNote.NEXT_IN_TRACKER else VariationNumberNote.NEXT,
             ),
             page,
+            adding = saving.newId(),
         )
     }
 
     /** Detail › Edit: the form filled from the stored variation, read now. */
     fun openEdit(variationId: String) {
         val page = page ?: return
+        if (_opening.value == variationId) return
+        _opening.value = variationId
         val mine = ++sheet
         scope.launch {
             val read = saving.open(session, variationId)
+            _opening.update { if (it == variationId) null else it }
             if (sheet != mine) return@launch
             val row = when (read) {
                 is VariationOpened.Ready -> read.row
-                VariationOpened.RulesUnavailable -> return@launch show(VariationEditorError.Rules)
-                VariationOpened.NotRead -> return@launch show(VariationEditorError.NotRead)
+                VariationOpened.RulesUnavailable -> return@launch show(VariationAlert.About.EDIT, VariationEditorError.Rules)
+                VariationOpened.NotRead -> return@launch show(VariationAlert.About.EDIT, VariationEditorError.NotRead)
             }
             start(
                 VariationEditorUi(
@@ -277,9 +298,10 @@ class VariationEditorController(
 
     private fun JsonObject.rows(name: String) = (this[name] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
-    private fun start(ui: VariationEditorUi, page: VariationsPage) {
+    private fun start(ui: VariationEditorUi, page: VariationsPage, adding: String? = null) {
         sheet++
         opened = null
+        addingId = adding
         typedNumber = null
         extraTrades = emptyList()
         savedTrades = emptyList()
@@ -319,7 +341,13 @@ class VariationEditorController(
         val mine = sheet
         val gate = saving.gate()
         if (sheet != mine) return
-        _editor.update { it?.copy(blocked = (gate as? ActionGate.Disabled)?.message, rulesUnavailable = gate == ActionGate.RulesUnavailable || (it.rulesUnavailable && it.number == null)) }
+        _editor.update {
+            it?.copy(
+                blocked = (gate as? ActionGate.Disabled)?.message,
+                // An answer for the save alone does not bring back a number or the units.
+                rulesUnavailable = gate == ActionGate.RulesUnavailable || (it.rulesUnavailable && (it.number == null || it.units.isEmpty())),
+            )
+        }
     }
 
     /** Try again on "Couldn't load the rules — try again". */
@@ -328,6 +356,9 @@ class VariationEditorController(
         load()
         scope.launch { refreshGate() }
     }
+
+    /** The job's variations but this new one, which the page may already show after a save whose reply was lost. */
+    private fun others(page: VariationsPage) = page.exportRows.filterNot { it.id.equals(addingId, ignoreCase = true) }
 
     /** Asks the rulebook for the number and every figure of the form as it is now; only the latest answer counts. */
     private fun refresh() {
@@ -338,7 +369,7 @@ class VariationEditorController(
         working = scope.launch {
             val number = when {
                 ui.editingId != null -> ui.number
-                else -> typedNumber ?: engine.nextVariationNumber(page.exportRows, page.numberPrefix, page.numberPadding)
+                else -> typedNumber ?: engine.nextVariationNumber(others(page), page.numberPrefix, page.numberPadding)
             }
             val figures = figures(ui, page.currency)
             if (sheet != mine) return@launch
@@ -368,7 +399,7 @@ class VariationEditorController(
         val base = VariationFigures(
             labourHours = totals?.number("labourHours"),
             crewTexts = crewTexts?.let { texts -> crews.mapIndexed { i, line -> line.id to texts[i] }.toMap() }.orEmpty(),
-            composerHours = if (composer.open) engine.variationLabourLineFields("", composer.trade, composer.operatives, composer.hoursEach)?.number("hours") else null,
+            composerHours = composer.crew?.takeIf { composer.open }?.let { engine.variationLabourLineFields("", composer.trade, it, composer.hoursEach) }?.number("hours"),
         )
         if (!ui.canSeeCosts || totals == null) return base
         val lines = ui.customLines + ui.subcontractorLines
@@ -397,17 +428,18 @@ class VariationEditorController(
     override fun setHeading(text: String) = _editor.update { it?.copy(heading = text) }
     override fun setDescription(text: String) = _editor.update { it?.copy(description = text) }
 
-    /** The "VO number" alert's Save: a blank one changes nothing (iOS). */
+    /** The "VO number" alert's Save: a blank one changes nothing (iOS). Shown at once: a Save right after it sends this number. */
     override fun setNumber(text: String) {
         if (_editor.value?.editingId != null || text.isBlank()) return
         typedNumber = text.trim()
-        refresh()
+        change { it.copy(number = text.trim(), numberNote = VariationNumberNote.OWN) }
     }
 
-    /** "Use next number". */
+    /** "Use next number": no number, so no Save, until the rulebook has answered. */
     override fun useNextNumber() {
+        if (_editor.value?.editingId != null) return
         typedNumber = null
-        refresh()
+        change { it.copy(number = null) }
     }
 
     // MARK: - Labour
@@ -434,7 +466,13 @@ class VariationEditorController(
 
     private fun shownTrades() = (extraTrades + savedTrades).distinctBy { it.lowercase() }
 
-    override fun setOperatives(count: Int) = change { it.copy(labourComposer = it.labourComposer.copy(operatives = max(1, count))) }
+    override fun setOperatives(text: String) = change { it.copy(labourComposer = it.labourComposer.copy(operatives = text)) }
+
+    /** The − and + of "Operatives"; never below one. */
+    override fun bumpOperatives(by: Int) = change {
+        val composer = it.labourComposer
+        it.copy(labourComposer = composer.copy(operatives = max(1, (composer.crew ?: 0) + by).toString()))
+    }
 
     override fun setHours(text: String) = change { it.copy(labourComposer = it.labourComposer.copy(hours = text)) }
 
@@ -444,12 +482,16 @@ class VariationEditorController(
         it.copy(labourComposer = composer.copy(hours = numberInput(max(0.0, round((composer.hoursEach + by) * 2) / 2))))
     }
 
-    /** "Add · 8 hrs" / "Update line item"; a trade already on the variation asks Add separate / Merge first. */
+    /**
+     * "Add · 8 hrs" / "Update line item"; a trade already on the variation asks first. iOS also offers "Merge", worked out
+     * in Swift: not in the rulebook (P594, known issue #517).
+     */
     override fun commitLabour() {
         val ui = _editor.value ?: return
         val composer = ui.labourComposer
         if (!composer.canCommit) return
         if (composer.editId == null) {
+            // The same text, as iOS (P596, known issue #519).
             ui.labour.firstOrNull { it.text("trade") == composer.trade }?.let { twin ->
                 change { it.copy(labourComposer = it.labourComposer.copy(duplicateOf = twin.id)) }
                 return
@@ -461,10 +503,11 @@ class VariationEditorController(
     /** "Add separate", and an add or update with no twin. */
     override fun addLabour() {
         val composer = _editor.value?.labourComposer ?: return
-        if (!composer.canCommit) return
+        val crew = composer.crew
+        if (!composer.canCommit || crew == null) return
         onSheet {
             val editId = composer.editId
-            val line = engine.variationLabourLineFields(editId ?: newId(), composer.trade.trim(), composer.operatives, composer.hoursEach) ?: return@onSheet fail(VariationEditorError.Hours)
+            val line = engine.variationLabourLineFields(editId ?: newId(), composer.trade.trim(), crew, composer.hoursEach) ?: return@onSheet fail(VariationEditorError.Hours)
             if (editId != null) {
                 change { ui -> ui.copy(labour = ui.labour.map { if (it.id == editId) line else it }, labourComposer = freshLabour(open = false), error = null) }
                 toast(VariationToast.Updated(composer.trade))
@@ -474,25 +517,11 @@ class VariationEditorController(
         }
     }
 
-    /** "Merge": the twin becomes one person with both lines' hours (`variationTotals`), as iOS. */
-    override fun mergeLabour() {
-        val ui = _editor.value ?: return
-        val composer = ui.labourComposer
-        val twin = ui.labour.firstOrNull { it.id == composer.duplicateOf } ?: return
-        onSheet {
-            val added = engine.variationLabourLineFields(twin.id, composer.trade.trim(), composer.operatives, composer.hoursEach)
-            val hours = added?.let { engine.variationTotalsEach(listOf(JsonObject(mapOf("labour" to JsonArray(listOf(twin, it)))))) }?.singleOrNull()?.number("labourHours")
-            val merged = hours?.let { engine.variationLabourLineFields(twin.id, twin.text("trade").orEmpty(), 1, it) } ?: return@onSheet fail(VariationEditorError.Hours)
-            change { now -> now.copy(labour = now.labour.map { if (it.id == twin.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
-            toast(VariationToast.Merged(twin.text("trade").orEmpty(), hours))
-        }
-    }
-
     override fun editLabour(id: String) = change { ui ->
         val line = ui.labour.firstOrNull { it.id == id } ?: return@change ui
         // The crew from the reader; an old line is one person for its hours (iOS `LabourDraft`).
         val crew = line.number("operatives")?.toInt()?.coerceAtLeast(1) ?: 1
-        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew, hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id))
+        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id))
     }
 
     override fun removeLabour(id: String) = remove(id, { it.labour }, { ui, lines -> ui.copy(labour = lines) }, "trade") { ui ->
@@ -523,7 +552,7 @@ class VariationEditorController(
         }
     }
 
-    /** A catalogue name picked. The unit stays as chosen (iOS sets it from the catalogue in Swift: P593, known issue #514). */
+    /** A catalogue name picked. The unit stays as chosen (iOS sets it from the item's default unit in Swift: P593, known issue #514). */
     override fun pickMaterial(name: String) {
         searching?.cancel()
         _editor.update { it?.copy(materialComposer = it.materialComposer.copy(name = name), suggestions = emptyList()) }
@@ -533,8 +562,8 @@ class VariationEditorController(
         val composer = _editor.value?.materialComposer ?: return
         val name = composer.name.trim()
         if (name.isEmpty()) return
-        // iOS: a blank quantity is one.
-        val amount = composer.quantity.trim().ifEmpty { "1" }
+        // A blank quantity is the rulebook's to refuse; iOS makes it one in Swift (P595, known issue #518).
+        val amount = composer.quantity.trim()
         onSheet {
             val refusal = engine.variationMaterialQuantityError(amount) ?: return@onSheet fail(VariationEditorError.Rules)
             refusal.value?.let { return@onSheet fail(VariationEditorError.Words(it)) }
@@ -665,22 +694,23 @@ class VariationEditorController(
 
     private fun fail(error: VariationEditorError) = _editor.update { it?.copy(error = error) }
 
-    /** Runs [work] for the form that asked; a form opened since is never touched. */
+    /**
+     * Adds, updates or opens one line, one at a time: a second tap while the rulebook is answering the first does nothing.
+     * Closing the form stops it, so a late answer never reaches the next form.
+     */
     private fun onSheet(work: suspend () -> Unit) {
-        val mine = sheet
-        scope.launch { if (sheet == mine) work() }
+        if (lineWork?.isActive == true) return
+        lineWork = scope.launch { work() }
     }
 
     // MARK: - Save
 
-    override fun cancel() {
-        if (_editor.value?.busy == true) return
-        close()
-    }
+    /** Closes the form. As on iOS a save already on its way carries on; what goes wrong with it is said over the page. */
+    override fun cancel() = close()
 
     private fun close() {
         sheet++
-        listOf(watching, working, searching, toasting).forEach { it?.cancel() }
+        listOf(watching, working, searching, toasting, lineWork).forEach { it?.cancel() }
         undo = null
         opened = null
         _editor.value = null
@@ -693,15 +723,21 @@ class VariationEditorController(
         val base = opened
         if (ui.editingId != null && base == null) return
         _editor.value = ui.copy(busy = true, error = null)
+        val mine = sheet
+        val id = addingId
         val form = VariationFormInput(ui.number.orEmpty(), ui.heading, ui.description, ui.labour, ui.materials, ui.customLines, ui.subcontractorLines)
         scope.launch {
-            val result =
+            // To its end even when the page is left (iOS).
+            val result = withContext(NonCancellable) {
                 if (base != null) saving.edit(session, base, form)
-                else saving.add(session, VariationJob(page.job.id, page.job.kind, ui.jobName), form, page.exportRows, page.numberPrefix, page.numberPadding)
+                else saving.add(session, id ?: saving.newId(), VariationJob(page.job.id, page.job.kind, ui.jobName), form, page.exportRows, page.numberPrefix, page.numberPadding)
+            }
             Feedback.saved(FeedbackOutcomes.variation(result))
-            when (result) {
-                is VariationSave.Saved, VariationSave.Unchanged -> close()
-                else -> _editor.update { it?.copy(busy = false, error = error(result)) }
+            val error = error(result)
+            when {
+                sheet != mine -> error?.let { show(VariationAlert.About.SAVE, it) }
+                error == null -> close()
+                else -> _editor.update { it?.copy(busy = false, error = error) }
             }
         }
     }
@@ -721,15 +757,15 @@ class VariationEditorController(
         if (_statusBusy.value) return
         _statusBusy.value = true
         scope.launch {
-            val result = saving.setStatus(session, variationId, status)
+            val result = withContext(NonCancellable) { saving.setStatus(session, variationId, status) }
             Feedback.saved(FeedbackOutcomes.variation(result))
             _statusBusy.value = false
-            error(result)?.let(::show)
+            error(result)?.let { show(VariationAlert.About.STATUS, it) }
         }
     }
 
-    private fun show(error: VariationEditorError) {
-        _alert.value = error
+    private fun show(about: VariationAlert.About, error: VariationEditorError) {
+        _alert.value = VariationAlert(about, error)
     }
 
     fun dismissAlert() {

@@ -98,7 +98,8 @@ class VariationEditorContentTest {
         ui = empty.copy(busy = true)
         rule.onNodeWithText("Saving…").assertIsDisplayed()
         rule.onNodeWithTag("variationEditor.save").assertIsNotEnabled()
-        rule.onNodeWithTag("variationEditor.cancel").assertIsNotEnabled()
+        rule.onNodeWithTag("variationEditor.cancel").assertIsEnabled().performClick()
+        assertEquals("the form can be left while it saves, as on the iPhone", listOf("cancel()"), calls)
     }
 
     @Test fun offlineOrWithoutTheRulesItSaysSo() {
@@ -157,22 +158,36 @@ class VariationEditorContentTest {
         ui = empty.copy(labourComposer = LabourComposer(open = true, hours = "8"))
         reach("variationEditor.labour.chip.1").performClick()
         reach("variationEditor.labour.commit").assertIsNotEnabled()
-        ui = empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", operatives = 2, hours = "4"), figures = empty.figures.copy(composerHours = 8.0))
+        ui = empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", operatives = "2", hours = "4"), figures = empty.figures.copy(composerHours = 8.0))
         reach("variationEditor.labour.operatives.more").performClick()
         reach("variationEditor.labour.hours.less").performClick()
         reach("variationEditor.labour.fullDay").performClick()
         rule.onNodeWithText("Add · 8 hrs").assertExists()
         reach("variationEditor.labour.commit").performClick()
-        assertEquals(listOf("openLabour()", "chooseTrade(Plumber)", "setOperatives(3)", "bumpHours(-0.5)", "setHours(8)", "commitLabour()"), calls)
+        assertEquals(listOf("openLabour()", "chooseTrade(Plumber)", "bumpOperatives(1)", "bumpHours(-0.5)", "setHours(8)", "commitLabour()"), calls)
     }
 
-    @Test fun aTradeAlreadyThereAsksMergeOrAddSeparate() {
+    @Test fun theOperativesBoxCanBeClearedAndTypedAgain() {
+        var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Plumber", hours = "8")))
+        val typing = object : VariationEditorActions by actions {
+            override fun setOperatives(text: String) { ui = ui.copy(labourComposer = ui.labourComposer.copy(operatives = text)) }
+        }
+        rule.setContent { VariationEditorContent(ui, typing) }
+        reach("variationEditor.labour.operatives").performTextReplacement("")
+        assertEquals("", ui.labourComposer.operatives)
+        reach("variationEditor.labour.commit").assertIsNotEnabled()
+        reach("variationEditor.labour.operatives").performTextInput("4")
+        assertEquals("4", ui.labourComposer.operatives)
+        reach("variationEditor.labour.commit").assertIsEnabled()
+    }
+
+    @Test fun aTradeAlreadyThereAsksBeforeASecondLine() {
         show(full.copy(labourComposer = LabourComposer(open = true, trade = "Electrician", hours = "8", duplicateOf = "L1")))
         reach("variationEditor.labour.duplicate")
-        rule.onNodeWithText("Electrician is already on this variation at 4 hrs each. Merge them into one line, or add a second line if this was a separate visit.").assertExists()
-        reach("variationEditor.labour.merge").performClick()
+        rule.onNodeWithText("Electrician is already on this variation at 4 hrs each. Add a second line if this was a separate visit.").assertExists()
+        reach("variationEditor.labour.cancel").performClick()
         reach("variationEditor.labour.separate").performClick()
-        assertEquals(listOf("mergeLabour()", "addLabour()"), calls)
+        assertEquals(listOf("cancelLabour()", "addLabour()"), calls)
     }
 
     @Test fun aMaterialIsTypedOrPicked() {
@@ -277,10 +292,22 @@ class VariationEditorContentTest {
         rule.onNodeWithTag("variation.status.open").assertIsNotEnabled()
     }
 
-    @Test fun aRefusedStatusSaysWhy() {
-        rule.setContent { VariationAlertDialog(VariationEditorError.Words("Missing or insufficient permissions."), onDismiss = {}) }
+    @Test fun whatWentWrongIsSaidUnderWhatWasTried() {
+        var alert by mutableStateOf(VariationAlert(VariationAlert.About.STATUS, VariationEditorError.Words("Missing or insufficient permissions.")))
+        rule.setContent { VariationAlertDialog(alert, onDismiss = {}) }
         rule.onNodeWithText("Could not update status").assertIsDisplayed()
         rule.onNodeWithText("Missing or insufficient permissions.").assertIsDisplayed()
+        alert = VariationAlert(VariationAlert.About.EDIT, VariationEditorError.Rules)
+        rule.onNodeWithText("Edit variation").assertIsDisplayed()
+        alert = VariationAlert(VariationAlert.About.SAVE, VariationEditorError.Words("Missing or insufficient permissions."))
+        rule.onNodeWithText("Save variation").assertIsDisplayed()
+    }
+
+    @Test fun whileAVariationIsReadForEditItsButtonShowsIt() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { VariationDetailContent(PageState.Ready(page()), "v1", "Europe/London", onBack = {}, onOpenFile = {}, opening = true) }
+        rule.onNodeWithTag("variation.edit").assertIsNotEnabled()
+        rule.onNodeWithTag("variation.edit.busy", useUnmergedTree = true).assertExists()
     }
 
     // MARK: - Every phone

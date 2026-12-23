@@ -538,6 +538,7 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
     if (variationEditorPage(viewModel, state)) return
     val editor by viewModel.editor.collectAsStateWithLifecycle()
     val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
+    val opening = editor?.opening?.collectAsStateWithLifecycle()?.value == variationId
     // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
     var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_evidence_title)
@@ -553,6 +554,7 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
             onEdit = { editor?.openEdit(variationId) },
             onStatus = { editor?.setStatus(variationId, it) },
             statusBusy = statusBusy,
+            opening = opening,
         )
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
@@ -571,6 +573,7 @@ internal fun VariationDetailContent(
     onEdit: () -> Unit = {},
     onStatus: (String) -> Unit = {},
     statusBusy: Boolean = false,
+    opening: Boolean = false,
 ) {
     val ready = (state as? PageState.Ready)?.value
     val variation = ready?.variations?.firstOrNull { it.id == variationId }
@@ -581,7 +584,9 @@ internal fun VariationDetailContent(
         // iOS toolbar "Edit", for everyone who may see the page.
         actions = {
             if (variation != null && ready.allowed) {
-                TextButton(onClick = onEdit, modifier = Modifier.testTag("variation.edit")) {
+                TextButton(onClick = onEdit, enabled = !opening, modifier = Modifier.testTag("variation.edit")) {
+                    // The variation is read first, which can take a moment on a slow connection.
+                    if (opening) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp).testTag("variation.edit.busy"), color = Color.White, strokeWidth = 2.dp)
                     Text(stringResource(R.string.variation_edit), color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
             }

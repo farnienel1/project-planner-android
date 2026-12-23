@@ -145,6 +145,7 @@ class VariationSaveRulesTest {
         assertEquals(listOf("no", "m", "box", "kg"), engine.variationMaterialUnits())
         assertNull(engine.variationMaterialQuantityError("2,5")!!.value)
         assertTrue(engine.variationMaterialQuantityError("0")!!.value!!.isNotBlank())
+        assertEquals("a blank quantity is refused", engine.variationMaterialQuantityError("0"), engine.variationMaterialQuantityError(""))
         assertTrue(engine.variationMaterialQuantityError("lots")!!.value!!.isNotBlank())
         val line = engine.variationMaterialLineFields("M1", "Cable", "2,5", "m")!!
         assertEquals("2.5m", line.text("quantity"))

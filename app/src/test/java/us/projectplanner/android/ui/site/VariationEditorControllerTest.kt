@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.site
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -47,8 +50,17 @@ class VariationEditorControllerTest {
     private class Rules(var silent: Set<String> = emptySet()) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            hold?.await()
+            return answer(function, args)
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+            hold?.await()
+            return calls.map { answer(it.function, it.args) }
+        }
+
+        /** Holds every answer until it is completed. */
+        var hold: CompletableDeferred<Unit>? = null
 
         private fun num(v: JsonElement?) = (v as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
         private fun row(vararg f: Pair<String, JsonElement>) = JsonObject(mapOf(*f))
@@ -70,7 +82,7 @@ class VariationEditorControllerTest {
                 )
                 "variationLineTotal" -> JsonPrimitive(7)
                 "formatMoney" -> text("£" + num(first).toInt())
-                "variationMaterialQuantityError" -> if (first == text("0")) text("Too small.") else JsonNull
+                "variationMaterialQuantityError" -> if (first == text("0") || first == text("")) text("Too small.") else JsonNull
                 "variationMaterialLineFields" -> JsonObject(o + ("quantity" to text(o.text("quantity") + o.text("unit"))))
                 "variationMaterialQuantity" -> row("quantity" to (o["quantity"] ?: JsonNull), "quantityValue" to JsonPrimitive(3), "unit" to text("box"))
                 "variationCustomLineError", "variationSubcontractorLineError" -> if (o.text("cost").isNullOrEmpty()) text("Enter a cost.") else JsonNull
@@ -81,7 +93,7 @@ class VariationEditorControllerTest {
         }
     }
 
-    private class Added(val job: VariationJob, val form: VariationFormInput, val existing: List<JsonObject>, val prefix: String, val padding: Int)
+    private class Added(val id: String, val job: VariationJob, val form: VariationFormInput, val existing: List<JsonObject>, val prefix: String, val padding: Int)
 
     private inner class Saving : VariationSaving {
         override val online = MutableStateFlow(true)
@@ -91,12 +103,20 @@ class VariationEditorControllerTest {
         val added = mutableListOf<Added>()
         val edited = mutableListOf<Pair<JsonObject, VariationFormInput>>()
         val statuses = mutableListOf<Pair<String, String>>()
+        var openHold: CompletableDeferred<Unit>? = null
+        var finished = 0
+        private var ids = 0
+        override fun newId() = "NEW-${++ids}"
         override suspend fun gate(): ActionGate = if (online.value) ActionGate.Enabled else ActionGate.Disabled("Connect to the internet to change this")
         override suspend fun savedTrades(session: Session): List<String>? = listOf("Electrician", "Plumber")
-        override suspend fun open(session: Session, variationId: String) = opens
-        override suspend fun add(session: Session, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave {
-            added += Added(job, form, existing, prefix, padding)
+        override suspend fun open(session: Session, variationId: String): VariationOpened {
+            openHold?.await()
+            return opens
+        }
+        override suspend fun add(session: Session, id: String, job: VariationJob, form: VariationFormInput, existing: List<JsonObject>, prefix: String, padding: Int): VariationSave {
+            added += Added(id, job, form, existing, prefix, padding)
             hold?.await()
+            finished++
             return answer
         }
         override suspend fun edit(session: Session, opened: JsonObject, form: VariationFormInput): VariationSave {
@@ -124,9 +144,9 @@ class VariationEditorControllerTest {
     private val rules = Rules()
     private val saving = Saving()
 
-    private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page): VariationEditorController {
+    private fun TestScope.controller(page: VariationsPage = this@VariationEditorControllerTest.page, scope: CoroutineScope = backgroundScope): VariationEditorController {
         var id = 0
-        return VariationEditorController(rules, saving, MaterialSuggestions(rules), backgroundScope, session, newId = { "N${++id}" }).apply { setPage(page) }
+        return VariationEditorController(rules, saving, MaterialSuggestions(rules), scope, session, newId = { "N${++id}" }).apply { setPage(page) }
     }
 
     private val VariationEditorController.ui get() = editor.value!!
@@ -167,6 +187,20 @@ class VariationEditorControllerTest {
         assertEquals("VO-002" to VariationNumberNote.NEXT, c.ui.number to c.ui.numberNote)
     }
 
+    @Test fun aNumberTypedJustBeforeSaveIsTheOneSaved() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        rules.hold = CompletableDeferred()
+        c.setNumber("EX-9")
+        assertEquals("EX-9" to VariationNumberNote.OWN, c.ui.number to c.ui.numberNote)
+        c.useNextNumber()
+        assertFalse("no number until the rulebook has answered", c.ui.canSave)
+        c.setNumber("EX-9")
+        c.save()
+        assertEquals("EX-9", saving.added.single().form.voNumber)
+    }
+
     @Test fun aJobWithNoNumberAndNoNameCannotBeAddedTo() = test {
         for ((number, site, can) in listOf(Triple("J-1", "Station Road", true), Triple("J-1", " ", true), Triple("", "Station Road", true), Triple(" ", "", false))) {
             val page = page.copy(job = SiteJob("j1", "projects", number, site))
@@ -192,6 +226,19 @@ class VariationEditorControllerTest {
         assertTrue(c.ui.canSave)
     }
 
+    @Test fun missingUnitsAreStillSaidWhenTheConnectionComesBack() = test {
+        rules.silent = setOf("VARIATION_MATERIAL_UNITS")
+        saving.online.value = false
+        val c = controller()
+        c.openNew()
+        assertTrue(c.ui.rulesUnavailable)
+        saving.online.value = true
+        assertTrue("the number is there, the units are not", c.ui.rulesUnavailable)
+        rules.silent = emptySet()
+        c.retry()
+        assertFalse(c.ui.rulesUnavailable)
+    }
+
     @Test fun offlineTheFormSaysSoAndSaveComesBackWithTheConnection() = test {
         saving.online.value = false
         val c = controller()
@@ -214,7 +261,7 @@ class VariationEditorControllerTest {
         c.commitLabour()
         assertTrue("no trade chosen", c.ui.labour.isEmpty())
         c.chooseTrade("Electrician")
-        c.setOperatives(2)
+        c.setOperatives("2")
         c.setHours("4,5")
         assertEquals(9.0, c.ui.figures.composerHours!!, 0.0)
         c.commitLabour()
@@ -233,11 +280,70 @@ class VariationEditorControllerTest {
         c.setHours("0.25")
         c.bumpHours(-0.5)
         assertEquals("0", c.ui.labourComposer.hours)
-        c.setOperatives(0)
-        assertEquals(1, c.ui.labourComposer.operatives)
     }
 
-    @Test fun aTradeAlreadyThereIsMergedOrAddedSeparately() = test {
+    @Test fun theOperativesBoxIsClearedAndTypedAgain() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        c.setHours("2")
+        for (typed in listOf("", " ", "0", "-1", "1.5", "two", "99999999999")) {
+            c.setOperatives(typed)
+            assertEquals("shown as typed", typed, c.ui.labourComposer.operatives)
+            assertFalse("'$typed' is nobody", c.ui.labourComposer.canCommit)
+            assertNull(c.ui.figures.composerHours)
+            c.commitLabour()
+            assertTrue(c.ui.labour.isEmpty())
+        }
+        c.setOperatives("4")
+        assertEquals(8.0, c.ui.figures.composerHours!!, 0.0)
+        c.bumpOperatives(1)
+        assertEquals("5", c.ui.labourComposer.operatives)
+        c.setOperatives("")
+        c.bumpOperatives(-1)
+        assertEquals("never below one", "1", c.ui.labourComposer.operatives)
+    }
+
+    @Test fun aDoubleTapAddsOneLine() = test {
+        val c = controller()
+        c.openNew()
+        fun twice(add: () -> Unit) {
+            val hold = CompletableDeferred<Unit>()
+            rules.hold = hold
+            add()
+            add()
+            rules.hold = null
+            hold.complete(Unit)
+        }
+        c.openLabour(); c.chooseTrade("Electrician")
+        twice(c::commitLabour)
+        assertEquals(1, c.ui.labour.size)
+        c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        twice(c::commitMaterial)
+        assertEquals(1, c.ui.materials.size)
+        c.setCustom(VariationCostInput(name = "Skip", cost = "150"))
+        twice(c::commitCustom)
+        assertEquals(1, c.ui.customLines.size)
+        c.setSubcontractor(VariationCostInput(name = "Acme", cost = "150"))
+        twice(c::commitSubcontractor)
+        assertEquals(1, c.ui.subcontractorLines.size)
+    }
+
+    @Test fun aLineOfAClosedFormNeverReachesTheNextOne() = test {
+        val c = controller()
+        c.openNew()
+        c.chooseTrade("Electrician")
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
+        c.commitLabour()
+        c.cancel()
+        rules.hold = null
+        c.openNew()
+        hold.complete(Unit)
+        assertTrue(c.ui.labour.isEmpty())
+    }
+
+    @Test fun aTradeAlreadyThereIsAddedSeparatelyOnlyWhenAsked() = test {
         val c = controller()
         c.openNew()
         fun again() { c.openLabour(); c.chooseTrade("Electrician"); c.commitLabour() }
@@ -245,12 +351,12 @@ class VariationEditorControllerTest {
         again()
         assertEquals("asked first", "N1", c.ui.labourComposer.duplicateOf)
         assertEquals(1, c.ui.labour.size)
-        c.mergeLabour()
-        assertEquals(json("""{"id":"N1","trade":"Electrician","operatives":1,"hoursEach":16.0,"hours":16.0}"""), c.ui.labour.single())
-        assertEquals(VariationToast.Merged("Electrician", 16.0), c.ui.toast)
+        c.cancelLabour()
+        assertEquals("nothing added", 1, c.ui.labour.size)
         again()
+        c.setHours("3")
         c.addLabour()
-        assertEquals(listOf(16.0, 8.0), c.ui.labour.map { it.number("hours") })
+        assertEquals(listOf(8.0, 3.0), c.ui.labour.map { it.number("hours") })
     }
 
     @Test fun anOldLineIsEditedAsOnePersonForItsHours() = test {
@@ -260,7 +366,7 @@ class VariationEditorControllerTest {
         c.openEdit("v1")
         assertEquals("untouched, exactly as stored", listOf(old), c.ui.labour)
         c.editLabour("L0")
-        assertEquals(LabourComposer(true, "Plasterer", 1, "3", editId = "L0"), c.ui.labourComposer)
+        assertEquals(LabourComposer(true, "Plasterer", "1", "3", editId = "L0"), c.ui.labourComposer)
         c.setHours("4")
         c.commitLabour()
         assertEquals(4.0, c.ui.labour.single().number("hours"))
@@ -314,9 +420,13 @@ class VariationEditorControllerTest {
         c.commitMaterial()
         assertEquals(VariationEditorError.Words("Too small."), c.ui.error)
         assertTrue(c.ui.materials.isEmpty())
-        c.setMaterial(MaterialComposer(" Cable ", "", "m"))
+        c.setMaterial(MaterialComposer(" Cable ", " ", "m"))
         c.commitMaterial()
-        assertEquals("a blank quantity is one", json("""{"id":"N1","name":"Cable","quantity":"1m","unit":"m"}"""), c.ui.materials.single())
+        assertEquals("a blank quantity is the rulebook's to refuse", VariationEditorError.Words("Too small."), c.ui.error)
+        assertTrue(c.ui.materials.isEmpty())
+        c.setMaterial(MaterialComposer(" Cable ", "1", "m"))
+        c.commitMaterial()
+        assertEquals(json("""{"id":"N1","name":"Cable","quantity":"1m","unit":"m"}"""), c.ui.materials.single())
         assertNull(c.ui.error)
         assertEquals("the unit stays for the next one", MaterialComposer(unit = "m"), c.ui.materialComposer)
         c.editMaterial("N1")
@@ -366,16 +476,66 @@ class VariationEditorControllerTest {
         c.save()
         c.save()
         assertTrue(c.ui.busy)
-        c.cancel()
-        assertNotNull("not closed while it is on its way", c.editor.value)
+        assertNotNull("open until it is saved", c.editor.value)
         saving.hold!!.complete(Unit)
         assertNull(c.editor.value)
         val sent = saving.added.single()
         assertEquals(VariationJob("j1", "projects", "J-1 · Station Road"), sent.job)
+        assertEquals("NEW-1", sent.id)
         assertEquals("VO-002", sent.form.voNumber)
         assertEquals("Extra lighting" to "In the hall", sent.form.heading to sent.form.description)
         assertEquals("N1", sent.form.labour.single().id)
         assertEquals(Triple(listOf(stored), "VO-", 3), Triple(sent.existing, sent.prefix, sent.padding))
+    }
+
+    @Test fun savingAgainIsTheSameVariationWithTheSameNumber() = test {
+        saving.answer = VariationSave.Failed("The network connection was lost.")
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.save()
+        // It was saved after all: the page shows it before the person tries again.
+        c.setPage(page.copy(exportRows = listOf(stored, json("""{"id":"new-1","voNumber":"VO-002"}"""))))
+        assertEquals("its own number is not another one", "VO-002", c.ui.number)
+        saving.answer = VariationSave.Saved("NEW-1")
+        c.save()
+        assertEquals(listOf("NEW-1" to "VO-002", "NEW-1" to "VO-002"), saving.added.map { it.id to it.form.voNumber })
+        assertNull(c.editor.value)
+        c.openNew()
+        c.setHeading("Another one")
+        c.save()
+        assertEquals("the next form is another variation", "NEW-2", saving.added.last().id)
+    }
+
+    @Test fun cancelWhileSavingClosesTheFormAndAFailureIsStillSaid() = test {
+        val hold = CompletableDeferred<Unit>()
+        saving.hold = hold
+        saving.answer = VariationSave.Failed("No permission.")
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.save()
+        c.cancel()
+        assertNull(c.editor.value)
+        c.openNew()
+        hold.complete(Unit)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.Words("No permission.")), c.alert.value)
+        assertNull("not the new form's", c.ui.error)
+        assertFalse(c.ui.busy)
+    }
+
+    @Test fun aSaveOnItsWayOutlivesThePage() = test {
+        val hold = CompletableDeferred<Unit>()
+        saving.hold = hold
+        val pageScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = controller(scope = pageScope)
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.save()
+        pageScope.cancel()
+        assertEquals(0, saving.finished)
+        hold.complete(Unit)
+        assertEquals(1, saving.finished)
     }
 
     @Test fun aRefusedSaveStaysOpenWithTheReason() = test {
@@ -413,10 +573,15 @@ class VariationEditorControllerTest {
     }
 
     @Test fun aVariationThatCannotBeOpenedSaysSo() = test {
+        val hold = CompletableDeferred<Unit>()
+        saving.openHold = hold
         val c = controller()
         c.openEdit("v1")
+        assertEquals("Edit shows it is on its way", "v1", c.opening.value)
+        hold.complete(Unit)
+        assertNull(c.opening.value)
         assertNull(c.editor.value)
-        assertEquals(VariationEditorError.NotRead, c.alert.value)
+        assertEquals(VariationAlert(VariationAlert.About.EDIT, VariationEditorError.NotRead), c.alert.value)
         c.dismissAlert()
         assertNull(c.alert.value)
     }
@@ -433,7 +598,7 @@ class VariationEditorControllerTest {
         saving.hold!!.complete(Unit)
         assertEquals(listOf("v1" to "submitted"), saving.statuses)
         assertFalse(c.statusBusy.value)
-        assertEquals(VariationEditorError.Words("No permission."), c.alert.value)
+        assertEquals(VariationAlert(VariationAlert.About.STATUS, VariationEditorError.Words("No permission.")), c.alert.value)
     }
 
     @Test fun numbersAsTyped() {
