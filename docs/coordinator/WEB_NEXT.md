@@ -14,6 +14,7 @@ For planning only. Never call or build on a function until its version is in And
 | Then | P241, P242, P238-P240 | See each proposal's prompt in `docs/reports/` |
 | Built or in review there, batches after D (need the owner's yes in the web chat) | P84, P276, P277, P91, P92, P94; P482, P20, P500, P360, P472; P28, P10, P510, P140, P243, P12, P117 | See each number in `docs/ANDROID_KNOWN_ISSUES.md` and `docs/rows/` |
 | Asked 23 Dec | **P544** `clashCardEntry`: the entry inside a clash card (times, hours text, place) | Dismiss and the rulebook's words on double-booking cards |
+| Asked 23 Dec; the owner agreed | **P598**: no double-booking warning for an erased person (`operativeClashRows`, `managerClashRows`) | Nothing to build: it comes with the sync |
 | Waits for the owner to paste it | **P561-P568** Clients and Job types (`docs/reports/WEB_PROMPT_P561_P568.md`) | Clients and Job types pages (A45) |
 
 ## Release B, as the web chat described it (may change)

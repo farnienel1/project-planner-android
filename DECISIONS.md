@@ -57,7 +57,10 @@ Newest first. Tags: [Certain] / [Likely] / [Guessing].
    it empty; Android keeps Add off until the owner chooses (P591).
 10. **The PAYE note on Edit booking** shows only to people who may see that person's pay (`canViewPersonPay`), as the
     rulebook says. The iPhone shows it to everyone who can edit the booking.
-11. **Commits name no model** (AGENTS.md). Commits before 14:27 UTC on 23 Dec carry one; they are not rewritten, because
+11. **Warnings about erased people are dropped on every app** (owner, 23 Dec: "yes, ask web to drop the erased people
+    warnings"). The rulebook already leaves them out except on double bookings; web was asked to add it there (P598).
+    Android adds no filter of its own and gets it with the sync.
+12. **Commits name no model** (AGENTS.md). Commits before 14:27 UTC on 23 Dec carry one; they are not rewritten, because
     that needs a force-push.
 
 ## Blocked on the owner
