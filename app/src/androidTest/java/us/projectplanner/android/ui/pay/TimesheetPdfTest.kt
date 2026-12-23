@@ -91,18 +91,32 @@ class TimesheetPdfTest {
         assertTrue(drawn.texts.none { "…" in it.text })
     }
 
-    /** After a row carried on to a new page, the next row starts below its "(cont.)". */
+    private fun longRow(repeats: Int) = row.copy(details = List(repeats) { "0.29 days × £225.00/day = £66.18" }.joinToString(" "))
+
+    /**
+     * After a row carried on to a new page, the next row starts below its "(cont.)", however many lines carried on (a row
+     * carries on from about 63 lines, about 155 repeats here).
+     */
     @Test fun theNextRowStartsBelowContinued() {
-        val long = row.copy(details = List(100) { "0.29 days × £225.00/day = £66.18" }.joinToString(" "))
-        val next = row.copy(date = "Fri 18 Sept")
-        val drawn = TimesheetPdf.draw(page(listOf(long, next)))
-        val cont = drawn.texts.last { it.text == "(cont.)" }
-        val nextDate = drawn.texts.single { it.text == "Fri 18 Sept" }
-        assertTrue(nextDate.page > cont.page || nextDate.baseline > cont.baseline + 8f)
+        var continued = 0
+        for (repeats in 150..200) {
+            val drawn = TimesheetPdf.draw(page(listOf(longRow(repeats), row.copy(date = "Fri 18 Sept"))))
+            val cont = drawn.texts.lastOrNull { it.text == "(cont.)" } ?: continue
+            continued += 1
+            val nextDate = drawn.texts.single { it.text == "Fri 18 Sept" }
+            // The next row's top is 18 pt above its date's baseline.
+            assertTrue(
+                "$repeats repeats: the next row starts on top of \"(cont.)\"",
+                nextDate.page > cont.page || nextDate.baseline - 18f >= cont.baseline + 3f,
+            )
+        }
+        assertTrue("no row carried on", continued > 0)
     }
 
     @Test fun aRowTallerThanAPageIsContinued() {
-        val long = row.copy(details = List(120) { "0.29 days × £225.00/day = £66.18" }.joinToString(" "))
-        assertTrue(pages(TimesheetPdf.bytes(page(listOf(long))), "timesheet-tall-row.pdf") >= 2)
+        val drawn = TimesheetPdf.draw(page(listOf(longRow(200))))
+        assertTrue(pages(drawn.bytes, "timesheet-tall-row.pdf") >= 2)
+        val cont = drawn.texts.single { it.text == "(cont.)" }
+        assertEquals(2, cont.page)
     }
 }
