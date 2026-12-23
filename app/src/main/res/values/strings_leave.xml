@@ -7,7 +7,6 @@
     <string name="person_leave_not_on_team">This person isn\'t on your annual leave team, so their leave isn\'t shown.</string>
     <string name="person_leave_calendar_title">Calendar</string>
     <!-- Android only (known issue #310, web P411): removing an approved day is not on Android yet. -->
-    <string name="person_leave_remove_note">Tap a day to book, change, approve or decline leave. Removing an approved day on Android is coming: use the iPhone or web app for now.</string>
     <string name="person_leave_records_title">Annual leave</string>
     <string name="person_leave_records_empty">No annual leave booked or requested.</string>
     <string name="person_leave_report">Annual leave report</string>

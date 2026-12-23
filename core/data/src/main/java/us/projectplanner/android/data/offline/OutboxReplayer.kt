@@ -14,15 +14,16 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
+import us.projectplanner.android.data.BookingCancelledNotices
 import us.projectplanner.android.data.LinkedRowCopier
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
-import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.leaveRecordDayKeys
 import us.projectplanner.android.rulebook.leaveRequestCheck
 import us.projectplanner.android.rulebook.parseHolidays
@@ -109,6 +110,7 @@ interface OutboxFollowUps {
  *   `UserStore.saveOwnProfileThenCopy` copies after the awaited profile write, even a late one.
  * @param followUps told when a queued leave request settles ([OutboxFollowUps]): confirmed by the server (a write
  *   Firestore held is told when it confirms), refused, or discarded.
+ * @param cancelled told of each booking a queued delete or Replace deleted, with the copy the replay read.
  */
 class OutboxReplayer(
     private val store: OutboxStore,
@@ -120,11 +122,13 @@ class OutboxReplayer(
     private val context: ReplaySessionContext? = null,
     private val rowCopier: LinkedRowCopier? = null,
     private val followUps: OutboxFollowUps = OutboxFollowUps.None,
+    /** "Booking cancelled" for each booking a queued delete or Replace removed when its replay is applied (RULEBOOK §13). */
+    private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val bookings = BookingReplay(writer, engine, results, now, context)
+    private val bookings = BookingReplay(writer, engine, results, now, context, cancelled)
     private val pass = Mutex()
     @Volatile private var again = false
     /** Whether the pass [again] asks for counts its failures as tries (false only when every asker was the retry timer). */

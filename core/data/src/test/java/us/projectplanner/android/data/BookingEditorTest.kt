@@ -161,9 +161,13 @@ class BookingEditorTest {
     )
     private var ids = 0
 
+    /** Each "Booking cancelled" the editor asked for. */
+    private val cancelled = mutableListOf<CancelledBooking>()
+
     private fun editor(e: CannedEngine = engine, queue: OutboxStore = store) = BookingEditor(
         e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), queue, online,
         inFlightWaitMillis = 3_000, now = { 7L }, newId = { "q${ids++}" },
+        cancelled = { cancelled += it },
     )
 
     private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
@@ -412,6 +416,31 @@ class BookingEditorTest {
             writes[1].second,
         )
         assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** RULEBOOK §13 1.138.0: a confirmed delete of a booking the server still held tells, with the server's copy. */
+    @Test fun aConfirmedDeleteAsksForBookingCancelledWithTheStoredCopy() = runTest {
+        val stored = JsonObject(labour().stored + ("bookedByUserId" to JsonPrimitive("m2")))
+        sink.docs["organizations/o1/bookings/b1"] = stored
+        assertEquals(BookingEditResult.Confirmed, editor().delete(session, mine, labour()))
+        assertEquals(listOf(CancelledBooking("o1", "m1", "bookings", "b1", stored, "Europe/London")), cancelled)
+    }
+
+    @Test fun aDeleteOfABookingAlreadyGoneTellsNobody() = runTest {
+        assertEquals(BookingEditResult.Confirmed, editor().delete(session, mine, labour()))
+        assertTrue(cancelled.isEmpty())
+    }
+
+    @Test fun aQueuedOrFailedDeleteTellsNobodyYet() = runTest {
+        sink.docs["organizations/o1/bookings/b1"] = labour().stored
+        online.value = false
+        assertEquals(BookingEditResult.Queued, editor().delete(session, mine, labour()))
+        online.value = true
+        sink.transactionErrors.addLast(Refusal("unavailable"))
+        // A queue of its own: the delete queued above would take this one too (RULEBOOK §2).
+        val fresh = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        assertEquals(BookingEditResult.Failed("refused: unavailable", "unavailable"), editor(queue = fresh).delete(session, mine, labour()))
+        assertTrue(cancelled.isEmpty())
     }
 
     @Test fun anOnlineDeleteThatLosesTheConnectionIsQueued() = runTest {

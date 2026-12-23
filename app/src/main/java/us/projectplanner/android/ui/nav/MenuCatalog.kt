@@ -301,11 +301,24 @@ object MenuCatalog {
     )
 
     /**
+     * Pages Android has not built (Clients, a client, Job types: they wait for web rules, see [PageRegistry]): their More
+     * rows are left out so a tester never meets a "coming later" page, as Home's quick actions leave their tiles out
+     * (`HomeQuickActionsViewModel.UNBUILT`, known issue #205). Not a rule about who may see them: iOS's own gates for
+     * these pages are Swift-only, so the rows come back, behind the rulebook's answer, when the pages are built.
+     */
+    val UNBUILT_ROUTES = setOf(Routes.CLIENTS, Routes.CLIENT, Routes.JOB_TYPES)
+
+    /**
      * The sections as [pages] (the rulebook's `navigationPages` answer) allows: a row with a page key shows only when
-     * [pages] holds it; a section left with no rows is dropped. Order is the catalogue's.
+     * [pages] holds it; a row opening an [UNBUILT_ROUTES] page never shows; a section left with no rows is dropped.
+     * Order is the catalogue's.
      */
     fun sectionsFor(pages: Set<String>): List<MenuSection> = sections
-        .map { section -> section.copy(entries = section.entries.filter { it.page == null || it.page in pages }) }
+        .map { section ->
+            section.copy(
+                entries = section.entries.filter { (it.page == null || it.page in pages) && (it.target as? MenuTarget.Open)?.route !in UNBUILT_ROUTES },
+            )
+        }
         .filter { it.entries.isNotEmpty() }
 
     /** The title of a page, for its header while the page itself is not built yet. */

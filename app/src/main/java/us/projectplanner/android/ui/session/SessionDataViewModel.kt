@@ -88,6 +88,8 @@ class SessionDataViewModel @Inject constructor(
             managers = org.managers,
             profile = { accountData(session, this, config, viewModelScope).profile },
             users = org.users,
+            // The "Booking cancelled" notice names the booker and the people from the Operatives list (RULEBOOK §13).
+            operatives = org.operatives,
             // A queued leave request is checked again against the person's own leave before it is sent (S3), with
             // the server's rows: the cached ones from before the phone came back online can miss leave added since.
             ownLeave = {
