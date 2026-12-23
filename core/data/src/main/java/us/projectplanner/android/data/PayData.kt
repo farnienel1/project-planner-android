@@ -97,6 +97,8 @@ import us.projectplanner.android.rulebook.timesheetSelfSignedAll
 import us.projectplanner.android.rulebook.timesheetSnapshotTotals
 import us.projectplanner.android.rulebook.timesheetStoredDayKeys
 import us.projectplanner.android.rulebook.userTimesheetQueue
+import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
+import us.projectplanner.android.rulebook.rateHistoryQueryPlan
 
 /** A pay page's data: waiting, no rules ("Couldn't load the rules — try again"), or ready. */
 sealed interface PayLoad<out T> {
@@ -157,6 +159,17 @@ data class UserTimesheets(
     val signed: List<SheetRow>,
     val exported: List<SheetRow>,
 )
+
+/**
+ * Whether [personId] is one of [myIds] (`personIdSet`), compared as the rulebook compares ids: trimmed and in any
+ * letter case (RULEBOOK §8 "ids in another letter case"). The rulebook exports no id-match function for it (known
+ * issue #404).
+ */
+internal fun ownsSheet(myIds: List<String>, personId: String): Boolean =
+    personId.isNotBlank() && myIds.any { it.trim().equals(personId.trim(), ignoreCase = true) }
+
+/** The pay-rate history collection (a path, as `UserDeleter`; the rulebook names no constant for it). */
+private const val RATE_HISTORY = "operativeDayRateHistory"
 
 /** My Timesheets (iOS `MyTimesheetsHubView`): the current run's sheet id and the person's stored sheets. */
 data class MyTimesheets(
@@ -239,6 +252,11 @@ data class SheetDetail(
     /** The stored signature images (`parseTimesheetStatusFields`: base64 PNG), '' when none. */
     val operativeSignatureBase64: String = "",
     val managerSignatureBase64: String = "",
+    /**
+     * The person's own sheet: its labour lines, totals and notes ([OwnTimesheetLabour], rulebook 1.136.0). Null on a
+     * reviewer's page and where the labour is not read.
+     */
+    val labour: SheetLabour? = null,
     /** The organisation's currency sign (`currencySymbol`) beside the ⚙ amount box; '' unless the reviewer may decide. */
     val currencySymbol: String = "",
 )
@@ -358,8 +376,8 @@ data class SavedReports<T>(val items: List<T>, val failed: Boolean = false)
  *
  * Not here (writes, later waves): signing, counter-signing, line decisions, exports, PDFs, overtime requests and
  * reports, adding or reviewing claims. Not here (Swift-only on iOS, proposal P22): the 24-period look-back, case
- * variants of UUID ids, the booking-change window that reopens a signed sheet (`SignedTimesheetChangeContext`), the
- * live labour lines of an unsigned sheet (built in Swift from bookings and pay profiles).
+ * variants of UUID ids, and, on a reviewer's page, the labour lines (the person's own sheet has them: [OwnTimesheetLabour],
+ * rulebook 1.136.0).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PayData(
@@ -371,6 +389,11 @@ class PayData(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** How long a cache-only empty snapshot waits for the server before the page shows offline (as `ComplianceData`). */
     private val offlineWaitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
+    /**
+     * `platformConfig/app` with where it came from, for the `privatePay` switch of the person's own labour lines
+     * ([OwnTimesheetLabour]). Null: the own sheet's labour is not read (the pages that only list sheets).
+     */
+    private val platformConfig: Flow<PlatformConfigSnapshot>? = null,
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
@@ -721,10 +744,102 @@ class PayData(
         val revisionLabel = engine.timesheetRevisionLabel(revision) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val reviewer = reviewerOf(b, person, personId) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val who = SheetReviewer(reviewer, selfSigned)
-        listener.listenDocument("organizations/$orgId/settings/$documentId")
+        // The person's own sheet shows its labour lines (iOS `MyTimesheetView`); a reviewer's page does not yet (A67).
+        // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
+        val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val own = ownsSheet(myIds, personId) && !reviewer && payVisible
+        val labour: Flow<OwnLabourRead?> = if (own && platformConfig != null) ownLabourReads(b, person, platformConfig) else flowOf(null)
+        combine(listener.listenDocument("organizations/$orgId/settings/$documentId").distinctUntilChanged(), labour) { rows, read -> rows to read }
             .distinctUntilChanged()
-            .settled({ listOf(it) }) { rows, offline -> buildSheet(rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline) }
+            .settled({ listOf(it.first) }) { (rows, read), offline ->
+                buildSheet(rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read, revision)
+            }
     }.distinctUntilChanged()
+
+    /** The reads behind the person's own labour lines, or what stops them. */
+    internal sealed interface OwnLabourRead {
+        data object RulesUnavailable : OwnLabourRead
+        data class Ready(val inputs: OwnLabourInputs, val offline: Boolean) : OwnLabourRead
+    }
+
+    private fun waited(): Flow<Boolean> = flow { emit(false); delay(offlineWaitMs); emit(true) }
+
+    /**
+     * The person's own labour inputs, live (web `TimesheetPeriodPage`, iOS `MyTimesheetView.payrollLines`): their labour
+     * and manager site bookings under every id `overtimePersonIds` gives, the organisation's operatives and jobs, their
+     * pay profile while `privatePay` is on ([RosterPayOverlay]) and the pay-rate history `rateHistoryQueryPlan` lets them
+     * read. A cache-only read waits [offlineWaitMs], then is used and shown offline.
+     */
+    private fun ownLabourReads(b: Base, person: JsonObject, config: Flow<PlatformConfigSnapshot>): Flow<OwnLabourRead> = flow {
+        val ids = engine.overtimePersonIds(person, b.users, b.operatives)
+        if (ids == null) { emit(OwnLabourRead.RulesUnavailable); return@flow }
+        val creator = b.organization.text("creatorUserId")
+        val people = PayrunSnapshotBuilder(engine, zone).people(b.users, null, orgId, creator, organizationAnnualLeaveDefaultsMap(b.organization))
+        val viewer = people?.firstOrNull { it.text("id") == session.uid }
+        if (people == null || viewer == null) { emit(OwnLabourRead.RulesUnavailable); return@flow }
+        val profiles = RosterPayOverlay(engine, listener, session, config, offlineWaitMs).profiles(b.users, b.organization)
+        emitAll(profiles.flatMapLatest { state ->
+            when (state) {
+                RosterPayProfiles.RulesUnavailable -> flowOf(OwnLabourRead.RulesUnavailable)
+                else -> ownLabourRows(b, person, ids, viewer, people, state)
+            }
+        })
+    }.distinctUntilChanged()
+
+    private suspend fun ownLabourRows(
+        b: Base, person: JsonObject, ids: List<String>, viewer: JsonObject, people: List<JsonObject>, profiles: RosterPayProfiles,
+    ): Flow<OwnLabourRead> {
+        val privatePay = profiles !is RosterPayProfiles.Off
+        val profileLoaded = profiles is RosterPayProfiles.Off || profiles is RosterPayProfiles.Read
+        // `payProfiles/{uid}` of the signed-in person only (`payProfilePath`). Which profile counts when one is stored
+        // only under a former id has no rulebook answer (known issue #404, P495), so none is picked here.
+        val profile = (profiles as? RosterPayProfiles.Read)?.bySubject?.get(session.uid)
+        val plan = engine.rateHistoryQueryPlan(viewer, listOf(viewer), people, privatePay) ?: return flowOf(OwnLabourRead.RulesUnavailable)
+        val historyQueries = when (plan.text("kind")) {
+            "all" -> listOf(PlannedQuery.All(RATE_HISTORY))
+            // Their own users ids only: the own sheet's subject is the viewer, never a catalogue operative row.
+            "people" -> live(RATE_HISTORY, "userId", (plan["userIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty())
+            else -> return flowOf(OwnLabourRead.RulesUnavailable)
+        }
+        val history: Flow<PlannedRows> = if (historyQueries.isEmpty()) flowOf(PlannedRows(emptyList(), false, 0)) else listener.listen(orgId, historyQueries)
+        val bookings = combine(
+            listener.listen(orgId, live("bookings", "operativeId", ids)),
+            listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
+            history,
+        ) { labour, site, rates -> Triple(labour, site, rates) }
+        return combine(bookings, org.operatives, org.jobs, waited()) { (labour, site, rates), operatives, jobs, waited ->
+            if (operatives is Live.RulesUnavailable || jobs is Live.RulesUnavailable) return@combine OwnLabourRead.RulesUnavailable
+            val operativeRows = (operatives as? Live.Rows)?.items
+            val jobRows = (jobs as? Live.Rows)?.items
+            val unavailable = OwnLabourRead.RulesUnavailable
+            val parsedLabour = engine.parseBookings(labour.documents, zone) ?: return@combine unavailable
+            val parsedSite = engine.parseManagerSiteBookings(site.documents, zone) ?: return@combine unavailable
+            val parsedRates = engine.parsePayRateHistoryDocuments(rates.documents, zone) ?: return@combine unavailable
+            val fromServer = listOf(labour, site).all { !it.fromCache && it.failedSources == 0 } && operativeRows != null
+            val failed = listOf(labour, site).any { it.failedSources > 0 }
+            OwnLabourRead.Ready(
+                OwnLabourInputs(
+                    person = person,
+                    payProfile = profile,
+                    aliasUserIds = null,
+                    roster = b.users.map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) },
+                    bookings = parsedLabour,
+                    managerSiteBookings = parsedSite,
+                    operatives = operativeRows.orEmpty(),
+                    jobs = jobRows.orEmpty(),
+                    payRateHistory = parsedRates,
+                    organization = b.organization,
+                    // RULEBOOK §8 (`timesheetSnapshotReady`): loaded means the server answered, never the phone's copy.
+                    bookingsLoaded = fromServer && jobRows != null,
+                    bookingsFailed = failed,
+                    bookingsFromServer = fromServer,
+                    payProfileLoaded = profileLoaded,
+                    rateHistoryLoaded = !rates.fromCache && rates.failedSources == 0,
+                ),
+                offline = failed || rates.failedSources > 0 || (waited && !fromServer),
+            )
+        }.distinctUntilChanged()
+    }
 
     /**
      * `timesheetWriterIsReviewer` for the viewer and [person], with the inputs iOS `TimesheetApprovalPolicy.writerIsReviewer`
@@ -749,7 +864,7 @@ class PayData(
 
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
-        payVisible: Boolean, who: SheetReviewer, offline: Boolean,
+        payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
     ): PayLoad<SheetDetail> {
         val hasLineManager = !who.subjectSelfSigned
         val unavailable = PayLoad.RulesUnavailable
@@ -809,19 +924,45 @@ class PayData(
         val extrasTotal = if (override) money(number("extras")) else null
         val total = if (override) money(number("total")) else null
         if (noMoneyAnswer) return unavailable
+        val operativeSigned = engine.isTimesheetOperativeSigned(fields) ?: return unavailable
+        val managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable
+        val sheetStart = stored?.start ?: start
+        val sheetEnd = stored?.end ?: end
+        val labour: SheetLabour? = when (labourRead) {
+            null -> null
+            OwnLabourRead.RulesUnavailable -> return unavailable
+            is OwnLabourRead.Ready -> {
+                val currency = b.currency
+                if (currency == null || sheetStart == null || sheetEnd == null) {
+                    // The organisation document (currency, working hours) or the pay run is not read: nothing is priced.
+                    SheetLabour.Waiting(engine.textConstant("TIMESHEET_PAY_INPUTS_LOADING_MESSAGE") ?: return unavailable, failed = false)
+                } else {
+                    // The sheet as the rules read it: the stored fields with the entries as `parseTimesheetEntries` reads them.
+                    val ruleSheet = JsonObject(data + listOfNotNull(
+                        entries["priceWorkEntries"]?.let { "priceWorkEntries" to it },
+                        entries["expenseEntries"]?.let { "expenseEntries" to it },
+                    ))
+                    OwnTimesheetLabour(engine, zone).build(
+                        labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
+                        managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
+                    ) ?: return unavailable
+                }
+            }
+        }
+        val labourOffline = (labourRead as? OwnLabourRead.Ready)?.offline == true
         return PayLoad.Ready(
             SheetDetail(
                 documentId = documentId,
                 personName = personName,
-                startDayKey = stored?.start ?: start,
-                endDayKey = stored?.end ?: end,
+                startDayKey = sheetStart,
+                endDayKey = sheetEnd,
                 revisionLabel = revisionLabel,
                 exists = rows.documents.isNotEmpty(),
                 bucket = engine.timesheetListBucket(fields, hasLineManager) ?: return unavailable,
-                operativeSigned = engine.isTimesheetOperativeSigned(fields) ?: return unavailable,
+                operativeSigned = operativeSigned,
                 operativeSignedBy = fields.text("operativeSignedByName").orEmpty(),
                 operativeSignedDayKey = signedDay(fields["operativeSignedAtMs"]),
-                managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable,
+                managerSigned = managerSigned,
                 managerSignedBy = fields.text("managerSignedByName").orEmpty(),
                 managerSignedDayKey = signedDay(fields["managerSignedAtMs"]),
                 payVisible = payVisible,
@@ -834,9 +975,10 @@ class PayData(
                 review = review,
                 operativeSignatureBase64 = fields.text("operativeSignatureImageBase64").orEmpty(),
                 managerSignatureBase64 = fields.text("managerSignatureImageBase64").orEmpty(),
+                labour = labour,
                 currencySymbol = symbol,
             ),
-            offline = b.offline || offline,
+            offline = b.offline || offline || labourOffline,
         )
     }
 

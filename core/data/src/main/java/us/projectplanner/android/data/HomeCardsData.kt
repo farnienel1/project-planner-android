@@ -20,12 +20,14 @@ import us.projectplanner.android.rulebook.canManageOrganizationCompliance
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
 import us.projectplanner.android.rulebook.onboardingCardVisible
 import us.projectplanner.android.rulebook.onboardingChecklist
+import us.projectplanner.android.rulebook.onboardingTeamCount
 import us.projectplanner.android.rulebook.onboardingText
 import us.projectplanner.android.rulebook.orgComplianceCounts
 import us.projectplanner.android.rulebook.orgComplianceDocumentPath
 import us.projectplanner.android.rulebook.orgComplianceReminder
 import us.projectplanner.android.rulebook.orgComplianceTodayKey
 import us.projectplanner.android.rulebook.parseOrgComplianceDocuments
+import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
@@ -61,9 +63,12 @@ sealed interface HomeCardsState {
  *   `isOrganizationSuperAdmin` (iOS `AppUser.permissionSubject`), asked once the organisation document has answered.
  * - The compliance document (`orgComplianceDocumentPath`) is listened to for admins only (the rules refuse others), as
  *   iOS `OrgComplianceStore`; "today" is `orgComplianceTodayKey` in the organisation's zone, again at each midnight.
- * - The "Invite your team" count is not passed (known issue #35, proposal P35): iOS and web count the roster without
- *   the organisation's creator in app code, and the rulebook has no function for it. With that count unknown the
- *   rulebook's checklist is never `ready`, so `onboardingCardVisible` keeps the card hidden on Android until P35.
+ * - The "Invite your team" count (1.141.0, P35): `onboardingTeamCount({ roster, creatorUserId, userIdAliases })` over
+ *   `rosterPeople` of the organisation's users (web Home's `users` and `userIdAliases`; iOS counts in Swift), the
+ *   creator from the stored organisation document. The roster is passed once the users listener has answered from the
+ *   server (iOS `organizationUsersFinishedLoadOrganizationId`), null before (the rulebook then answers null and the card
+ *   waits). `pendingInvites` is 0 beside a count and null without one: invited people are already on the roster
+ *   (RULEBOOK §33). The users are listened to for admins only.
  * - Hide ([OnboardingDismisser]): the card hides at once on the phone ([hideLocally]), as iOS sets
  *   `onboardingDismissedAt` to the phone's time on its copy of the organisation until the server answers; the rulebook
  *   (`onboardingCardVisible` → `onboardingDismissed`) then reads that copy. A refused write puts the card back ([undoHide]).
@@ -102,16 +107,6 @@ class HomeCardsData(
     fun undoHide() {
         hiddenAtMs.value = null
     }
-
-    /**
-     * The "Invite your team" counts passed to `onboardingChecklist` (`people`, `pendingInvites`). Null on Android until
-     * proposal P35 (known issue #35), so the card never shows. Tests set it to drive the card's wiring (organisation
-     * document, jobs count, compliance total) end to end; the app never does.
-     */
-    internal var teamCounts: Flow<TeamCounts?> = flowOf(null)
-
-    /** `people` and `pendingInvites` as `onboardingChecklist` takes them. */
-    internal data class TeamCounts(val people: Int, val pendingInvites: Int)
 
     private sealed interface OrgDoc {
         /** The organisation document has not answered yet. */
@@ -177,16 +172,28 @@ class HomeCardsData(
             else engine.parseOrgComplianceDocuments(stored?.data, session.organizationId)?.let { Compliance.Docs(it) } ?: Compliance.RulesUnavailable
         }
 
+    /**
+     * The "Invite your team" count (`onboardingTeamCount`), for admins only: the users' `rosterPeople` once the server
+     * answered, and the stored creator. Unknown while either is still loading.
+     */
+    private val team: Flow<Team> = admin.flatMapLatest { admin ->
+        if (admin !is Admin.Known || !admin.admin) return@flatMapLatest flowOf(Team.Unknown)
+        combine(org.users, organization, attempts) { users, doc, _ -> users to doc }.mapLatest { (users, doc) ->
+            val stored = (doc as? OrgDoc.Known) ?: return@mapLatest Team.Unknown
+            teamCounts(engine, users, stored.data?.text("creatorUserId"))
+        }
+    }.distinctUntilChanged()
+
     /** The organisation's today (`orgComplianceTodayKey`), again at each organisation midnight. */
     private val today: Flow<String?> = combine(organizationMidnights(engine, zone, nowMs), attempts) { _, _ -> nowMs() }
         .mapLatest { engine.orgComplianceTodayKey(it, zone) }
 
     val state: Flow<HomeCardsState> = flowOf(Unit).flatMapLatest {
-        combine(admin, organization, compliance, org.jobs, today, teamCounts, hiddenAtMs, attempts) { values ->
+        combine(admin, organization, compliance, org.jobs, today, team, hiddenAtMs, attempts) { values ->
             @Suppress("UNCHECKED_CAST")
             Inputs(
                 values[0] as Admin, values[1] as OrgDoc, values[2] as Compliance, values[3] as Live?, values[4] as String?,
-                values[5] as TeamCounts?, values[6] as Long?,
+                values[5] as Team, values[6] as Long?,
             )
         }
     }.mapLatest { build(it) }.distinctUntilChanged()
@@ -197,7 +204,7 @@ class HomeCardsData(
         val compliance: Compliance,
         val jobs: Live?,
         val today: String?,
-        val team: TeamCounts?,
+        val team: Team,
         val hiddenAtMs: Long?,
     )
 
@@ -225,6 +232,7 @@ class HomeCardsData(
             val field = engine.textConstant(OnboardingDismisser.DISMISSED_AT_CONSTANT) ?: return HomeCardsState.RulesUnavailable
             JsonObject(stored + (field to JsonPrimitive(at)))
         } ?: stored
+        val team = inputs.team as? Team.Counts ?: return HomeCardsState.RulesUnavailable
         val jobs = when (val j = inputs.jobs) {
             Live.RulesUnavailable -> return HomeCardsState.RulesUnavailable
             // As iOS `ProjectStore.finishedLoadOrganizationId`: the number of job documents once the server answered.
@@ -233,12 +241,40 @@ class HomeCardsData(
         }
         val checklist = engine.onboardingChecklist(
             organization = orgDoc,
-            people = inputs.team?.people,
-            pendingInvites = inputs.team?.pendingInvites,
+            people = team.people,
+            pendingInvites = team.pendingInvites,
             jobs = jobs,
             complianceDocuments = counts?.total,
         ) ?: return HomeCardsState.RulesUnavailable
         val visible = engine.onboardingCardVisible(checklist, viewerIsAdmin = true, organization = orgDoc) ?: return HomeCardsState.RulesUnavailable
         return HomeCardsState.Ready(checklist.takeIf { visible }, optional, reminder, hideLabel, hideConfirm)
     }
+}
+
+/** `people` and `pendingInvites` as `onboardingChecklist` takes them (null: not known yet). */
+internal sealed interface Team {
+    data object RulesUnavailable : Team
+    data class Counts(val people: Int?, val pendingInvites: Int?) : Team
+
+    companion object {
+        val Unknown = Counts(null, null)
+    }
+}
+
+/**
+ * The "Invite your team" counts from the organisation's [users] and its stored [creatorUserId] (RULEBOOK 1.141.0 §33,
+ * P35): `rosterPeople` of the users once the server answered (null before: the rulebook answers null), then
+ * `onboardingTeamCount`; `pendingInvites` 0 beside a count, as §33 says. Kotlin counts nothing. No answer is
+ * [Team.RulesUnavailable].
+ */
+internal suspend fun teamCounts(engine: RulebookEngine, users: Live, creatorUserId: String?): Team {
+    val roster = when (users) {
+        Live.RulesUnavailable -> return Team.RulesUnavailable
+        is Live.Rows -> if (users.fromCache) null else engine.rosterPeople(users.items) ?: return Team.RulesUnavailable
+    }
+    // A loaded roster the rulebook could not fold is no answer, never "not loaded yet".
+    val people = roster?.let { it.people ?: return Team.RulesUnavailable }
+    val aliases = roster?.let { it.userIdAliases ?: return Team.RulesUnavailable }
+    val count = engine.onboardingTeamCount(people, creatorUserId, aliases) ?: return Team.RulesUnavailable
+    return Team.Counts(people = count.value, pendingInvites = count.value?.let { 0 })
 }

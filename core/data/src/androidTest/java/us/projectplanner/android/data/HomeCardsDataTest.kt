@@ -62,11 +62,12 @@ class HomeCardsDataTest {
     private class Listener(
         private val stored: Map<String, List<StoredDocument>>,
         private val organization: Flow<PlannedRows>? = null,
+        private val usersFromCache: Boolean = false,
     ) : PlannedListener {
         val documentPaths: MutableList<String> = Collections.synchronizedList(mutableListOf())
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
             flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), usersFromCache, 0))
         override fun listenOrganization(organizationId: String) = organization ?: flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String): Flow<PlannedRows> {
             documentPaths += path
@@ -86,18 +87,16 @@ class HomeCardsDataTest {
     private suspend fun cards(
         uid: String,
         docs: Map<String, List<StoredDocument>> = stored(),
-        team: HomeCardsData.TeamCounts? = null,
+        usersFromCache: Boolean = false,
         until: (HomeCardsState) -> Boolean = { it !is HomeCardsState.Loading },
         timeoutMs: Long = 30_000,
     ): Pair<HomeCardsState?, Listener> =
         withContext(Dispatchers.Default) {
-            val listener = Listener(docs)
+            val listener = Listener(docs, usersFromCache = usersFromCache)
             val session = session(uid, docs)
             val scope = CoroutineScope(Dispatchers.Default)
             val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
             val data = HomeCardsData(engine, org, listener, session, now)
-            // The test seam for the team counts (null in the app until P35, known issue #35).
-            if (team != null) data.teamCounts = flowOf(team)
             // Null when no state matched [until] within [timeoutMs].
             withTimeoutOrNull(timeoutMs) { data.state.first(until) } to listener
         }
@@ -135,22 +134,12 @@ class HomeCardsDataTest {
     }
 
     /**
-     * The team count has no rulebook function (known issue #35, P35), so it is not passed: the rulebook's checklist is
-     * then never ready and `onboardingCardVisible` keeps the card hidden, even for a brand-new company.
+     * 1.141.0 (P35): the team count is `onboardingTeamCount` over the users' `rosterPeople`, without the stored creator.
+     * Ada (the creator) and Ollie: one person besides the creator, so "Invite your team" is done.
      */
-    @Test fun gettingStartedStaysHiddenWhileTheTeamCountIsUnknown() = runTest(timeout = 120.seconds) {
-        // As the app runs it (no team counts): the card never shows, even after the jobs list has answered.
-        val (state, _) = cards("ada", until = ::hasCard, timeoutMs = 5_000)
-        assertNull("got $state", state)
-    }
-
-    /**
-     * The card's wiring with the team counts passed in (the app can't until P35): the organisation document, the jobs
-     * count and the compliance total reach `onboardingChecklist`, and `onboardingCardVisible` shows the card.
-     */
-    @Test fun gettingStartedShowsWithTheTeamCountsAndTheStoredJobsAndCertificates() = runTest(timeout = 120.seconds) {
+    @Test fun gettingStartedShowsWithTheRulebooksTeamCountAndTheStoredJobsAndCertificates() = runTest(timeout = 120.seconds) {
         // The jobs list answers after the first Ready (its card hidden while a count loads): wait for the card.
-        val (state, _) = cards("ada", team = HomeCardsData.TeamCounts(people = 2, pendingInvites = 0), until = ::hasCard)
+        val (state, _) = cards("ada", until = ::hasCard)
         val checklist = (state as HomeCardsState.Ready).gettingStarted
         assertNotNull("the card shows once every count is known", checklist)
         checklist!!
@@ -158,13 +147,30 @@ class HomeCardsDataTest {
         assertTrue(checklist.ready)
         val done = checklist.items.associate { it.key to it.done }
         assertEquals("one job document is stored", true, done["firstJob"])
-        assertEquals("two people in the team", true, done["team"])
+        assertEquals("Ollie besides the creator", true, done["team"])
         assertEquals("two certificates are stored", true, done["accreditations"])
         assertEquals("Optional", state.optionalLabel)
     }
 
+    @Test fun theCreatorAloneIsNoTeamEvenUnderAnotherIdOfTheirs() = runTest(timeout = 120.seconds) {
+        // Ada's second account on the same email folds into her (`rosterPeople`): still nobody besides the creator.
+        val docs = stored() + ("users" to listOf(
+            doc("ada", "organizationId" to "orgA", "email" to "ada@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true),
+            doc("ada-2", "organizationId" to "orgA", "email" to "ADA@example.test", "role" to "admin", "firstName" to "Ada", "surname" to "Admin", "passwordSet" to true),
+        ))
+        val (state, _) = cards("ada", docs, until = ::hasCard)
+        val done = (state as HomeCardsState.Ready).gettingStarted!!.items.associate { it.key to it.done }
+        assertEquals(false, done["team"])
+    }
+
+    @Test fun gettingStartedWaitsWhileTheRosterIsOnlyFromThePhonesCache() = runTest(timeout = 120.seconds) {
+        // iOS `organizationUsersFinishedLoadOrganizationId`: no count until the server answered, so no card.
+        val (state, _) = cards("ada", usersFromCache = true, until = ::hasCard, timeoutMs = 5_000)
+        assertNull("got $state", state)
+    }
+
     @Test fun gettingStartedCountsNoJobsWhenNoneAreStored() = runTest(timeout = 120.seconds) {
-        val (state, _) = cards("ada", stored() - "projects" - compliancePath, team = HomeCardsData.TeamCounts(people = 2, pendingInvites = 0), until = ::hasCard)
+        val (state, _) = cards("ada", stored() - "projects" - compliancePath, until = ::hasCard)
         val done = (state as HomeCardsState.Ready).gettingStarted!!.items.associate { it.key to it.done }
         assertEquals(false, done["firstJob"])
         assertEquals(false, done["accreditations"])
@@ -173,7 +179,7 @@ class HomeCardsDataTest {
     @Test fun gettingStartedFollowsTheOrganisationDocumentsHide() = runTest(timeout = 120.seconds) {
         val docs = stored("onboardingDismissedAt" to "2026-12-01T09:00:00Z")
         // Every count is known, but the organisation document says hidden: the card never shows.
-        val (state, _) = cards("ada", docs, team = HomeCardsData.TeamCounts(people = 2, pendingInvites = 0), until = ::hasCard, timeoutMs = 5_000)
+        val (state, _) = cards("ada", docs, until = ::hasCard, timeoutMs = 5_000)
         assertNull("got $state", state)
     }
 
@@ -188,7 +194,6 @@ class HomeCardsDataTest {
             val session = session("ada", docs)
             val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), CoroutineScope(Dispatchers.Default), nowMs = now)
             val data = HomeCardsData(engine, org, listener, session, now)
-            data.teamCounts = flowOf(HomeCardsData.TeamCounts(people = 2, pendingInvites = 0))
             val shown = withTimeoutOrNull(30_000) { data.state.first(::hasCard) } as HomeCardsState.Ready?
             assertNotNull("the card shows first", shown)
             assertEquals("Hide", shown!!.hideLabel)
