@@ -17,7 +17,14 @@ object CrashReportScrub {
     fun install(crashlytics: FirebaseCrashlytics) {
         if (!crashlytics.isCrashlyticsCollectionEnabled) return
         val reporter = Thread.getDefaultUncaughtExceptionHandler() ?: return
-        Thread.setDefaultUncaughtExceptionHandler { thread, error -> reporter.uncaughtException(thread, withoutMessages(error)) }
+        Thread.setDefaultUncaughtExceptionHandler { thread, error -> reporter.uncaughtException(thread, safeCopy(error)) }
+    }
+
+    /** [withoutMessages], or if making the copy fails, the class name and stack trace alone: the crash always goes on. */
+    internal fun safeCopy(error: Throwable): Throwable = try {
+        withoutMessages(error)
+    } catch (e: Throwable) {
+        Unnamed(error.javaClass.name).also { it.stackTrace = error.stackTrace }
     }
 
     /** A copy of [error], its causes and suppressed errors: same classes and stack traces, no messages. */

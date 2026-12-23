@@ -17,8 +17,6 @@ import us.projectplanner.android.data.SwitchTarget
 import us.projectplanner.android.data.SessionGate
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SignedInUser
-import us.projectplanner.android.data.SignOutCacheClear
-import us.projectplanner.android.AppRestart
 import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.ui.applock.AppLockService
 import us.projectplanner.android.ui.push.AppIconNumber
@@ -46,8 +44,6 @@ class SessionViewModel @Inject constructor(
     private val pushTaps: PushTapInbox,
     private val appLock: AppLockService,
     private val iconNumber: AppIconNumber,
-    private val cacheClear: SignOutCacheClear,
-    private val restart: AppRestart,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -81,10 +77,6 @@ class SessionViewModel @Inject constructor(
                         // After Firebase Auth signed out, as iOS (`.appDidSignOut` → `resetInbox(clearIconBadge: true)`):
                         // the app's posted notifications go, and with them the launcher's number (wave 8 slice 6).
                         iconNumber.signedOut()
-                        // Our sign-out marked Firestore's on-phone cache for clearing (every write had reached the
-                        // server): the app starts again and clears it before Firestore is used, so the next account
-                        // never reads this one's cached documents (owner's request of 23 Dec 2026; an Android addition).
-                        previous.uid.let { uid -> cacheClear.restartIfMarked(uid, restart::now) }
                     }
                     // A tap kept across a switch belonged to the account that signed out.
                     pushTaps.dropAfterSwitch()
@@ -96,8 +88,6 @@ class SessionViewModel @Inject constructor(
                     // The person is known: the app lock reads their choice, locks a restored session and offers itself
                     // after a password sign-in (iOS `activateAppLockIfSignedIn` on the auth uid). Same person again: no-op.
                     appLock.activate(user.uid)
-                    // A cache-clear mark left by another account never acts for this one (its unsent writes stay).
-                    cacheClear.signedIn(user.uid)
                     // A switch belongs to the person who asked for it, until a session has opened for it.
                     val pending = target?.takeIf { it.uid == user.uid && it != settled }
                     val switching = pending != null && target != lastTarget

@@ -56,11 +56,6 @@ class AuthRepository(
      * (`PushTokenRegistrar.removeBeforeSignOut`, bounded by `WRITE_TIMINGS.signOutCleanupSeconds`; it never throws).
      */
     private val signOutCleanup: suspend (uid: String) -> Unit = {},
-    /**
-     * Firestore's on-phone cache, cleared after this sign-out when every write of the account has reached the server
-     * ([SignOutCacheClear]); null keeps it (tests).
-     */
-    private val cacheClear: SignOutCacheClear? = null,
 ) {
     /** The uid signed in right now, or null. For checks made outside any page (known issue #128's late clean-up). */
     val currentUid: String? get() = auth.currentUser?.uid
@@ -123,16 +118,11 @@ class AuthRepository(
      * session all come here. This phone's push token is removed from the signed-in account first ([signOutCleanup],
      * a bounded wait), then Firebase Auth signs out. Neither step is cut short when the caller goes away, so a page
      * closing mid-wait never leaves the person signed in. A sign-out Firebase starts itself does not pass here; the
-     * server's single-owner rule (`pushTokenSingleOwner`) covers it, as on iOS. Then Firestore's on-phone cache is
-     * marked for clearing ([cacheClear]), an Android addition (owner's request of 23 Dec 2026).
+     * server's single-owner rule (`pushTokenSingleOwner`) covers it, as on iOS.
      */
     suspend fun signOut() = withContext(NonCancellable) {
-        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() }
-        uid?.let { signOutCleanup(it) }
-        // Asked while the account is still signed in: Firestore sends a waiting write only for the account it belongs to.
-        // Marked (or an old mark removed) before Firebase Auth signs out, so the session's sign-out step (which restarts
-        // the app) always sees it; with nothing waiting, a cache cleared at the next start loses nothing.
-        if (uid != null && cacheClear != null) cacheClear.signOut(uid) { auth.signOut() } else auth.signOut()
+        auth.currentUser?.uid?.takeIf { it.isNotBlank() }?.let { uid -> signOutCleanup(uid) }
+        auth.signOut()
     }
 
     private suspend fun guard(fallback: String, block: suspend () -> AuthResult): AuthResult = try {
