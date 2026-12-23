@@ -316,11 +316,17 @@ fun PPPage(
      * the title is drawn in [PPFont.Rounded]. False where iOS shows the system's large `.navigationTitle` (SF Pro).
      */
     roundedTitle: Boolean = false,
+    /**
+     * iOS `ToolbarItem(placement: .cancellationAction)` on the navy bar (a sheet's "Close"): drawn at the start of the
+     * bar in place of the back chevron (give [onBack] null), with an invisible twin at the end so an [inlineTitle] stays
+     * centred, as UIKit centres it. Navy bar only (not [systemBar]); pages that pass it have no [actions].
+     */
+    leading: (@Composable RowScope.() -> Unit)? = null,
     body: LazyListScope.() -> Unit,
 ) {
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)
         }
         return
     }
@@ -355,7 +361,11 @@ fun PPPage(
                                 contentAlignment = Alignment.Center,
                             ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
                         }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
+                        if (onBack == null && leading != null) {
+                            LeadingBar(leading, if (inlineTitle) ({ InlineTitle(title, tag) }) else null, Modifier.weight(1f))
+                        } else {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { if (inlineTitle) InlineTitle(title, tag) }
+                        }
                         actions()
                     }
                     if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.testTag("$tag.title"))
@@ -512,6 +522,34 @@ fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modi
  * does not grow with Dynamic Type (iOS shows the large-content viewer instead), as [PPSystemBar]'s, so at the largest
  * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
  */
+/**
+ * [PPPage]'s bar with a [leading] button (iOS `.cancellationAction`) and an optional inline [title], as UIKit lays them
+ * out: the title centred on the bar when it fits beside the button, otherwise moved along just past it, and cut with
+ * "…" only when it is wider than all the room after the button.
+ */
+@Composable
+private fun LeadingBar(leading: @Composable RowScope.() -> Unit, title: (@Composable () -> Unit)?, modifier: Modifier) {
+    Layout(
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically) { leading() }
+            Box { title?.invoke() }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val button = measurables[0].measure(loose)
+        val room = (constraints.maxWidth - button.width).coerceAtLeast(0)
+        val text = measurables[1].measure(loose.copy(maxWidth = room))
+        val height = maxOf(button.height, text.height, constraints.minHeight)
+        layout(constraints.maxWidth, height) {
+            button.placeRelative(0, (height - button.height) / 2)
+            val centred = (constraints.maxWidth - text.width) / 2
+            val x = centred.coerceIn(button.width, (constraints.maxWidth - text.width).coerceAtLeast(button.width))
+            text.placeRelative(x, (height - text.height) / 2)
+        }
+    }
+}
+
 @Composable
 private fun InlineTitle(title: String, tag: String) {
     val size = with(LocalDensity.current) { 17.dp.toSp() }
