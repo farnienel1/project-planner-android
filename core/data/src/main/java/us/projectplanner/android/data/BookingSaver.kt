@@ -212,6 +212,23 @@ data class BookingSaveInput(
  */
 data class BookingSavePeople(val users: List<JsonObject>, val operatives: List<JsonObject>)
 
+/**
+ * `secondBookingPrompt`'s input (RULEBOOK 1.137.0, P370) for a one-day save: the save's one request, the stored bookings
+ * it plans against (the day before, the day and the day after; the rulebook drops labour bookings itself), its working
+ * hours and the jobs the place labels are read from. Null when the save is not exactly one request (the question is
+ * asked for one day only).
+ */
+fun BookingSaveInput.secondBookingPromptInput(places: List<JsonObject>, editingBookingId: String? = null): JsonObject? {
+    val request = requests.singleOrNull() ?: return null
+    return obj(
+        "existing" to kotlinx.serialization.json.JsonArray(existing.map { it.planJson() }),
+        "request" to request.planJson(),
+        "day" to day,
+        "places" to kotlinx.serialization.json.JsonArray(places),
+        "editingBookingId" to editingBookingId?.let(::JsonPrimitive),
+    )
+}
+
 /** A booking's person's timesheets as `bookingDeleteSignedTimesheetWarning` takes them ([SignedTimesheetSheets]). */
 fun interface BookedPersonSheets {
     suspend fun sheets(
