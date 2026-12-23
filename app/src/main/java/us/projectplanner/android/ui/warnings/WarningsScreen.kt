@@ -30,6 +30,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import us.projectplanner.android.data.NoticeRow
+import us.projectplanner.android.data.WarningsWords
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import us.projectplanner.android.data.offline.ActionGate
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -166,7 +169,7 @@ internal fun WarningsContent(
             contentSheet = true,
             header = {
                 // iOS draws the hero only while there are active warnings (`warningsScroll`); `emptyState` has none.
-                if (ready != null && ready.active.isNotEmpty()) WarningsHero(ready.active.size)
+                if (ready != null && ready.active.isNotEmpty()) WarningsHero(ready)
             },
         ) {
             if (ui == WarningsUi.Loading) {
@@ -179,7 +182,7 @@ internal fun WarningsContent(
                     // then the approved clashes. Android also keeps its note that it lists no unbooked or leave rows
                     // yet, so the page never claims there are none (known issue #108).
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
-                    if (r.skipped.isEmpty()) item { WarningsEmpty() }
+                    if (r.skipped.isEmpty()) item { WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
                     }
@@ -268,56 +271,133 @@ private fun LazyListScope.approvedItems(r: WarningsUi.Ready, actions: WarningsCo
 }
 
 /**
- * iOS `WarningsHeroCard` (WarningsRevampViews.swift:21–52) on the navy: "ACTIVE ISSUES" (`.caption2` semibold, upper
+ * iOS `WarningsHeroCard` (WarningsRevampViews.swift:21–68) on the navy: "ACTIVE ISSUES" (`.caption2` semibold, upper
  * case, tracking 1.1, `onNavySecondary`), the count (`.largeTitle` rounded bold, white, monospaced digits) and "need
- * attention" (`.title3` rounded bold, white at 60 %), and the alert tile (44). iOS keeps the count line on one line
- * and shrinks it to 70 %; here it wraps instead, so the largest text is never cut. The High / Medium / Low counts and
- * their legend are not drawn: which warning is which priority is decided in Swift (P380, known issue #281).
+ * attention" (`.title3` rounded bold, white at 60 %), and the alert tile (44); then (18 below) High / Medium / Low as
+ * iOS `PPStat`s between `PPStatDivider`s, High in `warningAmber`; then (16 below) the legend in `.caption`,
+ * `onNavyCaption`. The count and the three figures are `warningSeverityCounts` (RULEBOOK §5 "Priorities", 1.137.0,
+ * P380; iOS `WarningsService.warningCount` / `highCount` / `mediumCount` / `lowCount`), the legend is
+ * `WARNINGS_PRIORITY_LEGEND_TEXT`. iOS keeps the count line on one line and shrinks it to 70 %; here it wraps instead,
+ * so the largest text is never cut (known issue #281 (5)).
  */
 @Composable
-private fun WarningsHero(active: Int) {
-    Row(
-        Modifier.padding(top = 8.dp).fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("warnings.hero"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun WarningsHero(r: WarningsUi.Ready) {
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().testTag("warnings.hero")) {
+        Row(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.warnings_active_issues).uppercase(),
+                    fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp,
+                    color = PPColor.OnNavySecondary, modifier = Modifier.testTag("warnings.hero.label"),
+                )
+                val count = r.activeCount.toString()
+                val words = stringResource(R.string.warnings_need_attention)
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontSize = 34.sp, color = Color.White, fontFeatureSettings = "tnum")) { append(count) }
+                        append("\u00A0")
+                        withStyle(SpanStyle(fontSize = 20.sp, color = Color.White.copy(alpha = 0.6f))) { append(words) }
+                    },
+                    fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, lineHeight = 41.sp,
+                    modifier = Modifier.testTag("warnings.hero.count"),
+                )
+            }
+            IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
+        }
+        r.counts?.let { counts ->
+            Row(Modifier.padding(top = 18.dp).fillMaxWidth().height(IntrinsicSize.Min).testTag("warnings.hero.priorities"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PriorityStat(counts.high, stringResource(R.string.warnings_priority_high), highlight = true, tag = "warnings.hero.high", modifier = Modifier.weight(1f))
+                PriorityDivider()
+                PriorityStat(counts.medium, stringResource(R.string.warnings_priority_medium), highlight = false, tag = "warnings.hero.medium", modifier = Modifier.weight(1f))
+                PriorityDivider()
+                PriorityStat(counts.low, stringResource(R.string.warnings_priority_low), highlight = false, tag = "warnings.hero.low", modifier = Modifier.weight(1f))
+            }
+        }
+        r.words?.legend?.let { legend ->
             Text(
-                stringResource(R.string.warnings_active_issues).uppercase(),
-                fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp,
-                color = PPColor.OnNavySecondary, modifier = Modifier.testTag("warnings.hero.label"),
-            )
-            val count = active.toString()
-            val words = stringResource(R.string.warnings_need_attention)
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontSize = 34.sp, color = Color.White, fontFeatureSettings = "tnum")) { append(count) }
-                    append("\u00A0")
-                    withStyle(SpanStyle(fontSize = 20.sp, color = Color.White.copy(alpha = 0.6f))) { append(words) }
-                },
-                fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, lineHeight = 41.sp,
-                modifier = Modifier.testTag("warnings.hero.count"),
+                legend, fontSize = 12.sp, lineHeight = 18.sp, color = PPColor.OnNavyCaption,
+                modifier = Modifier.padding(top = 16.dp).testTag("warnings.hero.legend"),
             )
         }
-        IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
     }
 }
 
 /**
- * iOS `emptyState` (WarningsDetailView.swift:409–464) once the scan has answered: the tick tile (`PPIconTile`
- * checkmark, `.sites`, 64), "No active warnings" (`.title3` rounded bold) and the priorities line (`.subheadline`,
- * muted), centred, 40 from the sheet's top.
+ * iOS `PPStat` (PPHomeComponents.swift:191–220): the figure (`.title` rounded bold, monospaced digits; `warningAmber`
+ * for High, else white) over its label (`.caption`, `onNavyCaption`, up to two lines). TalkBack reads "3 High".
  */
 @Composable
-private fun WarningsEmpty() {
+private fun PriorityStat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}.testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            value.toString(), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
+            color = if (highlight) PPColor.WarningAmber else Color.White,
+            modifier = Modifier.testTag("$tag.value"),
+        )
+        Text(label, fontSize = 12.sp, lineHeight = 16.sp, color = PPColor.OnNavyCaption, maxLines = 2, modifier = Modifier.testTag("$tag.label"))
+    }
+}
+
+/** iOS `PPStatDivider`: a 1 wide hairline in white at 12 %, as tall as the figures, hidden from TalkBack. */
+@Composable
+private fun PriorityDivider() {
+    Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.12f)))
+}
+
+/**
+ * iOS `WarningPriorityBadge` (WarningsRevampViews.swift:109–138): the row's priority in capitals beside the card's
+ * title, from the row's own `severity` (RULEBOOK §5 "Priorities"). iOS draws it white on the card's coloured header;
+ * here the card keeps its coloured edge and the badge is that colour's readable ink on the card, with a hairline of
+ * the same colour. A row with no `severity` has no badge.
+ */
+@Composable
+private fun PriorityBadge(severity: String?, tag: String) {
+    val (words, ink) = when (severity) {
+        SEVERITY_HIGH -> stringResource(R.string.warnings_badge_high) to PPInk.RedText
+        SEVERITY_MEDIUM -> stringResource(R.string.warnings_badge_medium) to PPInk.AmberText
+        SEVERITY_LOW -> stringResource(R.string.warnings_badge_low) to PPInk.Ink2
+        else -> return
+    }
+    Row(
+        Modifier.heightIn(min = 24.dp).border(0.5.dp, ink.copy(alpha = 0.5f), CircleShape).padding(horizontal = 10.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(Icons.Rounded.Warning, contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+        Text(words, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = ink)
+    }
+}
+
+/** The card's coloured edge by priority, as iOS's header colours: red (high), orange (medium), graphite (low). */
+private fun severityStripe(severity: String?): Color = when (severity) {
+    SEVERITY_HIGH -> PPInk.Red
+    SEVERITY_MEDIUM -> PPInk.Amber
+    else -> PPInk.Slate
+}
+
+/**
+ * iOS `emptyState` (WarningsDetailView.swift:409–464) once the scan has answered: the tick tile (`PPIconTile`
+ * checkmark, `.sites`, 64), `WARNINGS_EMPTY_TITLE` (`.title3` rounded bold) and `WARNINGS_EMPTY_PRIORITY_TEXT`
+ * (`.subheadline`, muted), centred, 40 from the sheet's top.
+ */
+@Composable
+private fun WarningsEmpty(words: WarningsWords?) {
     Column(
         Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 32.dp).padding(horizontal = 24.dp).testTag("warnings.empty"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 64.dp)
-        Text(stringResource(R.string.warnings_empty), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.warnings_empty_detail), fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.detail"))
+        // `WARNINGS_EMPTY_TITLE` and `WARNINGS_EMPTY_PRIORITY_TEXT` (1.137.0, P380): the iPhone's words, from the rulebook.
+        Text(words?.emptyTitle ?: stringResource(R.string.warnings_empty), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.title"))
+        words?.emptyText?.let { text ->
+            Text(text, fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("warnings.empty.detail"))
+        }
     }
 }
 
@@ -388,7 +468,7 @@ private fun GateReason(gate: ActionGate, tag: String) {
 /** iOS clash card: title, lede, one line per booking, then Approve. */
 @Composable
 private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () -> Unit, onOpenDay: () -> Unit = {}) {
-    StripeCard(PPInk.Red, tag = "warnings.clash.${card.key}") {
+    StripeCard(severityStripe(card.severity), tag = "warnings.clash.${card.key}") {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(Icons.Rounded.Warning, PPFamily.Alert)
@@ -397,6 +477,8 @@ private fun ClashCardView(card: ClashCard, r: WarningsUi.Ready, onApprove: () ->
                     Text(stringResource(R.string.warnings_clash_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                     Text(ScheduleFormat.fullDay(card.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
+                Spacer(Modifier.width(8.dp))
+                PriorityBadge(card.severity, "warnings.clash.${card.key}.priority")
             }
             Text(
                 stringResource(R.string.warnings_clash_lede, card.personName, card.bookings.size, ScheduleFormat.fullDay(card.dayKey)),
@@ -457,7 +539,7 @@ private fun NoticeRowView(row: NoticeRow) {
         NoticeRow.UNVERIFIED -> Icons.Rounded.Person
         else -> Icons.Rounded.Badge
     }
-    StripeCard(PPInk.Amber, tag = "warnings.notice.${row.key}") {
+    StripeCard(severityStripe(row.severity), tag = "warnings.notice.${row.key}") {
         Row(Modifier.semantics(mergeDescendants = true) {}.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(icon, PPFamily.Alert)
             Spacer(Modifier.width(12.dp))
@@ -471,6 +553,8 @@ private fun NoticeRowView(row: NoticeRow) {
                     Text(ScheduleFormat.fullDay(row.dayKey), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("warnings.notice.${row.key}.day"))
                 }
             }
+            Spacer(Modifier.width(8.dp))
+            PriorityBadge(row.severity, "warnings.notice.${row.key}.priority")
         }
     }
 }
@@ -504,7 +588,7 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
     ) {
         val notListed = stringResource(R.string.warnings_filter_count_unknown)
         listOf(
-            FILTER_ALL to stringResource(R.string.warnings_filter_all, r.active.size),
+            FILTER_ALL to stringResource(R.string.warnings_filter_all, r.activeCount),
             FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
             FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, notListed),
             FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, notListed),
@@ -582,6 +666,11 @@ private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () ->
         }
     }
 }
+
+/** The rulebook's `severity` values (RULEBOOK §5 "Priorities"). */
+private const val SEVERITY_HIGH = "high"
+private const val SEVERITY_MEDIUM = "medium"
+private const val SEVERITY_LOW = "low"
 
 private const val FILTER_ALL = "all"
 private const val FILTER_CLASHES = "clashes"

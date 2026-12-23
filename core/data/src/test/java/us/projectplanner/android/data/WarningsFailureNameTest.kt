@@ -48,7 +48,8 @@ class WarningsFailureNameTest {
         assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(readyWith(emptyList(), listOf(WarningsData.CHECK_MATERIALS))))
         // Rows that did load are counted.
         assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(readyWith(listOf(row), listOf(WarningsData.CHECK_MATERIALS))))
-        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(readyWith(emptyList(), emptyList())))
+        // Every check ran and every family is listed (after P166): a real all clear.
+        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(readyWith(emptyList(), emptyList()).copy(unlisted = emptyList())))
         assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(WarningsState.RulesUnavailable("users")))
         assertEquals(HomeWarningsCount.Scanning, homeWarningsCountOf(WarningsState.Loading))
     }
