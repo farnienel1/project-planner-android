@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.LeaveDecisionKind
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.data.LeaveDayColours
 
 /**
  * The decision buttons (parity A62 "Waiting for you", A63 pending-day panel) from plain UI state: what is drawn, what a
@@ -28,13 +29,13 @@ class LeaveDecisionsContentTest {
 
     private val days = (1..31).map { d ->
         val key = "2026-12-%02d".format(d)
-        LeaveDayCell(key, d, if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = false)
+        LeaveDayCell(key, d, if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = false, colours = LeaveDayColours(if (d == 18) "pending" else "none", "selected"))
     }
     private val waiting = LeaveRow("h2", "Ollie Op", "18 Dec 2026", "AM", "pending", 0.5)
 
     private fun team(row: LeaveRow) = LeaveUi.Ready(
         page = LeavePage.Team, teamVisible = true, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = emptyList(), waiting = listOf(row), people = emptyList(),
+        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = listOf(row), people = emptyList(),
         teamEmptyMessage = "Nobody reports to you yet.", teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
         teamDays = emptyList(), awayToday = 0, offline = false,
     )

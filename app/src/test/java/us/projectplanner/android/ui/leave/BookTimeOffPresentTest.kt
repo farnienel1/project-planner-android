@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRequestResult
 import us.projectplanner.android.data.offline.BookingPendingSync
 import us.projectplanner.android.data.offline.OutboxEntry
@@ -22,7 +23,7 @@ class BookTimeOffPresentTest {
         isWeekend: Boolean = false,
         bankHoliday: String? = null,
         isLocked: Boolean = false,
-    ) = LeaveDayCell(dayKey = "2026-12-26", day = 26, kind = kind, isToday = false, isWeekend = isWeekend, bankHoliday = bankHoliday, isLocked = isLocked)
+    ) = LeaveDayCell(dayKey = "2026-12-26", day = 26, kind = kind, isToday = false, isWeekend = isWeekend, bankHoliday = bankHoliday, isLocked = isLocked, colours = LeaveDayColours("none", "selected"))
 
     @Test fun aBankHolidayOnAWeekendShowsItsNameAsTheIPhoneDoes() {
         assertEquals(DayTooltip.BankHoliday("Boxing Day"), AnnualLeaveViewModel.tap(cell(isWeekend = true, bankHoliday = "Boxing Day")))

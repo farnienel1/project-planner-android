@@ -152,6 +152,35 @@ class AnnualLeaveDataTest {
         assertEquals(listOf("approved", "pending", "rejected"), s.mine.map { it.record.text("status") })
     }
 
+    /**
+     * Parity A61: "Upcoming leave" and "Your requests" are `leaveRowsForPerson`'s lists over the stored documents, from
+     * the organisation's today (node's answers for these records, rulebook 1.145.0). Finished leave is in neither.
+     */
+    @Test fun myListsAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        val base = stored()
+        val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-over", "ollie", "2026-12-07", "2026-12-07", "Approved"))
+        val s = state("ollie", docs)
+        assertEquals(listOf("h-approved", "h-pending"), s.lists.upcoming.map { it.id })
+        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec"), s.lists.upcoming.map { it.title })
+        assertEquals(listOf("Full day" to "Approved", "AM" to "Awaiting approval"), s.lists.upcoming.map { it.slotText to it.statusText })
+        assertEquals(listOf("h-pending"), s.lists.requests.map { it.id })
+        assertEquals(listOf("h-rejected" to "Declined"), s.lists.declined.map { it.id to it.statusText })
+        assertTrue("the finished record is still read", s.mine.any { it.record.text("id") == "h-over" })
+    }
+
+    /** Each day's colour is `leaveCalendarDayColour`'s: leave, a request, a weekend, a bank holiday, and a picked day. */
+    @Test fun theCalendarsColoursAreTheRulebooks() = runTest(timeout = 120.seconds) {
+        val s = state("ollie", christmas())
+        fun plain(day: String) = s.dayColours.getValue(day).plain
+        assertEquals(s.dayKinds.keys, s.dayColours.keys)
+        assertEquals("approvedFull", plain("2026-12-11"))
+        assertEquals("pending", plain("2026-12-18"))
+        assertEquals("weekend", plain("2026-12-12"))
+        assertEquals("bankHoliday", plain("2026-12-25"))
+        assertEquals("none", plain("2026-12-21"))
+        assertTrue("a picked day", s.dayColours.values.all { it.picked == "selected" })
+    }
+
     @Test fun theCalendarIsTheRulebooksDayKinds() = runTest(timeout = 120.seconds) {
         val s = state("ollie")
         assertEquals("2026-12", s.monthKey)
