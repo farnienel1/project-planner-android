@@ -6,6 +6,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -115,6 +121,8 @@ data class OrgEditActions(
     val payRuns: (us.projectplanner.android.data.PayRunsDraft) -> Unit = {},
     val paymentDate: (Int, String) -> Unit = { _, _ -> },
     val recurringPayDay: (String) -> Unit = {},
+    /** "How you run pay" chose a mode (`date_ranges` / `recurring_timeframe`; 1.146.0, P116). */
+    val payRunMode: (String) -> Unit = {},
     val save: (OrgSettingsSave) -> Unit = {},
     val scheduleHours: () -> Unit = {},
     val cancelScheduled: () -> Unit = {},
@@ -521,15 +529,23 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { SettingsFooter(stringResource(R.string.org_edit_pay_intro)) }
     item { GroupTitle("1. " + stringResource(R.string.org_pay_how)) }
     item {
-        SettingsCard {
-            // Shown as stored, never changed here (P116, known issue #73).
-            ValueRow(stringResource(if (d.runMode == "recurring_timeframe") R.string.org_pay_mode_recurring else R.string.org_pay_mode_ranges), "", "$tag.mode")
+        // iOS `paymentRunModeButton`: the two ways to run pay; choosing one asks `paymentRunSettingsAfterModeChange`.
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            RunModeOption(
+                stringResource(R.string.org_pay_mode_ranges), stringResource(R.string.org_pay_mode_ranges_description),
+                stringResource(R.string.org_pay_mode_ranges_example), d.runMode == RUN_DATE_RANGES, "$tag.mode.$RUN_DATE_RANGES", enabled,
+            ) { actions.payRunMode(RUN_DATE_RANGES) }
+            Spacer(Modifier.heightIn(min = 10.dp))
+            RunModeOption(
+                stringResource(R.string.org_pay_mode_recurring), stringResource(R.string.org_pay_mode_recurring_description),
+                stringResource(R.string.org_pay_mode_recurring_example), d.runMode == RUN_RECURRING, "$tag.mode.$RUN_RECURRING", enabled,
+            ) { actions.payRunMode(RUN_RECURRING) }
         }
     }
     item { GroupTitle("2. " + stringResource(R.string.org_pay_periods)) }
     item {
         SettingsCard {
-            if (d.runMode == "recurring_timeframe") {
+            if (d.runMode == RUN_RECURRING) {
                 ChoiceRow(stringResource(R.string.org_pay_start_day), weekdays, d.recurringStart, "$tag.start", enabled) { actions.payRuns(d.copy(recurringStart = it)) }
                 CardDivider()
                 ChoiceRow(stringResource(R.string.org_pay_end_day), weekdays, d.recurringEnd, "$tag.end", enabled) { actions.payRuns(d.copy(recurringEnd = it)) }
@@ -547,7 +563,7 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     item { GroupTitle("3. " + stringResource(R.string.org_pay_day)) }
     item {
         SettingsCard {
-            // The pay-date mode follows the run mode on iOS; shown by its rows, never changed here (P116, #73).
+            // The payment date setting goes with the run mode (`paymentRunSettingsAfterModeChange`); shown by its rows.
             if (d.payDateMode == "specific_dates") {
                 repeat(maxOf(d.ranges.size, d.paymentDates.size)) { index ->
                     NumberText(stringResource(R.string.org_pay_date_n, index + 1), d.paymentDates.getOrElse(index) { "" }, "$tag.payDate.$index", enabled) { actions.paymentDate(index, it) }
@@ -578,6 +594,36 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
 }
 
 // MARK: Rows
+
+private const val RUN_DATE_RANGES = "date_ranges"
+private const val RUN_RECURRING = "recurring_timeframe"
+
+/** iOS `paymentRunModeButton`: a circle (filled with a tick when chosen), the title, what it means and an example. */
+@Composable
+private fun RunModeOption(title: String, description: String, example: String, selected: Boolean, tag: String, enabled: Boolean, onPick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) PPInk.BlueTint else PPInk.Card)
+            .border(1.dp, if (selected) PPInk.Blue else PPInk.Line, shape)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onPick)
+            .padding(12.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+            tint = if (selected) PPInk.Blue else PPInk.Ink2, modifier = Modifier.padding(top = 1.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            Text(example, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        }
+    }
+}
 
 @Composable
 private fun EditField(

@@ -19,6 +19,7 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.data.UserEdit
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
@@ -33,6 +34,8 @@ import us.projectplanner.android.rulebook.lineManagerRequiredError
 import us.projectplanner.android.rulebook.memberLineManagerWriteFields
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
 import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.rulebook.staffTradeComplete
+import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.profile.SensitiveDraft
 
@@ -52,6 +55,8 @@ data class EditUserDraft(
     val active: Boolean? = null,
     val vat: SensitiveDraft = SensitiveDraft(),
     val utr: SensitiveDraft = SensitiveDraft(),
+    /** The trade as picked and typed (1.146.0, P303). */
+    val trade: TradePick? = null,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -99,6 +104,12 @@ interface EditUserRules {
 
     /** `memberLineManagerWriteFields({ assignedManagerUserIds, hasNoLineManager, writerUserId })`: the fields a pick saves. */
     suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject?
+
+    /** `staffTradeLabel(preset, custom)`: the trade row's value ("—" for none). */
+    suspend fun tradeLabel(preset: String, custom: String): String?
+
+    /** The trade needs its own words: `staffTradeComplete(preset, "")` is false for a chosen trade ("Other"), as Add user asks. */
+    suspend fun tradeNeedsWords(preset: String): Boolean?
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
@@ -115,6 +126,11 @@ class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
 
     override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject? =
         engine.memberLineManagerWriteFields(ids, none, writerUserId)
+
+    override suspend fun tradeLabel(preset: String, custom: String): String? = engine.staffTradeLabel(preset.ifEmpty { null }, custom.ifEmpty { null })
+
+    override suspend fun tradeNeedsWords(preset: String): Boolean? =
+        if (preset.isBlank()) false else engine.staffTradeComplete(preset, "")?.not()
 }
 
 /** One Edit user page as shown. */
@@ -144,6 +160,12 @@ data class EditUserUi(
     val zone: String,
     /** iOS "Delete user?" is open. */
     val confirmDelete: Boolean = false,
+    /** The trade as the draft leaves it (the stored one until changed). */
+    val trade: TradePick = TradePick("", ""),
+    /** `staffTradeLabel` of [trade]: the trade row's value. */
+    val tradeLabel: String = "",
+    /** "Enter trade name" shows: the picked trade needs its own words. */
+    val tradeCustomShown: Boolean = false,
     /** A delete is being sent (the button and the dialog's Delete are greyed out). */
     val deleting: Boolean = false,
 ) {
@@ -165,6 +187,9 @@ interface EditUserActions {
     fun setActive(on: Boolean)
     fun setVat(value: SensitiveDraft)
     fun setUtr(value: SensitiveDraft)
+    /** A trade picked from the list: "Other"'s words are kept only when the same trade is picked again (as Add user). */
+    fun setTradePreset(value: String) = Unit
+    fun setTradeCustom(text: String) = Unit
     fun save()
     fun askDeactivate()
     fun cancelDeactivate()
@@ -259,6 +284,9 @@ class EditUserController(
         val label = rules.lineManagerLabel(person, loaded.roster)
         val required = rules.lineManagerRequired(person, loaded.roster) ?: return null
         val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
+        val trade = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
+        val tradeLabel = rules.tradeLabel(trade.preset, trade.custom) ?: return null
+        val tradeCustomShown = loaded.sections.trade && (rules.tradeNeedsWords(trade.preset) ?: return null)
         return EditUserUi(
             loaded = loaded,
             draft = d,
@@ -277,6 +305,9 @@ class EditUserController(
             typeSheet = c.sheet,
             confirmDeactivate = c.confirm,
             zone = session.timeZone,
+            trade = trade,
+            tradeLabel = tradeLabel,
+            tradeCustomShown = tradeCustomShown,
         )
     }
 
@@ -300,6 +331,7 @@ class EditUserController(
             annualLeaveEnabled = d.annualLeave?.takeIf { sections.allowance && it != loaded.allowance.on },
             active = d.active?.takeIf { sections.activeAction && it != loaded.active },
             sensitive = sensitive,
+            trade = d.trade?.takeIf { sections.trade && it != TradePick(loaded.tradePreset, loaded.tradeCustom) },
         )
     }
 
@@ -314,6 +346,19 @@ class EditUserController(
     override fun setActive(on: Boolean) = edited { it.copy(active = on) }
     override fun setVat(value: SensitiveDraft) = edited { it.copy(vat = value) }
     override fun setUtr(value: SensitiveDraft) = edited { it.copy(utr = value) }
+
+    override fun setTradePreset(value: String) {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        edited { d ->
+            val current = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
+            d.copy(trade = TradePick(value, if (value == current.preset) current.custom else ""))
+        }
+    }
+
+    override fun setTradeCustom(text: String) {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        edited { d -> d.copy(trade = (d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)).copy(custom = text)) }
+    }
 
     /** iOS `saveChanges`. */
     override fun save() {

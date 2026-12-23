@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
+import us.projectplanner.android.rulebook.editUserTradeError
 import us.projectplanner.android.rulebook.isSuperAdminAccount
 import us.projectplanner.android.rulebook.jobManagerRemovalWrites
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
@@ -60,6 +61,9 @@ sealed interface UserEditSave {
     data class Failed(val message: String, val partly: Boolean = false) : UserEditSave
 }
 
+/** The trade the picker chose: a `STAFF_TRADE_TYPES` value ("" for none) and "Other"'s own words ("" for none). */
+data class TradePick(val preset: String, val custom: String)
+
 /** The line managers the picker chose ([ids] candidate ids; [none] "No line manager"). */
 data class LineManagerPick(val ids: List<String>, val none: Boolean)
 
@@ -76,10 +80,12 @@ data class UserEdit(
     val active: Boolean? = null,
     /** VAT, then UTR, as typed, when either changed. */
     val sensitive: Pair<String, String>? = null,
+    /** The trade, when it was changed (only where `editUserAccess(...).sections.trade`, 1.146.0 P303). */
+    val trade: TradePick? = null,
 ) {
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
-            loaded.repairLevel != null
+            trade != null || loaded.repairLevel != null
 }
 
 /** Edit user's view of [UserEditor], so its controller is tested with a fake. */
@@ -98,9 +104,12 @@ interface UserEditing {
  *    `lineManagerRequiredError` on the person as saved, as iOS checks them first.
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
- *    `next` holds `permissionsWriteMap(draft, level)` (the map and each top-level toggle), `annualLeaveEnabled` and, in
+ *    `next` holds `permissionsWriteMap(draft, level)` (the map and each top-level toggle), `annualLeaveEnabled`, the
+ *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`) and, in
  *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
+ *    A changed trade then goes onto the person's own roster row ([LinkedRowCopier.copyStaffSave]: `linkedRosterRowFor`,
+ *    `linkedRosterRowProfileFields`, actor `staff`; RULEBOOK §11).
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
  *    update by admins only, as web), then the jobs the person stops managing (`jobManagerRemovalWrites`).
  * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`.
@@ -113,6 +122,8 @@ class UserEditor(
     private val listener: PlannedListener,
     override val connection: StateFlow<Boolean>,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
+    /** The copy of a saved trade onto the person's own roster row; null: a trade is never saved (no rulebook answer). */
+    private val rowCopier: LinkedRowCopier? = null,
 ) : UserEditing, ManagedJobsRemoval {
 
     /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
@@ -136,6 +147,15 @@ class UserEditor(
         }
         val required = engine.lineManagerRequiredError(draft, loaded.roster) ?: return UserEditSave.RulesUnavailable
         required.value?.let { return UserEditSave.Refused(it) }
+        edit.trade?.let { trade ->
+            // 1.146.0 (P303): only a trade the viewer changed is judged; the copy onto the roster row must be possible.
+            if (rowCopier == null || loaded.linkedRow == null) return UserEditSave.RulesUnavailable
+            val error = engine.editUserTradeError(
+                loaded.tradePreset.ifEmpty { null }, loaded.tradeCustom.ifEmpty { null },
+                trade.preset.ifEmpty { null }, trade.custom.ifEmpty { null },
+            ) ?: return UserEditSave.RulesUnavailable
+            error.value?.let { return UserEditSave.Refused(it) }
+        }
         if (edit.active == false) {
             val block = engine.lineManagerChangeBlock(loaded.stored, loaded.storedRoster, personAccessChange(DEACTIVATE))
                 ?: return UserEditSave.RulesUnavailable
@@ -160,6 +180,19 @@ class UserEditor(
                     is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
                     else -> return out
                 }
+            }
+        }
+
+        // 3b. The saved trade onto the person's own roster row (a failed copy never undoes the profile).
+        edit.trade?.let { trade ->
+            val copier = rowCopier ?: return failedRules(partly)
+            val inputs = loaded.linkedRow ?: return failedRules(partly)
+            val saved = JsonObject(loaded.person + tradeFields(trade))
+            when (val copy = copier.copyStaffSave(session, inputs, loaded.stored.text("id").orEmpty(), saved)) {
+                LinkedRowCopyResult.NotOperative, LinkedRowCopyResult.NoRow, is LinkedRowCopyResult.RowGone,
+                is LinkedRowCopyResult.NothingToWrite, is LinkedRowCopyResult.Written, is LinkedRowCopyResult.PendingSync -> Unit
+                LinkedRowCopyResult.RulesUnavailable -> return failedRules(partly)
+                is LinkedRowCopyResult.Failed -> return UserEditSave.Failed(copy.message, partly)
             }
         }
 
@@ -279,6 +312,7 @@ class UserEditor(
             map.forEach { (key, value) -> next[key] = value }
         }
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
+        edit.trade?.let { next.putAll(tradeFields(it)) }
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
             val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null
@@ -437,6 +471,18 @@ class UserEditor(
 
         private fun rosterRow(row: JsonObject) =
             JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
+
+        /**
+         * The trade as `userProfileWriteFields` takes it: what was typed without the spaces around it, null when cleared
+         * (the builder then removes the stored field; RULEBOOK §11).
+         */
+        internal fun tradeFields(trade: TradePick): Map<String, JsonElement> = mapOf(
+            TRADE_PRESET to (trade.preset.trim().ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
+            TRADE_CUSTOM to (trade.custom.trim().ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
+        )
+
+        private const val TRADE_PRESET = "tradeTypePreset"
+        private const val TRADE_CUSTOM = "tradeTypeCustom"
 
         /** The stored person with the screen's toggles, top level and under `permissions` (the builder's draft). */
         fun withToggles(stored: JsonObject, toggles: Map<String, Boolean>): JsonObject {

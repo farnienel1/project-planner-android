@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.profile.ProfilePhotoJpeg
 import java.io.File
 
 /**
@@ -116,6 +117,38 @@ class CompanyLogoImageTest {
             LogoRedrawResult.Failed -> Unit
             LogoRedrawResult.TooLarge -> fail("a 96 × 64 logo is not too large")
         }
+    }
+
+    /**
+     * Second review of #353: a photo taken sideways (stored 800 × 600, its EXIF saying "turn 90° clockwise") comes out
+     * upright. One redraw ([ProfilePhotoJpeg.redraw]) serves the logo and the profile photo, so both are checked.
+     */
+    @Test fun aRotatedPhotoComesOutUpright() {
+        val bitmap = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.BLUE)
+        for (x in 0 until 120) for (y in 0 until 120) bitmap.setPixel(x, y, Color.RED)
+        val picked = File(folder, "sideways.jpg")
+        picked.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bitmap.recycle()
+        ExifInterface(picked.path).apply {
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+            saveAttributes()
+        }
+        val logo = CompanyLogoImage.prepare(picked, "image/jpeg", cap, folder) as LogoRedrawResult.Ready
+        assertNull("the turn is drawn in, not carried", ExifInterface(logo.source.file.path).getAttribute(ExifInterface.TAG_ORIENTATION))
+        assertUpright("logo", BitmapFactory.decodeFile(logo.source.file.path))
+        val profile = ProfilePhotoJpeg.redraw(picked)!!
+        assertUpright("profile photo", profile)
+        profile.recycle()
+    }
+
+    /** Turned 90° clockwise: 600 × 800, the red corner now top right. */
+    private fun assertUpright(what: String, drawn: Bitmap) {
+        assertEquals(what, 600 to 800, drawn.width to drawn.height)
+        val corner = drawn.getPixel(drawn.width - 30, 30)
+        assertTrue("$what: red at the top right", Color.red(corner) > 180 && Color.blue(corner) < 90)
+        val other = drawn.getPixel(30, 30)
+        assertTrue("$what: blue at the top left", Color.blue(other) > 180 && Color.red(other) < 90)
     }
 
     @Test fun aFileThatIsNotAPictureIsRefused() {

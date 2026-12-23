@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.accountTypeOutOfSyncMessage
 import us.projectplanner.android.rulebook.accountTypeSyncState
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
@@ -38,6 +39,7 @@ import us.projectplanner.android.rulebook.resolveSensitiveProfile
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
 import us.projectplanner.android.rulebook.sensitiveValueMax
+import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -130,6 +132,18 @@ sealed interface EditUserState {
          * `userDeleteRefusal` is null, and nothing else.
          */
         val deleteAllowed: Boolean = false,
+        /** The stored `tradeTypePreset` and `tradeTypeCustom` as `parseUserDocument` reads them ("" for none). */
+        val tradePreset: String = "",
+        val tradeCustom: String = "",
+        /** `STAFF_TRADE_TYPES`, the trade picker's list, when [EditUserSections.trade] (1.146.0, P303); else empty. */
+        val tradeTypes: List<StaffTradeType> = emptyList(),
+        /**
+         * What the copy onto the person's own roster row needs after a trade is saved (`linkedRosterRowFor`,
+         * `linkedRosterRowProfileFields`, actor `staff`; RULEBOOK §11): the organisation's people and `operatives` rows
+         * and `privatePay`. Null until they are read, or when [EditUserSections.trade] is false: a trade is then never
+         * saved (no rulebook answer), so the row never falls behind.
+         */
+        val linkedRow: LinkedRowInputs? = null,
     ) : EditUserState
 }
 
@@ -171,8 +185,11 @@ class EditUserData(
                 else listener.listenDocument(path).map<PlannedRows, SensitiveRead> { SensitiveRead.Read(it.documents.firstOrNull()?.data) }
                     .onStart { emit(SensitiveRead.Unread) }
             }
-        return combine(people.person(id), stored, org.users, organization, sensitiveDoc) { summary, docs, users, orgDoc, sensitive ->
-            Inputs(summary, docs, users, orgDoc, sensitive)
+        // The person's own roster row's inputs (1.146.0, P303): read alongside, never holding the page back.
+        val rowInputs: Flow<RowInputs> = combine(org.operatives.onStart<Live?> { emit(null) }, org.privatePay) { rows, privatePay -> RowInputs(rows, privatePay) }
+        val sensitiveAndRows = combine(sensitiveDoc, rowInputs) { sensitive, rows -> sensitive to rows }
+        return combine(people.person(id), stored, org.users, organization, sensitiveAndRows) { summary, docs, users, orgDoc, (sensitive, rows) ->
+            Inputs(summary, docs, users, orgDoc, sensitive, rows)
         }
             .mapLatest { build(id, it) }
             .distinctUntilChanged()
@@ -184,7 +201,17 @@ class EditUserData(
         data class Read(val data: JsonObject?) : SensitiveRead
     }
 
-    private data class Inputs(val summary: PersonState, val stored: List<JsonObject>?, val users: Live, val organization: Live, val sensitive: SensitiveRead)
+    /** The `operatives` rows (null: not read yet) and `privatePay` (null: no answer). */
+    private data class RowInputs(val rows: Live?, val privatePay: Boolean?)
+
+    private data class Inputs(
+        val summary: PersonState,
+        val stored: List<JsonObject>?,
+        val users: Live,
+        val organization: Live,
+        val sensitive: SensitiveRead,
+        val rowInputs: RowInputs,
+    )
 
     private suspend fun build(id: String, inputs: Inputs): EditUserState {
         val unavailable = EditUserState.RulesUnavailable
@@ -279,6 +306,15 @@ class EditUserData(
         // Edit user's own gate is unchanged here (known issue #462).
         val canDelete = access.canEdit && !superAdmin && deleteRefusal.value == null
 
+        // The trade (1.146.0, P303): the picker's list and the roster row's inputs only where `sections.trade` lets the
+        // viewer change it.
+        val tradeTypes = if (access.sections.trade) engine.staffTradeTypes() ?: return unavailable else emptyList()
+        val linkedRow = if (!access.sections.trade) null else {
+            val rows = inputs.rowInputs.rows as? Live.Rows
+            val privatePay = inputs.rowInputs.privatePay
+            if (rows == null || privatePay == null) null else LinkedRowInputs(profile = person, roster = roster, rows = rows.items, privatePay = privatePay)
+        }
+
         return EditUserState.Ready(
             summary = summary,
             stored = stored,
@@ -314,6 +350,10 @@ class EditUserData(
             creatorUserId = creatorUserId,
             canDelete = canDelete,
             deleteAllowed = deleteRefusal.value == null,
+            tradePreset = person.text("tradeTypePreset").orEmpty(),
+            tradeCustom = person.text("tradeTypeCustom").orEmpty(),
+            tradeTypes = tradeTypes,
+            linkedRow = linkedRow,
         )
     }
 

@@ -142,6 +142,9 @@ data class OrgEditState(
     }
 }
 
+/** What the logo's Files picker opens and claims (iOS `fileImporter(allowedContentTypes: [.pdf])`). */
+internal const val LOGO_PDF_TYPE = "application/pdf"
+
 /**
  * Drives the Organisation settings pages' editors over [OrgSettingsSaves] (screen state only: who may save, the
  * offline gate, every value written and every refusal are the rulebook's). Lives in the page's view model; plain
@@ -266,7 +269,8 @@ class OrgSettingsEditController(
      *
      * 1. a photo: `photoPrepareRefusal` and the type read from its bytes ([OrgSettingsSaves.logoPhotoCheck]), then the
      *    phone's redraw ([LogoRedraw]: no EXIF or GPS, at most 2560 px, JPEG kept or PNG); the picked copy is deleted;
-     * 2. the file to upload (the redraw, or a PDF as picked) is checked with `uploadAllowed('company_logo')`;
+     * 2. the file to upload (the redraw, or a PDF as picked, claimed `application/pdf` as iOS does) is checked with
+ *    `uploadAllowed('company_logo')`;
      * 3. allowed, it is kept until Save; refused, the rulebook's words show under the card (iOS `errorMessage`).
      *
      * A new pick replaces one still being made; Discard stops it. Every copy it made and does not keep is deleted.
@@ -306,7 +310,10 @@ class OrgSettingsEditController(
         fun problem(p: LogoProblem) = PickOutcome.Problem(p)
         val picked = copy() ?: return problem(LogoProblem.Unreadable)
         made += picked.file
-        val source = if (!picked.photo) picked else {
+        // From Files it is claimed a PDF, as iOS claims it (`fileImporter(allowedContentTypes: [.pdf])`, then
+        // `contentType: "application/pdf"`): the rulebook's byte check (`uploadAllowed`) then refuses anything else
+        // (`content_mismatch`), so a photo picked there is never uploaded as picked, location and all.
+        val source = if (!picked.photo) picked.copy(declaredType = LOGO_PDF_TYPE) else {
             val ready = when (val c = saves.logoPhotoCheck(picked.file)) {
                 is LogoPhotoCheck.Ready -> c
                 is LogoPhotoCheck.Refused -> return problem(LogoProblem.Words(c.message))
@@ -418,14 +425,34 @@ class OrgSettingsEditController(
     fun currentPayRuns(): PayRunsDraft? = mutable.value.payRuns ?: base?.payRuns
 
     /**
-     * The payment runs draft changed. The run mode and pay-date mode stay as stored: iOS pairs them and rebuilds the
-     * ranges and timesheet rows in Swift on a mode change, which has no rulebook export yet (P116, known issue #73).
+     * The payment runs draft changed. The run mode and its payment date setting stay as the draft has them: only
+     * [payRunMode] changes them, through the rulebook, so the pair never changes apart.
      */
     fun payRuns(draft: PayRunsDraft) {
-        val stored = base?.payRuns ?: return
-        val kept = draft.copy(runMode = stored.runMode, payDateMode = stored.payDateMode)
+        val current = currentPayRuns() ?: return
+        val kept = draft.copy(runMode = current.runMode, payDateMode = current.payDateMode)
         mutable.update { it.copy(payRuns = kept, notes = it.notes - OrgSettingsSave.PayRuns) }
         refreshReminder()
+    }
+
+    /**
+     * "How you run pay" chose [mode] (iOS `paymentRunModeButton`): the draft as `paymentRunSettingsAfterModeChange`
+     * leaves it (1.146.0, P116). No answer: the draft stays and the page says "Couldn't load the rules — try again".
+     */
+    fun payRunMode(mode: String) {
+        if (mutable.value.saving != null) return
+        val now = currentPayRuns() ?: return
+        if (mode == now.runMode) return
+        scope.launch {
+            val switched = saves.withRunMode(now, mode)
+            if (currentPayRuns() != now) return@launch
+            if (switched == null) {
+                mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.PayRuns to OrgNote.RulesUnavailable)) }
+                return@launch
+            }
+            mutable.update { it.copy(payRuns = switched, notes = it.notes - OrgSettingsSave.PayRuns) }
+            refreshReminder()
+        }
     }
 
     fun paymentDate(index: Int, text: String) {

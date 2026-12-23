@@ -69,6 +69,16 @@ class OrgSettingsEditControllerTest {
         override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String) =
             draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved")
         override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String) = draft.copy(recurringPayDay = weekday)
+        /** As `paymentRunSettingsAfterModeChange(...).draft`: the pair together; date ranges get the defaults when not two. */
+        var modeAnswers = true
+        val modeAsks = mutableListOf<Pair<PayRunsDraft, String>>()
+        override suspend fun withRunMode(draft: PayRunsDraft, mode: String): PayRunsDraft? {
+            modeAsks += draft to mode
+            if (!modeAnswers) return null
+            return if (mode == "recurring_timeframe") draft.copy(runMode = mode, payDateMode = "recurring_date")
+            else if (draft.ranges.size >= 2) draft.copy(runMode = mode, payDateMode = "specific_dates")
+            else draft.copy(runMode = mode, payDateMode = "specific_dates", ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("", ""))
+        }
 
         private suspend fun saved(name: String): SettingsSave {
             calls += name
@@ -323,9 +333,9 @@ class OrgSettingsEditControllerTest {
         assertEquals(true, saves.payRunsCall!!.third)
     }
 
-    @Test fun thePaymentRunModesCannotChange() = scope {
+    @Test fun anEditedDraftNeverChangesTheModesByItself() = scope {
         val (c, saves) = controller()
-        // P116: a mode change needs the rulebook's pairing, ranges and rows; Android keeps the stored modes.
+        // Only `payRunMode` (the rulebook's switch) changes the pair; another edit keeps it as it is.
         c.payRuns(c.currentPayRuns()!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date"))
         assertEquals("date_ranges", c.state.value.payRuns!!.runMode)
         assertEquals("specific_dates", c.state.value.payRuns!!.payDateMode)
@@ -336,6 +346,41 @@ class OrgSettingsEditControllerTest {
         c.save(OrgSettingsSave.PayRuns)
         assertEquals("date_ranges", saves.payRunsCall!!.first.runMode)
         assertEquals("x", saves.payRunsCall!!.first.note)
+    }
+
+    /** 1.146.0 (P116): choosing how pay runs asks the rulebook and saves the pair it gives. */
+    @Test fun aChosenModeIsTheRulebooksPairAndIsSaved() = scope {
+        val (c, saves) = controller()
+        c.payRunMode("recurring_timeframe")
+        assertEquals("recurring_timeframe" to "recurring_date", c.state.value.payRuns!!.runMode to c.state.value.payRuns!!.payDateMode)
+        assertTrue(c.state.value.dirty(OrgSettingsSave.PayRuns, base()))
+        // The mode already in use asks nothing.
+        c.payRunMode("recurring_timeframe")
+        assertEquals(1, saves.modeAsks.size)
+        // A later edit keeps the switched pair.
+        c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals("recurring_timeframe", saves.payRunsCall!!.first.runMode)
+        assertEquals("recurring_date", saves.payRunsCall!!.first.payDateMode)
+        assertEquals("x", saves.payRunsCall!!.first.note)
+    }
+
+    @Test fun switchingBackBeforeSaveIsWhateverTheRulebookGives() = scope {
+        val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"))))
+        c.payRunMode("recurring_timeframe")
+        c.payRunMode("date_ranges")
+        assertEquals(listOf("recurring_timeframe", "date_ranges"), saves.modeAsks.map { it.second })
+        // The rulebook kept the two ranges and dates typed, so nothing is left to save.
+        assertEquals(listOf("20", "5"), c.state.value.payRuns!!.paymentDates)
+        assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5")))))
+    }
+
+    @Test fun noModeAnswerKeepsTheDraftAndSaysSo() = scope {
+        val saves = FakeSaves().apply { modeAnswers = false }
+        val (c, _) = controller(saves)
+        c.payRunMode("recurring_timeframe")
+        assertEquals("date_ranges", c.currentPayRuns()!!.runMode)
+        assertEquals(OrgNote.RulesUnavailable, c.state.value.notes[OrgSettingsSave.PayRuns])
     }
 
     @Test fun withoutAnInvoicingMapPayRunsNeverDirty() = scope {
@@ -439,6 +484,22 @@ class OrgSettingsEditControllerTest {
         assertEquals("only the logo changed: the details are not re-saved", listOf("logo"), saves.calls)
         assertNull(c.state.value.logo)
         assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
+    }
+
+    /**
+     * Second review of #353: whatever the Files picker hands over is checked as the PDF iOS claims it is, so the
+     * rulebook's byte check refuses a photo there (`content_mismatch`); it is never redrawn, kept or uploaded as picked.
+     */
+    @Test fun aFileFromThePdfPickerIsCheckedAsAPdf() = scope {
+        val (c, saves) = controller()
+        saves.logoCheck = UploadCheckResult.Refused("This file does not match its type.")
+        val source = picked("IMG_0001.jpg", photo = false, type = "image/jpeg")
+        c.pick(source)
+        assertEquals(listOf(source.copy(declaredType = "application/pdf")), saves.logoChecked)
+        assertTrue("a Files pick is never redrawn", redraw.asked.isEmpty())
+        assertNull(c.state.value.logo)
+        assertEquals(LogoProblem.Words("This file does not match its type."), c.state.value.logoProblem)
+        assertFalse("the refused copy is deleted", source.file.exists())
     }
 
     /** Review of #353 (1): a photo is redrawn (no EXIF / GPS) and only the redraw is checked, kept and uploaded. */
