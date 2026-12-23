@@ -189,7 +189,7 @@ internal fun spokenTitle(title: String): String = title.replace("-\n", "").repla
 
 /**
  * iOS `quickActionsHeaderRow` (`PPSectionHeader("Quick actions")`): the title, then "+" while customising and something
- * can be added, "Main Menu" (opens the More sheet) and "Customise" / "Done". iOS sets no line limit on those two
+ * can be added, "Main Menu" (opens the Main Menu) and "Customise" / "Done". iOS sets no line limit on those two
  * labels (HomeView.swift `quickActionsHeaderRow`), so neither has one here: at the largest text they keep their words.
  */
 @OptIn(ExperimentalLayoutApi::class)

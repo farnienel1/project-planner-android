@@ -14,6 +14,7 @@ import us.projectplanner.android.ui.dates.LocalOrganizationCalendar
 import us.projectplanner.android.ui.dates.organizationCalendar
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
@@ -343,12 +344,16 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             ) {
                 PageHost(
                     selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
-                    tabs = {
+                    // iOS keeps the bar under a page pushed inside the open tab (Settings' pages); any other page covers it.
+                    insideTab = { pages -> pages.all(tab::pushes) },
+                    tabs = { insidePage ->
                         val nav = LocalNavigator.current
                         val home = { tab = MainTab.Home }
+                        val visit = tabVisits(tab)
                         MainTabs(
                             selected = tab,
-                            onSelect = { tab = it },
+                            // iOS `selectTab`: closes the tab's open pages, asking first when one has an unsaved draft.
+                            onSelect = { nav.showTab(it.name) },
                             menu = menu,
                             onMenuRetry = menuModel::retry,
                             order = tabOrder,
@@ -360,12 +365,15 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                             quickCreate = quickCreate,
                             details = menuModel.details,
                             onDetailsRetry = menuModel::retryDetails,
+                            insidePage = insidePage,
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                             when (shown) {
                                 MainTab.Home -> HomeScreen(session, hiltViewModel())
-                                MainTab.Projects -> WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"))
-                                MainTab.SmallWorks -> WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"))
+                                MainTab.Projects ->
+                                    WorksListScreen(WorksKind.Projects, session, hiltViewModel(), hiltViewModel(key = "works.projects"), onBack = home, visit = visit)
+                                MainTab.SmallWorks ->
+                                    WorksListScreen(WorksKind.SmallWorks, session, hiltViewModel(), hiltViewModel(key = "works.smallWorks"), onBack = home, visit = visit)
                                 MainTab.Operatives, MainTab.Managers -> {
                                     val kind = if (shown == MainTab.Managers) "managers" else "operatives"
                                     RosterScreen(
@@ -403,6 +411,21 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             }
         }
     }
+}
+
+/**
+ * How many times the open tab has changed. The iPhone builds a tab's screen anew each time the tab is chosen
+ * (`ContentView.mainTabContent` is a `switch`); a page opened over the tab and closed again is the same visit.
+ */
+@Composable
+internal fun tabVisits(tab: MainTab): Int {
+    var visits by rememberSaveable { mutableIntStateOf(0) }
+    var counted by rememberSaveable { mutableStateOf(tab) }
+    if (counted != tab) {
+        counted = tab
+        visits++
+    }
+    return visits
 }
 
 /**

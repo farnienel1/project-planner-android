@@ -32,7 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -151,18 +151,20 @@ fun CheckDaysContent(
     onDecide: (String, String) -> Unit,
     onBook: () -> Unit,
     onCancel: () -> Unit,
+    /** The test tags' first word: `checkDays`, or `leaveGate` for Edit booking's question ([LeaveGateContent]). */
+    tag: String = "checkDays",
 ) {
     // iOS `BookingConflictSheet` draws on `ProjectWorksRevampColors.canvas`, light and dark.
-    Column(Modifier.fillMaxWidth().background(LeaveTones.Canvas).padding(bottom = 16.dp).testTag("checkDays")) {
+    Column(Modifier.fillMaxWidth().background(LeaveTones.Canvas).padding(bottom = 16.dp).testTag(tag)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCancel, modifier = Modifier.testTag("checkDays.cancel")) { Text(stringResource(R.string.leave_gate_cancel)) }
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) { Text(stringResource(R.string.leave_gate_cancel)) }
             Text(
                 stringResource(R.string.leave_gate_title),
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
                 fontWeight = FontWeight.SemiBold,
             )
-            TextButton(onClick = onBook, enabled = ui.canBook, modifier = Modifier.testTag("checkDays.book")) {
+            TextButton(onClick = onBook, enabled = ui.canBook, modifier = Modifier.testTag("$tag.book")) {
                 Text(stringResource(R.string.leave_gate_book), fontWeight = FontWeight.SemiBold)
             }
         }
@@ -170,9 +172,9 @@ fun CheckDaysContent(
             Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("checkDays.heading"))
+            Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("$tag.heading"))
             ConflictLegend(ui.bookedLegend)
-            ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, onDecide) }
+            ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, tag, onDecide) }
         }
     }
 }
@@ -186,7 +188,7 @@ fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, String) -> Unit, modi
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         ConflictLegend(ui.bookedLegend)
-        ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, onDecide) }
+        ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, "checkDays", onDecide) }
     }
 }
 
@@ -208,7 +210,7 @@ private fun ConflictLegend(bookedLegend: String) {
 }
 
 @Composable
-private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, onDecide: (String, String) -> Unit) {
+private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, tagPrefix: String, onDecide: (String, String) -> Unit) {
     val dark = PPAppearance.isDark
     val leave = row.kind == ConflictKind.ANNUAL_LEAVE
     val tone = when {
@@ -232,7 +234,7 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
         BookingConflictDecision.REPLACE -> stringResource(R.string.booking_save_detail_join, row.detail, ui.replaceChosenText)
         else -> row.detail
     }
-    val tag = "checkDays.row.${row.id}"
+    val tag = "$tagPrefix.row.${row.id}"
     val title = stringResource(R.string.leave_gate_row_title, row.personName, row.dayLabel)
     // Words are split only at spaces (a range like "08:00–12:00" stays whole): the buttons go under the words when
     // the room beside them is narrower than the widest word. Look only.
@@ -252,11 +254,13 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
             .border(1.dp, (if (decision == null) tone else MaterialTheme.colorScheme.outlineVariant).let { it.copy(alpha = it.alpha * fade) }, shape)
             .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp)
             .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
+        // iOS `HStack(alignment: .top)`: the dot (5 down), the first line and the buttons start at the top of the row. The
+        // card's 12 of padding is 4 here plus the 8 around the words and inside each 48 dp touch target.
+        verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.size(9.dp).alpha(fade).clip(CircleShape).background(tone))
+        Box(Modifier.padding(top = 13.dp).size(9.dp).alpha(fade).clip(CircleShape).background(tone))
         Spacer(Modifier.width(10.dp))
-        TextThenControls(Modifier.weight(1f), widestWord = widestWord, text = {
+        TextThenControls(Modifier.weight(1f), centred = false, widestWord = widestWord, text = {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 title,
@@ -462,9 +466,11 @@ fun MultiPersonBlocks(blocks: List<BlockUi>?, removeLabel: String, onRemove: (St
                     Text(block.message, fontSize = 12.sp, color = words, modifier = Modifier.testTag("multiPersonBlocks.${block.personKey}.message"))
                 }
                 }) {
-                OutlinedButton(
+                // iOS `.buttonStyle(.bordered).tint(.red)`: a pale red fill with no outline. Its words are the card's red
+                // (4.5:1 or more on the fill in both modes; iOS's bright red is under 4.5:1).
+                FilledTonalButton(
                     onClick = { onRemove(block.personKey) },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PPInk.RedText),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = PPSystem.Red.copy(alpha = 0.12f), contentColor = words),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("multiPersonBlocks.${block.personKey}.remove"),
                 ) { Text(removeLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 }
@@ -490,6 +496,8 @@ fun BookingConfirmationSheet(title: String, message: String, onClose: () -> Unit
         onDismissRequest = {},
         sheetState = state,
         containerColor = MaterialTheme.colorScheme.surface,
+        // iOS shows no grabber on a sheet with one detent that cannot be swiped away.
+        dragHandle = null,
         modifier = Modifier.testTag("bookingConfirmation.sheet"),
     ) {
         BookingConfirmationContent(title, message, onDone = close)

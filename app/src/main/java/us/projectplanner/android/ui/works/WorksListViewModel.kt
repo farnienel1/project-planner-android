@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -151,7 +152,7 @@ class WorksListViewModel @Inject constructor(
     private val connectivity: Connectivity,
     private val sync: OfflineSyncControl,
 ) : ViewModel() {
-    private val data = MutableStateFlow<Pair<RulebookEngine, WorksListData>?>(null)
+    private val data = MutableStateFlow<Pair<RulebookEngine, Flow<WorksListState>>?>(null)
     /** The tab the person picked; null = the rulebook's default (`defaultWorksListTab`). */
     private val picked = MutableStateFlow<String?>(null)
     private val query = MutableStateFlow("")
@@ -162,7 +163,7 @@ class WorksListViewModel @Inject constructor(
     val ui: StateFlow<WorksUi> = data
         .flatMapLatest { opened ->
             if (opened == null) flowOf(WorksUi.Loading)
-            else combine(opened.second.list, picked, query, note) { state, tab, text, said -> Shown(state, tab, text, said) }
+            else combine(opened.second, picked, query, note) { state, tab, text, said -> Shown(state, tab, text, said) }
                 .mapLatest { shown -> present(opened.first, shown.state, shown.tab, shown.text, shown.note) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WorksUi.Loading)
@@ -186,16 +187,21 @@ class WorksListViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel, kind: String) {
         if (data.value != null) return
-        this.session = session
-        this.kind = kind
         val opened = WorksListData(
             shared.engine, shared.organization(session), shared.listener, session, kind, viewModelScope,
             queuedPicks = writer.queuedMyWorksPicks(session),
         )
-        data.value = shared.engine to opened
-        val engine = shared.engine
+        open(session, shared.engine, opened.list, kind)
+    }
+
+    /** [open] on a [list] already made (tests give their own). */
+    internal fun open(session: Session, engine: RulebookEngine, list: Flow<WorksListState>, kind: String) {
+        if (data.value != null) return
+        this.session = session
+        this.kind = kind
+        data.value = engine to list
         viewModelScope.launch {
-            opened.list.collect { state -> pickerChanged(engine, (state as? WorksListState.Ready)?.picker) }
+            list.collect { state -> pickerChanged(engine, (state as? WorksListState.Ready)?.picker) }
         }
         viewModelScope.launch {
             // Whether Save works offline is the rulebook's `offlineAvailability("works.my_list")` (allowed offline from
@@ -281,24 +287,34 @@ class WorksListViewModel @Inject constructor(
 
     /**
      * iOS `MyWorksPickerSheet.save`: hands the list to [OwnAccountWriter.saveMyWorksPicks] (`myWorksPicksWriteFields`,
-     * set-merge on `myWorksPicksPath`) and closes at once; the outcome shows on the list.
+     * set-merge on `myWorksPicksPath`). The sheet closes as soon as Firestore or the phone's queue holds the list, and
+     * the outcome shows on the list. When nothing could be handed over the sheet stays open with the ticks kept and says
+     * why in red (iOS `errorMessage`), with the refused haptic.
      */
     fun savePicker() {
         val s = session ?: return
         val engine = data.value?.first ?: return
         val open = sheetState.value ?: return
-        if (!open.ready || open.blocked != null) return
-        closePicker()
-        val generation = ++saveGeneration
+        if (!open.ready || open.blocked != null || open.saving) return
+        sheetState.update { it?.copy(saving = true, error = null) }
         viewModelScope.launch {
+            var generation: Int? = null
             // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
             // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
-            val result = writer.saveMyWorksPicks(s, open.kind, open.ids)
+            val result = writer.saveMyWorksPicks(s, open.kind, open.ids) {
+                generation = ++saveGeneration
+                // Not a sheet opened again since (its own Save has not been tapped).
+                if (sheetState.value?.saving == true) closePicker()
+            }
             // iOS `MyWorksPickerSheet`: saved → `saved(true)`, Pending sync → `saved(true, pendingSync: true)`, refused → `saved(false)`.
             // Queued offline is iOS's Pending sync too (Firestore holds the save on the phone; `ProjectsView.myListSaveNote`).
             Feedback.saved(FeedbackOutcomes.own(result))
+            if (generation == null && sheetState.value?.saving == true) {
+                sheetState.update { it?.copy(saving = false, error = result) }
+                return@launch
+            }
             // Only the newest save's outcome is shown (iOS `MyWorksPicksModel.start`'s `saveGeneration`).
-            if (generation != saveGeneration) return@launch
+            if (generation != null && generation != saveGeneration) return@launch
             // Left unsent by the queue: the queue's refusal is the note ([PickerNote.ReplayRefused]), never overwritten.
             if (result == OwnSave.NotSent) return@launch
             noteIsQueued = result == OwnSave.Queued
@@ -367,6 +383,20 @@ class WorksListViewModel @Inject constructor(
         counts = picker.counts,
         tabIds = picker.tabIds,
     )
+
+    /** The visit of the tab last shown ([visited]); null before the first. */
+    private var visit: Int? = null
+
+    /**
+     * The screen is on show for the tab's [visit]. A new visit (another tab was open in between) starts on the rulebook's
+     * default tab, as iOS builds the screen anew each time; the same one (back from a job page) keeps the tab picked.
+     * [shownQuery] is the search field's text, which the screen keeps itself.
+     */
+    fun visited(visit: Int, shownQuery: String) {
+        if (this.visit != visit) picked.value = null
+        this.visit = visit
+        query.value = shownQuery
+    }
 
     fun choose(tab: String) {
         picked.value = tab

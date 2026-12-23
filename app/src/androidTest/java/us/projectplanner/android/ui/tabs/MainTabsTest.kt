@@ -1,14 +1,19 @@
 package us.projectplanner.android.ui.tabs
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,12 +31,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.gates.waitForSignOutQuestion
@@ -44,6 +51,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.nav.MenuState
+import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.pressBack
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
@@ -55,11 +63,32 @@ import us.projectplanner.android.ui.theme.PPFamily
 class MainTabsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    /** Every `NAVIGATION_PAGE_KEYS` page: an admin's `navigationPages` answer. */
-    private val everyPage = MenuState.Ready(setOf("home", "projects", "smallWorks", "operatives", "annualLeave", "managers", "wholesalers", "subContractors", "settings", "help"), operativeMode = false)
+    /** `NAVIGATION_PAGE_LABELS` (rulebook 1.133.0, P155; `MainMenuRulesTest` checks it against the real engine). */
+    private val pageWords = mapOf(
+        "home" to "Home", "projects" to "Projects", "smallWorks" to "Small works", "operatives" to "Operatives", "annualLeave" to "Annual Leave",
+        "managers" to "Managers", "wholesalers" to "Wholesalers", "subContractors" to "Sub contractors", "settings" to "Settings", "help" to "Help & support",
+    )
+
+    /** An admin's answers: every `NAVIGATION_PAGE_KEYS` page, and the contract's `homeQuickActionChoices` "admin". */
+    private val everyPage = MenuState.Ready(
+        setOf("home", "projects", "smallWorks", "operatives", "annualLeave", "managers", "wholesalers", "subContractors", "settings", "help"),
+        operativeMode = false,
+        tiles = setOf(
+            "staff-add-user", "staff-audit", "staff-clients", "staff-invoicing", "staff-job-types", "staff-manage-users", "staff-map",
+            "staff-material-catalogue", "staff-qualifications",
+        ),
+        pageWords = pageWords,
+    )
 
     /** A manager's `navigationPages` answer (rulebook 1.122.2): no Operatives, Managers or Sub Contractors. */
     private val managerPages = setOf("home", "projects", "smallWorks", "annualLeave", "wholesalers", "settings", "help")
+    private val manager = MenuState.Ready(managerPages, operativeMode = false, tiles = setOf("staff-audit", "staff-invoicing", "staff-qualifications"), pageWords = pageWords)
+
+    /** An operative's answers (the contract's `homeQuickActionChoices` "operative"). */
+    private val operative = MenuState.Ready(
+        setOf("home", "projects", "smallWorks", "annualLeave", "settings"), operativeMode = true,
+        tiles = setOf("op-audit", "staff-invoicing", "staff-my-qualifications"), pageWords = pageWords,
+    )
 
     private var retries = 0
     private var detailRetries = 0
@@ -94,10 +123,12 @@ class MainTabsTest {
         val pages = (menu as? MenuState.Ready)?.pages.orEmpty()
         us.projectplanner.android.ui.nav.PageHost(
             selectTab = { name -> MainTab.entries.firstOrNull { it.name == name }?.let { tab = it } },
-            tabs = {
+            insideTab = { open -> open.all(tab::pushes) },
+            tabs = { insidePage ->
+                val nav = us.projectplanner.android.ui.nav.LocalNavigator.current
                 MainTabs(
                     selected = tab,
-                    onSelect = { tab = it },
+                    onSelect = { nav.showTab(it.name) },
                     menu = menu,
                     onMenuRetry = { retries++ },
                     order = order,
@@ -111,20 +142,36 @@ class MainTabsTest {
                     quickCreate = quickCreate,
                     details = details,
                     onDetailsRetry = { detailRetries++ },
-                ) { shown -> Text("showing ${shown.name}") }
+                    insidePage = insidePage,
+                ) { shown ->
+                    Column {
+                        Text("showing ${shown.name}")
+                        // Home's "Main Menu" link (`HomeQuickActions`).
+                        val openMenu = LocalOpenMainMenu.current
+                        Text("open the Main Menu", Modifier.testTag("openMainMenu").clickable { openMenu?.invoke() }.padding(16.dp))
+                        Text("open appearance", Modifier.testTag("openAppearance").clickable { nav.open(Routes.APPEARANCE) }.padding(16.dp))
+                    }
+                }
             },
-            page = { page -> Text("page ${page.route}") },
+            page = { page ->
+                val nav = us.projectplanner.android.ui.nav.LocalNavigator.current
+                Text("page ${page.route}", Modifier.clickable { nav.open(Routes.MY_SCHEDULE) })
+            },
         )
     }
 
     private fun show(menu: MenuState = everyPage) = rule.setContent { Shell(menu) }
 
+    /** The sheet opens at full height (iOS gives it no detent), so a row scrolled to is on screen. */
     private fun openMoreAndScrollTo(tag: String) {
         rule.onNodeWithTag("tab.more").performClick()
-        // The sheet opens half way up a phone-sized screen, and its list runs on below the screen's edge: a row in
-        // that part is "in view" for the list but not on screen. Drag the sheet fully open first, as a person would.
-        rule.onNodeWithTag("more.sheet").performTouchInput { swipeUp() }
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag(tag))
+    }
+
+    /** Home's "Main Menu" link, then [tag] in the Main Menu. */
+    private fun openMainMenuAndScrollTo(tag: String) {
+        rule.onNodeWithTag("openMainMenu").performClick()
+        rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag(tag))
     }
 
     private fun startEditing() {
@@ -138,14 +185,14 @@ class MainTabsTest {
         rule.onNodeWithText("showing Home").assertIsDisplayed()
         rule.onNodeWithTag("tab.home").assertIsSelected()
         listOf("tab.projects", "tab.smallWorks", "tab.operatives", "tab.more").forEach { rule.onNodeWithTag(it).assertIsDisplayed() }
-        // iOS `primaryTabItems` for an admin: Home, Projects, Small Works, Manage Operatives, then More.
+        // iOS `primaryTabItems` for an admin: Home, Projects, Small works, Operatives, then More.
         rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertCountEquals(5)
         rule.onNodeWithTag("tab.leave").assertDoesNotExist()
     }
 
-    /** A manager's answer gives no Manage Operatives tab: Home, Projects, Small Works, More. */
+    /** A manager's answer gives no Operatives tab: Home, Projects, Small works, More. */
     @Test fun aManagersBarFollowsTheRulebook() {
-        show(MenuState.Ready(managerPages, operativeMode = false))
+        show(manager)
         rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertCountEquals(4)
         rule.onNodeWithTag("tab.operatives").assertDoesNotExist()
     }
@@ -159,7 +206,7 @@ class MainTabsTest {
 
     /** iOS `isValidTabTag`: a tab the answer doesn't give goes back to Home. */
     @Test fun aTabTheRulebookDoesNotGiveGoesHome() {
-        rule.setContent { Shell(MenuState.Ready(managerPages, operativeMode = false), start = MainTab.Managers) }
+        rule.setContent { Shell(manager, start = MainTab.Managers) }
         rule.onNodeWithText("showing Home").assertIsDisplayed()
         rule.onNodeWithTag("tab.home").assertIsSelected()
     }
@@ -169,7 +216,8 @@ class MainTabsTest {
         openMoreAndScrollTo("menu.managers")
         rule.onNodeWithTag("menu.managers").performClick()
         rule.onNodeWithText("showing Managers").assertIsDisplayed()
-        rule.onNodeWithTag("tab.more").assertIsSelected()
+        // iOS: with a tab under More open nothing in the bar is highlighted; More only while its sheet is open.
+        rule.onNodeWithTag("tab.more").assertIsNotSelected()
     }
 
     /** A saved order (iOS `LocalLayoutPreferences`) puts its first tabs in the bar. */
@@ -223,8 +271,34 @@ class MainTabsTest {
         )
     }
 
+    /**
+     * iOS follows the finger on the whole bar (`.named("tabReorderArea")`): one drag from the bar over a tab under More and
+     * on to another keeps moving the same tab, though the first swap moved it to another row.
+     */
+    @Test fun oneDragGoesOnAcrossTheRows() {
+        show()
+        startEditing()
+        val from = rule.onNodeWithTag("tab.projects").fetchSemanticsNode().boundsInRoot
+        val bar = rule.onNodeWithTag("tab.bar").fetchSemanticsNode().boundsInRoot
+        val leave = rule.onNodeWithTag("tab.leave").fetchSemanticsNode().boundsInRoot
+        val managers = rule.onNodeWithTag("tab.managers").fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithTag("tab.bar").performTouchInput {
+            down(from.center - bar.topLeft)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -20f))
+            moveTo(leave.center - bar.topLeft)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("tab.bar").performTouchInput {
+            moveTo(managers.center - bar.topLeft)
+            up()
+        }
+        rule.waitForIdle()
+        // Projects swapped with Annual Leave, then (now under More) with Managers.
+        assertEquals(listOf("annualLeave", "smallWorks", "operatives", "managers", "projects", "wholesalers", "subContractors", "settings", "help"), savedOrder)
+    }
+
     @Test fun anOperativeHasNoEditCard() {
-        show(MenuState.Ready(setOf("home", "projects", "smallWorks", "annualLeave", "settings"), operativeMode = true))
+        show(operative)
         rule.onNodeWithTag("tab.more").performClick()
         rule.onNodeWithTag("menu.editTabBar").assertDoesNotExist()
     }
@@ -232,7 +306,7 @@ class MainTabsTest {
     @Test fun resetPasswordIsForEveryoneAndShowsTheOutcome() {
         rule.setContent {
             Shell(
-                MenuState.Ready(setOf("home", "projects", "smallWorks", "annualLeave", "settings"), operativeMode = true),
+                operative,
                 resetOutcome = ResetPasswordOutcome.Sent("ollie@example.com"),
             )
         }
@@ -274,7 +348,7 @@ class MainTabsTest {
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
         rule.onNodeWithTag("menu.settings").performClick()
         rule.onNodeWithText("showing Settings").assertIsDisplayed()
-        rule.onNodeWithTag("tab.more").assertIsSelected()
+        rule.onNodeWithTag("tab.more").assertIsNotSelected()
     }
 
     /** Each More row draws iOS `PPIconTile` in its `PPMidnightAppearance.menuFamily(rowId:)` gradient (PPMidnightAppearance.swift:88–101). */
@@ -308,18 +382,130 @@ class MainTabsTest {
         rule.onNodeWithText("showing Projects").assertIsDisplayed()
     }
 
+    /** iOS `ContentView.swift:911–923`: More is highlighted while its sheet is open, and only then. */
+    @Test fun moreIsHighlightedOnlyWhileItsSheetIsOpen() {
+        show()
+        rule.onNodeWithTag("tab.more").assertIsNotSelected()
+        rule.onNodeWithTag("tab.more").performClick()
+        rule.onNodeWithTag("tab.more").assertIsSelected()
+        rule.onNodeWithTag("mainMenu.close").performClick()
+        rule.onNodeWithTag("more.sheet").assertDoesNotExist()
+        rule.onNodeWithTag("tab.more").assertIsNotSelected()
+    }
+
+    /** P155: the tabs take the rulebook's words, not the app's own. */
+    @Test fun theTabsSayTheRulebooksWords() {
+        rule.setContent { Shell(everyPage.copy(pageWords = pageWords + ("projects" to "Rulebook projects"))) }
+        rule.onNodeWithTag("tab.projects").assertTextEquals("Rulebook projects")
+        rule.onNodeWithTag("tab.smallWorks").assertTextEquals("Small works")
+        rule.onNodeWithTag("tab.operatives").assertTextEquals("Operatives")
+    }
+
+    /** P155: so do the menu's rows; a row the rulebook does not name keeps its own words, as iOS `menuItemLabel(key, fallback)`. */
+    @Test fun theRowsSayTheRulebooksWords() {
+        rule.setContent { Shell(everyPage.copy(rowWords = mapOf("dashboard_annual_leave" to "Rulebook leave"))) }
+        openMoreAndScrollTo("menu.annualLeave")
+        rule.onNodeWithTag("menu.annualLeave").assertTextContains("Rulebook leave")
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.help"))
+        rule.onNodeWithTag("menu.help").assertTextContains("Help & support")
+    }
+
+    /** iOS `QuickMenuSheet`: "Main Menu" with Done, the navy card, the rows, Sign out and the version line. */
+    @Test fun homesMainMenuIsTheIphonesOwnSheet() {
+        rule.setContent { Shell(quickCreate = jobTiles) }
+        rule.onNodeWithTag("openMainMenu").performClick()
+        rule.onNodeWithTag("mainMenu.title").assertTextEquals("Main Menu")
+        rule.onNodeWithText("Start something new").assertIsDisplayed()
+        // The Main Menu is Home's: More is not highlighted.
+        rule.onNodeWithTag("tab.more").assertIsNotSelected()
+        listOf("project", "smallWork", "user", "task").forEach { rule.onNodeWithTag("mainMenu.quick.$it").assertIsDisplayed() }
+        rule.onNodeWithTag("menu.editTabBar").assertIsDisplayed()
+        rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag("mainMenu.version"))
+        rule.onNodeWithTag("mainMenu.version").assertTextEquals("Project Planner · v${BuildConfig.VERSION_NAME}")
+        rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag("mainMenu.done"))
+        rule.onNodeWithTag("mainMenu.done").performClick()
+        rule.onNodeWithTag("mainMenu.sheet").assertDoesNotExist()
+        rule.onNodeWithText("showing Home").assertIsDisplayed()
+    }
+
+    @Test fun mainMenuRowsAndTilesOpenTheirPages() {
+        rule.setContent { Shell(quickCreate = jobTiles) }
+        openMainMenuAndScrollTo("menu.siteAudit")
+        rule.onNodeWithTag("menu.siteAudit").performClick()
+        rule.onNodeWithText("page siteAudit").assertIsDisplayed()
+        rule.pressBack()
+        openMainMenuAndScrollTo("mainMenu.quick.task")
+        rule.onNodeWithTag("mainMenu.quick.task").performClick()
+        rule.onNodeWithText("page tasks").assertIsDisplayed()
+    }
+
+    /** Both menus say so when the rulebook has no answer, and show no row. */
+    @Test fun theMainMenuShowsNoGuessedRow() {
+        show(MenuState.RulesUnavailable)
+        rule.onNodeWithTag("openMainMenu").performClick()
+        rule.onNodeWithTag("mainMenu.rulesUnavailable").assertIsDisplayed().performClick()
+        assertEquals(1, retries)
+        rule.onNodeWithTag("menu.siteAudit").assertDoesNotExist()
+    }
+
+    /** iOS: a page pushed inside the tab (Settings › Appearance) keeps the bar; a tab tapped then closes the page. */
+    @Test fun aSettingsPageKeepsTheBar() {
+        rule.setContent { Shell(start = MainTab.Settings) }
+        rule.onNodeWithTag("openAppearance").performClick()
+        rule.onNodeWithText("page appearance").assertIsDisplayed()
+        rule.onNodeWithText("showing Settings").assertDoesNotExist()
+        rule.onNodeWithTag("tab.bar").assertIsDisplayed()
+        // Back closes the page, not the tab.
+        rule.pressBack()
+        rule.onNodeWithText("showing Settings").assertIsDisplayed()
+        rule.onNodeWithTag("openAppearance").performClick()
+        rule.onNodeWithTag("tab.projects").performClick()
+        rule.onNodeWithText("showing Projects").assertIsDisplayed()
+        rule.onNodeWithText("page appearance").assertDoesNotExist()
+    }
+
+    /** A page the iPhone shows as a sheet covers the bar, also from a page inside the tab; Back returns to that page. */
+    @Test fun aSheetPageOverASettingsPageCoversTheBar() {
+        rule.setContent { Shell(start = MainTab.Settings) }
+        rule.onNodeWithTag("openAppearance").performClick()
+        rule.onNodeWithText("page appearance").performClick()
+        rule.onNodeWithText("page mySchedule").assertIsDisplayed()
+        rule.onNodeWithTag("tab.bar").assertDoesNotExist()
+        rule.pressBack()
+        rule.onNodeWithText("page appearance").assertIsDisplayed()
+        rule.onNodeWithTag("tab.bar").assertIsDisplayed()
+    }
+
+    /** The same page over Home (iOS presents it there as a sheet) covers the bar. */
+    @Test fun theSamePageOverHomeCoversTheBar() {
+        show()
+        rule.onNodeWithTag("openAppearance").performClick()
+        rule.onNodeWithText("page appearance").assertIsDisplayed()
+        rule.onNodeWithTag("tab.bar").assertDoesNotExist()
+    }
+
+    /** iOS `.mainMenuOpenSurface` (`ContentView.swift:176–189`): a menu page opens over Home, whatever tab was open. */
+    @Test fun aMenuPageOpensOverHome() {
+        rule.setContent { Shell(start = MainTab.Settings) }
+        openMoreAndScrollTo("menu.siteAudit")
+        rule.onNodeWithTag("menu.siteAudit").performClick()
+        rule.onNodeWithText("page siteAudit").assertIsDisplayed()
+        rule.pressBack()
+        rule.onNodeWithText("showing Home").assertIsDisplayed()
+    }
+
     @Test fun aMenuRowOpensItsPageAndBackClosesIt() {
         show()
-        openMoreAndScrollTo("menu.dailyOverview")
-        rule.onNodeWithTag("menu.dailyOverview").performClick()
-        rule.onNodeWithText("page dailyOverview").assertIsDisplayed()
+        openMoreAndScrollTo("menu.timesheets")
+        rule.onNodeWithTag("menu.timesheets").performClick()
+        rule.onNodeWithText("page timesheets").assertIsDisplayed()
         rule.pressBack()
         rule.onNodeWithText("showing Home").assertIsDisplayed()
     }
 
     /** Known issue #16: a manager's `navigationPages` (no Operatives, Managers, Sub Contractors) hides those rows only. */
     @Test fun theMenuShowsOnlyTheRulebooksPages() {
-        show(MenuState.Ready(managerPages, operativeMode = false))
+        show(manager)
         rule.onNodeWithTag("tab.more").performClick()
         rule.onNodeWithTag("menu.projects").assertIsDisplayed()
         rule.onNodeWithTag("menu.operatives").assertDoesNotExist()
@@ -327,14 +513,17 @@ class MainTabsTest {
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.wholesalers"))
         rule.onNodeWithTag("menu.wholesalers").assertIsDisplayed()
         rule.onNodeWithTag("menu.subcontractors").assertDoesNotExist()
-        // Rows with no rulebook page rule stay.
-        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.manageUsers"))
-        rule.onNodeWithTag("menu.manageUsers").assertIsDisplayed()
+        // Rows outside the main pages follow their tile's answer: no Site map, Add user or Manage users for a manager.
+        rule.onNodeWithTag("menu.siteMap").assertDoesNotExist()
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
+        rule.onNodeWithTag("menu.addUser").assertDoesNotExist()
+        rule.onNodeWithTag("menu.manageUsers").assertDoesNotExist()
+        rule.onNodeWithTag("menu.settings").assertIsDisplayed()
     }
 
     /** An operative's answer: no Help row. */
     @Test fun anOperativeHasNoHelpRow() {
-        show(MenuState.Ready(setOf("home", "projects", "smallWorks", "annualLeave", "settings"), operativeMode = true))
+        show(operative)
         rule.onNodeWithTag("tab.more").performClick()
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.settings"))
         rule.onNodeWithTag("menu.settings").assertIsDisplayed()
@@ -380,11 +569,11 @@ class MainTabsTest {
 
     /**
      * iOS's line limit for each tab's name (`ContentView.swift:950`, `lineLimit(config.multilineTitle ? 2 : 1)`, with
-     * `multilineTitle` per tab at :1122–1159); iOS truncates with "…" past it (its default tail truncation).
+     * `multilineTitle` per tab at :1123–1158); iOS truncates with "…" past it (its default tail truncation).
      */
     private val iosLines = mapOf(
         "tab.home" to 1, "tab.projects" to 1, "tab.smallWorks" to 2, "tab.operatives" to 2, "tab.leave" to 2,
-        "tab.managers" to 1, "tab.wholesalers" to 1, "tab.subcontractors" to 2, "tab.settings" to 1, "tab.help" to 1,
+        "tab.managers" to 1, "tab.wholesalers" to 1, "tab.subcontractors" to 2, "tab.settings" to 1, "tab.help" to 2,
     )
 
     /**
@@ -426,11 +615,28 @@ class MainTabsTest {
         }
     }
 
-    /** iOS's titles "Small\nWorks" and "Manage\nOperatives" break after their first word (`ContentView.swift:1127`, :1131). */
-    @Test fun smallWorksAndManageOperativesBreakAsOnIos() {
-        show()
-        assertEquals(listOf("Small\nWorks"), rule.textOf("tab.smallWorks").fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
-        assertEquals(listOf("Manage\nOperatives"), rule.textOf("tab.operatives").fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+    /** As above for Home's Main Menu: its title, Done, navy tiles, rows, Sign out and version line. */
+    @Test fun theMainMenuStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = { Shell(quickCreate = jobTiles) }) { condition ->
+            rule.onNodeWithTag("openMainMenu").performClick()
+            rule.onNodeWithTag("mainMenu.title").assertIsDisplayed()
+            rule.assertTextsNotCut("mainMenu.title")
+            rule.onNodeWithTag("mainMenu.done").assertUsable()
+            rule.assertTextsNotCut("mainMenu.done")
+            listOf("project", "smallWork", "user", "task").forEach { tile ->
+                rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag("mainMenu.quick.$tile"))
+                rule.onNodeWithTag("mainMenu.quick.$tile").assertUsable()
+                // iOS `.lineLimit(2)` (PPMenuComponents.swift:190).
+                rule.assertTextsMatchIosLimit("mainMenu.quick.$tile", lines = 2, ellipsis = true, iosBreaksLongWords = true)
+            }
+            rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag("menu.siteAudit"))
+            rule.onNodeWithTag("menu.siteAudit").assertUsable()
+            if (condition.dark) rule.textOf("menu.siteAudit").assertStandsOutInDark()
+            rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag("menu.signOut"))
+            rule.onNodeWithTag("menu.signOut").assertUsable()
+            rule.onNodeWithTag("mainMenu.sheet").performScrollToNode(hasTestTag("mainMenu.version"))
+            rule.assertTextsNotCut("mainMenu.version")
+        }
     }
 
     /** One look at the bar: a phone size, a text size, a saved order and whether edit mode is on. */
@@ -519,15 +725,15 @@ class MainTabsTest {
         assertTrue("${failures.size} bar checks broke:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
-    /** An admin's four tiles, in iOS `moreQuickCreateCard`'s order. */
-    private val everyTile = listOf("projects", "smallWorks", "user", "task")
+    /** The tiles besides User (`QuickCreateViewModel.kinds`) of someone who may create both kinds; an admin's fourth is User. */
+    private val jobTiles = listOf("projects", "smallWorks", "task")
 
     /**
      * iOS `moreQuickCreateCard`: Project, Small work, User and Task, each in its `PPMidnightAppearance.quickCreateFamily`
      * (PPMidnightAppearance.swift:114–122). User opens Add user (`.addUser`), Task the Tasks page (`.tasksDetail`).
      */
     @Test fun quickCreateHasTheIphonesFourTiles() {
-        rule.setContent { Shell(quickCreate = everyTile) }
+        rule.setContent { Shell(quickCreate = jobTiles) }
         openMoreAndScrollTo("more.quick.task")
         mapOf(
             "more.quick.project" to PPFamily.Sites,
@@ -542,7 +748,7 @@ class MainTabsTest {
     }
 
     @Test fun theUserTileOpensAddUser() {
-        rule.setContent { Shell(quickCreate = everyTile) }
+        rule.setContent { Shell(quickCreate = jobTiles) }
         openMoreAndScrollTo("more.quick.user")
         rule.onNodeWithTag("more.quick.user").performClick()
         rule.onNodeWithText("page addUser").assertIsDisplayed()
@@ -558,7 +764,7 @@ class MainTabsTest {
     }
 
     /** The four tiles at the largest text, in dark mode and on a small phone: each usable, its word as iOS cuts it. */
-    @Test fun quickCreateStaysUsableUnderEachCondition() = rule.showUnderEachCondition(content = { Shell(quickCreate = everyTile) }) {
+    @Test fun quickCreateStaysUsableUnderEachCondition() = rule.showUnderEachCondition(content = { Shell(quickCreate = jobTiles) }) {
         openMoreAndScrollTo("more.quick.task")
         listOf("project", "smallWork", "user", "task").forEach { tile ->
             rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("more.quick.$tile"))

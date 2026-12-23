@@ -26,6 +26,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performScrollToNode
 
 @RunWith(AndroidJUnit4::class)
@@ -57,9 +66,13 @@ class WorksListContentTest {
 
     private fun show(ui: WorksUi) = rule.setContent { WorksListContent(WorksKind.Projects, ui, onChoose = { chosen += it }, onSearch = { searched += it }) }
 
+    /** The first card in full view (the header above it is most of a phone's height). */
+    private fun showFirstCard() = rule.onNodeWithTag("projects.list").performScrollToNode(hasTestTag("projects.row.p1"))
+
     @Test fun theCardShowsTheJob() {
         show(ready())
         rule.onNodeWithText("Projects").assertIsDisplayed()
+        showFirstCard()
         rule.onNodeWithTag("projects.row.p1").assertIsDisplayed()
         listOf("P100", "CAT B", "High Street", "Acme", "1 High St, Leeds", "Pat Lee", "1 Dec 2026 – 20 Dec 2026").forEach {
             rule.onNodeWithText(it).assertIsDisplayed()
@@ -69,6 +82,7 @@ class WorksListContentTest {
     /** Known issue #12: the ring, the days chip and the type colour are the rulebook's. */
     @Test fun theCardShowsTheRulebooksRingDaysAndTypeColour() {
         show(ready())
+        showFirstCard()
         rule.onNodeWithTag("projects.row.p1.progress", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("37%", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("projects.row.p1.deadline.soon", useUnmergedTree = true).assertIsDisplayed()
@@ -79,6 +93,7 @@ class WorksListContentTest {
 
     @Test fun noDaysChipWhenTheRulebookGivesNoLabel() {
         show(ready(rows = listOf(row.copy(deadline = null))))
+        showFirstCard()
         rule.onNodeWithTag("projects.row.p1.deadline.soon", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("37%", useUnmergedTree = true).assertIsDisplayed()
     }
@@ -104,6 +119,7 @@ class WorksListContentTest {
 
     @Test fun operativesDontSeeClientOrManager() {
         show(ready(showClient = false))
+        showFirstCard()
         rule.onNodeWithText("Acme").assertDoesNotExist()
         rule.onNodeWithText("Pat Lee").assertDoesNotExist()
         rule.onNodeWithText("1 High St, Leeds").assertIsDisplayed()
@@ -158,6 +174,71 @@ class WorksListContentTest {
         assertEquals(1, opened)
     }
 
+    /** iOS's toolbar: the back circle at the start goes Home, "+" at the end says what it makes. */
+    @Test fun theBarHasBackAndPlus() {
+        var back = 0
+        var created = 0
+        rule.setContent {
+            WorksListContent(WorksKind.SmallWorks, ready().copy(canCreate = true), onChoose = {}, onCreate = { created++ }, onBack = { back++ })
+        }
+        rule.onNodeWithTag("smallWorks.back").assertContentDescriptionEquals("Back").performClick()
+        rule.onNodeWithTag("smallWorks.add").assertContentDescriptionEquals("New small work").performClick()
+        assertEquals(1, back)
+        assertEquals(1, created)
+        val (bar, title) = listOf("smallWorks.back", "smallWorks.title").map { rule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        assertTrue("the title sits under the bar", bar.bottom <= title.top)
+        assertTrue("+ at the end", rule.onNodeWithTag("smallWorks.add").fetchSemanticsNode().boundsInRoot.left > bar.right)
+    }
+
+    @Test fun noPlusWithoutTheRulebooksYes() {
+        show(ready())
+        rule.onNodeWithTag("projects.add").assertDoesNotExist()
+    }
+
+    /** iOS `ProgressView("Loading projects...")`: the bar and the spinner's words, and nothing that could read as empty. */
+    @Test fun loadingSaysWhatIsLoading() {
+        var kind by mutableStateOf(WorksKind.Projects)
+        rule.setContent { WorksListContent(kind, WorksUi.Loading, onChoose = {}, onBack = {}) }
+        rule.onNodeWithText("Loading projects...").assertIsDisplayed()
+        rule.onNodeWithTag("projects.back").assertIsDisplayed()
+        rule.onNodeWithTag("projects.empty").assertDoesNotExist()
+        kind = WorksKind.SmallWorks
+        rule.onNodeWithText("Loading small works...").assertIsDisplayed()
+    }
+
+    @Test fun anOperativesListSaysItIsFindingTheirJobs() {
+        rule.setContent { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}, operativeMode = true) }
+        rule.onNodeWithText("Finding jobs assigned to you...").assertIsDisplayed()
+    }
+
+    /** iOS `WorksDashboardStatsRow`: "Active, 1", selected or not, and what a tap does. */
+    @Test fun theTilesSayTheirCountAndWhatATapDoes() {
+        show(ready(tab = "active"))
+        rule.onNodeWithTag("projects.tile.active").assertContentDescriptionEquals("Active, 1").assertIsSelected()
+            .assert(clickLabel("clear the filter"))
+        rule.onNodeWithTag("projects.tile.upcoming").assertContentDescriptionEquals("Upcoming, 1").assertIsNotSelected()
+            .assert(clickLabel("filter the list"))
+        rule.onNodeWithTag("projects.filter.active").assertIsSelected()
+    }
+
+    private fun clickLabel(words: String) = SemanticsMatcher("click label is $words") {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == words
+    }
+
+    /** iOS `accessibilitySummary`: the card is one line for TalkBack. */
+    @Test fun theCardIsSpokenAsOneLine() {
+        show(ready())
+        showFirstCard()
+        rule.onNodeWithTag("projects.row.p1")
+            .assertContentDescriptionEquals("P100, High Street, CAT B, 37 percent complete, 12 days left, active")
+    }
+
+    /** iOS `myListSaveNote` belongs to My list. */
+    @Test fun theSaveNoteShowsOnMyListOnly() {
+        show(ready(tab = "all").copy(pickerNote = PickerNote.PendingSync("Pending sync")))
+        rule.onNodeWithText("Pending sync").assertDoesNotExist()
+    }
+
     @Test fun noGearOnOtherTabs() {
         show(ready(tab = "all"))
         rule.onNodeWithTag("projects.myList.picker").assertDoesNotExist()
@@ -195,8 +276,13 @@ class WorksListContentTest {
     @Test fun staysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val opened = mutableListOf<String>()
         rule.showUnderEachCondition(content = {
-            WorksListContent(WorksKind.Projects, ready(), onChoose = { chosen += it }, onOpen = { opened += it }, onSearch = { searched += it })
+            WorksListContent(
+                WorksKind.Projects, ready().copy(canCreate = true), onChoose = { chosen += it }, onOpen = { opened += it },
+                onSearch = { searched += it }, onBack = {},
+            )
         }) { condition ->
+            rule.onNodeWithTag("projects.back").assertUsable()
+            rule.onNodeWithTag("projects.add").assertUsable()
             rule.onNodeWithTag("projects.title").assertUsable().assertTextNotCut()
             listOf("active", "upcoming", "completed").forEach { tab ->
                 rule.onNodeWithTag("projects.tile.$tab").assertUsable()

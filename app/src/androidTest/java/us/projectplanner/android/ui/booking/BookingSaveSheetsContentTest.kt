@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,6 +89,17 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithTag("checkDays.row.r1.replace").assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithContentDescription("Drop Mon 14 Dec for Ollie Op").assertExists()
         rule.onNodeWithContentDescription("Confirm Tue 15 Dec for Mia Manager").assertExists()
+    }
+
+    /** iOS `HStack(alignment: .top)`: the buttons start level with the first line, however long the words under it. */
+    @Test fun theChoicesStartAtTheTopOfTheRow() {
+        val long = clash.copy(detail = List(12) { "Already booked" }.joinToString(" · "))
+        rule.setContent { CheckDaysContent(ui().copy(rows = listOf(long)), onDecide = { _, _ -> }, onBook = {}, onCancel = {}) }
+        val row = rule.onNodeWithTag("checkDays.row.r1").fetchSemanticsNode().boundsInRoot
+        val title = rule.onNodeWithTag("checkDays.row.r1.title").fetchSemanticsNode().boundsInRoot
+        val drop = rule.onNodeWithTag("checkDays.row.r1.drop").fetchSemanticsNode().boundsInRoot
+        assertTrue("the words make the row taller than its buttons", row.height > drop.height * 1.5f)
+        assertTrue("the ✕ is level with the name, not halfway down", drop.top < title.bottom)
     }
 
     @Test fun checkTheseDaysUnderEachCondition() {

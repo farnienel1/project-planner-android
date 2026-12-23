@@ -20,6 +20,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import us.projectplanner.android.data.BookLabourCandidate
 import us.projectplanner.android.data.BookLabourLeaveCover
 import us.projectplanner.android.data.BookLabourLocation
@@ -457,6 +461,37 @@ class BookLabourModelTest {
         assertNull(h.model.check.value)
         assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.single().decisions)
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** iOS `BookingConflictGate.runChoices`: the list that stops a save plays `warningShown`, once a save. */
+    @Test
+    fun checkTheseDaysPlaysTheWarningOnce() = runTest(UnconfinedTestDispatcher()) {
+        val events = mutableListOf<FeedbackEvent>()
+        val before = Feedback.player
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { events += event }
+            override fun playHaptic(haptic: FeedbackHaptic) = Unit
+            override fun soundsEnabled() = true
+        }
+        try {
+            val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
+            val h = backgroundScope.harness(Source(snapshot()), saver)
+            h.model.ready()
+            h.model.tapPerson(ann.userId)
+            advanceUntilIdle()
+            h.model.openJobs(smallWorks = false)
+            advanceUntilIdle()
+            h.model.pickJob("job-1")
+            advanceUntilIdle()
+            h.model.pickSlot("FULL DAY")
+            advanceUntilIdle()
+            assertNotNull(h.model.check.value)
+            h.model.decide(BookLabourModel.requestId(ann.userId, DAY), BookingConflictDecision.CONFIRM)
+            advanceUntilIdle()
+        } finally {
+            Feedback.player = before
+        }
+        assertEquals(1, events.count { it == FeedbackEvent.WARNING_SHOWN })
     }
 
     @Test

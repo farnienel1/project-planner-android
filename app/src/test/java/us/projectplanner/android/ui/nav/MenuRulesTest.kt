@@ -20,7 +20,8 @@ import us.projectplanner.android.ui.tabs.TabBarOrder
 
 /**
  * The tabs and More rows a person gets ([menuStateFor]) against a fake engine: the pages are only ever the rulebook's
- * `navigationPages` answer (here the 1.122.2 answers for a manager and an operative, run with node), "Edit main menu
+ * `navigationPages` answer (here the 1.122.2 answers for a manager and an operative, run with node), the other rows'
+ * tiles its `homeQuickActionChoices` answer, the words its `MENU_ITEM_LABELS` and `NAVIGATION_PAGE_LABELS`, "Edit main menu
  * bar" follows the session's `permissionLevelOf` answer (iOS `isOperativeMode`), and any missing answer is "Couldn't load the rules". The real
  * engine's `navigationPages` is tested on the emulator (`NavigationAndWorksCardsContractTest`).
  */
@@ -31,6 +32,9 @@ class MenuRulesTest {
     private class Fake(
         private val pages: List<String>?,
         private val superAdmin: Boolean? = false,
+        private val tiles: List<String>? = listOf("staff-audit", "staff-invoicing"),
+        private val rowWords: Map<String, String>? = mapOf("dashboard_small_works" to "Small works"),
+        private val pageWords: Map<String, String>? = mapOf("operatives" to "Operatives"),
     ) : RulebookEngine {
         val asked = mutableListOf<Pair<String, JsonArray>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -40,9 +44,14 @@ class MenuRulesTest {
             return when (function) {
                 "isOrganizationSuperAdmin" -> superAdmin?.let { RuleAnswer.Value(JsonPrimitive(it)) } ?: RuleAnswer.NoAnswer("none")
                 "navigationPages" -> pages?.let { p -> RuleAnswer.Value(JsonArray(p.map { JsonPrimitive(it) })) } ?: RuleAnswer.NoAnswer("none")
+                "homeQuickActionChoices" -> tiles?.let { t -> RuleAnswer.Value(JsonArray(t.map { JsonPrimitive(it) })) } ?: RuleAnswer.NoAnswer("none")
+                "MENU_ITEM_LABELS" -> words(rowWords)
+                "NAVIGATION_PAGE_LABELS" -> words(pageWords)
                 else -> RuleAnswer.NoAnswer("not expected: $function")
             }
         }
+        private fun words(map: Map<String, String>?): RuleAnswer =
+            map?.let { m -> RuleAnswer.Value(JsonObject(m.mapValues { JsonPrimitive(it.value) })) } ?: RuleAnswer.NoAnswer("none")
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 
@@ -61,13 +70,18 @@ class MenuRulesTest {
         userDocument = JsonObject(stored),
     )
 
+    /** The answer the fake's defaults give for [pages]. */
+    private fun ready(pages: List<String>, operativeMode: Boolean) = MenuState.Ready(
+        pages.toSet(), operativeMode, setOf("staff-audit", "staff-invoicing"), mapOf("dashboard_small_works" to "Small works"), mapOf("operatives" to "Operatives"),
+    )
+
     private val managerParsed = mapOf("isSuperAdmin" to JsonPrimitive(false), "organizationId" to JsonPrimitive("org1"), "operativeMode" to JsonPrimitive(false))
     private val operativeParsed = mapOf("isSuperAdmin" to JsonPrimitive(false), "organizationId" to JsonPrimitive("org1"), "operativeMode" to JsonPrimitive(true))
 
     @Test fun pagesAreTheRulebooksAnswer() = runTest {
         val engine = Fake(manager)
         val state = menuStateFor(engine, session(managerParsed), creatorUserId = "someone-else")
-        assertEquals(MenuState.Ready(manager.toSet(), operativeMode = false), state)
+        assertEquals(ready(manager, operativeMode = false), state)
         // The bar a manager gets from that answer: Home, Projects, Small Works; Annual Leave, Wholesalers, Settings, Help under More.
         assertEquals(TabBarOrder.Layout(listOf("home", "projects", "smallWorks"), listOf("annualLeave", "wholesalers", "settings", "help")),
             TabBarOrder.layout(emptyList(), (state as MenuState.Ready).pages))
@@ -86,14 +100,14 @@ class MenuRulesTest {
     }
 
     @Test fun operativeModeHidesTheEditCard() = runTest {
-        assertEquals(MenuState.Ready(operative.toSet(), operativeMode = true), menuStateFor(Fake(operative), session(operativeParsed, level = "operative"), null))
+        assertEquals(ready(operative, operativeMode = true), menuStateFor(Fake(operative), session(operativeParsed, level = "operative"), null))
     }
 
     /** A legacy operative (the operative role, no flag): `permissionLevelOf` says operative, as iOS `isOperativeMode`. */
     @Test fun aLegacyOperativeRoleIsOperativeMode() = runTest {
         val parsed = managerParsed + ("operativeMode" to JsonPrimitive(false))
         val stored = mapOf("role" to JsonPrimitive("operative"))
-        assertEquals(MenuState.Ready(operative.toSet(), operativeMode = true), menuStateFor(Fake(operative), session(parsed, stored, "operative"), null))
+        assertEquals(ready(operative, operativeMode = true), menuStateFor(Fake(operative), session(parsed, stored, "operative"), null))
     }
 
     @Test fun anAdminIsNeverInOperativeMode() = runTest {
@@ -102,6 +116,23 @@ class MenuRulesTest {
 
     @Test fun noPagesAnswerIsRulesUnavailable() = runTest {
         assertEquals(MenuState.RulesUnavailable, menuStateFor(Fake(null), session(managerParsed), null))
+    }
+
+    /** The rows beside the main pages: Home's tile answer for the same user and the organisation open now. */
+    @Test fun theTilesAreAskedForTheSameUserAndTheOpenOrganisation() = runTest {
+        val engine = Fake(manager, superAdmin = true)
+        menuStateFor(engine, session(managerParsed), creatorUserId = "u1")
+        val (_, pageArgs) = engine.asked.first { it.first == "navigationPages" }
+        val (_, tileArgs) = engine.asked.first { it.first == "homeQuickActionChoices" }
+        assertEquals(pageArgs[0], tileArgs[0])
+        assertEquals(JsonPrimitive("org1"), tileArgs[1].jsonObject["organizationId"])
+        assertEquals(JsonPrimitive(false), tileArgs[1].jsonObject["profileLoading"])
+    }
+
+    @Test fun noTilesOrWordsAnswerIsRulesUnavailable() = runTest {
+        assertEquals(MenuState.RulesUnavailable, menuStateFor(Fake(manager, tiles = null), session(managerParsed), null))
+        assertEquals(MenuState.RulesUnavailable, menuStateFor(Fake(manager, rowWords = null), session(managerParsed), null))
+        assertEquals(MenuState.RulesUnavailable, menuStateFor(Fake(manager, pageWords = null), session(managerParsed), null))
     }
 
     @Test fun noSuperAdminAnswerIsRulesUnavailable() = runTest {

@@ -64,7 +64,7 @@ class MenuViewModel @Inject constructor(
     private var detailsSession: Session? = null
 
     /**
-     * The More sheet's row details (`mainMenuRowDetails`, P381; iOS `MainMenuCatalog.subtitle` / `toolBadge`), from the
+     * The menu rows' details (`mainMenuRowDetails`, P381; iOS `MainMenuCatalog.subtitle` / `toolBadge`), from the
      * session's own lists. Collected only while the sheet is open, so it adds no listener of its own the rest of the time.
      */
     val details: StateFlow<MenuDetails> = combine(detailsSource, detailsAttempt) { source, _ -> source }

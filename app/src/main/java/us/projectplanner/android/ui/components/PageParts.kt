@@ -462,11 +462,19 @@ private fun PPSystemBar(
 }
 
 /**
- * iOS `PPOnNavyCircleButtonStyle` with `chevron.left`: a [size] circle of white at 12 % (20 % pressed) with a 0.5
- * hairline of white at 22 %, the glyph white, and iOS's press-in to 95 % (`ppPressEffect`). Labelled "Back".
+ * iOS `PPOnNavyCircleButtonStyle`: a [size] circle of white at 12 % (20 % pressed) with a 0.5 hairline of white at 22 %,
+ * the [glyph] white, and iOS's press-in to 95 % (`ppPressEffect`). By default `chevron.left`, labelled "Back".
  */
 @Composable
-private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
+internal fun OnNavyCircleButton(
+    size: Dp,
+    tag: String,
+    onClick: () -> Unit,
+    label: String = "Back",
+    glyph: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+    // iOS: the glyph at 42 % of the button, semibold; the rounded chevron's arrow fills half of its 24 box.
+    glyphSize: Dp = size * 0.67f,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "press")
@@ -475,12 +483,9 @@ private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
             .background(Color.White.copy(alpha = if (pressed) 0.2f else 0.12f))
             .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Back" }.testTag(tag),
+            .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
-    ) {
-        // iOS: the glyph at 42 % of the button, semibold; the rounded chevron's arrow fills half of its 24 box.
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.67f))
-    }
+    ) { Icon(glyph, contentDescription = null, tint = Color.White, modifier = Modifier.size(glyphSize)) }
 }
 
 /**
@@ -490,7 +495,7 @@ private fun OnNavyCircleButton(size: Dp, tag: String, onClick: () -> Unit) {
  * group titles do: 22 above), or it hides the corners.
  */
 @Composable
-private fun PPContentSheetTop(tag: String) {
+internal fun PPContentSheetTop(tag: String) {
     val page = PPInk.Page
     Box(
         // The navy around the corners is the header's backdrop, drawn [CONTENT_SHEET_CORNER_OVERHANG] below the header.
@@ -502,7 +507,7 @@ private fun PPContentSheetTop(tag: String) {
 }
 
 /** How far the sheet's rounded corners (radius 28) reach below its 6 tall top: the header's navy shows there. */
-private val CONTENT_SHEET_CORNER_OVERHANG = 22.dp
+internal val CONTENT_SHEET_CORNER_OVERHANG = 22.dp
 
 /**
  * iOS `PPSignOutButtonStyle` (Settings, the More sheet): full width, at least 52 tall, the card colour with the card

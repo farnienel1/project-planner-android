@@ -1,5 +1,18 @@
 package us.projectplanner.android.ui.works
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.EaseOut
+import java.util.Locale
+import androidx.compose.runtime.remember
+import us.projectplanner.android.ui.components.OnNavyCircleButton
+import us.projectplanner.android.ui.components.PPContentSheetTop
+import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
 import androidx.compose.foundation.text.TextAutoSize
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import androidx.compose.ui.platform.LocalView
@@ -108,17 +121,19 @@ enum class WorksKind(
     val tag: String,
     @StringRes val searchPlaceholder: Int,
     @StringRes val noMatch: Int,
+    /** iOS `ProgressView("Loading projects...")` (`ProjectsView.swift:342`, `SmallWorksView.swift:350`). */
+    @StringRes val loading: Int,
 ) {
-    Projects("projects", R.string.works_projects_title, R.string.works_projects_subtitle, "projects", R.string.works_search_projects, R.string.works_no_match_projects),
-    SmallWorks("smallWorks", R.string.works_small_works_title, R.string.works_small_works_subtitle, "smallWorks", R.string.works_search_small_works, R.string.works_no_match_small_works);
+    Projects("projects", R.string.works_projects_title, R.string.works_projects_subtitle, "projects", R.string.works_search_projects, R.string.works_no_match_projects, R.string.works_loading_projects),
+    SmallWorks("smallWorks", R.string.works_small_works_title, R.string.works_small_works_subtitle, "smallWorks", R.string.works_search_small_works, R.string.works_no_match_small_works, R.string.works_loading_small_works);
 
     /** iOS `WorksDashboardListStyle.accent` / `accentTint`: `proj` and `sw`, light or dark with the app's mode. */
-    val accent: Color get() = if (this == Projects) Palette.Proj else Palette.Sw
-    val tint: Color get() = if (this == Projects) Palette.ProjTint else Palette.SwTint
+    val accent: Color get() = if (this == Projects) WorksPalette.Proj else WorksPalette.Sw
+    val tint: Color get() = if (this == Projects) WorksPalette.ProjTint else WorksPalette.SwTint
 }
 
 /** iOS `WorksDashboardPalette`: each token with its light and dark value (Settings → Appearance). */
-private object Palette {
+internal object WorksPalette {
     val Ink: Color get() = ppDynamic(Color(0xFF0E1726), Color(0xFFEAF0F8))
     val Ink2: Color get() = ppDynamic(Color(0xFF46556B), Color(0xFFAFBBCE))
     val Ink3: Color get() = ppDynamic(Color(0xFF7A879B), Color(0xFF7E8CA5))
@@ -161,12 +176,22 @@ private object Palette {
     }
 }
 
+/** `permissionLevelOf`'s answer for operative mode, as the session read it. */
+private const val OPERATIVE_LEVEL = "operative"
+
+/**
+ * A list as a tab. [onBack] goes Home (iOS `goBackToPreviousTab`). [visit] counts the times the open tab changed: the
+ * iPhone builds the tab's screen anew each time it is chosen, so a new visit starts on the rulebook's default tab with no
+ * search and at the top; coming back from a job page is the same visit and keeps them.
+ */
 @Composable
 fun WorksListScreen(
     kind: WorksKind,
     session: Session,
     shared: SessionDataViewModel,
     viewModel: WorksListViewModel,
+    onBack: (() -> Unit)? = null,
+    visit: Int = 0,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "${kind.tag}.refresh"),
 ) {
     LaunchedEffect(session, kind) { viewModel.open(session, shared, kind.key) }
@@ -175,6 +200,9 @@ fun WorksListScreen(
     val nav = LocalNavigator.current
     // The field keeps its own text so typing never waits for the rulebook's search answer.
     var query by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    // The field and the scroll are this screen's own, so a new visit has fresh ones already; the model outlives the tab.
+    LaunchedEffect(visit) { viewModel.visited(visit, query) }
     // iOS `.refreshable { projectStore.loadData() }`: the jobs listener is live here and is kept (a restarted one starts
     // with nothing held, known issue #85), so a pull sends what is waiting (online only) and the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
@@ -183,6 +211,9 @@ fun WorksListScreen(
         query = query, onSearch = { query = it; viewModel.search(it) }, onOpenPicker = viewModel::openPicker,
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onCreate = { nav.open(Routes.JOB_CREATE, "kind" to kind.key) },
+        onBack = onBack,
+        listState = listState,
+        operativeMode = session.permissionLevel == OPERATIVE_LEVEL,
     )
     sheet?.let { open ->
         MyWorksPickerSheetHost(
@@ -210,28 +241,40 @@ internal fun WorksListContent(
     onOpenPicker: () -> Unit = {},
     refresh: PageRefresh? = null,
     onCreate: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
+    /** An operative's list waits for their bookings too: iOS says "Finding jobs assigned to you..." (`isWaitingForVisibilityData`). */
+    operativeMode: Boolean = false,
 ) {
     PPRefreshBox(refresh, kind.tag, Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(PPInk.Page)
                 .testTag("${kind.tag}.list"),
+            state = listState,
         ) {
-            item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker, onCreate) }
+            item { Header(kind, ui, onChoose, query, onSearch, onOpenPicker, onCreate, onBack) }
+            // iOS: 10 above the first card (each card adds its own half of the 13 between two).
+            if (ui != WorksUi.Loading) item { Spacer(Modifier.height(4.dp)) }
             when (ui) {
+                // iOS `showsBlockingLoader`: the navy bar, and the spinner with its words in the middle of the page.
                 WorksUi.Loading -> item {
-                    Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(stringResource(R.string.works_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(
+                        Modifier.fillParentMaxHeight(0.75f).fillMaxWidth().padding(horizontal = 24.dp).testTag("${kind.tag}.loading"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    ) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp, color = PPInk.Ink2)
+                        Text(stringResource(if (operativeMode) R.string.works_loading_assigned else kind.loading), style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
                 WorksUi.RulesUnavailable -> item {
                     Text(stringResource(R.string.engine_failed), modifier = Modifier.padding(24.dp).testTag("${kind.tag}.rulesUnavailable"))
                 }
                 is WorksUi.Ready -> {
-                    ui.pickerNote?.let { said ->
+                    // iOS `myListSaveNote`: only while My list is shown.
+                    ui.pickerNote?.takeIf { ui.tab == "mine" }?.let { said ->
                         item {
                             val text = when (said) {
                                 is PickerNote.PendingSync -> said.label
@@ -256,7 +299,15 @@ internal fun WorksListContent(
                     val rows = ui.rows
                     when {
                         rows == null -> item {
-                            Text(stringResource(R.string.works_my_list_loading), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp).testTag("${kind.tag}.myList.loading"))
+                            // iOS `myListLoadingState`: `ProgressView("Loading your list…")`, centred, 28 above and below.
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 24.dp).testTag("${kind.tag}.myList.loading"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp, color = PPInk.Ink2)
+                                Text(stringResource(R.string.works_my_list_loading), color = PPInk.Ink2, textAlign = TextAlign.Center)
+                            }
                         }
                         // iOS `emptySearchState`: the tab has jobs but the search keeps none.
                         rows.isEmpty() && ui.tabHasJobs -> item {
@@ -292,35 +343,63 @@ private fun Header(
     onSearch: (String) -> Unit,
     onOpenPicker: () -> Unit,
     onCreate: () -> Unit,
+    onBack: (() -> Unit)?,
+) {
+    // iOS `ppNavyHeader()` with `ppContentSheet()` (ProjectsView.swift:355): the page's rounded top over the navy.
+    Column(Modifier.fillMaxWidth().ppNavyHeader(if (ui == WorksUi.Loading) 0.dp else CONTENT_SHEET_CORNER_OVERHANG)) {
+        HeaderContent(kind, ui, onChoose, query, onSearch, onOpenPicker, onCreate, onBack)
+        if (ui != WorksUi.Loading) PPContentSheetTop(kind.tag)
+    }
+}
+
+@Composable
+private fun HeaderContent(
+    kind: WorksKind,
+    ui: WorksUi,
+    onChoose: (String) -> Unit,
+    query: String,
+    onSearch: (String) -> Unit,
+    onOpenPicker: () -> Unit,
+    onCreate: () -> Unit,
+    onBack: (() -> Unit)?,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
-            .ppNavyHeader()
             .statusBarsPadding()
             .padding(horizontal = 16.dp)
-            .padding(top = 8.dp, bottom = 24.dp),
+            .padding(top = 6.dp, bottom = if (ui == WorksUi.Loading) 6.dp else 20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // iOS `PPNavyPageTitle` (ProjectsView.swift:368, SmallWorksView.swift:386): `.largeTitle` rounded bold.
-            Text(
-                stringResource(kind.title),
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                fontFamily = PPFont.Rounded,
-                color = Color.White,
-                modifier = Modifier.weight(1f).testTag("${kind.tag}.title"),
-            )
+        // iOS's toolbar (ProjectsView.swift:218–240): the back circle at the start, "+" at the end, 44 tall.
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) OnNavyCircleButton(36.dp, "${kind.tag}.back", onBack)
+            Spacer(Modifier.weight(1f))
             // iOS `projects.add` / `smallWorks.add`: the "+" circle, only when `canCreateJob` says so (A40).
-            if ((ui as? WorksUi.Ready)?.canCreate == true) CreateButton(kind, onCreate)
+            if ((ui as? WorksUi.Ready)?.canCreate == true) {
+                OnNavyCircleButton(
+                    36.dp, "${kind.tag}.add", onCreate,
+                    label = stringResource(if (kind == WorksKind.Projects) R.string.works_add_project else R.string.works_add_small_work),
+                    glyph = Icons.Rounded.Add, glyphSize = 20.dp,
+                )
+            }
         }
+        if (ui == WorksUi.Loading) return@Column
+        // iOS `PPNavyPageTitle` (ProjectsView.swift:368, SmallWorksView.swift:386): `.largeTitle` rounded bold.
+        Text(
+            stringResource(kind.title),
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            fontFamily = PPFont.Rounded,
+            color = Color.White,
+            modifier = Modifier.semantics { heading() }.testTag("${kind.tag}.title"),
+        )
         Text(stringResource(kind.subtitle), style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary)
         val ready = ui as? WorksUi.Ready ?: return@Column
         // iOS `WorksDashboardStatsRow`: Active is always the projects green, on both lists.
         Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Tile(kind, "active", ready, R.string.works_active, Palette.Proj, Palette.ProjTint, Modifier.weight(1f), onChoose)
-            Tile(kind, "upcoming", ready, R.string.works_upcoming, Palette.Blue, Palette.BlueTint, Modifier.weight(1f), onChoose)
-            Tile(kind, "completed", ready, R.string.works_completed, Palette.Slate, Palette.SlateTint, Modifier.weight(1f), onChoose)
+            Tile(kind, "active", ready, R.string.works_active, WorksPalette.Proj, WorksPalette.ProjTint, Modifier.weight(1f), onChoose)
+            Tile(kind, "upcoming", ready, R.string.works_upcoming, WorksPalette.Blue, WorksPalette.BlueTint, Modifier.weight(1f), onChoose)
+            Tile(kind, "completed", ready, R.string.works_completed, WorksPalette.Slate, WorksPalette.SlateTint, Modifier.weight(1f), onChoose)
         }
         SearchField(kind, query, onSearch, Modifier.padding(top = 8.dp)) { FilterMenu(kind, ready, onChoose) }
         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -335,25 +414,10 @@ private fun Header(
     }
 }
 
-/** The "+" that opens Create project / Create small works (iOS "New project" / "New small works"). */
-@Composable
-private fun CreateButton(kind: WorksKind, onClick: () -> Unit) {
-    val label = stringResource(if (kind == WorksKind.Projects) R.string.job_create_title_project else R.string.job_create_title_small_works)
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(PPColor.OnNavyFill)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label }
-            .testTag("${kind.tag}.add"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-    }
-}
-
-/** The ⚙ that opens the My list picker ("Choose projects for your list"). */
+/**
+ * The ⚙ that opens the My list picker ("Choose projects for your list"; iOS `projects.myList.picker`,
+ * ProjectsView.swift:188–202): a dark gear on a circle in the card colour, not one of the header's glass circles.
+ */
 @Composable
 private fun PickerButton(kind: WorksKind, onClick: () -> Unit) {
     val label = stringResource(if (kind == WorksKind.Projects) R.string.works_picker_open_projects else R.string.works_picker_open_small_works)
@@ -361,19 +425,19 @@ private fun PickerButton(kind: WorksKind, onClick: () -> Unit) {
         Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(PPColor.OnNavyFill)
+            .background(PPInk.Card)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("${kind.tag}.myList.picker"),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(Icons.Rounded.Settings, contentDescription = null, tint = WorksPalette.Ink, modifier = Modifier.size(18.dp))
     }
 }
 
 /**
  * A status tile (iOS `WorksDashboardStatsRow`): radius 19, a 4-point rail, the tint and a faint stroke when selected.
- * Tapping it shows that tab; tapping it again shows All.
+ * Tapping it shows that tab; tapping it again shows All. Spoken as iOS: "Active, 3", selected or not, and what a tap does.
  */
 @Composable
 private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes label: Int, colour: Color, tint: Color, modifier: Modifier, onChoose: (String) -> Unit) {
@@ -382,16 +446,18 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
     // iOS `.sensoryFeedback(.selection, trigger: selectionTick)` on the stats row: a selection tick on each tap (not
     // under the Haptics switch on iOS either; the phone's own touch-feedback setting still applies).
     val view = LocalView.current
+    val spoken = "${stringResource(label)}, ${ui.counts[tab] ?: 0}"
     Row(
         modifier
             .height(IntrinsicSize.Min)
             .clip(shape)
             .background(if (selected) tint else PPInk.Card)
-            .border(1.dp, if (selected) colour.copy(alpha = 0.32f) else Palette.Line, shape)
-            .clickable(role = Role.Tab) {
+            .border(1.dp, if (selected) colour.copy(alpha = 0.32f) else WorksPalette.Line, shape)
+            .clickable(role = Role.Tab, onClickLabel = stringResource(if (selected) R.string.works_tile_clears else R.string.works_tile_filters)) {
                 view.performHapticFeedback(AndroidHaptics.SELECT)
                 onChoose(if (selected) "all" else tab)
             }
+            .semantics { contentDescription = spoken; this.selected = selected }
             .testTag("${kind.tag}.tile.$tab"),
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(colour))
@@ -411,7 +477,7 @@ private fun Tile(kind: WorksKind, tab: String, ui: WorksUi.Ready, @StringRes lab
             )
             Text(
                 // iOS `.subheadline.weight(.semibold)`, 15 pt (WorksDashboardCard.swift:230); the count stays 28 (`headlineMedium`).
-                stringResource(label), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = Palette.Ink2,
+                stringResource(label), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = WorksPalette.Ink2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 // Shrinks before a word is broken (a split "Complete / d" on a 320 dp phone was CI's finding on #196);
@@ -468,20 +534,20 @@ private fun SearchField(kind: WorksKind, query: String, onSearch: (String) -> Un
             .fillMaxWidth()
             .clip(shape)
             .background(PPInk.Card)
-            .border(1.dp, Palette.Line, shape)
+            .border(1.dp, WorksPalette.Line, shape)
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Search, contentDescription = null, tint = Palette.Ink3, modifier = Modifier.size(20.dp))
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = WorksPalette.Ink3, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(stringResource(kind.searchPlaceholder), style = MaterialTheme.typography.bodyLarge, color = Palette.Ink2, maxLines = 1)
+            if (query.isEmpty()) Text(stringResource(kind.searchPlaceholder), style = MaterialTheme.typography.bodyLarge, color = WorksPalette.Ink2, maxLines = 1)
             BasicTextField(
                 value = query,
                 onValueChange = onSearch,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Ink),
-                cursorBrush = SolidColor(Palette.Ink),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = WorksPalette.Ink),
+                cursorBrush = SolidColor(WorksPalette.Ink),
                 modifier = Modifier.fillMaxWidth().testTag("${kind.tag}.search"),
             )
         }
@@ -503,16 +569,24 @@ private fun Chip(kind: WorksKind, tab: String, title: String, selectedTab: Strin
             .clip(CircleShape)
             .background(if (selected) kind.accent else PPColor.OnNavyFill)
             .clickable(role = Role.Tab) { onChoose(tab) }
+            .semantics { this.selected = selected }
             .padding(horizontal = 15.dp, vertical = 9.dp)
             .testTag("${kind.tag}.filter.$tab"),
     )
 }
 
-/** iOS `WorksDashboardCard`: every value on it is the rulebook's ([WorkRow]); colours map the rulebook's swatch and tone names. */
+/**
+ * iOS `WorksDashboardCard`: every value on it is the rulebook's ([WorkRow]); colours map the rulebook's swatch and tone
+ * names. Spoken as one line (iOS `accessibilitySummary`).
+ */
 @Composable
 private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
-    val (typeColour, typeTint) = Palette.swatch(row.swatch)
+    val (typeColour, typeTint) = WorksPalette.swatch(row.swatch)
+    val statusWord = statusLabel(row.status)?.let { stringResource(it).lowercase(Locale.UK) }
+    val spoken = listOfNotNull(
+        row.jobNumber, row.siteName, row.type.takeIf { it.isNotBlank() }, stringResource(R.string.works_spoken_progress, row.progress), row.deadline, statusWord,
+    ).joinToString(", ")
     Row(
         modifier
             .fillMaxWidth()
@@ -522,8 +596,9 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
             .shadow(6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
             .clip(shape)
             .background(PPInk.Card)
-            .border(1.dp, Palette.Line, shape)
+            .border(1.dp, WorksPalette.Line, shape)
             .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
             .testTag("${kind.tag}.row.${row.id}"),
     ) {
         Box(Modifier.width(6.dp).fillMaxHeight().background(typeColour).testTag("${kind.tag}.row.${row.id}.rail.${row.swatch}"))
@@ -532,7 +607,7 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                 Column(Modifier.weight(1f)) {
                     // iOS `WorksDashboardWrap`: the number and the type chip wrap rather than clip.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Ink, maxLines = 1, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text(row.jobNumber, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = WorksPalette.Ink, maxLines = 1, modifier = Modifier.align(Alignment.CenterVertically))
                         if (row.type.isNotBlank()) {
                             Text(
                                 row.type,
@@ -545,7 +620,7 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                             )
                         }
                     }
-                    Text(row.siteName, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                    Text(row.siteName, style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WorksPalette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (showClient) row.client?.let { Meta(Icons.Rounded.Apartment, it, emphasise = true) }
                         row.address?.let { Meta(Icons.Rounded.LocationOn, it, emphasise = false) }
@@ -555,13 +630,13 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
                 }
                 Spacer(Modifier.width(13.dp))
                 // iOS: slate when Completed, else the type's colour.
-                ProgressRing(row.progress, if (row.status == "completed") Palette.Slate else typeColour, Modifier.testTag("${kind.tag}.row.${row.id}.progress"))
+                ProgressRing(row.progress, if (row.status == "completed") WorksPalette.Slate else typeColour, Modifier.testTag("${kind.tag}.row.${row.id}.progress"))
             }
-            Box(Modifier.padding(top = 13.dp).fillMaxWidth().height(1.dp).background(Palette.Line))
+            Box(Modifier.padding(top = 13.dp).fillMaxWidth().height(1.dp).background(WorksPalette.Line))
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.deadline?.let { label ->
-                        val (colour, tint) = Palette.tone(row.deadlineTone)
+                        val (colour, tint) = WorksPalette.tone(row.deadlineTone)
                         Tag(label, colour, tint, Modifier.testTag("${kind.tag}.row.${row.id}.deadline.${row.deadlineTone}"))
                     }
                     StatusTag(row.status)
@@ -573,19 +648,37 @@ private fun JobCard(kind: WorksKind, row: WorkRow, showClient: Boolean, modifier
     }
 }
 
-/** iOS `progressRing`: 74 points, a 7-point track and arc from the top, the percent in the middle. */
+/**
+ * iOS `progressRing`: 74 points, a 7-point track and arc from the top, the percent in the middle (`.title3` heavy, one
+ * line, shrinking to half inside 8 of padding). The arc draws itself from 0 once, over 0.4 seconds (iOS `.easeOut`); a
+ * phone with animations off shows it at once.
+ */
 @Composable
 private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
-    val text = stringResource(R.string.works_progress, percent)
-    Box(modifier.size(74.dp).semantics { contentDescription = text }, contentAlignment = Alignment.Center) {
+    val target = percent.coerceIn(0, 100) / 100f
+    val drawn = remember { Animatable(0f) }
+    LaunchedEffect(target) { drawn.animateTo(target, tween(400, easing = EaseOut)) }
+    Box(modifier.size(74.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 7.dp.toPx()
             val inset = stroke / 2
             val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(Palette.Soft2, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke))
-            drawArc(colour, -90f, 360f * percent.coerceIn(0, 100) / 100f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(WorksPalette.Soft2, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke))
+            if (drawn.value > 0f) {
+                drawArc(colour, -90f, 360f * drawn.value, useCenter = false, topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
         }
-        Text(text, style = MaterialTheme.typography.titleLarge, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.textFor(colour), maxLines = 1, softWrap = false)
+        Text(
+            stringResource(R.string.works_progress, percent),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+            fontWeight = FontWeight.ExtraBold,
+            color = PPInk.textFor(colour),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 20.sp),
+            modifier = Modifier.padding(8.dp),
+        )
     }
 }
 
@@ -593,21 +686,30 @@ private fun ProgressRing(percent: Int, colour: Color, modifier: Modifier) {
 @Composable
 private fun Meta(icon: ImageVector, text: String, emphasise: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = Palette.Ink3, modifier = Modifier.size(15.dp))
+        Icon(icon, contentDescription = null, tint = WorksPalette.Ink3, modifier = Modifier.size(15.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasise) FontWeight.SemiBold else FontWeight.Normal, color = if (emphasise) Palette.Ink else Palette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (emphasise) FontWeight.SemiBold else FontWeight.Normal, color = if (emphasise) WorksPalette.Ink else WorksPalette.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** The words of a rulebook status (`jobWorkStatus`); null for one the card does not know. */
+@StringRes
+private fun statusLabel(status: String): Int? = when (status) {
+    "active" -> R.string.works_active
+    "upcoming" -> R.string.works_upcoming
+    "inactive" -> R.string.works_inactive
+    "completed" -> R.string.works_completed
+    else -> null
 }
 
 @Composable
 private fun StatusTag(status: String) {
-    val (label, colour, tint) = when (status) {
-        // iOS `statusColor`: Active is the projects green on both lists.
-        "active" -> Triple(R.string.works_active, Palette.Proj, Palette.ProjTint)
-        "upcoming" -> Triple(R.string.works_upcoming, Palette.Blue, Palette.BlueTint)
-        "inactive" -> Triple(R.string.works_inactive, Palette.Slate, Palette.SlateTint)
-        "completed" -> Triple(R.string.works_completed, Palette.Slate, Palette.SlateTint)
-        else -> return
+    val label = statusLabel(status) ?: return
+    // iOS `statusColor`: Active is the projects green on both lists.
+    val (colour, tint) = when (status) {
+        "active" -> WorksPalette.Proj to WorksPalette.ProjTint
+        "upcoming" -> WorksPalette.Blue to WorksPalette.BlueTint
+        else -> WorksPalette.Slate to WorksPalette.SlateTint
     }
     Tag(stringResource(label), colour, tint, Modifier)
 }

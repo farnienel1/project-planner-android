@@ -62,20 +62,17 @@
     <string name="legal_agreement">Agreement</string>
     <string name="legal_accepted">Accepted</string>
     <string name="ok">OK</string>
-    <!-- Tab bar: iOS ContentView.swift TabButtonConfig titles -->
+    <!-- Tab bar: iOS ContentView.swift TabButtonConfig titles; the bar shows the rulebook's NAVIGATION_PAGE_LABELS once it answers -->
     <string name="tab_home">Home</string>
     <string name="tab_projects">Projects</string>
-    <string name="tab_small_works">Small Works</string>
+    <string name="tab_small_works">Small works</string>
     <string name="tab_annual_leave">Annual Leave</string>
     <string name="tab_more">More</string>
-    <string name="tab_operatives">Manage Operatives</string>
-    <!-- The bottom bar's own titles, iOS ContentView.swift:1127 and :1131 ("Small\nWorks", "Manage\nOperatives"). -->
-    <string name="tab_small_works_bar">Small\nWorks</string>
-    <string name="tab_operatives_bar">Manage\nOperatives</string>
+    <string name="tab_operatives">Operatives</string>
     <string name="tab_managers">Managers</string>
     <string name="tab_wholesalers">Wholesalers</string>
-    <string name="tab_subcontractors">Sub Contractors</string>
-    <string name="tab_help">Help</string>
+    <string name="tab_subcontractors">Sub contractors</string>
+    <string name="tab_help">Help &amp; support</string>
     <!-- Edit main menu bar: iOS ContentView.swift bottomBar / tabRow, MainMenuCatalog edit_tab_bar -->
     <string name="tab_reorder_hint">Drag icons to reorder</string>
     <string name="menu_edit_bar">Edit main menu bar</string>
@@ -202,7 +199,6 @@
     <string name="works_inactive">Inactive</string>
     <string name="works_all">All</string>
     <string name="works_chip">%1$s · %2$d</string>
-    <string name="works_loading">Finding jobs…</string>
     <string name="works_my_list_loading">Loading your list…</string>
     <string name="works_empty">Nothing here right now.</string>
     <!-- Annual leave (iOS HolidayView), read only -->

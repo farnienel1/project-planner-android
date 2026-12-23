@@ -1,0 +1,224 @@
+package us.projectplanner.android.ui.works
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import us.projectplanner.android.data.MyWorksPicker
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.OwnSave
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.WorksListState
+import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.offline.OutboxReplayer
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackEvent
+import us.projectplanner.android.ui.feedback.FeedbackHaptic
+import us.projectplanner.android.ui.feedback.FeedbackPlaying
+
+/**
+ * The lists' model with stand-in rulebook answers: a new visit to the tab starts again, and the ⚙ My list's Save
+ * (iOS `MyWorksPickerSheet.save`) closes the sheet only once something holds the list.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class WorksListViewModelTest {
+    @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun reset() = Dispatchers.resetMain()
+
+    /** Stand-in answers, enough for the ⚙ picker; [silent] names give no answer. */
+    private class Engine : RulebookEngine {
+        val silent = mutableSetOf<String>()
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            if (function in silent) return RuleAnswer.NoAnswer("silent")
+            val value: JsonElement = when (function) {
+                "syncWriteAllowed" -> JsonPrimitive(true)
+                "offlineAvailability" -> JsonPrimitive("allowedOffline")
+                "OFFLINE_PENDING_SYNC_LABEL" -> JsonPrimitive("Pending sync")
+                "myWorksPicksPath" -> JsonPrimitive("organizations/o1/worksListPicks/u1")
+                "myWorksPicksWriteFields" -> JsonObject(mapOf(args[0].jsonPrimitive.content to args[1], "updatedAt" to JsonNull))
+                "myWorksPicksAfterToggle" -> JsonArray((args[0] as JsonArray) + args[1])
+                "worksListSearch" -> JsonArray((args[0] as JsonArray).filter { args[1].jsonPrimitive.content.isEmpty() })
+                else -> return RuleAnswer.NoAnswer("not canned")
+            }
+            return RuleAnswer.Value(value)
+        }
+    }
+
+    /** Takes every `set` and answers when the test says so. */
+    private class Sink : WriteSink {
+        val sets = mutableListOf<Pair<Map<String, Any?>, (Throwable?) -> Unit>>()
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = epochMs
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += fields to onComplete }
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("no update here")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("no transaction here")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("no batch here")
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private class MemoryFile : OutboxFile {
+        private var text: String? = null
+        override fun read(): String? = text
+        override fun write(text: String) { this.text = text }
+        override fun keepAside(text: String) = Unit
+    }
+
+    private val session = Session(
+        uid = "u1", email = "me@example.test", organizationId = "o1", organizationName = "Test", timeZone = "Europe/London",
+        permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(mapOf("role" to JsonPrimitive("admin"))),
+    )
+
+    private fun job(id: String) = JsonObject(mapOf("id" to JsonPrimitive(id), "siteName" to JsonPrimitive("Site $id"), "jobNumber" to JsonPrimitive("P-$id")))
+
+    private val list = WorksListState.Ready(
+        visible = emptyList(), tabs = emptyMap(), counts = emptyMap(), statuses = emptyMap(), cards = emptyMap(), defaultTab = "mine",
+        hasMine = true, mine = emptyList(), myTabLabel = "My Projects", myEmptyTitle = "Nothing yet", operativeMode = false,
+        fromCache = false, failedSources = 0,
+        picker = MyWorksPicker(
+            rows = listOf(job("j1"), job("j2")).map { JsonObject(mapOf("job" to it, "picked" to JsonPrimitive(false))) },
+            storedIds = listOf("j1"), startsFromPrefill = false,
+        ),
+    )
+
+    private class Harness(val engine: Engine, val sink: Sink, val online: MutableStateFlow<Boolean>, val model: WorksListViewModel)
+
+    private fun TestScope.harness(online: Boolean = true): Harness {
+        val engine = Engine()
+        val sink = Sink()
+        val isOnline = MutableStateFlow(online)
+        val store = OutboxStore(engine, MemoryFile(), Dispatchers.Unconfined)
+        val writer = FirestoreWriter(engine, sink, PendingWrites())
+        val model = WorksListViewModel(
+            OwnAccountWriter(engine, writer, store, isOnline),
+            OfflineGate(engine),
+            object : Connectivity { override val isOnline = isOnline },
+            OfflineSyncControl(store, OutboxReplayer(store, writer, engine, backgroundScope), isOnline, backgroundScope),
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
+        model.open(session, engine, MutableStateFlow<WorksListState>(list), "projects")
+        return Harness(engine, sink, isOnline, model)
+    }
+
+    private fun played(body: () -> Unit): List<FeedbackEvent> {
+        val events = mutableListOf<FeedbackEvent>()
+        val before = Feedback.player
+        Feedback.player = object : FeedbackPlaying {
+            override fun play(event: FeedbackEvent) { events += event }
+            override fun playHaptic(haptic: FeedbackHaptic) = Unit
+            override fun soundsEnabled() = true
+        }
+        try { body() } finally { Feedback.player = before }
+        return events
+    }
+
+    private val Harness.ready: WorksUi.Ready get() = model.ui.value as WorksUi.Ready
+
+    /** iOS `save()`: `try onSave(ids)` hands the list to Firestore, then `dismiss()`; the server's answer is not awaited. */
+    @Test fun theSheetClosesAsSoonAsFirestoreHoldsTheList() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.model.savePicker()
+        assertEquals(1, h.sink.sets.size)
+        assertEquals(listOf("j1", "j2"), h.sink.sets.single().first["projects"])
+        assertNull(h.model.sheet.value)
+        assertNull(h.ready.pickerNote)
+        h.sink.sets.single().second(null)
+        assertNull(h.ready.pickerNote)
+    }
+
+    /** iOS `catch { errorMessage = … }`: nothing could be handed over, so the sheet stays with the ticks and says why. */
+    @Test fun aSaveNobodyTookKeepsTheSheetOpenWithItsTicks() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.engine.silent += "myWorksPicksWriteFields"
+        val events = played { h.model.savePicker() }
+        val open = h.model.sheet.value!!
+        assertEquals(OwnSave.RulesUnavailable, open.error)
+        assertEquals(listOf("j1", "j2"), open.ids)
+        assertFalse(open.saving)
+        assertTrue(h.sink.sets.isEmpty())
+        assertNull(h.ready.pickerNote)
+        assertEquals(1, events.size)
+
+        // The next Save clears the message and goes through.
+        h.engine.silent.clear()
+        h.model.savePicker()
+        assertEquals(1, h.sink.sets.size)
+        assertNull(h.model.sheet.value)
+    }
+
+    /** The server refusing it later shows on the list, as iOS (`MyWorksPicksModel.show(.refused)`): the sheet is gone. */
+    @Test fun aRefusalFromTheServerShowsOnTheList() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.model.savePicker()
+        h.sink.sets.single().second(IllegalStateException("Missing or insufficient permissions."))
+        assertNull(h.model.sheet.value)
+        assertEquals(PickerNote.Failed("Missing or insufficient permissions."), h.ready.pickerNote)
+    }
+
+    @Test fun offlineTheQueueTakesItAndTheSheetCloses() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness(online = false)
+        h.model.openPicker()
+        h.model.savePicker()
+        assertNull(h.model.sheet.value)
+        assertTrue(h.sink.sets.isEmpty())
+        assertEquals(PickerNote.PendingSync("Pending sync"), h.ready.pickerNote)
+    }
+
+    /** iOS builds the screen anew each time the tab is chosen: the rulebook's default tab, no search. */
+    @Test fun aNewVisitStartsOnTheDefaultTabAndTheSameVisitKeepsTheTab() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.visited(1, "")
+        h.model.choose("active")
+        h.model.search("acme")
+        // Back from a job page: the same visit, the field still holding its text.
+        h.model.visited(1, "acme")
+        assertEquals("active", h.ready.tab)
+        assertEquals("acme", h.ready.query)
+        // Another tab was open in between: the screen is new, its field empty.
+        h.model.visited(3, "")
+        assertEquals("mine", h.ready.tab)
+        assertEquals("", h.ready.query)
+    }
+}
