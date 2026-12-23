@@ -311,6 +311,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
             val quickCreateModel: QuickCreateViewModel = hiltViewModel(key = "quickCreate")
             val sessionData: SessionDataViewModel = hiltViewModel()
             LaunchedEffect(session) { quickCreateModel.open(session, sessionData) }
+            // The More rows' details (`mainMenuRowDetails`) from the session's own lists.
+            LaunchedEffect(session) { menuModel.openDetails(session, sessionData) }
             val quickCreate by quickCreateModel.kinds.collectAsStateWithLifecycle()
             val syncUi by sync.ui.collectAsStateWithLifecycle()
             val pendingSyncLabel by sync.pendingSyncLabel.collectAsStateWithLifecycle()
@@ -343,6 +345,8 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                             onDismissReset = tabBar::dismissReset,
                             onSignOut = onSignOut,
                             quickCreate = quickCreate,
+                            details = menuModel.details,
+                            onDetailsRetry = menuModel::retryDetails,
                         ) { shown ->
                             // A role tab's back arrow goes Home, as iOS's tab pages post `goBackToPreviousTab`.
                             when (shown) {
@@ -366,7 +370,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                                     onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) },
                                 )
                                 MainTab.Settings -> SettingsScreen(session, onSignOut = onSignOut)
-                                MainTab.Help -> HelpScreen(onBack = home, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
+                                MainTab.Help -> HelpScreen(onBack = home, glassBack = true)
                             }
                         }
                     },

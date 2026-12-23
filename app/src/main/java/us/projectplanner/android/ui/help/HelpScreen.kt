@@ -14,6 +14,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,9 +101,24 @@ enum class HelpTopic(
     }
 }
 
-/** Help & support (iOS `HelpView`): intro, topic search, topics and the FAQ, in iOS `SettingsHubChrome` cards. */
+/**
+ * Help & support (iOS `HelpView`): intro, topic search, topics and the FAQ, in iOS `SettingsHubChrome` cards, under
+ * iOS's inline "Help & support" on the navy bar (`.navigationBarTitleDisplayMode(.inline)`, `.ppNavyNavigationBar()`).
+ * [glassBack]: opened as the More-menu tab (iOS `HelpView(showsTabBackButton: true)`), the back chevron is the 36-point
+ * glass circle (`PPOnNavyCircleButtonStyle(size: 36)`); pushed from Settings it is the plain chevron. A topic opens as
+ * a sheet over the page with "Done" (iOS `.sheet(item: $selectedCategory) { CategoryHelpView(...) }`); the open topic
+ * survives a rotation.
+ */
 @Composable
-fun HelpScreen(onBack: () -> Unit, onTopic: (HelpTopic) -> Unit) {
+fun HelpScreen(onBack: () -> Unit, glassBack: Boolean = false) {
+    var openTopicId by rememberSaveable { mutableStateOf<String?>(null) }
+    HelpContent(onBack = onBack, glassBack = glassBack, onTopic = { openTopicId = it.id })
+    HelpTopic.of(openTopicId)?.let { topic -> HelpTopicSheet(topic, onDone = { openTopicId = null }) }
+}
+
+/** [HelpScreen]'s page without the sheet: [onTopic] is a tap on a topic row. */
+@Composable
+internal fun HelpContent(onBack: () -> Unit, glassBack: Boolean = false, onTopic: (HelpTopic) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     val titles = HelpTopic.entries.associateWith { stringResource(it.title) to stringResource(it.description) }
     val shown = HelpTopic.entries.filter { topic ->
@@ -100,7 +127,7 @@ fun HelpScreen(onBack: () -> Unit, onTopic: (HelpTopic) -> Unit) {
     }
     val questions = stringArrayResource(R.array.help_faq_questions)
     val answers = stringArrayResource(R.array.help_faq_answers)
-    PPPage(plainBar = true, title = stringResource(R.string.help_section), tag = "help", onBack = onBack) {
+    PPPage(plainBar = true, title = stringResource(R.string.help_section), tag = "help", onBack = onBack, inlineTitle = true, glassBack = glassBack) {
         item { SettingsSectionTitle(stringResource(R.string.help_section), top = 30.dp) }
         item {
             ChromeCard {
@@ -201,61 +228,109 @@ private fun FaqRow(index: Int, question: String, answer: String) {
     }
 }
 
+/** The topic sheet (iOS `.sheet(item:)`): full height, no grabber, the page colour; a swipe down or Back closes it, as Done. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HelpTopicSheet(topic: HelpTopic, onDone: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDone,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PPInk.Page,
+        dragHandle = null,
+        modifier = Modifier.testTag("categoryHelp"),
+    ) {
+        HelpTopicContent(topic, onDone)
+    }
+}
+
 /**
- * One topic (iOS `CategoryHelpView`): the topic card, numbered steps and tips. A page here (system back); a sheet
- * with "Done" on iOS.
+ * One topic (iOS `CategoryHelpView`): its own navy bar with the topic's inline title and a white semibold "Done"
+ * (`.confirmationAction`, `categoryHelp.done`), then the topic card, numbered steps and tips.
  */
 @Composable
-fun HelpTopicScreen(topic: HelpTopic, onBack: () -> Unit) {
+internal fun HelpTopicContent(topic: HelpTopic, onDone: () -> Unit) {
     val stepTitles = stringArrayResource(topic.stepTitles)
     val stepDescriptions = stringArrayResource(topic.stepDescriptions)
     val tips = stringArrayResource(topic.tips)
     val title = stringResource(topic.title)
-    PPPage(plainBar = true, title = title, tag = "categoryHelp", onBack = onBack) {
-        item { SettingsSectionTitle(title, top = 30.dp) }
-        item {
-            ChromeCard {
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.topic"), verticalAlignment = Alignment.Top) {
-                    FamilyTile(topic.icon, PPFamily.Plan, 36.dp)
-                    Spacer(Modifier.width(13.dp))
-                    Text(stringResource(topic.description), style = SettingsText.Subheadline, color = PPInk.Ink2, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-        item { SettingsSectionTitle(stringResource(R.string.help_how_to_use)) }
-        item {
-            ChromeCard {
-                stepTitles.forEachIndexed { index, stepTitle ->
-                    if (index > 0) CardDivider(start = 0.dp)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.step.$index"), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(PPInk.BrandFill), contentAlignment = Alignment.Center) {
-                            Text("${index + 1}", style = SettingsText.Footnote, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(stepTitle, style = SettingsText.Body, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                            Text(stepDescriptions.getOrElse(index) { "" }, style = SettingsText.Footnote, color = PPInk.Ink2)
-                        }
-                    }
-                }
-            }
-        }
-        if (tips.isNotEmpty()) {
-            item { SettingsSectionTitle(stringResource(R.string.help_tips)) }
+    Column(Modifier.fillMaxWidth()) {
+        TopicSheetBar(title, onDone)
+        LazyColumn(Modifier.fillMaxWidth().background(PPInk.Page).testTag("categoryHelp.page")) {
+            item { SettingsSectionTitle(title, top = 30.dp) }
             item {
                 ChromeCard {
-                    tips.forEachIndexed { index, tip ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.topic"), verticalAlignment = Alignment.Top) {
+                        FamilyTile(topic.icon, PPFamily.Plan, 36.dp)
+                        Spacer(Modifier.width(13.dp))
+                        Text(stringResource(topic.description), style = SettingsText.Subheadline, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            item { SettingsSectionTitle(stringResource(R.string.help_how_to_use)) }
+            item {
+                ChromeCard {
+                    stepTitles.forEachIndexed { index, stepTitle ->
                         if (index > 0) CardDivider(start = 0.dp)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp).testTag("categoryHelp.tip.$index"), verticalAlignment = Alignment.Top) {
-                            Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = TipAmber, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(tip, style = SettingsText.Subheadline, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("categoryHelp.step.$index"), verticalAlignment = Alignment.Top) {
+                            Box(Modifier.size(24.dp).clip(CircleShape).background(PPInk.BrandFill), contentAlignment = Alignment.Center) {
+                                Text("${index + 1}", style = SettingsText.Footnote, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(stepTitle, style = SettingsText.Body, fontWeight = FontWeight.Medium, color = PPInk.Ink)
+                                Text(stepDescriptions.getOrElse(index) { "" }, style = SettingsText.Footnote, color = PPInk.Ink2)
+                            }
                         }
                     }
                 }
             }
+            if (tips.isNotEmpty()) {
+                item { SettingsSectionTitle(stringResource(R.string.help_tips)) }
+                item {
+                    ChromeCard {
+                        tips.forEachIndexed { index, tip ->
+                            if (index > 0) CardDivider(start = 0.dp)
+                            Row(Modifier.fillMaxWidth().padding(vertical = 11.dp).testTag("categoryHelp.tip.$index"), verticalAlignment = Alignment.Top) {
+                                Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = TipAmber, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(tip, style = SettingsText.Subheadline, color = PPInk.Ink2, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(32.dp)) }
         }
     }
+}
+
+/**
+ * iOS `ppNavyNavigationBar()` with `.inline` title in a sheet: navy, the title one line in the middle, "Done" at the end.
+ * UIKit's bar title and bar button are a fixed 17 pt (no Dynamic Type), so neither grows with the phone's text size. An
+ * invisible twin of Done at the start keeps the title centred, as UIKit centres it.
+ */
+@Composable
+private fun TopicSheetBar(title: String, onDone: () -> Unit) {
+    val size = with(LocalDensity.current) { 17.dp.toSp() }
+    Row(
+        Modifier.fillMaxWidth().background(PPColor.Navy).padding(horizontal = 4.dp, vertical = 6.dp).heightIn(min = 44.dp).testTag("categoryHelp.bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.alpha(0f).clearAndSetSemantics {}) { DoneText(size) }
+        Text(
+            title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, modifier = Modifier.weight(1f).testTag("categoryHelp.title"),
+        )
+        Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onDone).testTag("categoryHelp.done")) { DoneText(size) }
+    }
+}
+
+@Composable
+private fun DoneText(size: TextUnit) {
+    Text(
+        stringResource(R.string.done), fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1,
+        modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp).wrapContentHeight(),
+    )
 }
 
 /** iOS `ProjectWorksRevampColors.upcomingAmber`, light and dark. */

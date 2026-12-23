@@ -1,0 +1,9 @@
+# Rows from branch help-topic-sheet
+
+## docs/ANDROID_PARITY_CHECKLIST.md
+
+| A23 | Help (topics, FAQ), Privacy & terms | ✅ (23 Dec, branch `help-topic-sheet`) visual check (wave 2): `SettingsHubChrome` cards, brand-gradient topic tiles, topic card with steps and tips, FAQ chevrons, every text checked word for word; Privacy & terms links, disclaimer and document cards as iOS. Now as iOS `HelpView`: "Help & support" inline on the navy bar (fixed 17, as UIKit's), the 36-point glass back circle when Help is the More-menu tab (`HelpView(showsTabBackButton: true)`; plain chevron when pushed from Settings), and a topic opens as a full-height sheet over Help (`.sheet(item: $selectedCategory)` → `CategoryHelpView`) with its own navy bar, the topic's inline title and a white semibold "Done" (`categoryHelp.done`); a swipe down or Back closes it too, and the open topic survives a rotation. The topic page route is gone. Privacy & terms' body sits on iOS's `ppContentSheet()`. No rulebook function (app help text and the web legal pack, as iOS). Left: the Privacy & terms bar (known issue #440) | 2 | |
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 440 | Privacy & terms (A23) bar: iOS `PrivacyPolicyView` wraps its content in its own `NavigationStack` with an inline "Privacy & terms" bar title and, when acceptance is not required, a trailing white "Done" (`privacyPolicy.done`), and Settings pushes it with a `NavigationLink`; Android shows the navy header's large rounded title with the summary and the back chevron, no inline bar title and no "Done" | [Guessing] how iOS draws a `NavigationStack` nested inside a pushed page (one bar or two, which button closes it) was not seen on a phone; the words, links, disclaimer, documents and content sheet are the same | Compare on a real iPhone (owner check); if iOS shows the inline title and "Done", Android adds them to `PrivacyTermsScreen` (UI only, no rule). |
