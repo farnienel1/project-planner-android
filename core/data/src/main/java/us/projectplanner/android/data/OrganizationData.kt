@@ -135,6 +135,15 @@ class OrganizationData(
     private fun all(collection: String) = listOf<PlannedQuery>(PlannedQuery.All(collection))
 
     /**
+     * `securitySwitchOn(config, org, "privatePay")`, and true while `platformConfig/app` has not been read, as My Profile
+     * passes it ([AccountData]; iOS `SecuritySwitchContext.privatePay || !hasRead`: no pay key is written onto a roster
+     * row before the switch is known). Null: no answer.
+     */
+    val privatePay: Flow<Boolean?> = platformConfig.onStart { emit(null) }
+        .map { cfg -> if (cfg == null) true else engine.securitySwitchOn(cfg, org, "privatePay") }
+        .distinctUntilChanged()
+
+    /**
      * What each of these listeners holds, for the data check (RULEBOOK §27, [DataParityMonitor]), and the way to reload
      * one. Every list is recorded under its collection name.
      */

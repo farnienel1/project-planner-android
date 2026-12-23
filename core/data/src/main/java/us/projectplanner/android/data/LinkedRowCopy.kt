@@ -151,19 +151,38 @@ class LinkedRowCopier(
         mobileNumber: String,
         trigger: String = SyncWriteTrigger.USER_ACTION,
     ): LinkedRowCopyResult {
-        // Web and iOS: `user.permissions.operativeMode` (here `parseUserDocument`'s permissions, a rulebook answer).
-        val operativeMode = (inputs.profile[PERMISSIONS] as? JsonObject)?.flag(OPERATIVE_MODE) == true
-        if (!operativeMode) return LinkedRowCopyResult.NotOperative
-        val organizationId = session.organizationId
-        val uid = session.uid
-        val signedIn = session.email?.trim()?.lowercase().orEmpty()
-
         val trimmed = mobileNumber.trim()
         val profileData = JsonObject(inputs.profile + (MOBILE_NUMBER to (if (trimmed.isEmpty()) JsonNull else JsonPrimitive(trimmed))))
-        val profile = document(uid, profileData)
+        val signedIn = session.email?.trim()?.lowercase().orEmpty()
+        return copy(session, inputs, session.uid, profileData, LinkedRowActor.SELF, signedIn, trigger)
+    }
+
+    /**
+     * Edit user's copy (actor `staff`, 1.146.0 P303: RULEBOOK §11 "The save is `userProfileWriteFields`, then the
+     * person's own roster row") after a staff save of [personId]'s profile. [profile] is the person as
+     * `parseUserDocument` reads them with what was just saved; web `syncLinkedOperative` with `actor: 'staff'` (no
+     * signed-in email; the claims for the person's email).
+     */
+    suspend fun copyStaffSave(session: Session, inputs: LinkedRowInputs, personId: String, profile: JsonObject): LinkedRowCopyResult =
+        copy(session, inputs, personId, profile, LinkedRowActor.STAFF, signedIn = null, trigger = SyncWriteTrigger.USER_ACTION)
+
+    private suspend fun copy(
+        session: Session,
+        inputs: LinkedRowInputs,
+        personId: String,
+        profileData: JsonObject,
+        actor: LinkedRowActor,
+        signedIn: String?,
+        trigger: String,
+    ): LinkedRowCopyResult {
+        if (!copiesARow(profileData)) return LinkedRowCopyResult.NotOperative
+        val organizationId = session.organizationId
+        val uid = session.uid
+
+        val profile = document(personId, profileData)
         // Every users document of the organisation but the person's own, then the saved profile (iOS `linkedRowCopy`).
         val users = inputs.roster
-            .filter { !(it.text(ID) ?: "").equals(uid, ignoreCase = true) }
+            .filter { !(it.text(ID) ?: "").equals(personId, ignoreCase = true) }
             .map { document(it.text(ID).orEmpty(), it) } + profile
         // The rows as iOS `catalogueOperativeRow` and web pass them: `{ id, data: { id, email, linkedUserId, isActive } }`.
         val rows = inputs.rows.mapNotNull { row ->
@@ -183,9 +202,10 @@ class LinkedRowCopier(
             rows = rows,
             users = users,
             emailClaims = claims,
-            actor = LinkedRowActor.SELF,
+            actor = actor,
             signedInEmail = signedIn,
-            // Web passes the previous email on a staff save only (Edit User); My Profile passes none.
+            // Web passes the previous email on a staff save that changed it; neither My Profile's phone nor Edit user's
+            // trade changes the email.
             previousEmail = null,
         )) {
             null -> return LinkedRowCopyResult.RulesUnavailable
@@ -197,7 +217,7 @@ class LinkedRowCopier(
             is StoredRowRead.Failed -> return LinkedRowCopyResult.Failed(read.message)
             is StoredRowRead.Found -> read.data
         }
-        val answer = engine.linkedRosterRowProfileFields(profileData, stored, LinkedRowActor.SELF, inputs.privatePay)
+        val answer = engine.linkedRosterRowProfileFields(profileData, stored, actor, inputs.privatePay)
             ?: return LinkedRowCopyResult.RulesUnavailable
         val write = RulebookWrite.fromAnswer(answer)?.nullsRemoved() ?: return LinkedRowCopyResult.RulesUnavailable
         if (write.isEmpty) return LinkedRowCopyResult.NothingToWrite(rowId)
@@ -233,6 +253,13 @@ class LinkedRowCopier(
         private const val NOT_SENT = "This change couldn't be sent."
 
         private fun document(id: String, data: JsonObject) = JsonObject(mapOf(ID to JsonPrimitive(id), "data" to data))
+
+        /**
+         * Whether a save of [profileData] has a roster row to copy at all. Web and iOS:
+         * `user.permissions.operativeMode` (here `parseUserDocument`'s permissions, a rulebook answer).
+         */
+        fun copiesARow(profileData: JsonObject): Boolean =
+            (profileData[PERMISSIONS] as? JsonObject)?.flag(OPERATIVE_MODE) == true
 
         /**
          * iOS `LinkedRosterRowContext.claimEmails` (web `linkedRowEmailClaims`'s keys): trimmed, lower case, no blanks, no

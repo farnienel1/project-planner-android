@@ -55,6 +55,9 @@ import us.projectplanner.android.rulebook.materialCutOffToFirestore
 import us.projectplanner.android.rulebook.normalizeBankHolidayRegionId
 import us.projectplanner.android.rulebook.organizationCurrencyWriteFields
 import us.projectplanner.android.rulebook.parseInvoicing
+import us.projectplanner.android.rulebook.paymentRunSettingsAfterModeChange
+import us.projectplanner.android.rulebook.activePaymentRunSummary
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.payePayday
 import us.projectplanner.android.rulebook.payePaydayValidationError
 import us.projectplanner.android.rulebook.payePaydayWriteFields
@@ -218,9 +221,9 @@ data class CutOffDraft(val on: Boolean = true, val saturday: Boolean = false, va
  * (`parseInvoicing`), moved by `timesheetSubmissionAfterPaymentDayChange` / `…WeekdayChange` when a payment day changes.
  */
 data class PayRunsDraft(
-    /** `date_ranges` or `recurring_timeframe`, as stored: shown only, never changed on Android (P116, known issue #73). */
+    /** `date_ranges` or `recurring_timeframe`: changed only by [OrgSettingsSaves.withRunMode] (1.146.0, P116). */
     val runMode: String = "date_ranges",
-    /** `specific_dates` or `recurring_date`, as stored: shown only, never changed on Android (P116). */
+    /** `specific_dates` or `recurring_date`: always the one the rulebook pairs with [runMode] (`paymentRunModeChange`). */
     val payDateMode: String = "specific_dates",
     /** The two runs' start and end days, as typed. */
     val ranges: List<Pair<String, String>> = emptyList(),
@@ -412,6 +415,19 @@ interface OrgSettingsSaves {
     /** The recurring payment weekday changed: the first timesheet row moved (`timesheetSubmissionAfterPaymentWeekdayChange`). */
     suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String): PayRunsDraft
 
+    /**
+     * "How you run pay" switched to [mode]: the draft as `paymentRunSettingsAfterModeChange(...).draft` leaves it (the
+     * payment date setting with it, two ranges and two payment dates for date ranges, the reminders kept). Null: no answer.
+     */
+    suspend fun withRunMode(draft: PayRunsDraft, mode: String): PayRunsDraft? = null
+
+    /**
+     * "At a glance" for the unsaved choices (iOS `currentRunLine` over the draft): `activePaymentRunSummary(...).label`
+     * for the run holding the organisation's today in [timeZone]; Answered(null) when the draft has no payment runs
+     * (`notConfigured`). Null: no answer.
+     */
+    suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? = null
+
     suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave
 
     /**
@@ -540,6 +556,12 @@ class OrganisationSettingsEditor(
 
     override suspend fun reminderSummary(days: Int): String? = engine.lineManagerReminderSummary(JsonPrimitive(days))
 
+    override suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? {
+        val summary = engine.activePaymentRunSummary(draftSettings(draft), DailyOverviewInput.iso(nowMs()), timeZone) ?: return null
+        if (summary.flag("notConfigured") == true) return Answered(null)
+        return Answered(summary.text("label") ?: return null)
+    }
+
     override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft {
         val dates = draft.paymentDates.toMutableList()
         while (dates.size <= index) dates += ""
@@ -550,6 +572,11 @@ class OrganisationSettingsEditor(
         val row = draft.timesheetSubmission.getOrNull(index) as? JsonObject ?: return moved
         val next = engine.timesheetSubmissionAfterPaymentDayChange(row, day) ?: return moved
         return moved.copy(timesheetSubmission = JsonArray(draft.timesheetSubmission.toMutableList().also { it[index] = next }))
+    }
+
+    override suspend fun withRunMode(draft: PayRunsDraft, mode: String): PayRunsDraft? {
+        val switched = engine.paymentRunSettingsAfterModeChange(draftSettings(draft), mode)?.draft ?: return null
+        return fromSettings(draft, switched)
     }
 
     override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String): PayRunsDraft {
@@ -713,8 +740,16 @@ class OrganisationSettingsEditor(
                 val up = uploader ?: return SettingsSave.RulesUnavailable
                 val l = links ?: return SettingsSave.RulesUnavailable
                 val now = nowMs()
-                val uploaded = up.upload(COMPANY_LOGO_UPLOAD_KIND, change.source) {
-                    engine.companyLogoStoragePath(session.organizationId, session.uid, change.source.fileName, now)
+                // The path is heard just before the bytes go (as the claims do), so a Discard landing as the upload
+                // finishes, when its success answer can be lost, still deletes the new file.
+                var started: String? = null
+                val uploaded = try {
+                    up.upload(COMPANY_LOGO_UPLOAD_KIND, change.source, onStarting = { started = it }) {
+                        engine.companyLogoStoragePath(session.organizationId, session.uid, change.source.fileName, now)
+                    }
+                } catch (e: CancellationException) {
+                    started?.let { withContext(NonCancellable) { up.deleteEach(listOf(it)) } }
+                    throw e
                 }
                 val path = when (uploaded) {
                     is UploadOutcome.Uploaded -> uploaded.path
@@ -889,14 +924,51 @@ class OrganisationSettingsEditor(
     ))
 
     /**
+     * The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`
+     * and `activePaymentRunSummary` (which reads them through `parseInvoicing`).
+     */
+    private fun draftSettings(draft: PayRunsDraft): JsonObject = JsonObject(mapOf(
+        "paymentRunMode" to JsonPrimitive(draft.runMode),
+        "paymentDateMode" to JsonPrimitive(draft.payDateMode),
+        "paymentRunDateRanges" to JsonArray(draft.ranges.map { (start, end) -> JsonObject(mapOf("startDay" to day(start), "endDay" to day(end))) }),
+        // As Save passes them ([payRunSettings]).
+        "paymentDates" to JsonArray(draft.paymentDates.map { JsonPrimitive(it.trim()) }),
+        "recurringRunStartDay" to JsonPrimitive(draft.recurringStart),
+        "recurringRunEndDay" to JsonPrimitive(draft.recurringEnd),
+        "recurringPaymentDay" to JsonPrimitive(draft.recurringPayDay),
+        "noteToUsers" to JsonPrimitive(draft.note),
+        "timesheetSubmission" to draft.timesheetSubmission,
+    ))
+
+    /** [draft] with the switched settings' modes, ranges, payment dates and reminders (days back as text). Null: another shape. */
+    private fun fromSettings(draft: PayRunsDraft, settings: JsonObject): PayRunsDraft? {
+        fun text(v: JsonElement?): String? = when {
+            v is JsonPrimitive && v.isString -> v.content
+            v is JsonPrimitive -> v.content.toDoubleOrNull()?.let { d -> if (d % 1.0 == 0.0) d.toLong().toString() else v.content }
+            else -> null
+        }
+        val ranges = (settings["paymentRunDateRanges"] as? JsonArray)?.map { r ->
+            val o = r as? JsonObject ?: return null
+            (text(o["startDay"]) ?: return null) to (text(o["endDay"]) ?: return null)
+        } ?: return null
+        return draft.copy(
+            runMode = settings.text("paymentRunMode") ?: return null,
+            payDateMode = settings.text("paymentDateMode") ?: return null,
+            ranges = ranges,
+            paymentDates = (settings["paymentDates"] as? JsonArray)?.map { text(it) ?: return null } ?: return null,
+            timesheetSubmission = settings["timesheetSubmission"] as? JsonArray ?: return null,
+        )
+    }
+
+    /**
      * The settings iOS `canonicalInvoicingSettings()` hands the rulebook: [previous] (`parseInvoicing` of the server copy)
-     * with the page's choices within the stored modes, and no line manager reminder (iOS's Swift settings do not carry it; it is written by
-     * `lineManagerReminderWriteFields`).
+     * with the page's choices, and no line manager reminder (iOS's Swift settings do not carry it; it is written by
+     * `lineManagerReminderWriteFields`). The run mode and its payment date setting are the draft's, which only
+     * `paymentRunSettingsAfterModeChange` changes ([withRunMode]), so the pair always changes together.
      */
     fun payRunSettings(previous: JsonObject, draft: PayRunsDraft): JsonObject = JsonObject(previous + mapOf(
-        // The run mode and pay-date mode are never changed here: iOS pairs them and rebuilds the ranges and timesheet
-        // rows in Swift when one changes (`ensureTwoDateRanges`, `parseTimesheetSubmissionList`), which has no rulebook
-        // export yet (P116, known issue #73). The stored modes are kept whatever the draft says.
+        "paymentRunMode" to JsonPrimitive(draft.runMode),
+        "paymentDateMode" to JsonPrimitive(draft.payDateMode),
         "paymentRunDateRanges" to JsonArray(draft.ranges.map { (start, end) -> JsonObject(mapOf("startDay" to day(start), "endDay" to day(end))) }),
         "paymentDates" to JsonArray(draft.paymentDates.map { JsonPrimitive(it.trim()) }),
         "recurringRunStartDay" to JsonPrimitive(draft.recurringStart),
@@ -934,7 +1006,10 @@ class OrganisationSettingsEditor(
             val stored = live[INVOICING] as? JsonObject ?: return@transaction SettingsSave.ReadOnly
             val today = today(session) ?: noAnswer()
             val previous = engine.parseInvoicing(stored) ?: noAnswer()
-            val next = payRunSettings(previous, draft)
+            val edited = payRunSettings(previous, draft)
+            // 1.146.0 (P116): Save always writes `paymentRunSettingsAfterModeChange(...).saved` for the draft's mode, the
+            // reminders rebuilt for it (web Save: `syncedTimesheetSubmission(draft)` on every save, a switch or not).
+            val next = engine.paymentRunSettingsAfterModeChange(edited, draft.runMode)?.saved ?: noAnswer()
             val history = engine.paymentRunHistoryAfterChange(
                 window(previous), window(next), previous["paymentRunHistory"] as? JsonArray ?: JsonArray(emptyList()), today,
             ) ?: noAnswer()

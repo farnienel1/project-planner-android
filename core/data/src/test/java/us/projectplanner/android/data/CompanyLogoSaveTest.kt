@@ -41,9 +41,12 @@ class CompanyLogoSaveTest {
         val puts = mutableListOf<Pair<String, String>>()
         val deletes = mutableListOf<String>()
         var fail: Exception? = null
+        /** Holds a put after its bytes have landed, as an upload whose success answer has not come back yet. */
+        var hold: CompletableDeferred<Unit>? = null
         override suspend fun put(path: String, file: File, contentType: String) {
             fail?.let { throw it }
             puts += path to contentType
+            hold?.await()
         }
         override suspend fun delete(path: String) { deletes += path }
     }
@@ -222,6 +225,18 @@ class CompanyLogoSaveTest {
         linkHold!!.complete(Unit)
         assertNull(answer)
         assertTrue("a late finish never writes", sink.written.isEmpty())
+        assertEquals(listOf("organizations/o1/branding/company_logo/u1_1700000000000.png"), store.deletes)
+    }
+
+    /** Second review of #353: a Discard landing as the upload finishes (its answer lost) still deletes the new object. */
+    @Test fun cancelledAsTheUploadFinishesDeletesTheNewObject() = runTest(UnconfinedTestDispatcher()) {
+        store.hold = CompletableDeferred()
+        var answer: SettingsSave? = null
+        val job = launch { answer = editor().saveCompanyLogo(session(), upload()) }
+        assertEquals("the bytes are in Storage", 1, store.puts.size)
+        job.cancel()
+        assertNull(answer)
+        assertTrue(sink.written.isEmpty())
         assertEquals(listOf("organizations/o1/branding/company_logo/u1_1700000000000.png"), store.deletes)
     }
 

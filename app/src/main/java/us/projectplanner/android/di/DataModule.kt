@@ -640,7 +640,8 @@ object DataModule {
         writer: FirestoreWriter,
         listener: PlannedListener,
         connectivity: Connectivity,
-    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline)
+        rowCopier: LinkedRowCopier,
+    ): UserEditor = UserEditor(engine, writer, listener, connectivity.isOnline, rowCopier = rowCopier)
 
     /**
      * Delete user (parity A55, A56): `userDeleteRefusal`, `lineManagerChangeBlock`, the server reads iOS

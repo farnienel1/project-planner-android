@@ -43,6 +43,11 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -199,6 +204,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
     ui.blockingMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.saveBlockingMessage")) }
     }
+    // RULEBOOK §11: saved, but their own roster row not; Save stays on to copy it again.
+    ui.rowNotice?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.rowNotice")) }
+    }
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType
     val activeAction = loaded.sections.activeAction
@@ -334,8 +343,10 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             StaticRow(Icons.Rounded.Payments, PPInk.RedText, PPInk.RedTint, stringResource(if (pay.basis == "hourly") R.string.person_hourly_rate else R.string.person_day_rate), rate, "$tag.dayRate")
             RowDivider(start = 60.dp)
         }
-        // Read only: Edit user has no trade picker yet (known issue #150, web proposal P303: `editUserAccess` has no trade section; Add user has one); the stored trade is shown (`staffTradeLabel`).
-        StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
+        // The trade (1.146.0, P303): editable where `editUserAccess(...).sections.trade`, the rulebook's list
+        // (`STAFF_TRADE_TYPES`) and its label (`staffTradeLabel`); otherwise read only.
+        if (loaded.canEdit && loaded.sections.trade) TradePicker(ui, actions, tag)
+        else StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
     }
     if (picking) {
         LineManagersSheet(
@@ -345,6 +356,40 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String) {
             options = loaded.lineManagerOptions,
             onDone = { ids, none -> picking = false; actions.setLineManagers(ids, none) },
         )
+    }
+}
+
+/** iOS `tradeTypePickSection`: "Trade type" with the trade list, and "Enter trade name" when the trade needs its own words. */
+@Composable
+private fun TradePicker(ui: EditUserUi, actions: EditUserActions, tag: String) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ChevronRow(
+            Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), ui.tradeLabel,
+            enabled = !ui.saving, tag = "$tag.trade",
+        ) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ui.loaded.tradeTypes.forEach { trade ->
+                DropdownMenuItem(
+                    text = { Text(trade.label) },
+                    onClick = { open = false; actions.setTradePreset(trade.value) },
+                    modifier = Modifier.testTag("$tag.trade.${trade.value}"),
+                )
+            }
+        }
+    }
+    if (ui.tradeCustomShown) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 60.dp, end = 14.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (ui.trade.custom.isEmpty()) Text(stringResource(R.string.edit_user_trade_custom_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
+            BasicTextField(
+                value = ui.trade.custom,
+                onValueChange = actions::setTradeCustom,
+                enabled = !ui.saving,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = PPInk.Ink, fontWeight = FontWeight.Medium),
+                modifier = Modifier.fillMaxWidth().testTag("$tag.tradeCustom"),
+            )
+        }
     }
 }
 
