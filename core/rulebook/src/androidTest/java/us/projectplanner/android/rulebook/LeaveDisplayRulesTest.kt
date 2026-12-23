@@ -128,6 +128,19 @@ class LeaveDisplayRulesTest {
         )
     }
 
+    /** A whole list in one trip: an answer per record, in order. */
+    @Test fun aListOfRecordsInWords() = runTest {
+        val records = listOf(
+            """{"startDayKey":"2026-12-11","endDayKey":"2026-12-15","status":"approved"}""",
+            """{"startDayKey":"2026-12-18","endDayKey":"2026-12-18","status":"pending"}""",
+            """{"startDayKey":"2026-12-30","endDayKey":"2026-12-30","status":"approved","cancellationRequested":true}""",
+        ).map(::objOf)
+        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec", "Fri 18 Dec", "Wed 30 Dec"), engine.leaveSpanTexts(records))
+        assertEquals(listOf(LeaveRowStatus.APPROVED, LeaveRowStatus.PENDING, LeaveRowStatus.CANCELLING), engine.leaveRowStatuses(records)?.map { it.status })
+        assertEquals(emptyList<String>(), engine.leaveSpanTexts(emptyList()))
+        assertEquals(emptyList<LeaveRowStatusAnswer>(), engine.leaveRowStatuses(emptyList()))
+    }
+
     @Test fun theDaysInWords() = runTest {
         assertEquals("Mon 7 Dec – Fri 11 Dec", engine.leaveSpanText(objOf("""{"startDayKey":"2026-12-07","endDayKey":"2026-12-11"}""")))
         assertEquals("Tue 8 Dec", engine.leaveSpanText(objOf("""{"startDayKey":"2026-12-08","endDayKey":"2026-12-08"}""")))

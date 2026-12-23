@@ -40,6 +40,8 @@ import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.leaveRowsForPerson
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
@@ -100,6 +102,10 @@ sealed interface PersonLeaveState {
         val book: PersonLeaveBookBasis? = null,
         /** What each day of [monthKey] is coloured, plain and once opened ([LeaveDayColours]). */
         val dayColours: Map<String, LeaveDayColours>,
+        /** `leaveRowsForPerson` over [records] from the organisation's today (1.144.0, P20): "Pending requests" and "Upcoming leave". */
+        val lists: LeavePersonRows,
+        /** Each of [records] in the rulebook's words, by record id. */
+        val recordWords: Map<String, LeaveRecordWords>,
     ) : PersonLeaveState
 }
 
@@ -352,6 +358,8 @@ class PersonLeaveData(
         // Which cells are shaded as a weekend is the rulebook's answer; none, no page (as every other rule here).
         val weekend = engine.isWeekendDayKeys(dayKeys, zone) ?: return unavailable
         val dayColours = engine.leaveDayColours(dayKinds, nonWorking.toSet(), weekend) ?: return unavailable
+        val personLists = engine.leaveRowsForPerson(records, today, zone, nonWorking) ?: return unavailable
+        val recordWords = engine.leaveRecordWords(records, rows.map { it.days }) ?: return unavailable
 
         // Never a figure without the pay record, the balance years' bank holidays or (when read) the adjustments.
         val balance = LeaveBalanceInputs.decide(pay, balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
@@ -382,6 +390,8 @@ class PersonLeaveData(
             adjust = adjust.value,
             book = book,
             dayColours = dayColours,
+            lists = personLists,
+            recordWords = recordWords,
         )
     }
 

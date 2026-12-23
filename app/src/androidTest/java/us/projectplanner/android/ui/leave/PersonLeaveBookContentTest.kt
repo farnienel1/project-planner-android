@@ -46,7 +46,7 @@ class PersonLeaveBookContentTest {
 
     private fun page(panel: BookPanelUi? = BookPanelUi("Ollie Op", mayBook = true)) = PageState.Ready(
         PersonLeavePage.Shown(
-            "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(),
+            "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
             approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM")),
             bookPanel = panel,
         ),
@@ -208,7 +208,7 @@ class PersonLeaveBookContentTest {
     private fun removablePage(panel: BookPanelUi = BookPanelUi("Ollie Op", mayBook = true, removeCopy = removeCopy), removable: Boolean = true) =
         PageState.Ready(
             PersonLeavePage.Shown(
-                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(),
+                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
                 approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM", removable = removable)),
                 bookPanel = panel,
             ),

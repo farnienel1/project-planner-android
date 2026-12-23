@@ -197,11 +197,18 @@ suspend fun RulebookEngine.leaveRowStatusLabels(): Map<String, String>? =
 suspend fun RulebookEngine.teamLeaveSoonDays(): Int? = constant("TEAM_LEAVE_SOON_DAYS").valueOrNull().asCount()
 
 /** `leaveRowStatus(record)`: a record's status word and colour, a waiting cancellation first. iOS twin: none (`HolidayRowView`). */
-suspend fun RulebookEngine.leaveRowStatus(record: JsonObject): LeaveRowStatusAnswer? =
-    readLeaveRowStatus(call("leaveRowStatus", args(record)).valueOrNull())
+suspend fun RulebookEngine.leaveRowStatus(record: JsonObject): LeaveRowStatusAnswer? = leaveRowStatuses(listOf(record))?.single()
+
+/** [leaveRowStatus] for each of [records], in order. Null when any had no answer. */
+suspend fun RulebookEngine.leaveRowStatuses(records: List<JsonObject>): List<LeaveRowStatusAnswer>? =
+    batchInTrips(records.map { RuleCall("leaveRowStatus", args(it)) }).map { readLeaveRowStatus(it.valueOrNull()) ?: return null }
 
 /** `leaveSpanText(record)`: "Mon 8 Dec", or "Mon 8 Dec – Fri 12 Dec". iOS twin: none (`AnnualLeaveDateFormat`). */
-suspend fun RulebookEngine.leaveSpanText(record: JsonObject): String? = call("leaveSpanText", args(record)).valueOrNull().asText()
+suspend fun RulebookEngine.leaveSpanText(record: JsonObject): String? = leaveSpanTexts(listOf(record))?.single()
+
+/** [leaveSpanText] for each of [records], in order. Null when any had no answer. */
+suspend fun RulebookEngine.leaveSpanTexts(records: List<JsonObject>): List<String>? =
+    batchInTrips(records.map { RuleCall("leaveSpanText", args(it)) }).map { it.valueOrNull().asText() ?: return null }
 
 /** `leaveDaysText(days)` for each of [days]: "1 day", "0.5 days", "3 days". iOS twin: none (`AnnualLeaveDateFormat.dayCount`). */
 suspend fun RulebookEngine.leaveDaysTexts(days: List<Double>): List<String>? =

@@ -24,12 +24,14 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveEmploymentInput
 import us.projectplanner.android.rulebook.annualLeaveReportYearMonths
 import us.projectplanner.android.rulebook.bookingIdsForAccount
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.leaveDaysTexts
 import us.projectplanner.android.rulebook.leaveReportRows
 import us.projectplanner.android.rulebook.leaveReportYears
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
@@ -60,6 +62,10 @@ sealed interface LeaveReportState {
         val selected: JsonObject?,
         /** `leaveReportRows` for [selected]: `{ rows: [{ id, startDayKey, endDayKey, timeSlot, status, days }], totalDays }`. */
         val report: JsonObject?,
+        /** [report]'s total in words, "5 days" (`leaveDaysText`, 1.144.0 P20); no year chosen: that of 0. */
+        val totalText: String,
+        /** Each of [report]'s rows' days in words, in its order. */
+        val rowDaysTexts: List<String>,
         val fromCache: Boolean,
         val failedSources: Int,
         /**
@@ -318,15 +324,25 @@ class LeaveReportData(
             engine.leaveReportRows(leave.items, personIds, start, startMonth, zone, nonWorking) ?: return unavailable
         }
 
+        // The total, then each row's days, in the rulebook's words (iOS `formatDays`).
+        val total = if (report == null) 0.0 else report.days("totalDays") ?: return unavailable
+        val rowDays = (report?.get("rows") as? JsonArray).orEmpty().map { (it as? JsonObject)?.days("days") ?: return unavailable }
+        val daysTexts = engine.leaveDaysTexts(listOf(total) + rowDays) ?: return unavailable
+
         val read = listOf(orgDoc, users, operatives, leave)
         return LeaveReportState.Ready(
             user = user,
             years = years,
             selected = selected,
             report = report,
+            totalText = daysTexts.first(),
+            rowDaysTexts = daysTexts.drop(1),
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
             holidaysMissing = holidayStatus == HolidayStatus.Missing,
         )
     }
 }
+
+/** A number of days as `leaveReportRows` gives it, or null when it is not one. */
+private fun JsonObject.days(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull

@@ -24,6 +24,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.TeamLeaveSoon
+import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
@@ -226,10 +228,63 @@ class AnnualLeaveDataTest {
         assertEquals(true, s.teamVisible)
         assertEquals(listOf("ollie"), s.teamPeople.map { it.text("id") })
         assertEquals(listOf("h-pending"), s.waiting.map { it.text("id") })
-        // The "Waiting for you" card's day count: `leaveDaysInRange` over the request (a morning).
-        assertEquals(mapOf("h-pending" to 0.5), s.waitingDays)
+        // The "Waiting for you" card in the rulebook's words (1.144.0, P20): its day, `leaveDaysInRange` over it (a morning), nobody else off.
+        assertEquals(
+            mapOf("h-pending" to LeaveRecordWords("Fri 18 Dec", "0.5 days", LeaveRowStatusAnswer("pending", "Awaiting approval", "amber"))),
+            s.waitingWords,
+        )
+        assertEquals(mapOf("h-pending" to ""), s.alsoOff)
+        assertEquals("Jan 2026 – Dec 2026", s.yearLabel)
         assertEquals(listOf("h-mia"), s.mine.map { it.record.text("id") })
         assertEquals("Nobody reports to you yet. People you line-manage appear here.", s.teamEmptyMessage)
+    }
+
+    /** Bob, who reports to Mia too: off on Ollie's day (approved), and asking for one of Ollie's own days. */
+    private fun withBob(): Map<String, List<StoredDocument>> {
+        val base = stored()
+        return base + mapOf(
+            "users" to base.getValue("users") + doc("bob", "organizationId" to "orgA", "email" to "bob@example.test", "role" to "operative", "firstName" to "Bob", "surname" to "Fox", "passwordSet" to true, "assignedManagerUserIds" to listOf("mia")),
+            "holidayBookings" to base.getValue("holidayBookings") + listOf(
+                leave("h-bob", "bob", "2026-12-18", "2026-12-18", "Approved"),
+                leave("h-bob2", "bob", "2026-12-11", "2026-12-11", "Pending"),
+            ),
+        )
+    }
+
+    /** Parity A62, `leaveAlsoOff`: the others with the same line manager who are off that day, approved leave only. */
+    @Test fun aRequestNamesWhoElseIsOff() = runTest(timeout = 120.seconds) {
+        val s = state("mia", withBob())
+        assertEquals(mapOf("h-pending" to "Also off: Bob Fox", "h-bob2" to "Also off: Ollie Op"), s.alsoOff)
+        // Mia is off on the 22nd, but she is Ollie's manager, not a colleague with the same one.
+        val base = stored()
+        val onMiasDay = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-22", "ollie", "2026-12-22", "2026-12-22", "Pending"))
+        assertEquals("", state("mia", onMiasDay).alsoOff.getValue("h-22"))
+    }
+
+    /** A colleague with two accounts on one email is named once, whichever of them the leave is under. */
+    @Test fun whoElseIsOffNamesAPersonOnce() = runTest(timeout = 120.seconds) {
+        val base = withBob()
+        val docs = base + mapOf(
+            "users" to base.getValue("users") + doc("ollie2", "organizationId" to "orgA", "email" to "ollie@example.test", "role" to "operative", "firstName" to "Ollie", "surname" to "Op", "assignedManagerUserIds" to listOf("mia")),
+            "holidayBookings" to base.getValue("holidayBookings") + leave("h-ollie2", "ollie2", "2026-12-29", "2026-12-29", "Approved") +
+                leave("h-bob3", "bob", "2026-12-29", "2026-12-29", "Pending"),
+        )
+        val s = state("mia", docs)
+        assertEquals("Also off: Ollie Op", s.alsoOff.getValue("h-bob3"))
+        assertEquals("Also off: Ollie Op", s.alsoOff.getValue("h-bob2"))
+    }
+
+    /** "Also off" finds leave filed under the colleague's catalogue operative row (`bookingIdsForAccount`). */
+    @Test fun whoElseIsOffIncludesLeaveUnderAnOperativeRow() = runTest(timeout = 120.seconds) {
+        val base = withBob()
+        val docs = base + mapOf(
+            "operatives" to listOf(doc("op-bob", "email" to "bob@example.test", "firstName" to "Bob", "lastName" to "Fox")),
+            "holidayBookings" to stored().getValue("holidayBookings") +
+                doc("h-op", "operativeId" to "op-bob", "startDate" to day("2026-12-18"), "endDate" to day("2026-12-18"), "status" to "Approved", "timeSlot" to "FULL DAY"),
+        )
+        val s = state("mia", docs)
+        assertEquals("Also off: Bob Fox", s.alsoOff.getValue("h-pending"))
+        assertEquals(setOf("ollie", "bob"), s.teamSoon.soonIds.toSet())
     }
 
     /** Review fix: with no organisation document (missing, refused, offline) the defaults apply; never a spinner. */
@@ -269,7 +324,30 @@ class AnnualLeaveDataTest {
         assertEquals(listOf("ollie" to "pendingHalf"), off("2026-12-18"))
         assertEquals("AM", s.teamDays.getValue("2026-12-18").single().timeSlot)
         assertEquals(emptyList<Pair<String?, String>>(), off("2026-12-21"))
-        assertEquals(0, s.awayToday)
+        // Each day's colour (`leaveCalendarDayColour`) and words (`englishDayKeyText`).
+        assertEquals(s.teamDays.keys, s.teamDayColours.keys)
+        assertEquals(
+            listOf("teamOne", "weekend", "teamOnePending", "none"),
+            listOf("2026-12-11", "2026-12-12", "2026-12-18", "2026-12-21").map(s.teamDayColours::getValue),
+        )
+        assertEquals("Tue 8 Dec", s.teamDayTitles.getValue("2026-12-08"))
+        // Nobody today; Ollie's approved days start within the rulebook's two weeks.
+        assertEquals(TeamLeaveSoon(emptyList(), listOf("ollie"), 0, 1, "1 soon"), s.teamSoon)
+    }
+
+    /** Two or more on a day: blue, and blue with a request in it when any of them is still waiting. */
+    @Test fun aDayWithTwoAwayHasItsOwnColour() = runTest(timeout = 120.seconds) {
+        val s = state("mia", withBob())
+        assertEquals(listOf("teamManyPending", "teamManyPending"), listOf("2026-12-11", "2026-12-18").map(s.teamDayColours::getValue))
+        val base = stored()
+        val both = withBob() + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-bob", "bob", "2026-12-14", "2026-12-14", "Approved"))
+        assertEquals("teamMany", state("mia", both).teamDayColours.getValue("2026-12-14"))
+        assertEquals("2 soon", s.teamSoon.soonText)
+    }
+
+    /** A bank holiday on the Team calendar is the rulebook's colour too. */
+    @Test fun aBankHolidayOnTheTeamCalendar() = runTest(timeout = 120.seconds) {
+        assertEquals("bankHoliday", state("mia", christmas()).teamDayColours.getValue("2026-12-25"))
     }
 
     /** Review fix: leave stored under a second account on the same email is that person's (iOS `sameEmailUserIds`). */
@@ -286,7 +364,10 @@ class AnnualLeaveDataTest {
     @Test fun awayTodayCountsApprovedLeaveToday() = runTest(timeout = 120.seconds) {
         val base = stored()
         val docs = base + ("holidayBookings" to base.getValue("holidayBookings") + leave("h-today", "ollie", "2026-12-08", "2026-12-08", "Approved"))
-        assertEquals(1, state("mia", docs).awayToday)
+        val soon = state("mia", docs).teamSoon
+        assertEquals(1, soon.awayTodayCount)
+        // Away today and again on Friday: one person.
+        assertEquals("1 soon", soon.soonText)
     }
 
     @Test fun anAdminSeesEveryoneElse() = runTest(timeout = 120.seconds) {

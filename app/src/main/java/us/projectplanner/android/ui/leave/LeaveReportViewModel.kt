@@ -24,11 +24,10 @@ import us.projectplanner.android.data.PlatformConfigSnapshot
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 
-/** One approved leave row of the report: "11 Dec 2026 – 15 Dec 2026" and its days. */
-data class ReportRow(val id: String, val dates: String, val days: Double)
+/** One approved leave row of the report: "11 Dec 2026 – 15 Dec 2026" and its days in the rulebook's words ("3 days"). */
+data class ReportRow(val id: String, val dates: String, val daysText: String)
 
 /** One leave year pill: "2026" for a calendar year, else "2026/27". */
 data class ReportYear(val startDayKey: String, val title: String)
@@ -41,7 +40,8 @@ sealed interface LeaveReportPage {
         val email: String?,
         val years: List<ReportYear>,
         val selected: ReportYear?,
-        val totalDays: Double,
+        /** The year's total in the rulebook's words, "3 days" (`leaveDaysText`). */
+        val totalText: String,
         val rows: List<ReportRow>,
         /** Some bank holidays of the year could not be loaded, so the days were counted without them: a notice. */
         val holidaysMissing: Boolean = false,
@@ -78,8 +78,6 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
     }
 
     companion object {
-        private fun number(value: Any?): Double? = (value as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
-
         /** "2026" when the leave year starts on 1 January, else "2026/27" (iOS `yearTitle`, display only). */
         internal fun yearTitle(year: JsonObject): ReportYear? {
             val start = year.text("startDayKey") ?: return null
@@ -95,20 +93,19 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
             is LeaveReportState.Ready -> run {
                 val report = state.report
                 val years = state.years.map { yearTitle(it) ?: return@run PageState.RulesUnavailable }
-                val rows = (report?.get("rows") as? JsonArray).orEmpty().map { item ->
+                val rows = (report?.get("rows") as? JsonArray).orEmpty().mapIndexed { i, item ->
                     val row = item as? JsonObject ?: return@run PageState.RulesUnavailable
                     val start = AnnualLeaveViewModel.day(row.text("startDayKey"))
                     val end = AnnualLeaveViewModel.day(row.text("endDayKey"))
-                    ReportRow(row.text("id").orEmpty(), "$start – $end", number(row["days"]) ?: return@run PageState.RulesUnavailable)
+                    ReportRow(row.text("id").orEmpty(), "$start – $end", state.rowDaysTexts.getOrNull(i) ?: return@run PageState.RulesUnavailable)
                 }
-                val total = if (report == null) 0.0 else number(report["totalDays"]) ?: return@run PageState.RulesUnavailable
                 PageState.Ready(
                     LeaveReportPage.Shown(
                         name = AnnualLeaveViewModel.nameOf(state.user).orEmpty(),
                         email = state.user.text("email")?.takeIf(String::isNotBlank),
                         years = years,
                         selected = state.selected?.let(::yearTitle),
-                        totalDays = total,
+                        totalText = state.totalText,
                         rows = rows,
                         holidaysMissing = state.holidaysMissing,
                     ),

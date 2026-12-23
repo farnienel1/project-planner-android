@@ -221,11 +221,6 @@
     <string name="leave_requests_note">These are waiting on your line manager, including cancellations.</string>
     <string name="leave_requests_empty">Nothing is waiting on a decision. New requests and cancellation requests will appear here.</string>
     <string name="leave_cancellation_waiting">Cancellation pending manager approval</string>
-    <string name="leave_days">%1$s days</string>
-    <string name="leave_status_pending">Pending approval</string>
-    <string name="leave_status_approved">Approved</string>
-    <string name="leave_status_rejected">Rejected</string>
-    <string name="leave_status_cancellation">Cancellation requested</string>
     <string name="leave_waiting_title">Waiting for you</string>
     <string name="leave_waiting_empty">Nothing is waiting for you. New leave requests and cancellation requests from your team will appear here.</string>
     <string name="leave_people_title">Your team</string>

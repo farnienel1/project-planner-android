@@ -217,6 +217,15 @@ class PersonLeaveDataTest {
             listOf("approvedFull", "pending", "weekend", "none"),
             listOf("2026-12-11", "2026-12-18", "2026-12-12", "2026-12-21").map { s.dayColours.getValue(it).plain },
         )
+        // "Pending requests" and "Upcoming leave" are `leaveRowsForPerson`'s lists (1.144.0, P20): last year's leave is in neither.
+        assertEquals(listOf("Fri 18 Dec" to "Awaiting approval"), s.lists.requests.map { it.title to it.statusText })
+        assertEquals(listOf("Fri 11 Dec – Tue 15 Dec · 3 days", "Fri 18 Dec"), s.lists.upcoming.map { it.title })
+        // Every record in the rulebook's words.
+        assertEquals(s.records.map { it.record.text("id") }.toSet(), s.recordWords.keys)
+        assertEquals(
+            listOf("3 days" to "Approved", "0.5 days" to "Awaiting approval", "1 day" to "Declined", "0.5 days" to "Approved"),
+            listOf("h-approved", "h-pending", "h-rejected", "h-last-year").map { id -> s.recordWords.getValue(id).let { it.daysText to it.status.text } },
+        )
     }
 
     @Test fun theMonthMovesFromTheOrganisationsToday() = runTest(timeout = 120.seconds) {
@@ -551,6 +560,8 @@ class PersonLeaveDataTest {
         val rows = (s.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertEquals(listOf("h-approved"), rows.map { it.text("id") })
         assertEquals("3", s.report.get("totalDays")?.let { (it as JsonPrimitive).content.removeSuffix(".0") })
+        // In words (`leaveDaysText`, 1.144.0 P20): the total, and each row.
+        assertEquals("3 days" to listOf("3 days"), s.totalText to s.rowDaysTexts)
     }
 
     /**
@@ -564,6 +575,7 @@ class PersonLeaveDataTest {
         assertEquals("2025-01-01", earlier.selected?.text("startDayKey"))
         val earlierRows = (earlier.report?.get("rows") as JsonArray).map { it as JsonObject }
         assertEquals(listOf("h-last-year"), earlierRows.map { it.text("id") })
+        assertEquals("0.5 days" to listOf("0.5 days"), earlier.totalText to earlier.rowDaysTexts)
 
         val beforeTheFirstDay = ready(report("mia", "ollie", year = "2024-01-01"))
         assertEquals(listOf("2026-01-01", "2025-01-01"), beforeTheFirstDay.years.map { it.text("startDayKey") })

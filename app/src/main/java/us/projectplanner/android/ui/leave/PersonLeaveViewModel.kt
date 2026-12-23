@@ -31,6 +31,7 @@ import us.projectplanner.android.data.LeaveAdjustBasis
 import us.projectplanner.android.data.LeaveAdjustPreview
 import us.projectplanner.android.data.LeaveAdjustResult
 import us.projectplanner.android.data.LeaveAdjustWords
+import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.PersonLeaveBookResult
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.PersonLeaveData
@@ -38,6 +39,7 @@ import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.LeaveBookForOtherAction
+import us.projectplanner.android.rulebook.LeavePersonRow
 import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.PageState
@@ -62,7 +64,12 @@ sealed interface PersonLeavePage {
         val monthTitle: String,
         val leadingBlanks: Int,
         val days: List<LeaveDayCell>,
-        val records: List<LeaveRow>,
+        /** "Pending requests" (iOS `pendingLeaveCard`): `leaveRowsForPerson`'s `requests` (1.144.0, P20), in its order. */
+        val requests: List<LeaveListRow>,
+        /** "Upcoming leave" (iOS `futureApprovedList`): `leaveRowsForPerson`'s `upcoming`, approved and pending, earliest first. */
+        val upcoming: List<LeaveListRow>,
+        /** Every one of the person's records with its dates (and year), days and status word, in the reader's order. */
+        val records: List<LeaveListRow>,
         /** Some bank holidays of the month or the records could not be loaded, so they are not counted: a notice. */
         val holidaysMissing: Boolean = false,
         /**
@@ -617,6 +624,23 @@ class PersonLeaveViewModel @Inject constructor(
                 dayKey to (PendingDayUi(dayKey, recordId, text) to record)
             }.toMap()
 
+        /** A row of the rulebook's lists, every word its own. */
+        private fun listRow(row: LeavePersonRow) = LeaveListRow(row.id, row.title, row.slotText, row.status, row.statusText, row.tone)
+
+        /** A record of the full list: its dates with their year (the list goes back years), slot, days and status word. */
+        private fun recordRow(record: JsonObject, words: LeaveRecordWords): LeaveListRow {
+            val start = AnnualLeaveViewModel.day(record.text("startDayKey"))
+            val end = AnnualLeaveViewModel.day(record.text("endDayKey"))
+            return LeaveListRow(
+                id = record.text("id").orEmpty(),
+                title = if (start == end) start else "$start – $end",
+                slot = listOfNotNull(record.text("timeSlot")?.ifBlank { null }, words.daysText).joinToString(" · "),
+                status = words.status.status,
+                statusText = words.status.text,
+                tone = words.status.tone,
+            )
+        }
+
         internal fun present(state: PersonLeaveState): PageState<PersonLeavePage> = when (state) {
             PersonLeaveState.Loading -> PageState.Loading
             PersonLeaveState.RulesUnavailable -> PageState.RulesUnavailable
@@ -633,7 +657,9 @@ class PersonLeaveViewModel @Inject constructor(
                         monthTitle = month.format(AnnualLeaveViewModel.monthFormat),
                         leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
                         days = AnnualLeaveViewModel.dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys),
-                        records = state.records.map { AnnualLeaveViewModel.row(it.record, null, it.days) },
+                        requests = state.lists.requests.map(::listRow),
+                        upcoming = state.lists.upcoming.map(::listRow),
+                        records = state.records.map { row -> recordRow(row.record, state.recordWords.getValue(row.record.text("id").orEmpty())) },
                         holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                         balance = AnnualLeaveViewModel.balance(state.balance),
                         pendingDays = pending.mapValues { it.value.first },
