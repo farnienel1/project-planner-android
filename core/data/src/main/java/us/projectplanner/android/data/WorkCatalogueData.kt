@@ -14,12 +14,10 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageSubcontractors
 import us.projectplanner.android.rulebook.mergeJobTypeCatalogues
-import us.projectplanner.android.rulebook.parseClients
 import us.projectplanner.android.rulebook.parseJobTypesDocument
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -86,20 +84,8 @@ class WorkCatalogueData(
             }
         }.distinctUntilChanged()
 
-    private val clientQueries = listOf<PlannedQuery>(PlannedQuery.All("clients"))
-
-    // Recorded for the data check (RULEBOOK §27). Client documents that arrived but none could be read keep the clients
-    // held (iOS ProjectStore.swift:564-568 passes `rowCount`; known issue #85).
-    internal val clientRows: Flow<Live> = org.parity
-        .track("clients", ParityQuery.Plan(session.organizationId, clientQueries, null)) { listener.listen(session.organizationId, clientQueries) }
-        .distinctUntilChanged()
-        .readLive(
-            refuseUnread = true,
-            rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
-            parse = { engine.parseClients(it) },
-        ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources) }
-        .distinctUntilChanged()
-        .shareIn(scope, sharing, 1)
+    /** The session's clients ([OrganizationData.clients]: one listener, held when a snapshot could not be read). */
+    internal val clientRows: Flow<Live> get() = org.clients
 
     /** Every client, each with the works this person may see (iOS `ClientDetailsView.clientProjects`). */
     val clients: Flow<CatalogueState<List<ClientEntry>>> =

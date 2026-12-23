@@ -84,6 +84,13 @@ class PayContentTest {
         rule.onNodeWithTag("pay.landing.run").assertIsDisplayed()
         rule.onNodeWithText("Operative Timesheets").assertIsDisplayed()
         rule.onNodeWithText("2 new").assertIsDisplayed()
+        // iOS's count badge: a white semibold caption on the brand capsule (InvoicingView.swift:546–553), not the
+        // grey menu-row detail.
+        val badge = rule.onNodeWithTag("pay.landing.users.detail", useUnmergedTree = true).assertTextEquals("2 new")
+        val layouts = mutableListOf<TextLayoutResult>()
+        badge.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        assertEquals(androidx.compose.ui.graphics.Color.White, layouts.single().layoutInput.style.color)
+        assertEquals(12f, layouts.single().layoutInput.style.fontSize.value)
         rule.onNodeWithTag("pay.landing.exported").assertIsDisplayed()
         rule.onNodeWithText("–").assertIsDisplayed()
         rule.onNodeWithTag("pay.landing.users").performClick()
