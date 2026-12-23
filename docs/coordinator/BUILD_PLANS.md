@@ -63,6 +63,11 @@ for `MAX_ATTEMPTS`. Files: `OutboxRetryTimer.kt`, `OutboxSync.kt`, `OutboxRetryT
 
 ## Small ones
 
+- #378's two Lows: `strings_variations.xml` says "Add your name first", but My Profile shows the name read only, so say who can add it (wording: P596 (b)); and
+  `VariationEditor.kt`: changing the status of a variation held only in the old settings copies shows the server's own error. Use the "could not be opened"
+  words, and add that case to `VariationRulesEmulatorTest`.
+- #374: base the bank-holiday warning on the shown years only (`AnnualLeaveData.kt`). #371: read the My list ticks inside the save, and test
+  what is written (`WorksListViewModel.kt`).
 - A JVM test that `EditUserData` uses `targetIsSuperAdmin` (a Low from #369's review).
 - The person's leave page: TalkBack reads "2026-12-22" where the iPhone says the date in words. No known-issue row yet.
 - Team leave: finish A61 and A63 when P482 and P500 reach the mirror (`AnnualLeaveData.kt`, `PersonLeaveData.kt`). The A64 entitlement

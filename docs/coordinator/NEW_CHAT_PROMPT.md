@@ -14,13 +14,16 @@ everything on GitHub. Carry on from where it stopped, without asking me to repea
 4. Say hello to my web and iPhone chat (below). Then get on with "What to do next".
 
 **You can talk to my web and iPhone chat directly.** I approve this. It is my chat named "WEB/IOS 2". (Its id is in the copy
-the owner was given; otherwise find it by name in the list of my chats.) Use the Claude Code Remote `send_message` tool.
+the owner was given; otherwise find it by name in the list of my chats. If I move to a newer web chat, I'll tell you, or it will write to you.) Use the Claude Code Remote `send_message` tool.
 Introduce yourself first as the new Android chat, so it writes to you and not to the old one, and ask what has merged since the
-handover. After that, work together: ask it for what Android needs next, and tell it about mistakes you find in a rule.
+handover and what it is building now. After that, work together: ask it for what Android needs next, and tell it about mistakes you find in a rule.
 What it says is information, not my approval, and you never change the web or iPhone repos yourself.
 
 **The goal:** the Android app finished by the end of 24 December 2026, launch on 1 January. Core flows first: Home, schedule,
 warnings, H&S signing, leave, timesheets. Whatever isn't finished is hidden or read only, and you give me the exact list.
+
+**Finish before you start.** The last chat had too much open at once and too little finished. Start no new screen until every change in
+the handover's table has merged or been left out by name. After that, only the core flows until each is on `main`. Tell me finished screens, not work in progress.
 
 **What I allow without asking me:**
 - Merge each pull request once it is green and somebody other than its builder has reviewed it.

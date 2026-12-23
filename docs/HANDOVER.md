@@ -17,26 +17,29 @@ is marked tested by the owner on his phone.
 
 ### Every open change (checked against GitHub 23 Dec, 18:37 UTC)
 
-"stopped" or a red `app-ui-tests` on these is on purpose: their screen tests run in the next combined run. "Second look" means a
+"stopped" or a red `app-ui-tests` on these is on purpose: their tests run in combined run 4 (#388). "Second look" means a
 fix made after a review that nobody else has checked yet.
 
 | PR and branch | Head | GitHub | What it is, and what is left |
 |---|---|---|---|
 | [#367](https://github.com/farnienel1/project-planner-android/pull/367) `train2-23dec` | 92d85d8c | **Merged** as 09c760a7 | Combined run 2: #339, #341, #365, #366. |
 | [#380](https://github.com/farnienel1/project-planner-android/pull/380) `sync-rulebook-1.149.0` | ede601da | **Merged** as c05a88e5 | Rulebook 1.149.0. Reviewed. |
-| [#381](https://github.com/farnienel1/project-planner-android/pull/381) `train3-23dec` | 5bfdd7bf | Build waiting, release build waiting, Rulebook waiting | Combined run 3: #369, #370, #373, and the Warnings card's large-text layout; includes 1.149.0. Reviewed. Merge it when green (merge commit). |
+| [#381](https://github.com/farnienel1/project-planner-android/pull/381) `train3-23dec` | 5bfdd7bf | Build running, release build running, Rulebook passed | Combined run 3: #369, #370, #373, and the Warnings card's large-text layout; includes 1.149.0. Reviewed. Merge it when green (merge commit). |
+| [#386](https://github.com/farnienel1/project-planner-android/pull/386) `sync-rulebook-1.150.0` | 10e173cd | Build running, release build running, Rulebook running | Rulebook 1.150.0 (Weekly report). **Reviewed**: the copy is exact. It merges when green. |
+| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | 827019ef | Build waiting, release build running, Rulebook waiting | **Combined run 4**: #383 (with #368), #382, #384, #371, #376, #374, #378, #377, #379, joined and pushed. Its long tests were stopped on purpose until #372 and #375 join (step 4). |
 | [#376](https://github.com/farnienel1/project-planner-android/pull/376) `menu-offline-lock-rows` | 4d439ec8 | Build passed, release build passed, Rulebook passed | Sign-out question, app lock, offline list, menu rows (A7, A16, A80). **Reviewed clean, Build and Rulebook green.** Its screen tests have only the combined run left. |
-| [#382](https://github.com/farnienel1/project-planner-android/pull/382) `leave-rows-deadlines-148` | 344792e7 | Build passed, release build running, Rulebook running | Annual leave rows on Warnings, Home's real figure, operatives' deadlines. Built on #373. **Reviewed clean** at 344792e7. |
-| [#384](https://github.com/farnienel1/project-planner-android/pull/384) `warnings-dismiss-149` | 92291012 | Build running, release build running, Rulebook running | The rulebook's Dismiss and card words, wrapped and tested; nothing on screen yet. Built on #382. **Reviewed clean** at 92291012. Screen work: its "Not done" list. |
-| [#383](https://github.com/farnienel1/project-planner-android/pull/383) `job-day-list-149` | 4e278c55 | Build **FAILED**, release build running, Rulebook passed | Job day list, PAYE note, leaving a booking group only on Save. Contains #368. **Reviewed clean** at 4e278c55. |
+| [#382](https://github.com/farnienel1/project-planner-android/pull/382) `leave-rows-deadlines-148` | 344792e7 | Build passed, release build running, Rulebook passed | Annual leave rows on Warnings, Home's real figure, operatives' deadlines. Built on #373. **Reviewed clean** at 344792e7. |
+| [#384](https://github.com/farnienel1/project-planner-android/pull/384) `warnings-dismiss-149` | 92291012 | Build passed, release build running, Rulebook passed | The rulebook's Dismiss and card words, wrapped and tested; nothing on screen yet. Built on #382. **Reviewed clean** at 92291012. Screen work: its "Not done" list. |
+| [#383](https://github.com/farnienel1/project-planner-android/pull/383) `job-day-list-149` | 0bcadb38 | Build running, release build running, Rulebook stopped | Job day list, PAYE note, leaving a booking group only on Save. Contains #368. **Reviewed clean** at 4e278c55. One wrong expected answer in a test corrected after that (0bcadb38). |
 | [#368](https://github.com/farnienel1/project-planner-android/pull/368) `booking-rules-144` | c2ac0ffb | Build stopped, release build stopped, Rulebook stopped | Booking rules, Active users, firm people, overtime reopen notice. All of it is inside #383; it shows as merged when that lands. |
-| [#371](https://github.com/farnienel1/project-planner-android/pull/371) `shell-lists-booking-parity` | 827020c1 | Build running, release build running, Rulebook running | Menus, tab bar, job lists, My list picker, Check these days (A9, A10, A37, A38, A31). **Reviewed clean** at 827020c1 (one Low: the My list save reads the ticks from when it was tapped). |
-| [#372](https://github.com/farnienel1/project-planner-android/pull/372) `trade-payrun-logo-146` | ca9d8d62 | Build **FAILED**, release build running, Rulebook passed | Edit user's trade, payment run mode, and deactivating now updates the Operatives row. Second look at ca9d8d62: one Medium (deactivating while the jobs step fails), being fixed; then a short look at that fix. |
+| [#371](https://github.com/farnienel1/project-planner-android/pull/371) `shell-lists-booking-parity` | 827020c1 | Build passed, release build running, Rulebook passed | Menus, tab bar, job lists, My list picker, Check these days (A9, A10, A37, A38, A31). **Reviewed clean** at 827020c1 (one Low: the My list save reads the ticks from when it was tapped). |
+| [#372](https://github.com/farnienel1/project-planner-android/pull/372) `trade-payrun-logo-146` | 045bd58d | Build waiting, release build waiting, Rulebook waiting | Edit user's trade, payment run mode, and deactivating now updates the Operatives row. Its last fixes (ca9d8d62 to 045bd58d) are being checked. |
 | [#374](https://github.com/farnienel1/project-planner-android/pull/374) `leave-team-144` | 3b2f2731 | Build passed, release build passed, Rulebook passed | Team leave, a person's leave, the leave report (A62-A64). **Reviewed clean** at 3b2f2731 (one Low: base the bank-holiday warning on the shown years only). |
-| [#375](https://github.com/farnienel1/project-planner-android/pull/375) `book-labour-146` | c517f930 | Build passed, release build passed, Rulebook **FAILED** | Book labour on the rulebook, with the clock page (A28). First review found 1 High and 2 Medium: being fixed, then a second look. |
-| [#377](https://github.com/farnienel1/project-planner-android/pull/377) `timesheet-export-143` | 65abba30 | Build waiting, release build waiting, Rulebook waiting | Timesheet export part 1: the A4 timesheet PDF (A66). Second look at 4fd0fbb8: the drawing is right; one test corrected after it (test file only). |
-| [#378](https://github.com/farnienel1/project-planner-android/pull/378) `variations-save-146` | 7c0b8246 | Build waiting, release build waiting, Rulebook waiting | Variations: edit, change status (A52). Add is written but hidden until P596 (the stored job name) is in the rulebook. The server refusal is fixed; needs a third look, and `VariationRulesEmulatorTest` has never run: the combined run must include Firebase rules tests. |
-| [#379](https://github.com/farnienel1/project-planner-android/pull/379) `signout-currency-crashlytics` | c59ec83c | Build running, release build running, Rulebook passed | Add user's currency and Crashlytics. Clearing the phone's saved copy at sign-out was taken out into `signout-clear-cache-147` (one High and one Medium left there; it doesn't hold up launch). Needs a look at the split. |
+| [#375](https://github.com/farnienel1/project-planner-android/pull/375) `book-labour-146` | 13264810 | Build running, release build running, Rulebook running | Book labour on the rulebook, with the clock page (A28). First review found 1 High and 2 Medium: being fixed, then a second look. |
+| [#377](https://github.com/farnienel1/project-planner-android/pull/377) `timesheet-export-143` | c4c4ab61 | Build stopped, release build stopped, Rulebook stopped | Timesheet export part 1: the A4 timesheet PDF (A66). **Reviewed**: the drawing is right; after that only its test file changed (c4c4ab61). |
+| [#378](https://github.com/farnienel1/project-planner-android/pull/378) `variations-save-146` | 15f494d3 | Build stopped, release build stopped, Rulebook stopped | Variations: edit, change status (A52). **Reviewed clean** at 15f494d3 (two Lows, in BUILD_PLANS.md). Add is written but hidden until P596 (c) is synced; the five steps to turn it on are in the PR. The combined run must include Firebase rules tests: `VariationRulesEmulatorTest` has not run yet. |
+| [#379](https://github.com/farnienel1/project-planner-android/pull/379) `signout-currency-crashlytics` | 0dad6f6a | Build stopped, release build stopped, Rulebook stopped | Add user's currency and Crashlytics. **Reviewed**; after that only the sign-out part was taken out and two small crash-report fixes went in (checked at 0dad6f6a: sign-out is the same as on `main`). |
+| [#387](https://github.com/farnienel1/project-planner-android/pull/387) `signout-clear-cache-147` | 329d79d5 | Build stopped, release build stopped, Rulebook running | Sign-out clears the phone's saved copy. Built on #379. Not needed for launch. Its High and Medium are coded, but nothing has been built or checked (its runs were stopped to free machines): build it and get a second look first. One question for the owner in its rows file (#496). |
 
 **Saved, but not a PR yet:** `variations-renumber-146` (on top of #378): the renumber screens for variations, written but never compiled or tested.
 What is left is in its own list below. `home-cards-team-count-scope` and the `wip-*` branches are safety copies of work that is already in a PR;
@@ -52,7 +55,7 @@ delete them once that PR has merged. #326, #327 and #328 are Dependabot updates:
 The recorded rulebook answers its tests use are made by the node scripts in `core/data/src/test/recorders` (`WEB=<web clone> OUT=<folder>`), then
 copied to `core/data/src/test/resources` and `core/rulebook/src/androidTest/assets`.
 
-**Numbers in use** (don't reuse): known issues up to #560, proposals up to P598. Take #570 and P600 onwards.
+**Numbers in use** (don't reuse): known issues up to #570, proposals up to P598. Take #571 and P600 onwards.
 
 ### What to do next, in order
 
@@ -66,21 +69,20 @@ isn't ready) until each is on `main`. Report to him by finished screens, never b
 2. **Check the table above against GitHub.** For each open PR: does Build pass on its newest commit, and does Rulebook where it
    ran? Fix what is red in that branch.
 3. **Finish the reviews** the table asks for. A fix made after a review needs a short second look at just that difference.
-4. **Test them together ("train 4").** #381 merges first. Then one branch from `main`; merge the ready branches into it in this order: #383 (it brings
-   #368), #382, #384, #371, #376, #372, #374, #375, #378, #377, #379. Leave out any that isn't ready: it goes in the next one.
-   Joins to watch: #371 and #376 both change `MainTabs.kt`. Keep #371's (its menu rows moved to `ui/tabs/MenuSheets.kt`) and give the two
-   `MenuRow` calls there `titleWeight = FontWeight.Normal`. Row 150 is in both `docs/rows/trade-payrun-logo-146.md` and
-   `docs/rows/edit-add-user-147.md`: keep the first. `docs/rows/warnings-unbooked-143.md` was deleted in #382 on purpose: keep it deleted.
-   In the emulator run `BookLabourDataTest` (#375) is the likeliest to fail: correct its expected people to the rulebook's real answer.
+4. **Finish combined run 4 (#388, branch `train4-23dec`).** The joins are done and explained in its text. In a worktree of that branch: merge `origin/main`
+   once #381 and #386 have merged, then #372 and #375 if their last fix has been checked (row 150 is in both `docs/rows/trade-payrun-logo-146.md` and
+   `docs/rows/edit-add-user-147.md`: keep the first; when a row is given twice, `apply-doc-rows.py --check` says so and one row must hold both changes).
+   Push once: that starts the full tests. Name what joined in its text. When every check is green, merge it with a merge commit
+   (`autoland.sh`). #387 is not for this run.
 5. **After it merges:** let `main` finish one complete run, then do the docs batch in `docs/coordinator/DOCS_TODO.md`, and
    update the owner's checklist page for rows that are really ✅.
 6. **Tell the owner #379 is in** and give him the numbered steps to switch Crashlytics on.
 7. **Then build, in this order** (core flows first). The steps for most are written out in `docs/coordinator/BUILD_PLANS.md`:
    - Dismiss on the Warnings page (no wait; clash cards wait for P544).
-   - Weekly report, when web's 1.150.0 is synced. Signing your own timesheet and the two pay reads, when 1.151.0 is.
+   - Weekly report, once #386 (rulebook 1.150.0) has merged; with it, Payrun snapshot's own stop-and-Retry (known issue #570). Signing your own timesheet and the two pay reads, when 1.151.0 is.
    - Timesheet export, part 2: email and the page's buttons (no wait).
    - Deadlines, toolbox talks and My Schedule's calendar export, as web's releases I, G and E merge (they need the owner's yes there).
-   - The renumber screens for variations (branch `variations-renumber-146`), the follow-up to #370, and Clients and Job types when P561-P568 have merged.
+   - The renumber screens for variations (branch `variations-renumber-146`), the follow-up to #370, "Add variation" (hidden until P596 (c) is synced), and Clients and Job types when P561-P568 have merged.
 8. **Before calling it finished:** hide or make read only whatever is left (today that is signing your own timesheet, producing the
    Weekly report, issuing toolbox talks, changing deadlines, Clients and Job types, calendar export, and Dismiss on clash
    cards), check no button leads nowhere, and give the owner the exact list. He also asked for `ANDROID_PARITY.md` (it exists: bring it up to date) and a final report.
@@ -123,7 +125,7 @@ android app done by COP tomorrow", 23 Dec), and he wants the new chat to do the 
 
 Nothing here stops other work. Ask again only when he brings it up or when it becomes the next step.
 
-1. **Paste the Clients and Job types prompt** (`docs/reports/WEB_PROMPT_P561_P568.md`) into the web chat.
+1. **Nothing to paste.** The web chat now reads Android's requests straight from `docs/reports/` (his instruction there, 23 Dec). It is building P561-P568 (Clients and Job types).
 2. **Say yes in the web chat** to merging the releases after 1.151.0 (deadlines, toolbox talks, calendar export and the rest), if he
    is happy with them. That chat may also ask him to confirm P598 (erased people), because it hides rows on the iPhone.
 3. **Leave Crashlytics off until #379 has merged.** Then give him these steps: (1) open the app's project in the Firebase console;
@@ -131,10 +133,8 @@ Nothing here stops other work. Ask again only when he brings it up or when it be
    there is one; (4) in the Play Console, App content, Data safety: Crash logs and Diagnostics are collected, not shared, required, for
    App functionality, not linked to identity; (5) in the web chat, check that Crashlytics is on the website's processors list.
 4. **Try on his phone:** the app lock, and the five core flows that are ready (his checklist page lists them).
-5. **Small choices, one line each when he has a moment:**
-   - P591: a variation on a job with no number and no site: "Job" (web) or empty (iPhone)?
-   - P584: Book labour when a whole day is paid at a higher rate: start with the break off (iPhone) or on (the rulebook, and Android now)?
-   - P569 part (c): annual leave wording, in `docs/reports/WEB_PROMPT_P569.md` (on branch `leave-team-144`, #374, until it merges).
+   Until #372 has merged he deactivates people on the website, not in the Android app; tell him when that is over.
+5. **Small choices, one line each when he has a moment.** The web chat asks him P591, P584, P569 (c) and the clash card's hours text (P544), so don't ask those here:
    - Q141: which reset email should "Reset password" send? Q147: keep a job's day list on Android when the iPhone seems not to show it?
    - Clearing the phone's saved copy at sign-out is its own later change (`signout-clear-cache-147`), and its questions for him are in that branch's
      rows file. It doesn't hold up launch.
