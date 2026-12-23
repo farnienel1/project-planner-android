@@ -13,6 +13,10 @@ import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.SignOutCacheClear
+import us.projectplanner.android.AppRestart
+import us.projectplanner.android.ProcessAppRestart
+import us.projectplanner.android.SharedPreferencesCacheClearMarker
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
@@ -155,8 +159,21 @@ object DataModule {
      * ([PushTokenRegistrar.removeBeforeSignOut], bounded by `WRITE_TIMINGS.signOutCleanupSeconds`).
      */
     @Provides @Singleton
-    fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
-        AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+    fun provideAuthRepository(pushTokens: PushTokenRegistrar, cacheClear: SignOutCacheClear): AuthRepository =
+        AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut, cacheClear)
+
+    /**
+     * Firestore's on-phone cache goes after a sign-out once every write has reached the server (owner's request of
+     * 23 Dec 2026): marked here, cleared at the restart that follows (`ProjectPlannerApp`).
+     */
+    @Provides @Singleton
+    fun provideSignOutCacheClear(@ApplicationContext context: Context, writer: FirestoreWriter): SignOutCacheClear =
+        SignOutCacheClear(SharedPreferencesCacheClearMarker(context)) {
+            writer.awaitPendingWrites(SignOutCacheClear.WRITES_SENT_LIMIT_MILLIS)
+        }
+
+    @Provides @Singleton
+    fun provideAppRestart(@ApplicationContext context: Context): AppRestart = ProcessAppRestart(context)
 
     /** What this phone knows of its push set-up (iOS `PushRegistrationStatus.shared`), for the Notifications check. */
     @Provides @Singleton
