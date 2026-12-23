@@ -12,6 +12,8 @@ allprojects { p ->
         p.android.sourceSets.test.resources.srcDir "$here/resources"
         p.android.sourceSets.debug.assets.srcDir 'src/androidTest/assets'
         p.android.testOptions.unitTests.all { t ->
+            // screen-tests.sh reads the results; then a failed build can only mean the run itself broke.
+            t.ignoreFailures = true
             t.systemProperty 'robolectric.offline', 'true'
             t.systemProperty 'robolectric.dependency.dir', jars
             // Nothing in a test may reach a server: a proxy that isn't there.

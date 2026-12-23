@@ -66,12 +66,11 @@ push, and all of them before a combined run. Run `setup.sh` first, then from the
 docs/coordinator/local-build/screen-tests.sh
 ```
 
-- That runs every one: 1,480 tests in 8 minutes on 23 Dec, where GitHub needs up to an hour with its queue. Name classes to run only those:
+- That runs every one: about 1,500 tests in 8 minutes on 23 Dec, where GitHub needs up to an hour with its queue. Name classes to run only those:
   `screen-tests.sh VariationEditorContentTest JobDayCardTest` (about a minute).
-- On 23 Dec one more never settled here: `VariationEditorContentTest.theNumberIsTypedOverOrGoesBackToTheNextOne`. If GitHub shows it green in #388, add it to `only-here.txt`.
-- It prints how many passed and lists each failure with its reason.
+- It prints how many passed and lists each failure with its reason. If the build or the run was cut short it says so and fails, whatever the list shows.
 - **GitHub's emulator still decides.** This is a rehearsal: text is measured slightly differently, and the rulebook, PDF pages and rotation don't work in it.
-  The tests that fail only for those reasons are in `screen-tests/only-here.txt` and are counted apart. Add one only when GitHub's run of
+  The tests that fail only for those reasons are in `screen-tests/only-here.txt` and are listed apart, each with its reason: check that it is still the same one. Add one only when GitHub's run of
   the same commit shows it green; never to get past a real failure.
 - Nothing can reach the live Firebase: the tests get a project that does not exist and a dead network address.
 - It changes no build file of the app; the pieces are in `local-build/screen-tests/`.

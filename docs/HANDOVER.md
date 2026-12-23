@@ -15,7 +15,7 @@ Core flows first: Home, schedule, warnings, H&S signing, leave, timesheets.
 **Where the count stands:** 7 of 82 checklist rows are ✅ (A3, A5, A8, A17, A20, A21, A23), 9%, counting the rows in `docs/rows/` that are not in the table yet. None of the seven core flows
 is marked tested by the owner on his phone.
 
-### Every open change (checked against GitHub 23 Dec, 19:58 UTC)
+### Every open change (checked against GitHub 23 Dec, 20:04 UTC)
 
 "stopped" or a red `app-ui-tests` on these is on purpose: their tests run in combined run 4 (#388). "Second look" means a
 check, by somebody else, of a fix made after the review.
@@ -28,9 +28,9 @@ check, by somebody else, of a fix made after the review.
 | [#385](https://github.com/farnienel1/project-planner-android/pull/385) `handover-23dec` | 4cdd1223 | **Merged** as 8b11f109 | This handover. |
 | [#389](https://github.com/farnienel1/project-planner-android/pull/389) `local-build-recipe` | ae32cb9e | **Merged** as adf5c877 | Compile and run the unit tests in the container. |
 | [#386](https://github.com/farnienel1/project-planner-android/pull/386) `sync-rulebook-1.150.0` | 10e173cd | **Merged** as 6ac3e066 | Rulebook 1.150.0 (Weekly report); every check green. |
-| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | e5e25217 | At 19:58 UTC 12 of 17 checks passed, none failed, five running | **Combined run 4**: every reviewed change below except #387. Its first run failed 20 screen tests; all are fixed in d98fc536 and e5e25217 (two were real faults: a long job number and a long name split at the largest text on a small phone; the others were how the tests looked). **Those fixes are reviewed clean.** Merge it when every check is green. |
-| [#390](https://github.com/farnienel1/project-planner-android/pull/390) `sync-rulebook-1.151.0` | 0a75cb21 | Checks started | Rulebook 1.151.0 (signing your own timesheet). Copy made and compared with web `main` e3a50f0f. **Needs its review**, then merge when green. |
-| `container-screen-tests` | its newest commit | Checks started | Screen tests in the container, and this update. Scripts and documents only. |
+| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | e5e25217 | At 20:04 UTC every check passed but the last summary one, which was queued | **Combined run 4**: every reviewed change below except #387. Its first run failed 20 screen tests; all are fixed in d98fc536 and e5e25217 (two were real faults: a long job number and a long name split at the largest text on a small phone; the others were how the tests looked). **Those fixes are reviewed clean.** Merge it when every check is green. |
+| [#390](https://github.com/farnienel1/project-planner-android/pull/390) `sync-rulebook-1.151.0` | 0a75cb21 | Checks started | Rulebook 1.151.0 (signing your own timesheet). Copy made and compared with web `main` e3a50f0f. **Reviewed clean.** Merge when green. |
+| [#391](https://github.com/farnienel1/project-planner-android/pull/391) `container-screen-tests` | its newest commit | Checks started | Screen tests in the container, and this update. Scripts and documents only. **Reviewed**, every finding fixed. Merge when green. |
 | [#376](https://github.com/farnienel1/project-planner-android/pull/376) `menu-offline-lock-rows` | 4d439ec8 | Build passed, release build passed, Rulebook passed | Sign-out question, app lock, offline list, menu rows (A7, A16, A80). **Reviewed clean, Build and Rulebook green.** Its screen tests have only the combined run left. |
 | [#382](https://github.com/farnienel1/project-planner-android/pull/382) `leave-rows-deadlines-148` | 344792e7 | Build passed, release build passed, Rulebook passed | Annual leave rows on Warnings, Home's real figure, operatives' deadlines. Built on #373. **Reviewed clean** at 344792e7, all builds green. |
 | [#384](https://github.com/farnienel1/project-planner-android/pull/384) `warnings-dismiss-149` | 92291012 | Build passed, release build passed, Rulebook passed | The rulebook's Dismiss and card words, wrapped and tested; nothing on screen yet. Built on #382. **Reviewed clean** at 92291012. Screen work: its "Not done" list. |
@@ -72,8 +72,8 @@ isn't ready) until each is on `main`. Report to him by finished screens, never b
    one class in about a minute. New on 23 Dec. #388 lost an hour to 20 failures this would have shown before the push.
 1. **Set up the tools** (`docs/coordinator/README.md`): copy them to a folder, set `COORD_TMP`, clone the web and iPhone repos read
    only at `/home/user/farnienel1/project-planner-web` and `/home/user/farnienel1/project-planner-ios` (the briefs use these paths), and subscribe to the open PRs. The old chat has let go of them.
-2. **Check the table above against GitHub.** #388, #390 and the pull request from `container-screen-tests` are the only merges left. The old chat has
-   stopped: finish them yourself. Reviews outstanding: #390's, the one from `container-screen-tests`, and #387's (step 4).
+2. **Check the table above against GitHub.** #388 (which carries every other open change in the table except #387), #390 and #391 are the only merges left. The old chat has
+   stopped: finish them yourself. The only review outstanding is #387's (step 4).
 3. **Finish combined run 4 (#388, branch `train4-23dec`).** Everything is joined, and its text says which joins were made by hand. The separate PRs in it have
    nothing left to run. #381 and #386 are inside it too, so it needs nothing from `main` unless GitHub reports a conflict. When every check is green (App UI,
    Firebase rules and Rulebook included), merge it with a merge commit (`autoland.sh`): each PR in it then shows as merged.

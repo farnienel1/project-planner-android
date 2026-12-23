@@ -1,6 +1,6 @@
 #!/bin/bash
-# usage: cd <your worktree> && <this folder>/screen-tests.sh [test class or pattern ...]
-#   screen-tests.sh                                  every screen test (about 5 minutes)
+# usage: cd <your worktree> && <this folder>/screen-tests.sh [test class, or class.test ...]
+#   screen-tests.sh                                  every screen test (about 8 minutes)
 #   screen-tests.sh VariationEditorContentTest       one class (about a minute)
 # Runs app/src/androidTest here, with no phone. Run setup.sh first. It finds most mistakes before a push;
 # GitHub's emulator is still what decides (README.md, "Screen tests here").
@@ -16,11 +16,16 @@ if ! echo "$sha  $ROBOLECTRIC_JARS/$jar" | sha256sum -c --status 2>/dev/null; th
   mv "$ROBOLECTRIC_JARS/$jar.part" "$ROBOLECTRIC_JARS/$jar"
 fi
 [ -d app/src/androidTest/java ] || { echo "screen-tests: run it from a worktree of this repo"; exit 64; }
-[ $# -gt 0 ] || set -- $(find app/src/androidTest/java -name '*Test.kt' -exec basename {} .kt \; | sort -u)
-tests=(); for t in "$@"; do tests+=(--tests "*$t"); done
+# By class name, not file name: PhoneZoneScreensTest.kt holds two classes.
+[ $# -gt 0 ] || set -- $(grep -rhoE '^(internal |public )?class [A-Za-z0-9_]+Test\b' app/src/androidTest/java | awk '{print $NF}' | sort -u)
+tests=()
+for t in "$@"; do
+  grep -rqwE "class ${t%%.*}" app/src/androidTest/java || { echo "screen-tests: no screen test class called ${t%%.*}"; exit 64; }
+  tests+=(--tests "*.$t")
+done
 rm -rf app/build/test-results/testDebugUnitTest
 "$here/build.sh" -I "$SCREEN_TESTS_DIR/init.gradle" :app:testDebugUnitTest --continue "${tests[@]}"; rc=$?
 python3 -I "$here/screen-tests/failures.py" app/build/test-results/testDebugUnitTest "$here/screen-tests/only-here.txt"; found=$?
-# Failures that only happen here don't count; anything else, or a build that never ran the tests, does.
-[ $found = 0 ] && [ $rc != 0 ] && ! grep -qs "<testcase" app/build/test-results/testDebugUnitTest/*.xml && exit $rc
+# A failed test does not fail the build (init.gradle), so a failed build means it did not compile or the run was cut short.
+[ $rc = 0 ] || { echo "screen-tests: THE BUILD OR THE TEST RUN DID NOT FINISH ($rc); the list above is not the whole result"; exit $rc; }
 exit $found
