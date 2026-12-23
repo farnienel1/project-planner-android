@@ -75,6 +75,8 @@ data class GridRow(
     val managerId: String? = null,
     /** A firm's row: the firm as `parseSubcontractorDocument` gave it (Edit booking's "Operatives on site"); null when it is not loaded. */
     val firm: JsonObject? = null,
+    /** The collection and id of every booking on the row, one no tile can open included: the day list names them all. */
+    val listed: Set<Pair<String, String>> = emptySet(),
 )
 
 sealed interface JobScheduleState {
@@ -288,6 +290,7 @@ class JobScheduleData(
             GridRow(
                 key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells,
                 accountId = person.text("accountId"), operativeId = person.text("operativeId"), managerId = person.text("managerId"),
+                listed = rowEntries.mapNotNull { e -> e.booking.text("id")?.let { e.collection to it } }.toSet(),
             )
         }.sortedBy { it.name.lowercase() }
 
@@ -314,7 +317,10 @@ class JobScheduleData(
                 }
                 GridCell(day, cell, null, onTile)
             }
-            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells, firm = firm)
+            GridRow(
+                "sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells, firm = firm,
+                listed = firmBookings.mapNotNull { b -> b.text("id")?.let { BookingCollection.SUBCONTRACTOR to it } }.toSet(),
+            )
         }.sortedBy { it.name.lowercase() }
 
         // The day list under the grid: the job's bookings of the week, each day read under its own working hours.

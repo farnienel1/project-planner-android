@@ -60,7 +60,8 @@ object JobDayList {
         editable: Set<String>,
         pending: (collection: String, id: String) -> Boolean,
     ): List<JobDayUi> {
-        val onGrid = grid.flatMap { row -> row.cells.flatMap { it.bookings }.map { GridEditRouting.key(it.booking.collection, it.booking.id) to (row to it) } }.toMap()
+        val rowOf = grid.flatMap { row -> row.listed.map { (collection, id) -> GridEditRouting.key(collection, id) to row } }.toMap()
+        val onTile = grid.flatMap { row -> row.cells.flatMap { it.bookings } }.associateBy { GridEditRouting.key(it.booking.collection, it.booking.id) }
         return list.map { day ->
             JobDayUi(
                 dayKey = day.dayKey,
@@ -68,20 +69,21 @@ object JobDayList {
                 title = day.title,
                 countText = day.countText,
                 overtimeText = day.overtimeText,
-                rows = day.rows.mapNotNull { r ->
+                rows = day.rows.map { r ->
                     val key = GridEditRouting.key(r.collection, r.bookingId)
-                    val (row, booking) = onGrid[key] ?: return@mapNotNull null
+                    // Every booking the rulebook counts is a row, also one no tile opens: "3 booked" never stands over two.
+                    val row = rowOf[key]
                     JobDayRowUi(
                         key = key,
-                        rowKey = row.key,
-                        name = row.name,
+                        rowKey = row?.key.orEmpty(),
+                        name = row?.name.orEmpty(),
                         collection = r.collection,
                         times = r.timesText,
                         hours = r.hoursText,
                         overtime = r.hasOvertime,
                         pending = r.collection != BookingCollection.SUBCONTRACTOR && pending(r.collection, r.bookingId),
                         opens = key in editable,
-                        people = booking.people,
+                        people = onTile[key]?.people.orEmpty(),
                         groupHeader = r.group?.headerText.takeIf { r.startsGroup },
                     )
                 },

@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
@@ -48,12 +49,18 @@ class BookingPersonPayTest {
         user("ann", "employmentType" to "paye", "formerUserIds" to listOf("old-ann")),
         user("bo", "employmentType" to "self_employed", "employmentTypeTransitionFrom" to "paye", "employmentTypeEffectiveAt" to day("2026-11-18")),
         user("cy", "employmentType" to "self_employed"),
+        // One person with two logins on one email: `rosterPeople` keeps the one that signed up.
+        user("dee-old", "email" to "dee@site.test", "employmentType" to "self_employed", "passwordSet" to false),
+        user("dee-new", "email" to "DEE@site.test", "employmentType" to "self_employed"),
+        user("ada", "role" to "admin"),
+        user("mia", "role" to "manager"),
+        user("max", "role" to "manager", "permissions" to mapOf("operatives" to true)),
     )
     private val operatives = listOf(JsonObject(mapOf("id" to JsonPrimitive("op-2"), "email" to JsonPrimitive("BO@site.test"))))
 
-    private suspend fun ask(booking: EditableBooking, dayKey: String = "2026-11-17"): Boolean? {
+    private suspend fun ask(booking: EditableBooking, dayKey: String = "2026-11-17", viewer: String = "ada"): Boolean? {
         val users = engine.parseUsers(stored, null, zone)!!
-        return BookingPersonPay(engine, reader).isPaye("orgA", booking, dayKey, users, operatives, zone)
+        return BookingPersonPay(engine, reader).isPaye("orgA", users.first { it.text("id") == viewer }, booking, dayKey, users, operatives, zone)
     }
 
     @Test fun thePersonIsFoundByAnyIdAndReadOnTheBookingsDay() = runTest(timeout = 60.seconds) {
@@ -90,8 +97,35 @@ class BookingPersonPayTest {
         config = found("privatePay" to true)
         profiles["ann"] = DocumentRead.Failed(IllegalStateException("no permission"))
         assertNull(ask(booking("ann")))
+        // Their own profile refused, an older one under a former id readable: still not known.
+        profiles["old-ann"] = found("subjectId" to "old-ann", "employmentType" to "paye")
+        assertNull(ask(booking("ann")))
         // Whether pay is private is not known either: never read as "off".
         config = DocumentRead.Failed(IllegalStateException("offline"))
         assertNull(ask(booking("ann")))
+    }
+
+    /** RULEBOOK §8 "Who may see pay" (`canViewPersonPay`, context `profile`): an employment type is pay. */
+    @Test fun onlySomeoneWhoMaySeeTheirPayIsTold() = runTest(timeout = 60.seconds) {
+        config = found("privatePay" to true)
+        profiles["ann"] = found("subjectId" to "ann", "employmentType" to "paye")
+        // A manager without the Operatives toggle: no answer, and the pay profile is not even read.
+        assertNull(ask(booking("ann"), viewer = "mia"))
+        assertTrue(read.isEmpty())
+        // An admin, a manager with the toggle, and the person themselves.
+        assertEquals(listOf(true, true, true), listOf("ada", "max", "ann").map { ask(booking("ann"), viewer = it) })
+        // The same while pay is not private.
+        config = DocumentRead.Missing
+        assertNull(ask(booking("ann"), viewer = "mia"))
+        assertEquals(true, ask(booking("ann"), viewer = "max"))
+    }
+
+    /** Booked under the login the roster folds away: the kept login's pay answers, never the folded row's old type. */
+    @Test fun aPersonWithTwoLoginsIsReadOnce() = runTest(timeout = 60.seconds) {
+        config = found("privatePay" to true)
+        profiles["dee-new"] = found("subjectId" to "dee-new", "employmentType" to "paye")
+        assertEquals(listOf(true, true), listOf("dee-old", "dee-new").map { ask(booking(it)) })
+        profiles["dee-new"] = DocumentRead.Failed(IllegalStateException("no permission"))
+        assertEquals(listOf(null, null), listOf("dee-old", "dee-new").map { ask(booking(it)) })
     }
 }

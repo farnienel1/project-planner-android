@@ -8,6 +8,7 @@ import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingPersonIsPayeOnDay
+import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payProfilePath
@@ -32,7 +33,8 @@ internal sealed interface StoredPay {
 
 /**
  * [person]'s [StoredPay] (a users row): `securitySwitchOn(config, org, "privatePay")`, then their pay profile
- * (`payProfilePath`, their own id, else a former id), each read once. Read only.
+ * (`payProfilePath`, their own id, else a former id), each read once. The first that cannot be read ends it: an older
+ * profile under a former id never stands in for one this phone could not read. Read only.
  */
 internal suspend fun storedPay(engine: RulebookEngine, reader: DocumentReader, organizationId: String, person: JsonObject): StoredPay {
     val config = when (val read = reader.serverThenCache("platformConfig/app")) {
@@ -43,31 +45,37 @@ internal suspend fun storedPay(engine: RulebookEngine, reader: DocumentReader, o
     }
     if (!(engine.securitySwitchOn(config, organizationId, "privatePay") ?: return StoredPay.NoAnswer)) return StoredPay.OnTheirRow
     val former = (person["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
-    var unreadable = false
     for (subject in listOfNotNull(person.text("id")) + former) {
         val path = engine.payProfilePath(organizationId, subject) ?: return StoredPay.NoAnswer
         when (val read = reader.serverThenCache(path)) {
             is DocumentRead.Found ->
                 return StoredPay.Profile(engine.parsePayProfileDocument(subject, FirestoreJson.document(read.data)) ?: return StoredPay.NoAnswer)
             DocumentRead.Missing -> Unit
-            is DocumentRead.Failed -> unreadable = true
+            is DocumentRead.Failed -> return StoredPay.Unreadable
         }
     }
-    return if (unreadable) StoredPay.Unreadable else StoredPay.OnTheirRow
+    return StoredPay.OnTheirRow
 }
 
 /**
  * Whether the person on a labour booking is PAYE on the booking's day, for Edit booking's note (RULEBOOK §25, P73;
- * iOS `LabourBookingEditOptions.isPaye`, in Swift). The answer is `bookingPersonIsPayeOnDay`'s; Kotlin gathers its
- * inputs: the booking through its reader, the users and Operatives rows the screen holds, and while `privatePay` is on
- * the booked person's pay profile laid over their row ([storedPay]). A profile that cannot be read leaves the row with no
- * pay type, so the rule answers "not known" and no note shows. Read only.
+ * iOS `LabourBookingEditOptions.isPaye`, in Swift). An employment type is pay, so it is given only to someone
+ * `canViewPersonPay` lets see this person's pay (§8 "Who may see pay", context `profile`; the iPhone does not ask), and
+ * nothing is read for anyone else. The answer is `bookingPersonIsPayeOnDay`'s; Kotlin gathers its inputs: the booking
+ * through its reader, the roster folded to one row per person (`rosterPeople`: a second login's row must not answer for
+ * the person) and the Operatives rows the screen holds, and while `privatePay` is on the booked person's pay profile laid
+ * over their row ([storedPay]). A profile that cannot be read leaves the row with no pay type, so the rule answers "not
+ * known" and no note shows. Read only.
  */
 class BookingPersonPay(private val engine: RulebookEngine, private val reader: DocumentReader) {
 
-    /** True or false on [dayKey]; null when it is not known, for any other collection, or without a rulebook answer. */
+    /**
+     * True or false on [dayKey]; null when [viewer] (the signed-in users row) may not see this person's pay, when it is
+     * not known, for any other collection, or without a rulebook answer.
+     */
     suspend fun isPaye(
         organizationId: String,
+        viewer: JsonObject,
         booking: EditableBooking,
         dayKey: String,
         users: List<JsonObject>,
@@ -78,14 +86,16 @@ class BookingPersonPay(private val engine: RulebookEngine, private val reader: D
         val row = engine.parseBookings(listOf(StoredDocument(booking.id, booking.stored)), timeZone)?.singleOrNull() ?: return null
         val operativeId = row.text("operativeId")?.takeIf(String::isNotBlank) ?: return null
         val roster = engine.rosterPeople(users) ?: return null
-        val people = bookingPersonInputFromRoster(roster.people ?: return null, operatives)
+        val folded = roster.people ?: return null
+        val people = bookingPersonInputFromRoster(folded, operatives)
         val accountId = (engine.resolveBookingPerson(operativeId, people) ?: return null).text("accountId") ?: return null
-        val person = users.firstOrNull { it.text("id") == accountId } ?: return null
+        val person = folded.firstOrNull { it.text("id") == accountId } ?: return null
+        if (engine.canViewPersonPay(viewer, person, users, "profile") != true) return null
         val pay = storedPay(engine, reader, organizationId, person)
         if (pay == StoredPay.NoAnswer) return null
         val profile = (pay as? StoredPay.Profile)?.let { mapOf(accountId to it.profile) }
         val builder = PayrunSnapshotBuilder(engine, timeZone)
-        val shown = users.map { user ->
+        val shown = folded.map { user ->
             if (user !== person) return@map JsonObject(user + (builder.employment(user, null, null) ?: return null))
             if (pay == StoredPay.Unreadable) return@map JsonObject(user + ("employmentType" to JsonNull))
             JsonObject(user + (builder.employment(user, profile, null) ?: return null))

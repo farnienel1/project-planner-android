@@ -25,7 +25,8 @@ class JobDayListTest {
         GridBooking(EditableBooking(collection, id, JsonObject(emptyMap())), JsonObject(emptyMap()), "07:30", "16:00", "8h")
 
     private fun row(key: String, name: String, vararg onDays: Pair<String, List<GridBooking>>) =
-        GridRow(key, name, unresolved = false, cells = days.map { d -> GridCell(d, null, null, onDays.firstOrNull { it.first == d }?.second.orEmpty()) })
+        GridRow(key, name, unresolved = false, cells = days.map { d -> GridCell(d, null, null, onDays.firstOrNull { it.first == d }?.second.orEmpty()) },
+            listed = onDays.flatMap { it.second }.map { it.booking.collection to it.booking.id }.toSet())
 
     private val ann = row("ann", "Ann", "2026-12-08" to listOf(booking(BookingCollection.LABOUR, "l1"), booking(BookingCollection.MANAGER_SCHEDULE, "m1")))
     private val bob = row("bob", "Bob", "2026-12-08" to listOf(booking(BookingCollection.LABOUR, "l2")))
@@ -69,6 +70,14 @@ class JobDayListTest {
         assertEquals(listOf("managerSiteBookings/m1", "bookings/l2", "bookings/l1", "subcontractorBookings/s1"), rows.map { it.key })
         assertEquals(listOf("Ann", "Bob", "Ann", "Steele Roofing"), rows.map { it.name })
         assertEquals(listOf("ann", "bob", "ann", "sub:f1"), rows.map { it.rowKey })
+    }
+
+    /** "4 booked" stands over four rows, also when no tile can open one of them. */
+    @Test fun aBookingNoTileOpensIsStillARow() {
+        val closed = bob.copy(cells = bob.cells.map { it.copy(bookings = emptyList()) })
+        val rows = build(listOf(ann, closed, firm), editable = setOf("bookings/l1"))[1].rows
+        assertEquals(listOf("Ann", "Bob", "Ann", "Steele Roofing"), rows.map { it.name })
+        assertFalse(rows[1].opens)
     }
 
     @Test fun theRowsCarryTheRulebooksWordsUnchanged() {

@@ -171,8 +171,8 @@ class ScheduleDataTest {
         assertEquals(listOf("Group booking · 2 people", "Group booking · 2 people", null, null), tuesday.rows.map { it.group?.headerText })
         assertEquals(listOf(true, false, false, false), tuesday.rows.map { it.startsGroup })
         assertEquals("subcontractorBookings" to null, tuesday.rows.last().let { it.collection to it.hoursText })
-        val onGrid = (ready.people + ready.subcontractors).flatMap { r -> r.cells.flatMap { it.bookings } }.map { it.booking.collection to it.booking.id }.toSet()
-        assertEquals(onGrid, tuesday.rows.map { it.collection to it.bookingId }.toSet())
+        val onRows = (ready.people + ready.subcontractors).flatMap { it.listed }.toSet()
+        assertEquals(onRows, tuesday.rows.map { it.collection to it.bookingId }.toSet())
     }
 
     /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */
