@@ -504,7 +504,7 @@ class WarningsData(
         val leaveRows = leave as? Live.Rows
         val fromCache = rows.any { it.fromCache } || approvals.fromCache ||
             (dismissed.fromCache && dismissed.failedSources == 0) || (materialReads as? MaterialReads.Ready)?.fromCache == true ||
-            leaveRows?.fromCache == true
+            (leaveRows != null && leaveRows.fromCache && leaveRows.failedSources == 0)
         val failed = rows.sumOf { it.failedSources }
         val skipped = ArrayList<String>()
 

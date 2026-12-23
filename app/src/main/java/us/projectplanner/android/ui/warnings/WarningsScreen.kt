@@ -631,7 +631,8 @@ private fun NoticeRowView(row: NoticeRow) {
  * [WarningsChosenChipFill]: iOS's `PPColor.brand` in light mode; in dark mode iOS's #5A8BFF gives white words only
  * about 3.2:1, so the readability rule wins and it is [PPInk.BrandFill] (#2A69FF, 4.6:1), the nearest iPhone blue that
  * reaches 4.5:1 (known issue #140). The counts are iOS `filterCounts`, by each row's kind as the rulebook built it; Annual leave
- * shows "–" because Android does not list those rows yet (known issue #108), never a 0 it has not counted.
+ * shows "–" because Android does not list those rows yet (known issue #108), and Unbooked shows "–" when its check could
+ * not run, never a 0 it has not counted.
  */
 /** The chosen filter chip's fill, under white words: iOS `PPColor.brand` in light mode, [PPInk.BrandFill] in dark mode. */
 internal val WarningsChosenChipFill: Color get() = PPInk.BrandFill
@@ -654,7 +655,8 @@ private fun FilterRow(r: WarningsUi.Ready, filter: String, onFilter: (String) ->
         listOf(
             FILTER_ALL to stringResource(R.string.warnings_filter_all, r.activeCount),
             FILTER_CLASHES to stringResource(R.string.warnings_filter_clashes, clashes),
-            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, unbooked.toString()),
+            // An unbooked check that could not run has no count: "–", never a 0 it has not counted.
+            FILTER_UNBOOKED to stringResource(R.string.warnings_filter_unbooked, if (WarningsData.CHECK_UNBOOKED in r.skipped) notListed else unbooked.toString()),
             FILTER_ANNUAL_LEAVE to stringResource(R.string.warnings_filter_annual_leave, notListed),
             FILTER_MATERIALS to stringResource(R.string.warnings_filter_materials, materials),
             FILTER_QUALIFICATIONS to stringResource(R.string.warnings_filter_qualifications, qualifications),
