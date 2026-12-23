@@ -26,7 +26,6 @@ import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.canWriteMemberName
 import us.projectplanner.android.rulebook.editUserAccess
 import us.projectplanner.android.rulebook.hasAnnualLeaveAllowance
-import us.projectplanner.android.rulebook.isSuperAdminAccount
 import us.projectplanner.android.rulebook.lineManagerCandidates
 import us.projectplanner.android.rulebook.lineManagerOptions
 import us.projectplanner.android.rulebook.lineManagerSelectedIds
@@ -83,7 +82,10 @@ sealed interface EditUserState {
         val viewerIsAdmin: Boolean,
         /** `parseUserDocument`'s `ghost`: no login, so no permissions, tax ids or contact rows (RULEBOOK §11). */
         val ghost: Boolean,
-        /** `isSuperAdminAccount(stored)`: the Super Admin's wording and lock card (display only; who may edit is [canEdit]). */
+        /**
+         * `editUserAccess(...).targetIsSuperAdmin` (1.147.0, P282): the Super Admin's wording and lock card, the
+         * organisation's creator included (display only; who may edit is [canEdit]).
+         */
         val superAdmin: Boolean,
         /**
          * `editUserAccess(viewer, stored, { creatorUserId, organizationId }).canEdit` (1.128.0, P226): "Edit profile";
@@ -122,7 +124,7 @@ sealed interface EditUserState {
         val creatorUserId: String? = null,
         /**
          * iOS Edit user's "Delete user" button: the viewer may edit the person (`editUserAccess(...).canEdit`), the person
-         * is not the Super Admin (`isSuperAdminAccount`), and `userDeleteRefusal` is null (`canDeleteUser`).
+         * is not the Super Admin (`editUserAccess(...).targetIsSuperAdmin`), and `userDeleteRefusal` is null (`canDeleteUser`).
          */
         val canDelete: Boolean = false,
         /**
@@ -135,8 +137,8 @@ sealed interface EditUserState {
 
 /**
  * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
- * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226),
- * `permissionLevelOf`, `isSuperAdminAccount`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
+ * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226; whether the
+ * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
  * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
  * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
@@ -203,7 +205,6 @@ class EditUserData(
         val viewerRow = JsonObject(viewer)
 
         val level = engine.permissionLevelOf(stored) ?: return unavailable
-        val superAdmin = engine.isSuperAdminAccount(stored) ?: return unavailable
         val isSelf = id == session.uid
         val managesOperative = engine.memberNameWriterManagesOperative(viewerRow, stored) ?: return unavailable
         val viewerIsAdmin = session.permissionLevel == ADMIN_LEVEL
@@ -215,6 +216,8 @@ class EditUserData(
             ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
         val creatorUserId = creatorDoc.text("creatorUserId")
         val access = engine.editUserAccess(viewerRow, stored, creatorUserId, session.organizationId) ?: return unavailable
+        // 1.147.0 (P282): the Super Admin card and wording are the rulebook's, the creator included (as iOS).
+        val superAdmin = access.targetIsSuperAdmin
 
         val rows = engine.permissionToggleRows(level, stored, "edit", isSelf) ?: return unavailable
         val candidates = engine.lineManagerCandidates(person, roster) ?: return unavailable
