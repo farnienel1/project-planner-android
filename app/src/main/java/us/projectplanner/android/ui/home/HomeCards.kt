@@ -95,25 +95,12 @@ internal fun HomeCardsContent(
     when (state) {
         HomeCardsState.Loading -> between()
         HomeCardsState.RulesUnavailable -> {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("home.cards.rulesUnavailable"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.engine_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PPInk.Ink2,
-                    modifier = Modifier.weight(1f),
-                )
-                // Asks the rulebook again (the answer may have failed once, for example at the organisation's midnight).
-                TextButton(onClick = onRetry, modifier = Modifier.testTag("home.cards.retry")) {
-                    Text(stringResource(R.string.try_again))
-                }
-            }
+            RulesUnavailableRow("home.cards.rulesUnavailable", onRetry, retryTag = "home.cards.retry")
             between()
         }
         is HomeCardsState.Ready -> {
             val insuranceTitle = stringResource(R.string.home_insurance_title)
+            if (state.gettingStartedRulesUnavailable) RulesUnavailableRow("home.gettingStarted.rulesUnavailable", onRetry)
             state.gettingStarted?.let { checklist ->
                 GettingStartedCard(
                     checklist = checklist,
@@ -132,6 +119,26 @@ internal fun HomeCardsContent(
                     onOpen(HomeCardTarget.Open(Routes.INSURANCE_ACCREDITATIONS, mapOf("title" to insuranceTitle)))
                 }
             }
+        }
+    }
+}
+
+/** "Couldn't load the rules — try again" with Try again, which asks the rulebook again. */
+@Composable
+private fun RulesUnavailableRow(tag: String, onRetry: () -> Unit, retryTag: String = "$tag.retry") {
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.engine_failed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = PPInk.Ink2,
+            modifier = Modifier.weight(1f),
+        )
+        // Asks the rulebook again (the answer may have failed once, for example at the organisation's midnight).
+        TextButton(onClick = onRetry, modifier = Modifier.testTag(retryTag)) {
+            Text(stringResource(R.string.try_again))
         }
     }
 }

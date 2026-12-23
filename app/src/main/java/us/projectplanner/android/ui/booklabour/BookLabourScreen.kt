@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,7 +75,12 @@ import us.projectplanner.android.ui.booking.BlockUi
 import us.projectplanner.android.ui.booking.BookingSaveOutcomeAlert
 import us.projectplanner.android.ui.booking.CheckDaysSheet
 import us.projectplanner.android.ui.booking.CheckDaysUi
+import us.projectplanner.android.ui.booking.HoursBreakdownCard
 import us.projectplanner.android.ui.booking.MultiPersonBlocks
+import us.projectplanner.android.ui.booking.QuarterHourWheels
+import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.booking.TimeField
+import us.projectplanner.android.ui.booking.TimeTile
 import us.projectplanner.android.ui.booking.TextThenControls
 import us.projectplanner.android.ui.components.Avatar
 import us.projectplanner.android.ui.components.EmptyCard
@@ -112,6 +119,14 @@ data class BookLabourActions(
     val onCustom: () -> Unit = {},
     /** Book yourself in: a row of "My projects and small works". */
     val onManagedJob: (String) -> Unit = {},
+    /** The clock page (one operative on a job). */
+    val onClockQuick: (String) -> Unit = {},
+    val onClockField: (TimeField) -> Unit = {},
+    val onClockStart: (Int) -> Unit = {},
+    val onClockEnd: (Int) -> Unit = {},
+    val onClockBreak: (Boolean) -> Unit = {},
+    val onClockSave: () -> Unit = {},
+    val onClockAdvanced: () -> Unit = {},
 )
 
 @Composable
@@ -147,6 +162,7 @@ fun BookLabourScreen(
     val alert by m.alert.collectAsStateWithLifecycle()
     val sheet by m.sheet.collectAsStateWithLifecycle()
     val second by m.secondBooking.collectAsStateWithLifecycle()
+    val breakAsk by m.breakAsk.collectAsStateWithLifecycle()
     BackHandler(onBack = m::back)
     Box(Modifier.fillMaxSize()) {
         BookLabourContent(
@@ -166,6 +182,13 @@ fun BookLabourScreen(
                 onSlot = m::pickSlot,
                 onCustom = m::openCustom,
                 onManagedJob = m::pickManagedJob,
+                onClockQuick = m::clockQuick,
+                onClockField = m::clockField,
+                onClockStart = m::clockStart,
+                onClockEnd = m::clockEnd,
+                onClockBreak = m::clockBreak,
+                onClockSave = m::clockSave,
+                onClockAdvanced = m::clockAdvanced,
             ),
             selfBooking,
         )
@@ -191,6 +214,7 @@ fun BookLabourScreen(
         )
     }
     second?.let { SecondBookingDialog(it, onAdd = m::confirmSecondBooking, onCancel = m::cancelSecondBooking) }
+    breakAsk?.let { BreakWarningDialog(it, onSave = m::confirmBreak, onBack = m::cancelBreak) }
     BookLabourAlertHost(alert, onDone = m::alertDone)
 }
 
@@ -212,6 +236,24 @@ internal fun SecondBookingDialog(ask: SecondBookingAskUi, onAdd: () -> Unit, onC
             TextButton(onClick = onCancel, modifier = Modifier.testTag("managerScheduleContent.cancel")) { Text(ask.cancelLabel) }
         },
         modifier = Modifier.testTag("managerScheduleContent.secondBooking"),
+    )
+}
+
+/** The clock page's "Unpaid break" (iOS `breakWarningPrompt`): the rulebook's `customHoursBreakWarning` words. */
+@Composable
+internal fun BreakWarningDialog(message: String, onSave: () -> Unit, onBack: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        onDismissRequest = onBack,
+        title = { Text(stringResource(R.string.book_labour_break_title)) },
+        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("bookLabourFlow.breakWarning.message")) },
+        confirmButton = {
+            TextButton(onClick = onSave, modifier = Modifier.testTag("bookLabourFlow.breakWarning.save")) { Text(stringResource(R.string.book_labour_break_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onBack, modifier = Modifier.testTag("bookLabourFlow.breakWarning.back")) { Text(stringResource(R.string.book_labour_break_back)) }
+        },
+        modifier = Modifier.testTag("bookLabourFlow.breakWarning"),
     )
 }
 
@@ -246,7 +288,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
     val state: PageState<BookLabourUi.Ready> = when (ui) {
         is BookLabourUi.Ready -> PageState.Ready(ui, ui.offline)
         BookLabourUi.RulesUnavailable -> PageState.RulesUnavailable
-        BookLabourUi.Loading, BookLabourUi.NotAllowed, BookLabourUi.NotBuilt -> PageState.Loading
+        BookLabourUi.Loading, BookLabourUi.NotAllowed, BookLabourUi.NoAccess -> PageState.Loading
     }
     val ready = ui as? BookLabourUi.Ready
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
@@ -260,15 +302,8 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
             ) {
                 if (ui == BookLabourUi.NotAllowed) {
                     item { StateCard(stringResource(R.string.jobgrid_locked_title), stringResource(R.string.jobgrid_locked), "bookLabourFlow.notAllowed") }
-                } else if (ui == BookLabourUi.NotBuilt) {
-                    item {
-                        Text(
-                            stringResource(R.string.coming_later),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = PPInk.Ink2,
-                            modifier = Modifier.padding(20.dp).testTag("bookLabourFlow.comingLater"),
-                        )
-                    }
+                } else if (ui == BookLabourUi.NoAccess) {
+                    item { StateCard(stringResource(R.string.book_labour_no_access_title), stringResource(R.string.book_labour_no_access_message), "bookLabourFlow.noAccess") }
                 } else stateItems(state, "bookLabourFlow") { r ->
                     when (val step = r.step) {
                         BookLabourStep.People -> peopleItems(r, actions)
@@ -292,6 +327,21 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
                             item { PartyCard(r) }
                             item { SlotCard(r, actions) }
                         }
+                        is BookLabourStep.Clock -> r.clock?.let { clock ->
+                            item { PartyCard(r) }
+                            item { ClockHeader(r, clock) }
+                            if (clock.quickSlots.isNotEmpty()) item { ClockQuick(r, clock, actions) }
+                            item { ClockCard(r, clock, actions) }
+                            item {
+                                SlotButton(
+                                    stringResource(R.string.book_labour_advanced_editor),
+                                    enabled = !r.saving,
+                                    tag = "bookLabourFlow.advancedEditor",
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    onClick = actions.onClockAdvanced,
+                                )
+                            }
+                        }
                     }
                     item { Spacer(Modifier.padding(bottom = 24.dp)) }
                 }
@@ -309,7 +359,7 @@ internal fun BookLabourContent(ui: BookLabourUi, actions: BookLabourActions, sel
 private fun Band(r: BookLabourUi.Ready) {
     if (r.step != BookLabourStep.People || r.list != BookLabourList.LIST) return
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        BandStat(r.people.size + r.unlisted.size, stringResource(R.string.book_labour_stat_unbooked), PPColor.Danger, "bookLabourFlow.stat.unbooked")
+        BandStat(r.people.size, stringResource(R.string.book_labour_stat_unbooked), PPColor.Danger, "bookLabourFlow.stat.unbooked")
         if (r.coverCount > 0) BandStat(r.coverCount, stringResource(R.string.book_labour_stat_half_day), PPInk.Amber, "bookLabourFlow.stat.halfDay")
     }
 }
@@ -340,7 +390,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.peopleItems(r: BookLa
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
             }
-            if (r.unlisted.isNotEmpty()) item { UnlistedCard(r.unlisted) }
         }
     }
 }
@@ -356,7 +405,7 @@ private fun PeopleCard(r: BookLabourUi.Ready, actions: BookLabourActions) {
             text = {
                 Column {
                     Text(stringResource(if (r.multiSelect) R.string.book_labour_select_people else R.string.book_labour_select_person), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Text(stringResource(R.string.book_labour_day_count, r.dayLine, r.people.size + r.unlisted.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                    Text(stringResource(R.string.book_labour_day_count, r.dayLine, r.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
             },
         ) {
@@ -423,7 +472,7 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SmallChip(person.role, PPInk.BlueTint, PPInk.BlueText)
+                person.roleChips.forEach { SmallChip(it, PPInk.BlueTint, PPInk.BlueText) }
                 person.trade?.let { SmallChip(it, PPInk.VioletTint, PPInk.VioletText) }
                 // The status chip sits with the others (not at the row's end), so the name keeps the row's width
                 // under large text on a small phone.
@@ -434,7 +483,7 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
                     if (cover) PPInk.AmberText else PPInk.RedText,
                 )
             }
-            person.leaveCover?.message?.takeIf { it.isNotBlank() }?.let {
+            person.leaveCover?.line?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.testTag("bookLabourFlow.cover.${person.userId}"))
             }
         }
@@ -457,18 +506,6 @@ private fun SmallChip(text: String, background: Color, ink: Color) {
         color = ink,
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(background).padding(horizontal = 6.dp, vertical = 2.dp),
     )
-}
-
-/** The people the rulebook names but does not identify yet (known issue #144, web proposal P214): not bookable here. */
-@Composable
-private fun UnlistedCard(names: List<String>) {
-    PPCard(tag = "bookLabourFlow.unlisted") {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.book_labour_unlisted_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            names.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) }
-            Text(stringResource(R.string.book_labour_unlisted_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-        }
-    }
 }
 
 @Composable
@@ -713,6 +750,7 @@ private fun ListRow(tag: String, onClick: () -> Unit, leading: @Composable () ->
 
 // MARK: - Jobs
 
+@OptIn(ExperimentalLayoutApi::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabourUi.Ready, smallWorks: Boolean, actions: BookLabourActions) {
     if (r.jobsTotal == 0) {
         item {
@@ -760,7 +798,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.jobItems(r: BookLabou
                         else IconTile(Icons.Rounded.Folder, PPInk.Green, PPInk.GreenTint, size = 32.dp)
                     },
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Side by side as iOS; the site name moves under a long job number rather than split mid-word (look only).
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(job.jobNumber, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (smallWorks) PPInk.AmberText else PPInk.BlueText)
                         Text(job.siteName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                     }
@@ -813,15 +852,118 @@ private fun SlotButton(text: String, enabled: Boolean, tag: String, modifier: Mo
         color = PPInk.BlueText,
         textAlign = TextAlign.Center,
         modifier = modifier
+            // Faded first, so the fill and the border fade with the words when the button is off.
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(RoundedCornerShape(12.dp))
             .background(PPInk.BlueTint)
             .border(0.5.dp, PPInk.Blue.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.5f)
             .heightIn(min = 48.dp)
             .padding(vertical = 12.dp, horizontal = 4.dp)
             .testTag(tag),
     )
+}
+
+// MARK: - The clock page (one operative on a job)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClockHeader(r: BookLabourUi.Ready, clock: BookLabourClockUi) {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("bookLabourFlow.clock.job")) {
+        // The site name moves under a long job number rather than split mid-word (look only).
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (clock.jobNumber.isNotBlank()) Text(clock.jobNumber, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.BlueText)
+            if (clock.siteName.isNotBlank()) Text(clock.siteName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        }
+        Text(r.dayLine, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+        r.weekendNotes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(top = 4.dp).testTag("bookLabourFlow.weekendNote")) }
+    }
+}
+
+/** "Quick options": the rulebook's quick buttons ("Full day"). */
+@Composable
+private fun ClockQuick(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: BookLabourActions) {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.book_labour_quick_options), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            clock.quickSlots.forEach { slot ->
+                SlotButton(slot.label, enabled = !r.saving, tag = "bookLabourFlow.quick.${slot.key}", modifier = Modifier.weight(1f)) { actions.onClockQuick(slot.key) }
+            }
+        }
+    }
+}
+
+/** "Custom hours": Start and End, "No break on this booking", the hours lines, Save booking and Advanced editor. */
+@Composable
+private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: BookLabourActions) {
+    PPCard(tag = "bookLabourFlow.clock") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.book_labour_custom_hours), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            TilesOrStack(gap = 8.dp) {
+                TimeTile(stringResource(R.string.book_labour_start), clock.start, clock.openField == TimeField.START, "bookLabourFlow.start", Modifier) {
+                    actions.onClockField(TimeField.START)
+                }
+                TimeTile(stringResource(R.string.book_labour_end), clock.end, clock.openField == TimeField.END, "bookLabourFlow.end", Modifier) {
+                    actions.onClockField(TimeField.END)
+                }
+            }
+            clock.openField?.let { field ->
+                val start = field == TimeField.START
+                QuarterHourWheels(
+                    title = stringResource(if (start) R.string.book_labour_start else R.string.book_labour_end),
+                    minutes = if (start) clock.startMinutes else clock.endMinutes,
+                    onChange = if (start) actions.onClockStart else actions.onClockEnd,
+                    tagPrefix = if (start) "clockStart" else "clockEnd",
+                )
+            }
+            if (clock.showBreakToggle) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                        .toggleable(value = clock.breakRemoved, role = Role.Switch, onValueChange = actions.onClockBreak)
+                        .heightIn(min = 48.dp)
+                        .testTag("bookLabourFlow.noBreakOnThisBooking"),
+                ) {
+                    Text(stringResource(R.string.book_labour_no_break), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                    Switch(checked = clock.breakRemoved, onCheckedChange = null)
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(RevampColors.Surface)
+                    .border(0.5.dp, RevampColors.Border, RoundedCornerShape(10.dp)).padding(10.dp).testTag("bookLabourFlow.breakdown"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(stringResource(R.string.book_labour_breakdown), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+                // `personDayHours`' lines as the rulebook words them: Existing booked (muted), New booking (green), Total booked.
+                clock.lines.forEach { line ->
+                    val colour = when (line.key) {
+                        "new" -> RevampColors.ActiveGreen
+                        "total" -> RevampColors.Ink
+                        else -> RevampColors.Muted
+                    }
+                    Text("${line.label}: ${line.value}", style = MaterialTheme.typography.bodySmall, fontWeight = if (line.key == "total") FontWeight.Medium else FontWeight.Normal, color = colour, modifier = Modifier.testTag("bookLabourFlow.line.${line.key}"))
+                }
+                clock.breakdown?.let { HoursBreakdownCard(it) }
+                clock.shortfall?.let { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = RevampColors.UpcomingAmber, modifier = Modifier.testTag("booking.shortfall")) }
+            }
+            Text(
+                stringResource(R.string.book_labour_save_booking),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+                    // Faded first, so the blue fill fades too when Save booking is off.
+                    .alpha(if (clock.saveEnabled && !r.saving) 1f else 0.5f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(RevampColors.BlueFill)
+                    .clickable(enabled = clock.saveEnabled && !r.saving, role = Role.Button, onClick = actions.onClockSave)
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 12.dp, horizontal = 4.dp)
+                    .testTag("bookLabourFlow.saveBooking"),
+            )
+        }
+    }
 }
 
 // MARK: - States
