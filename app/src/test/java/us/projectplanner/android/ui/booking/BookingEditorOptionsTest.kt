@@ -77,6 +77,7 @@ class BookingEditorOptionsTest {
                 // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
                 "bookingWheelTimes" -> byKey(base, "wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey(base, "onSite", "${text(args[0])}|${text(args[1])}")
+                "BOOKING_PERSON_PAYE_NOTE" -> JsonPrimitive(PAYE_WORDS)
                 "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> base["result"]!!
                 "payrollMultipliedHours" -> base["multiplied"]!!
@@ -154,7 +155,7 @@ class BookingEditorOptionsTest {
         assertTrue(ui.solidTimeline)
         // iOS shows "This user is PAYE and is not paid hourly." whenever the break controls are hidden
         // (`BookingHoursEditSheet.swift:1191`; owner decision 14 Dec, Q21).
-        assertTrue(ui.payeNote)
+        assertEquals(PAYE_WORDS, ui.payeNote)
         assertEquals(false, ui.legendShowsBreak)
         assertTrue(ui.timeline!!.segments.none { it.overtime })
         // A stored FULL DAY with no clock times opens on the rulebook's Full day (`editSlotChoices`).
@@ -247,8 +248,11 @@ class BookingEditorOptionsTest {
         assertTrue(ui.inlineWheels)
         assertNull(ui.rateCard)
         assertTrue(ui.breakCard != null)
-        // The break controls show, so no PAYE line (iOS :1191).
-        assertEquals(false, ui.payeNote)
+        // The break controls show, so no PAYE line (iOS :1191) until the person is known to be PAYE ([followPayeNote]).
+        assertNull(ui.payeNote)
+        c.setPayeNote(PAYE_WORDS)
+        advanceUntilIdle()
+        assertEquals(PAYE_WORDS, c.ui.value.payeNote)
         assertEquals("08:00" to "16:30", ui.startText to ui.endText)
         assertTrue("overtimeRateControl" !in asked)
     }
@@ -272,5 +276,6 @@ class BookingEditorOptionsTest {
     private companion object {
         const val ZONE = "Europe/London"
         const val WEDNESDAY = "2026-12-09"
+        const val PAYE_WORDS = "This user is PAYE and is not paid hourly."
     }
 }

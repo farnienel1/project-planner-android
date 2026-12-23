@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.bookingDeleteOfflineAction
 import us.projectplanner.android.rulebook.bookingDeleteSignedTimesheetWarning
 import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.bookingLeaveGroupWriteFields
 import us.projectplanner.android.rulebook.bookingRemoveAction
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
@@ -237,6 +238,8 @@ class BookingEditor(
      * @param rate Edit Booking's overtime rate when the screen changed it (labour and manager schedule bookings); null
      *   leaves the stored rate alone. A rate the rulebook calls invalid answers [BookingEditResult.Invalid].
      * @param summary the booking after the change, for "Not synced" if a queued edit is refused.
+     * @param leaveGroup the booking was opened from inside a group: the saved edit takes it out of the group in the same
+     *   write (`bookingLeaveGroupWriteFields`, RULEBOOK §21). An edit that changes nothing writes nothing and leaves it in.
      */
     suspend fun saveEdit(
         session: Session,
@@ -245,6 +248,7 @@ class BookingEditor(
         next: JsonObject,
         rate: OvertimeRateChoice? = null,
         summary: SyncSummaryBooking? = null,
+        leaveGroup: Boolean = false,
     ): BookingEditResult {
         val zone = session.timeZone
         val row = when (val r = read(booking, zone)) {
@@ -294,6 +298,10 @@ class BookingEditor(
             )
         }
         if (write.isEmpty) return BookingEditResult.NothingToSave
+        if (leaveGroup) {
+            val leave = RulebookWrite.fromAnswer(engine.bookingLeaveGroupWriteFields(booking.stored)) ?: return BookingEditResult.RulesUnavailable
+            write = RulebookWrite(JsonObject(write.set + leave.set), (write.remove + leave.remove).distinct())
+        }
 
         val path = bookingPath(session, booking)
         // A date-like field as an instant has the create's P51 hazard: never written as a guess (known issue #49).

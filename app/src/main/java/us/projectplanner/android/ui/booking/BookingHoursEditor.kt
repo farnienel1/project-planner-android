@@ -423,12 +423,12 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions) {
                         Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (ui.payeNote) {
-                    // iOS `Label("This user is PAYE and is not paid hourly.", systemImage: "info.circle")` (:1191–1196).
+                ui.payeNote?.let { note ->
+                    // iOS `Label(…, systemImage: "info.circle")` (:1191–1196).
                     Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.payeNote")) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.booking_paye_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Text(stringResource(R.string.booking_edit_hours), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

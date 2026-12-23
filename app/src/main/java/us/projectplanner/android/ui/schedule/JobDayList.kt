@@ -2,13 +2,12 @@ package us.projectplanner.android.ui.schedule
 
 import us.projectplanner.android.data.GridRow
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.JobScheduleDay
 
 /**
  * One booking on the job page's day list (iOS `ProjectDetailView` `schedulingManagerBookingRow`,
- * `schedulingOperativeBookingRow`, `schedulingSubcontractorBookingRow`). Every word and figure is the rulebook's, as the
- * grid already has it: [start] / [end] and [hours] (`ScheduleSources.price`: the times and `bookingHoursLabel`; a firm's
- * booking `subcontractorScheduleCell`'s headline), [tone] (`scheduleDayCell` / `subcontractorScheduleCell` of the booking
- * alone).
+ * `schedulingOperativeBookingRow`, `schedulingSubcontractorBookingRow`). [times], [hours], [overtime] and the group are
+ * `jobScheduleDayList`'s; the name and the firm's people are the grid's row for the same booking.
  */
 data class JobDayRowUi(
     /** [GridEditRouting.key]: the collection and the booking id. */
@@ -17,69 +16,82 @@ data class JobDayRowUi(
     val rowKey: String,
     val name: String,
     val collection: String,
-    val start: String?,
-    val end: String?,
-    val hours: String,
-    val tone: String?,
+    /** "07:30–16:00 · no break", "FULL DAY"; a firm's start to finish only. */
+    val times: String,
+    /** "11h (8h + 2h × 1.5)"; null for a firm. */
+    val hours: String?,
+    val overtime: Boolean,
     /** The booking still has a change on this phone the server has not confirmed (iOS `PendingSyncIndicator`). */
     val pending: Boolean,
     /** `canWriteBooking` lets this person open it ([GridEditRouting], iOS `schedulingTapAction(...) == .edit`). */
     val opens: Boolean,
     /** A firm's booking: the people it names, under the firm's name (iOS `operativeNames`; `resolveSubcontractorBookingPeople`). */
     val people: List<String> = emptyList(),
+    /** "Group booking · 3 people", on the first row of labour bookings made together; null on every other row. */
+    val groupHeader: String? = null,
 )
 
-/** One day card of the day list (iOS `schedulingDayCard`). */
-data class JobDayUi(val dayKey: String, val today: Boolean, val rows: List<JobDayRowUi>)
+/** One day card of the day list (iOS `schedulingDayCard`): every word on its header is `jobScheduleDayList`'s. */
+data class JobDayUi(
+    val dayKey: String,
+    val today: Boolean,
+    /** "Tue · 8 Dec · Today". */
+    val title: String,
+    /** "3 booked", or "No bookings". */
+    val countText: String,
+    /** "+2.5h OT (x1.5)"; null with none. */
+    val overtimeText: String?,
+    val rows: List<JobDayRowUi>,
+)
 
 /**
- * The job page's day list from the grid the rulebook already built (A29). Layout only: it puts each tile's bookings
- * under their day, in iOS's card order (manager schedule rows, then labour, then subcontractors) and, within each, in
- * the grid's row order. It decides nothing: no count, no total, no group (those need web's export first: proposal
- * P157, known issue #92).
+ * The job page's day list (A29, P157). The days, their order, counts, overtime and groups are the rulebook's
+ * `jobScheduleDayList` ([us.projectplanner.android.data.JobScheduleState.Ready.dayList]); this only puts the grid's names,
+ * the pending mark and the tap on each row, by booking id.
  */
 object JobDayList {
-    private fun section(collection: String) = when (collection) {
-        BookingCollection.MANAGER_SCHEDULE -> 0
-        BookingCollection.LABOUR -> 1
-        else -> 2
-    }
-
     /**
      * The week's day cards. [pending] says whether a booking (collection, id) still has a change on this phone; firms'
      * bookings are never asked (iOS shows no mark on them).
      */
     fun days(
-        dayKeys: List<String>,
-        todayKey: String,
-        people: List<GridRow>,
-        subcontractors: List<GridRow>,
+        list: List<JobScheduleDay>,
+        grid: List<GridRow>,
         editable: Set<String>,
         pending: (collection: String, id: String) -> Boolean,
-    ): List<JobDayUi> = dayKeys.map { day ->
-        val rows = (people + subcontractors).flatMap { row ->
-            row.cells.filter { it.dayKey == day }.flatMap { cell ->
-                cell.bookings.map { b ->
-                    val key = GridEditRouting.key(b.booking.collection, b.booking.id)
+    ): List<JobDayUi> {
+        val onGrid = grid.flatMap { row -> row.cells.flatMap { it.bookings }.map { GridEditRouting.key(it.booking.collection, it.booking.id) to (row to it) } }.toMap()
+        return list.map { day ->
+            JobDayUi(
+                dayKey = day.dayKey,
+                today = day.isToday,
+                title = day.title,
+                countText = day.countText,
+                overtimeText = day.overtimeText,
+                rows = day.rows.mapNotNull { r ->
+                    val key = GridEditRouting.key(r.collection, r.bookingId)
+                    val (row, booking) = onGrid[key] ?: return@mapNotNull null
                     JobDayRowUi(
                         key = key,
                         rowKey = row.key,
                         name = row.name,
-                        collection = b.booking.collection,
-                        start = b.start,
-                        end = b.end,
-                        hours = b.hours,
-                        tone = b.tone,
-                        pending = b.booking.collection != BookingCollection.SUBCONTRACTOR && pending(b.booking.collection, b.booking.id),
+                        collection = r.collection,
+                        times = r.timesText,
+                        hours = r.hoursText,
+                        overtime = r.hasOvertime,
+                        pending = r.collection != BookingCollection.SUBCONTRACTOR && pending(r.collection, r.bookingId),
                         opens = key in editable,
-                        people = b.people,
+                        people = booking.people,
+                        groupHeader = r.group?.headerText.takeIf { r.startsGroup },
                     )
-                }
-            }
+                },
+            )
         }
-        // A stable sort: the grid's row order (and each tile's order) stays within a section.
-        JobDayUi(day, day == todayKey, rows.sortedBy { section(it.collection) })
     }
+
+    /** Whether the booking [key] ([GridEditRouting.key]) stands in a group on [dayKey]: its saved edit then leaves the group. */
+    fun inGroup(list: List<JobScheduleDay>, dayKey: String, key: String): Boolean =
+        list.firstOrNull { it.dayKey == dayKey }?.rows?.any { it.group != null && GridEditRouting.key(it.collection, it.bookingId) == key } == true
 
     /** The days open when the week is first shown: today, when it is in the week (iOS `ensureTodaySchedulingDayExpanded`). */
     fun initiallyOpen(dayKeys: List<String>, todayKey: String): List<String> = if (todayKey in dayKeys) listOf(todayKey) else emptyList()

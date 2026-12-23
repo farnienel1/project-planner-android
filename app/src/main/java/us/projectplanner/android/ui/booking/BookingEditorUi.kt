@@ -52,11 +52,12 @@ data class BookingEditorUi(
      */
     val deleteDisabledReason: String? = null,
     /**
-     * iOS's "This user is PAYE and is not paid hourly." line, which iOS shows whenever the break controls are hidden
-     * (`BookingHoursEditSheet.swift:1191–1196`, `!showsBreakControls || showsPayeNote`): the subcontractor editor's
-     * (owner decision 14 Dec, Q21: match the iPhone). iOS's `showsPayeNote` for a PAYE operative waits on P73.
+     * `BOOKING_PERSON_PAYE_NOTE` ("This user is PAYE and is not paid hourly."), or null for no line (iOS
+     * `BookingHoursEditSheet.swift:1191–1196`, `!showsBreakControls || showsPayeNote`): the subcontractor editor's
+     * (owner decision 14 Dec, Q21: match the iPhone), and a labour booking's when the person is PAYE that day
+     * ([followPayeNote]).
      */
-    val payeNote: Boolean = false,
+    val payeNote: String? = null,
     /**
      * Set on a sheet that makes a new booking (iOS `OperativeCustomHoursSheet` with `createsBooking`, opened from the
      * Schedule booking wizard): its title and subtitle, the "At a glance" eyebrow, and no person row or delete.

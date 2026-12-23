@@ -105,6 +105,10 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
     "canDeleteBooking" to { a -> may(a) },
     "bookingRemoveAction" to { a -> JsonPrimitive(if ((may(a) as JsonPrimitive).booleanOrNull == true) "delete" else "none") },
     "bookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
+    "bookingLeaveGroupWriteFields" to { a ->
+        val grouped = !a[0].jsonObject["bookingGroupId"].txt().isNullOrBlank()
+        JsonObject(mapOf("set" to JsonObject(emptyMap()), "remove" to JsonArray(if (grouped) listOf(JsonPrimitive("bookingGroupId")) else emptyList())))
+    },
     "managerSiteBookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "subcontractorBookingWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "BOOKING_SLOT_WRITE_GROUP" to { _ -> JsonArray(slotGroup.map(::JsonPrimitive)) },
@@ -297,6 +301,45 @@ class BookingEditorTest {
         )
         // The builder had the stored booking as `before` and only the changed fields as `next`.
         assertTrue("bookingUpdateWriteFields" in engine.calls)
+    }
+
+    // MARK: - Leaving a group (RULEBOOK §21, P157; owner 23 Dec: only when the edit is saved)
+
+    private fun grouped() = labour().let { it.copy(stored = JsonObject(it.stored + ("bookingGroupId" to JsonPrimitive("G-1")))) }
+
+    @Test fun anEditOpenedFromAGroupLeavesItInTheSameWrite() = runTest {
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        val (path, fields) = sink.written.single()
+        assertEquals("organizations/o1/bookings/b1", path)
+        assertEquals(
+            mapOf(
+                "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:00", "workEndTime" to "17:00", "isBreakRemoved" to false,
+                "bookingGroupId" to "DELETE", "updatedBy" to "m1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME",
+            ),
+            fields,
+        )
+    }
+
+    @Test fun onlyASavedEditFromAGroupLeavesIt() = runTest {
+        // Nothing changed: nothing is written, the booking stays in its group.
+        assertEquals(BookingEditResult.NothingToSave, editor().saveEdit(session, mine, grouped(), obj("workStartTime" to "07:30"), leaveGroup = true))
+        assertTrue(sink.written.isEmpty())
+        // Opened from somewhere else (a grid tile): the group is left alone.
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine, grouped(), times))
+        assertFalse("bookingGroupId" in sink.written.single().second)
+        // No answer from the rulebook: nothing is written.
+        val silent = editor(CannedEngine(cannedEditRules - "bookingLeaveGroupWriteFields"))
+        assertEquals(BookingEditResult.RulesUnavailable, silent.saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        assertEquals(1, sink.written.size)
+    }
+
+    @Test fun anOfflineEditFromAGroupQueuesLeavingItToo() = runTest {
+        online.value = false
+        assertEquals(BookingEditResult.PendingSync, editor().saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        assertTrue(sink.written.isEmpty())
+        val payload = store.entries.value.single().savePayload()
+        assertEquals(listOf("bookingGroupId"), payload.remove)
+        assertEquals(setOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"), payload.set.keys)
     }
 
     /** The change [times] makes to [labour], for the overtime reopen notice (RULEBOOK §25): the copy before and after. */

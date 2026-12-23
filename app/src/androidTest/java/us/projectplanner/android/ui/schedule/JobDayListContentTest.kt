@@ -25,16 +25,17 @@ class JobDayListContentTest {
 
     private val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
 
-    private val manager = JobDayRowUi("managerSiteBookings/m1", "mia", "Mia Manager", BookingCollection.MANAGER_SCHEDULE, "08:00", "16:30", "8h", "standard", pending = false, opens = false)
-    private val labour = JobDayRowUi("bookings/l1", "ollie", "Ollie Op", BookingCollection.LABOUR, "07:30", "18:00", "11h (8h + 2h × 1.5)", "split", pending = true, opens = true)
-    private val firm = JobDayRowUi("subcontractorBookings/s1", "sub:f1", "Steele Roofing", BookingCollection.SUBCONTRACTOR, null, null, "07:30–16:00", "standard", pending = false, opens = false)
+    private val manager = JobDayRowUi("managerSiteBookings/m1", "mia", "Mia Manager", BookingCollection.MANAGER_SCHEDULE, "08:00–16:30", "8h", overtime = false, pending = false, opens = false)
+    private val labour = JobDayRowUi("bookings/l1", "ollie", "Ollie Op", BookingCollection.LABOUR, "07:30–18:00", "11h (8h + 2h × 1.5)", overtime = true, pending = true, opens = true)
+    private val firm = JobDayRowUi("subcontractorBookings/s1", "sub:f1", "Steele Roofing", BookingCollection.SUBCONTRACTOR, "07:30–16:00", null, overtime = false, pending = false, opens = false)
 
     private fun ui(pendingLabel: String? = "Pending sync") = JobSchedulingUi.Ready(
         jobNumber = "C1", siteName = "One", smallWorks = false, todayKey = "2026-12-08", weekStartKey = "2026-12-07", dayKeys = week,
         people = emptyList(), subcontractors = emptyList(),
         legend = listOf("Standard"),
         offline = false,
-        days = week.map { d -> JobDayUi(d, d == "2026-12-08", if (d == "2026-12-08") listOf(manager, labour, firm) else emptyList()) },
+        days = week.map { d -> if (d == "2026-12-08") JobDayUi(d, true, "Tue · 8 Dec · Today", "3 booked", "+2h OT (x1.5)", listOf(manager, labour, firm))
+            else JobDayUi(d, false, d, "No bookings", null, emptyList()) },
         pendingLabel = pendingLabel,
     )
 
@@ -97,8 +98,8 @@ class JobDayListContentTest {
     @Test fun aClosedDayOpensAndTodayCloses() {
         rule.setContent { JobSchedulingContent(ui(), onClose = {}, onShift = {}) }
         scrollTo("jobgrid.dayList.2026-12-09.header")
-        // "None" is inside the header's clickable, which merges it: its tag is only in the unmerged tree.
-        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.none", useUnmergedTree = true).assertIsDisplayed()
+        // The count is inside the header's clickable, which merges it: its tag is only in the unmerged tree.
+        rule.onNodeWithTag("jobgrid.dayList.2026-12-09.count", useUnmergedTree = true).assertIsDisplayed()
         scrollTo("$today.header")
         rule.onNodeWithTag("$today.header").performClick()
         rule.onNodeWithTag("$today.row.bookings/l1").assertDoesNotExist()

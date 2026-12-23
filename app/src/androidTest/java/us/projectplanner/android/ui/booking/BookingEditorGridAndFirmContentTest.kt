@@ -65,7 +65,7 @@ class BookingEditorGridAndFirmContentTest {
         endMinutes = 960,
         timeline = Timeline(listOf(Segment(450, 960, false)), null, null),
         solidTimeline = true,
-        payeNote = true,
+        payeNote = "This user is PAYE and is not paid hourly.",
     )
 
     private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }

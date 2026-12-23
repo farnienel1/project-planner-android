@@ -30,6 +30,7 @@ import us.projectplanner.android.data.FirestoreOvertimeRecords
 import us.projectplanner.android.data.OvertimeReopenNotifier
 import us.projectplanner.android.data.and
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.AnnualLeaveAdjuster
 import us.projectplanner.android.data.BookingLeaveNotices
 import us.projectplanner.android.data.DeferredLeaveNoticeQueue
@@ -751,6 +752,11 @@ object DataModule {
     @Provides @Singleton
     fun provideSignedTimesheetSheets(engine: RulebookEngine): SignedTimesheetSheets =
         SignedTimesheetSheets(engine, FirestorePersonTimesheetReads(Firebase.firestore))
+
+    /** Whether a booking's person is PAYE that day, for Edit booking's note (P73; `bookingPersonIsPayeOnDay`). */
+    @Provides
+    @Singleton
+    fun provideBookingPersonPay(engine: RulebookEngine, reader: DocumentReader): BookingPersonPay = BookingPersonPay(engine, reader)
 
     /**
      * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;

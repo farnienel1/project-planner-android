@@ -85,6 +85,8 @@ data class BookingEditTarget(
      * no section then) or for any other booking.
      */
     val firm: JsonObject? = null,
+    /** Opened from inside a group on the job's day list: the saved edit also leaves the group (`BookingEditor.saveEdit`). */
+    val leaveGroup: Boolean = false,
 )
 
 /** What the editor asks its screen to write once it has closed. */
@@ -203,6 +205,9 @@ class BookingEditorController(
     /** The screen's offline state for this booking's delete (see [setDeleteDisabledReason]). */
     private val deleteBlocked = MutableStateFlow<String?>(null)
 
+    /** `BOOKING_PERSON_PAYE_NOTE` while it shows (see [setPayeNote]). */
+    private val payeNote = MutableStateFlow<String?>(null)
+
     private val base = BookingEditorUi(
         personName = target.personName,
         initials = target.initials,
@@ -211,12 +216,13 @@ class BookingEditorController(
         loading = true,
     )
 
-    val ui: StateFlow<BookingEditorUi> = combine(load, inputs, deleteBlocked) { l, i, d -> Triple(l, i, d) }
-        .mapLatest { (l, i, d) ->
+    val ui: StateFlow<BookingEditorUi> = combine(load, inputs, deleteBlocked, payeNote) { l, i, d, p -> Triple(l, i, d to p) }
+        .mapLatest { (l, i, notes) ->
+            val (d, paye) = notes
             when (l) {
                 Load.Loading -> base
                 Load.Failed -> base.copy(loading = false, rulesUnavailable = true)
-                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d, onSite = l.fixed.people?.shown(i.people)) ?: base.copy(
+                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d, payeNote = paye, onSite = l.fixed.people?.shown(i.people)) ?: base.copy(
                     loading = false,
                     startText = clock(i.start),
                     endText = clock(i.end),
@@ -249,6 +255,14 @@ class BookingEditorController(
             )
             load.value = Load.Ready(fixed)
         }
+        // iOS shows the PAYE line whenever the break controls are hidden (a firm's booking, `BookingHoursEditSheet.swift:1191`;
+        // owner decision 14 Dec, Q21); a person's booking shows it when they are PAYE that day ([followPayeNote]).
+        if (!options.showsBreakControls) scope.launch { setPayeNote(engine.textConstant(PAYE_NOTE)) }
+    }
+
+    /** The PAYE line's words (the rulebook's), or null for none. */
+    fun setPayeNote(words: String?) {
+        payeNote.value = words
     }
 
     // MARK: - Opening
@@ -538,7 +552,6 @@ class BookingEditorController(
             error = i.error,
             inlineWheels = options.inlineWheels,
             solidTimeline = options.solidTimeline,
-            payeNote = !options.showsBreakControls,
         )
     }
 

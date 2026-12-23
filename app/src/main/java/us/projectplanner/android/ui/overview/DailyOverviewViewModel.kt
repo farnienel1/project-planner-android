@@ -32,6 +32,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
+import us.projectplanner.android.data.BookingPersonPay
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.JobScheduleData
 import us.projectplanner.android.data.SignedTimesheetSheets
@@ -56,6 +57,7 @@ import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.BookingLeaveGate
 import us.projectplanner.android.ui.booking.followDeleteGate
+import us.projectplanner.android.ui.booking.followPayeNote
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.LeavePeople
 import us.projectplanner.android.data.DailyOverviewData
@@ -101,6 +103,7 @@ class DailyOverviewViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val signedTimesheets: SignedTimesheetSheets,
+    private val personPay: BookingPersonPay,
     outbox: OutboxStore,
     pendingWrites: PendingWrites,
 ) : ViewModel() {
@@ -527,6 +530,7 @@ class DailyOverviewViewModel @Inject constructor(
         }
         // An online-only delete (a firm's booking) is greyed out while offline, with the rulebook's message.
         followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
+        followPayeNote(scope, engine, personPay, session, state.users, state.operatives, controller)
     }
 
     /**

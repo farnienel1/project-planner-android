@@ -135,14 +135,44 @@ class ScheduleDataTest {
         assertNotNull(tuesday.cell)
         // The tile keeps its booking and the stored document Edit booking opens (slice 3C2).
         assertEquals(listOf("bookings" to "b1"), tuesday.bookings.map { it.booking.collection to it.booking.id })
-        // The day list's pill (A29): the booking's own `scheduleDayCell` tone; one booking on the tile, so the tile's tone.
-        assertEquals("standard", tuesday.bookings.single().tone)
-        assertEquals(tuesday.cell?.text("tone"), tuesday.bookings.single().tone)
+        // The day list (A29, P157) names the same booking, under the rulebook's words for the day.
+        assertEquals(week, ready.dayList.map { it.dayKey })
+        val listed = ready.dayList.first { it.dayKey == "2026-12-08" }
+        assertEquals(listOf("Tue · 8 Dec · Today", "1 booked", null), listOf(listed.title, listed.countText, listed.overtimeText))
+        assertEquals(listOf("bookings" to "b1"), listed.rows.map { it.collection to it.bookingId })
+        assertEquals("No bookings", ready.dayList.first { it.dayKey == "2026-12-10" }.countText)
         // The cancelled Thursday booking is not on the grid.
         assertEquals(null, row.cells.first { it.dayKey == "2026-12-10" }.cell)
         assertTrue(ready.legend.isNotEmpty())
         // Tile shading (known issue #116): the rulebook's `isWeekendDayKey` for each day of the week, not Kotlin's.
         assertEquals(setOf("2026-12-12", "2026-12-13"), ready.weekendDayKeys)
+    }
+
+    /**
+     * The day list (RULEBOOK §21, 1.149.0): labour bookings made together stand under one header, a firm has no hours, and
+     * every row is on the grid (its name and its tap come from there).
+     */
+    @Test fun theDayListShowsBookingsMadeTogether() = runTest(timeout = 120.seconds) {
+        fun labour(id: String, person: String, vararg more: Pair<String, Any?>) =
+            doc(id, "operativeId" to person, "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY", *more)
+        val docs = stored + mapOf(
+            "bookings" to listOf(
+                labour("g1", "ollie", "bookingGroupId" to "G-1"), labour("g2", "mia", "bookingGroupId" to "G-1"), labour("alone", "ada", "bookingGroupId" to "G-2"),
+            ),
+            "subcontractors" to listOf(doc("f1", "name" to "Steele Roofing", "subcontractorType" to "Roofing")),
+            "subcontractorBookings" to listOf(doc("s1", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY")),
+        )
+        val state = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        assertTrue("got $state", state is JobScheduleState.Ready)
+        val ready = state as JobScheduleState.Ready
+        val tuesday = ready.dayList.first { it.dayKey == "2026-12-08" }
+        assertEquals("4 booked", tuesday.countText)
+        assertEquals(setOf("g1", "g2"), tuesday.rows.take(2).map { it.bookingId }.toSet())
+        assertEquals(listOf("Group booking · 2 people", "Group booking · 2 people", null, null), tuesday.rows.map { it.group?.headerText })
+        assertEquals(listOf(true, false, false, false), tuesday.rows.map { it.startsGroup })
+        assertEquals("subcontractorBookings" to null, tuesday.rows.last().let { it.collection to it.hoursText })
+        val onGrid = (ready.people + ready.subcontractors).flatMap { r -> r.cells.flatMap { it.bookings } }.map { it.booking.collection to it.booking.id }.toSet()
+        assertEquals(onGrid, tuesday.rows.map { it.collection to it.bookingId }.toSet())
     }
 
     /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */

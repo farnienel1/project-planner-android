@@ -67,7 +67,6 @@
     <string name="booking_edit_go_back">Go back and change the hours</string>
 
     <!-- iOS BookingHoursEditSheet.swift:1192, shown when the break controls are hidden (the subcontractor editor; owner 14 Dec, Q21) -->
-    <string name="booking_paye_note">This user is PAYE and is not paid hourly.</string>
 
     <!-- Delete (iOS confirmationDialog) -->
     <string name="booking_delete_title">Delete this booking?</string>

@@ -8,7 +8,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -27,9 +26,6 @@ import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
-import us.projectplanner.android.rulebook.parsePayProfileDocument
-import us.projectplanner.android.rulebook.payProfilePath
-import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
 import java.util.UUID
 import kotlin.time.Duration
@@ -220,23 +216,15 @@ class OvertimeReopenNotifier(
      * on. The roster as it is when the switch is off, or no profile is stored or readable. Null without an answer.
      */
     private suspend fun withPay(org: String, accountId: String, roster: List<JsonObject>): List<JsonObject>? {
-        val config = (reader.serverThenCache(PLATFORM_CONFIG) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
-        if (!(engine.securitySwitchOn(config, org, "privatePay") ?: return null)) return roster
         val person = roster.firstOrNull { it.text("id") == accountId } ?: return roster
-        val former = (person["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
-        for (subject in listOf(accountId) + former) {
-            val path = engine.payProfilePath(org, subject) ?: return null
-            val found = reader.serverThenCache(path) as? DocumentRead.Found ?: continue
-            val profile = engine.parsePayProfileDocument(subject, FirestoreJson.document(found.data)) ?: return null
-            val laid = engine.overlayPayProfile(JsonObject(mapOf("employmentType" to (person["employmentType"] ?: JsonNull))), profile) ?: return null
-            val type = engine.normalizeEmploymentType(laid.text("employmentType")) ?: return null
-            return roster.map { if (it.text("id") == accountId) JsonObject(it + ("employmentType" to JsonPrimitive(type))) else it }
+        val profile = when (val pay = storedPay(engine, reader, org, person)) {
+            StoredPay.NoAnswer -> return null
+            StoredPay.OnTheirRow, StoredPay.Unreadable -> return roster
+            is StoredPay.Profile -> pay.profile
         }
-        return roster
-    }
-
-    private companion object {
-        const val PLATFORM_CONFIG = "platformConfig/app"
+        val laid = engine.overlayPayProfile(JsonObject(mapOf("employmentType" to (person["employmentType"] ?: JsonNull))), profile) ?: return null
+        val type = engine.normalizeEmploymentType(laid.text("employmentType")) ?: return null
+        return roster.map { if (it.text("id") == accountId) JsonObject(it + ("employmentType" to JsonPrimitive(type))) else it }
     }
 }
 
