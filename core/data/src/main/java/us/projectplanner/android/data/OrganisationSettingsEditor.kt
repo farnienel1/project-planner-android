@@ -56,6 +56,8 @@ import us.projectplanner.android.rulebook.normalizeBankHolidayRegionId
 import us.projectplanner.android.rulebook.organizationCurrencyWriteFields
 import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.paymentRunSettingsAfterModeChange
+import us.projectplanner.android.rulebook.activePaymentRunSummary
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.payePayday
 import us.projectplanner.android.rulebook.payePaydayValidationError
 import us.projectplanner.android.rulebook.payePaydayWriteFields
@@ -419,6 +421,13 @@ interface OrgSettingsSaves {
      */
     suspend fun withRunMode(draft: PayRunsDraft, mode: String): PayRunsDraft? = null
 
+    /**
+     * "At a glance" for the unsaved choices (iOS `currentRunLine` over the draft): `activePaymentRunSummary(...).label`
+     * for the run holding the organisation's today in [timeZone]; Answered(null) when the draft has no payment runs
+     * (`notConfigured`). Null: no answer.
+     */
+    suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? = null
+
     suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft): SettingsSave
 
     /**
@@ -546,6 +555,12 @@ class OrganisationSettingsEditor(
     }
 
     override suspend fun reminderSummary(days: Int): String? = engine.lineManagerReminderSummary(JsonPrimitive(days))
+
+    override suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? {
+        val summary = engine.activePaymentRunSummary(draftSettings(draft), DailyOverviewInput.iso(nowMs()), timeZone) ?: return null
+        if (summary.flag("notConfigured") == true) return Answered(null)
+        return Answered(summary.text("label") ?: return null)
+    }
 
     override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft {
         val dates = draft.paymentDates.toMutableList()
@@ -908,7 +923,10 @@ class OrganisationSettingsEditor(
         "recurringRunEndDay" to (settings["recurringRunEndDay"] ?: JsonNull),
     ))
 
-    /** The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`. */
+    /**
+     * The page's settings as the rulebook takes them (the draft's fields only), for `paymentRunSettingsAfterModeChange`
+     * and `activePaymentRunSummary` (which reads them through `parseInvoicing`).
+     */
     private fun draftSettings(draft: PayRunsDraft): JsonObject = JsonObject(mapOf(
         "paymentRunMode" to JsonPrimitive(draft.runMode),
         "paymentDateMode" to JsonPrimitive(draft.payDateMode),
@@ -989,10 +1007,9 @@ class OrganisationSettingsEditor(
             val today = today(session) ?: noAnswer()
             val previous = engine.parseInvoicing(stored) ?: noAnswer()
             val edited = payRunSettings(previous, draft)
-            // A switched mode (1.146.0, P116): Save writes `paymentRunSettingsAfterModeChange(...).saved`, the
-            // reminders rebuilt for the mode. Unswitched, the page's settings go as they are.
-            val next = if (previous.text("paymentRunMode") == draft.runMode) edited
-            else engine.paymentRunSettingsAfterModeChange(edited, draft.runMode)?.saved ?: noAnswer()
+            // 1.146.0 (P116): Save always writes `paymentRunSettingsAfterModeChange(...).saved` for the draft's mode, the
+            // reminders rebuilt for it (web Save: `syncedTimesheetSubmission(draft)` on every save, a switch or not).
+            val next = engine.paymentRunSettingsAfterModeChange(edited, draft.runMode)?.saved ?: noAnswer()
             val history = engine.paymentRunHistoryAfterChange(
                 window(previous), window(next), previous["paymentRunHistory"] as? JsonArray ?: JsonArray(emptyList()), today,
             ) ?: noAnswer()

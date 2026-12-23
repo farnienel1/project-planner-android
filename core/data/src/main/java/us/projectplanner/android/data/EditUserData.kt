@@ -140,8 +140,8 @@ sealed interface EditUserState {
         /**
          * What the copy onto the person's own roster row needs after a trade is saved (`linkedRosterRowFor`,
          * `linkedRosterRowProfileFields`, actor `staff`; RULEBOOK §11): the organisation's people and `operatives` rows
-         * and `privatePay`. Null until they are read, or when [EditUserSections.trade] is false: a trade is then never
-         * saved (no rulebook answer), so the row never falls behind.
+         * and `privatePay`. Null until the rows are the server's (not cached, no failed source) and `privatePay` has an
+         * answer: a save then says the row was not updated.
          */
         val linkedRow: LinkedRowInputs? = null,
     ) : EditUserState
@@ -306,14 +306,9 @@ class EditUserData(
         // Edit user's own gate is unchanged here (known issue #462).
         val canDelete = access.canEdit && !superAdmin && deleteRefusal.value == null
 
-        // The trade (1.146.0, P303): the picker's list and the roster row's inputs only where `sections.trade` lets the
-        // viewer change it.
+        // The trade (1.146.0, P303): the picker's list only where `sections.trade` lets the viewer change it.
         val tradeTypes = if (access.sections.trade) engine.staffTradeTypes() ?: return unavailable else emptyList()
-        val linkedRow = if (!access.sections.trade) null else {
-            val rows = inputs.rowInputs.rows as? Live.Rows
-            val privatePay = inputs.rowInputs.privatePay
-            if (rows == null || privatePay == null) null else LinkedRowInputs(profile = person, roster = roster, rows = rows.items, privatePay = privatePay)
-        }
+        val linkedRow = linkedRowInputs(person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay)
 
         return EditUserState.Ready(
             summary = summary,
@@ -362,4 +357,16 @@ class EditUserData(
     private companion object {
         const val ADMIN_LEVEL = "admin"
     }
+}
+
+/**
+ * The roster row copy's inputs (RULEBOOK §11, after every Edit user save), only once the people and the `operatives`
+ * rows are the server's and `privatePay` has an answer. A cached or failed read is not "no row": the copy is then not
+ * made, and the save says the person's Operatives entry was not updated (review of #372, L2).
+ */
+internal fun linkedRowInputs(person: JsonObject, users: Live, rows: Live?, privatePay: Boolean?): LinkedRowInputs? {
+    fun Live?.served(): Live.Rows? = (this as? Live.Rows)?.takeIf { !it.fromCache && it.failedSources == 0 }
+    val people = users.served() ?: return null
+    val operatives = rows.served() ?: return null
+    return LinkedRowInputs(profile = person, roster = people.items, rows = operatives.items, privatePay = privatePay ?: return null)
 }

@@ -204,6 +204,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(ui: Edi
     ui.blockingMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.saveBlockingMessage")) }
     }
+    // RULEBOOK §11: saved, but their own roster row not; Save stays on to copy it again.
+    ui.rowNotice?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.rowNotice")) }
+    }
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType
     val activeAction = loaded.sections.activeAction

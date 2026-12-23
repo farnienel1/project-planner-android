@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.rulebook.Answered
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -66,6 +67,14 @@ class OrgSettingsEditControllerTest {
             draft.copy(customItems = draft.customItems.map { it.trim() }.distinct(), customItemEnabled = draft.customItemEnabled.mapKeys { it.key.trim() })
         override suspend fun payRunChoices() = PayRunChoices(listOf(OrgChoice("friday", "Friday")), listOf(1, 2, 3))
         override suspend fun reminderSummary(days: Int) = "$days days before"
+        /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
+        var glanceAnswers = true
+        val glanceAsks = mutableListOf<Pair<PayRunsDraft, String>>()
+        override suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? {
+            glanceAsks += draft to timeZone
+            if (!glanceAnswers) return null
+            return Answered(if (draft.runMode == "recurring_timeframe") "Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan" else if (draft.ranges.isEmpty()) null else "Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan")
+        }
         override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String) =
             draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved")
         override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String) = draft.copy(recurringPayDay = weekday)
@@ -363,6 +372,21 @@ class OrgSettingsEditControllerTest {
         assertEquals("recurring_timeframe", saves.payRunsCall!!.first.runMode)
         assertEquals("recurring_date", saves.payRunsCall!!.first.payDateMode)
         assertEquals("x", saves.payRunsCall!!.first.note)
+    }
+
+    @Test fun atAGlanceFollowsTheUnsavedChoices() = scope {
+        // Review of #372 (M3): iOS `currentRunLine` over the draft, in the organisation's zone.
+        val (c, saves) = controller(edit = base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"))))
+        assertEquals(PayRunGlance.Current("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), c.state.value.payRunGlance)
+        c.payRunMode("recurring_timeframe")
+        assertEquals(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"), c.state.value.payRunGlance)
+        assertEquals("recurring_timeframe" to session.timeZone, saves.glanceAsks.last().let { it.first.runMode to it.second })
+        c.payRunMode("date_ranges")
+        c.payRuns(c.currentPayRuns()!!.copy(ranges = emptyList()))
+        assertEquals(PayRunGlance.NotConfigured, c.state.value.payRunGlance)
+        saves.glanceAnswers = false
+        c.payRuns(c.currentPayRuns()!!.copy(note = "x"))
+        assertEquals(PayRunGlance.RulesUnavailable, c.state.value.payRunGlance)
     }
 
     @Test fun switchingBackBeforeSaveIsWhateverTheRulebookGives() = scope {

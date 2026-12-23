@@ -83,13 +83,13 @@ class EditUserContentTest {
     private fun ui(
         loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
         confirmDelete: Boolean = false, trade: TradePick = TradePick("Electrician", ""), tradeLabel: String = "Electrician",
-        tradeCustomShown: Boolean = false,
+        tradeCustomShown: Boolean = false, rowNotice: String? = null,
     ) = EditUserUi(
         loaded = loaded, draft = EditUserDraft(), operative = true, rows = loaded.permissionRows, lineManagerLabel = "Mia Manager",
         selectedLineManagers = loaded.selectedLineManagerIds, noLineManager = false, allowanceOn = true, active = true,
         hasChanges = hasChanges, online = online, saving = false, blockingMessage = null, note = null, typeSheet = typeSheet,
         confirmDeactivate = false, zone = "Europe/London", confirmDelete = confirmDelete,
-        trade = trade, tradeLabel = tradeLabel, tradeCustomShown = tradeCustomShown,
+        trade = trade, tradeLabel = tradeLabel, tradeCustomShown = tradeCustomShown, rowNotice = rowNotice,
     )
 
     private class Recorder : EditUserActions by NoEditUserActions {
@@ -105,6 +105,21 @@ class EditUserContentTest {
         override fun cancelDelete() { calls += "cancelDelete" }
         override fun setTradePreset(value: String) { calls += "trade $value" }
         override fun setTradeCustom(text: String) { calls += "tradeCustom $text" }
+    }
+
+    /** RULEBOOK §11: saved, but their own roster row not. The page says so and Save stays on to copy it again. */
+    @Test fun aRowLeftBehindIsSaidAndSaveStaysOn() {
+        val actions = Recorder()
+        val notice = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = notice)), actions, onCancel = {}) }) { _ ->
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
+            rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)
+            rule.textOf("editUser.rowNotice").assertTextNotCut()
+            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.saveFooter"))
+            rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+        }
+        rule.onNodeWithTag("editUser.saveFooter").performClick()
+        assertEquals(listOf("save"), actions.calls.takeLast(1))
     }
 
     /** 1.146.0 (P303): the trade is picked from the rulebook's list where `sections.trade`, with "Other"'s own words. */

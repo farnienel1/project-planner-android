@@ -32,8 +32,9 @@ import us.projectplanner.android.rulebook.StaffTradeType
 
 /**
  * The trade on Edit user (1.146.0, P303, parity A60, known issue #150): [UserEditor] checks a changed trade with
- * `editUserTradeError`, writes it with `userProfileWriteFields` (null when cleared) and then copies it onto the person's
- * own roster row (`linkedRosterRowFor` and `linkedRosterRowProfileFields`, actor `staff`; RULEBOOK §11). The canned
+ * `editUserTradeError` and writes it with `userProfileWriteFields` (null when cleared). After every save that wrote the
+ * profile or Active, the person's own roster row follows the record as saved (`linkedRosterRowFor` and
+ * `linkedRosterRowProfileFields`, actor `staff`; RULEBOOK §11), and a copy that did not go through says so. The canned
  * answers are web's golden record of 1.146.0 (`lib/testing/r1146Golden.json`, `trade`) for the same changes and the
  * contract's `editUserTradeError` cases; the real engine is tested on the emulator (`PeopleFormRulesTest`).
  */
@@ -97,6 +98,13 @@ class UserEditorTradeTest {
         },
         "linkedRosterRowFor" to { _ -> json("""{"id":"op1","data":{}}""") },
         "linkedRosterRowProfileFields" to { _ -> write(mapOf("tradeTypePreset" to "Other", "tradeTypeCustom" to "Estimator")) },
+        // Deactivate (web `setUserActive`): nothing blocks it, the users document only, no job to leave.
+        "lineManagerChangeBlock" to { _ -> json("""{"blocked":false,"reports":[],"message":null}""") },
+        "userActiveWrites" to { a -> json("""{"w":[{"path":"users/U1","kind":"userProfile","fields":{"isActive":${a[0].jsonObject["isActive"]}}}]}""")["w"]!! },
+        "changeRemovesJobManager" to { _ -> JsonPrimitive(false) },
+        // VAT / UTR, written whole to the private document.
+        "sensitiveProfileDocPath" to { _ -> JsonPrimitive("users/U1/private/taxIds") },
+        "sensitiveProfileWriteFields" to { _ -> json("""{"ok":true,"fields":{"vatNumber":"GB123","utrNumber":"999"}}""") },
     )
 
     private val stored = json("""{"id":"U1","firstName":"Rae","surname":"One","email":"rae@x.test","isActive":true,"role":"operative","organizationId":"org1","permissions":{"operativeMode":true},"tradeTypePreset":"Electrician"}""")
@@ -193,22 +201,92 @@ class UserEditorTradeTest {
         assertEquals(mapOf("tradeTypePreset" to "DELETE"), (sink.batches.single().single() as SinkOp.UpdateDoc).fields.filterKeys { it == "tradeTypePreset" })
     }
 
-    @Test fun withoutTheRowsInputsNothingIsWritten() = runTest {
-        assertEquals(UserEditSave.RulesUnavailable, editor().save(session, UserEdit(loaded(linkedRow = null), trade = TradePick("Other", "Estimator"))))
-        assertEquals(UserEditSave.RulesUnavailable, editor(copier = false).save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"))))
-        assertTrue(sink.written.isEmpty())
+    @Test fun withoutTheRowsInputsTheProfileIsSavedAndTheSaveSaysTheRowWasNot() = runTest {
+        // RULEBOOK §11: the rows not read (or no copier) is never a clean save.
+        val noRows = editor().save(session, UserEdit(loaded(linkedRow = null), trade = TradePick("Other", "Estimator")))
+        assertEquals(UserEditSave.SavedRowNotUpdated(null), noRows)
+        val noCopier = editor(copier = false).save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator")))
+        assertEquals(UserEditSave.SavedRowNotUpdated(null), noCopier)
+        assertEquals(listOf("users/U1", "users/U1"), sink.written.map { it.first })
+        assertTrue(!engine.called("linkedRosterRowFor"))
     }
 
     @Test fun aFailedRowCopyIsReportedAfterTheProfileSaved() = runTest {
         reads.row = StoredRowRead.Failed("Missing or insufficient permissions.")
         val out = editor().save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator")))
-        assertEquals(UserEditSave.Failed("Missing or insufficient permissions.", partly = true), out)
+        assertEquals(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."), out)
         assertEquals(listOf("users/U1"), sink.written.map { it.first })
     }
 
-    @Test fun noTradeChangeAsksNothingAboutTheTrade() = runTest {
+    @Test fun aTradeAndActiveOffInOneSaveCopyTheRowAsSavedAfterBoth() = runTest {
+        // Before the fix the copy ran from the trade alone, before Active: it wrote the old Active onto the row.
+        val out = editor().save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"), active = false))
+        assertEquals(UserEditSave.Saved(), out)
+        val user = engine.args("linkedRosterRowProfileFields")[0].jsonObject["user"]!!.jsonObject
+        assertEquals(JsonPrimitive(false), user["isActive"])
+        assertEquals(JsonPrimitive("Estimator"), user["tradeTypeCustom"])
+        assertEquals(
+            "the profile, then Active, then the row",
+            listOf("users/U1", "users/U1", "organizations/org1/operatives/op1"),
+            sink.written.map { it.first },
+        )
+    }
+
+    @Test fun activeOffAloneStillCopiesTheRow() = runTest {
+        // Before the fix only a trade change copied the row: deactivating left it active (§11's warning).
+        val out = editor().save(session, UserEdit(loaded(), active = false))
+        assertEquals(UserEditSave.Saved(), out)
+        assertTrue(!engine.called("editUserTradeError"))
+        val input = engine.args("linkedRosterRowProfileFields")[0].jsonObject
+        assertEquals("staff", input["actor"]!!.jsonPrimitive.content)
+        assertEquals(JsonPrimitive(false), input["user"]!!.jsonObject["isActive"])
+        assertEquals(listOf("users/U1", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+    }
+
+    @Test fun aFailedCopyStillSavesVatAndUtrAndSaysTheRowWasNotUpdated() = runTest {
+        // Before the fix a failed copy returned at once: VAT and UTR were never written.
+        reads.row = StoredRowRead.Failed("Missing or insufficient permissions.")
+        val out = editor().save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"), sensitive = "GB123" to "999"))
+        assertEquals(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."), out)
+        assertEquals(listOf("users/U1", "users/U1/private/taxIds"), sink.written.map { it.first })
+    }
+
+    @Test fun aSecondSaveCopiesTheRowAgain() = runTest {
+        // Before the fix nothing was left to save once the trade was stored, so the row could never catch up.
+        reads.row = StoredRowRead.Failed("Missing or insufficient permissions.")
+        val editor = editor()
+        assertEquals(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions."), editor.save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"))))
+        reads.row = StoredRowRead.Found(row)
+        val retry = UserEdit(loaded(), retryRow = true)
+        assertTrue(retry.hasChanges)
+        assertEquals(UserEditSave.Saved(), editor.save(session, retry))
+        assertEquals(listOf("users/U1", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+    }
+
+    @Test fun noTradeChangeAsksNothingAboutTheTradeButStillCopiesTheRow() = runTest {
         editor().save(session, UserEdit(loaded(), annualLeaveEnabled = false))
         assertTrue(!engine.called("editUserTradeError"))
+        // RULEBOOK §11: every profile save, not only a trade change.
+        assertTrue(engine.called("linkedRosterRowFor"))
+    }
+
+    @Test fun aCachedOrFailedReadOfTheRowsIsNotLoaded() {
+        // Review of #372 (L2): before, a failed or cached read of the `operatives` rows passed as "no row of theirs".
+        val served = Live.Rows(listOf(row), fromCache = false, failedSources = 0)
+        val people = Live.Rows(listOf(person), fromCache = false, failedSources = 0)
+        assertEquals(LinkedRowInputs(person, listOf(person), listOf(row), privatePay = true), linkedRowInputs(person, people, served, privatePay = true))
+        assertEquals(null, linkedRowInputs(person, people, Live.Rows(emptyList(), fromCache = false, failedSources = 1), true))
+        assertEquals(null, linkedRowInputs(person, people, Live.Rows(listOf(row), fromCache = true, failedSources = 0), true))
+        assertEquals(null, linkedRowInputs(person, Live.Rows(listOf(person), fromCache = true, failedSources = 0), served, true))
+        assertEquals(null, linkedRowInputs(person, people, null, true))
+        assertEquals(null, linkedRowInputs(person, people, Live.RulesUnavailable, true))
+        // `privatePay` with no answer: pay is never guessed onto the row.
+        assertEquals(null, linkedRowInputs(person, people, served, null))
+    }
+
+    @Test fun aSaveThatWroteNothingCopiesNothing() = runTest {
+        // Only the private VAT / UTR document: the profile is untouched, so the row is not asked about.
+        editor().save(session, UserEdit(loaded(), sensitive = "GB123" to "999"))
         assertTrue(!engine.called("linkedRosterRowFor"))
     }
 }

@@ -528,6 +528,24 @@ private fun LazyListScope.payRunsPage(settings: OrganisationSettings, edit: OrgE
     val d = edit.payRuns ?: base.payRuns ?: return
     val enabled = edit.saving == null
     val weekdays = edit.payChoices?.weekdays.orEmpty()
+    // iOS `atAGlanceCard` (`currentRunLine` over the unsaved choices): the read-only page's card, from the draft.
+    item { GroupTitle(stringResource(R.string.org_pay_at_a_glance)) }
+    item {
+        SettingsCard {
+            val line = when (val glance = edit.payRunGlance) {
+                is PayRunGlance.Current -> stringResource(R.string.org_pay_current, glance.label)
+                PayRunGlance.NotConfigured -> stringResource(R.string.org_pay_not_configured)
+                PayRunGlance.RulesUnavailable -> stringResource(R.string.engine_failed)
+                null -> ""
+            }
+            Text(
+                line,
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                color = if (edit.payRunGlance == PayRunGlance.RulesUnavailable) PPInk.RedText else PPInk.Ink,
+                modifier = Modifier.padding(16.dp).testTag("$tag.current"),
+            )
+        }
+    }
     item { SettingsFooter(stringResource(R.string.org_edit_pay_intro)) }
     item { GroupTitle("1. " + stringResource(R.string.org_pay_how)) }
     item {

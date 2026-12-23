@@ -6,6 +6,9 @@ import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -310,15 +313,32 @@ class OrgSettingsContentTest {
         rule.setContent {
             OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState, OrgEditActions(payRunMode = { picked += it }), onBack = {})
         }
+        // "At a glance" comes first (iOS `atAGlanceCard`), so the two ways are brought into view.
+        rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.date_ranges"))
         rule.onNodeWithTag("orgSettings.payRuns.mode.date_ranges").assertIsNamedRadioButton("Set payment run date ranges").assertIsSelected()
         rule.onNodeWithText("Two runs a month on fixed days of the month.").assertIsDisplayed()
         rule.onNodeWithText("e.g. 1st–15th and 16th–31st").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.recurring_timeframe"))
         rule.onNodeWithTag("orgSettings.payRuns.mode.recurring_timeframe").assertIsNamedRadioButton("Choose recurring timeframe").assertIsNotSelected()
         rule.onNodeWithText("A weekly run, paid in arrears for the previous week.").assertIsDisplayed()
         rule.onNodeWithText("e.g. Monday to Sunday, paid Friday").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.payRuns.mode.recurring_timeframe").performClick()
         assertEquals(listOf("recurring_timeframe"), picked)
         rule.assertNoUnnamedToggles()
+    }
+
+    /** Review of #372 (M3): iOS `atAGlanceCard` on the edit page, from the unsaved choices (`activePaymentRunSummary`). */
+    @Test fun atAGlanceShowsTheDraftsCurrentRun() {
+        var glance by mutableStateOf<PayRunGlance?>(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"))
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState.copy(payRunGlance = glance), OrgEditActions(), onBack = {})
+        }
+        rule.onNodeWithText("At a glance").assertIsDisplayed()
+        rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("Current run: Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan")
+        glance = PayRunGlance.NotConfigured
+        rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("No payment runs are set up for this company.")
+        glance = PayRunGlance.RulesUnavailable
+        rule.onNodeWithTag("orgSettings.payRuns.current").assertTextEquals("Couldn't load the rules — try again")
     }
 
     @Test fun aSetPeriodShowsItsDaysAndItsPayDay() {
@@ -345,8 +365,13 @@ class OrgSettingsContentTest {
     }
 
     @Test fun howYouRunPayFitsEveryPhone() = rule.showUnderEachCondition(content = {
-        OrgSettingsEditContent(OrgSection.PayRuns, settings.copy(edit = payRunsBase), payRunsState, OrgEditActions(), onBack = {})
+        OrgSettingsEditContent(
+            OrgSection.PayRuns, settings.copy(edit = payRunsBase),
+            payRunsState.copy(payRunGlance = PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan")), OrgEditActions(), onBack = {},
+        )
     }) { _ ->
+        rule.onNodeWithTag("orgSettings.payRuns.current").assertUsable()
+        rule.assertTextsNotCut("orgSettings.payRuns.current")
         rule.onNodeWithTag("orgSettings.payRuns.mode.date_ranges").assertUsable()
         rule.assertTextsNotCut("orgSettings.payRuns.mode.date_ranges")
         rule.onNodeWithTag("orgSettings.payRuns.page").performScrollToNode(hasTestTag("orgSettings.payRuns.mode.recurring_timeframe"))

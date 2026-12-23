@@ -121,6 +121,8 @@ data class OrgEditState(
     val payRuns: PayRunsDraft? = null,
     val payChoices: PayRunChoices? = null,
     val reminderSummary: String? = null,
+    /** "At a glance" for the payment runs draft (or the server's value while it is clean); null until it comes. */
+    val payRunGlance: PayRunGlance? = null,
     val warnings: WarningsDraft? = null,
     /** The Warnings page's answers for the draft (or the server's value while it is clean); null until they come. */
     val warningsPreview: WarningsPreview? = null,
@@ -183,6 +185,8 @@ class OrgSettingsEditController(
             val logoHint = saves.logoHint()
             mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint) }
         }
+        // "At a glance" needs the organisation's zone: asked again once the session is known.
+        refreshReminder()
         gateJob = scope.launch {
             saves.online.collect { online ->
                 val gates = OrgSettingsSave.entries.associateWith { saves.saveGate(it, online) }
@@ -475,11 +479,22 @@ class OrgSettingsEditController(
         }
     }
 
+    /** The payment runs page's answers for the draft: the reminder line, and "At a glance". */
     private fun refreshReminder() {
-        val days = currentPayRuns()?.reminderDays ?: return
+        val draft = currentPayRuns() ?: return
+        val days = draft.reminderDays
         scope.launch {
             val line = saves.reminderSummary(days)
             if (currentPayRuns()?.reminderDays == days) mutable.update { it.copy(reminderSummary = line) }
+        }
+        val zone = session?.timeZone ?: return
+        scope.launch {
+            // iOS `currentRunLine` over the unsaved choices (`activePaymentRunSummary`, the organisation's zone).
+            val glance = when (val current = saves.payRunCurrent(draft, zone)) {
+                null -> PayRunGlance.RulesUnavailable
+                else -> current.value?.let { PayRunGlance.Current(it) } ?: PayRunGlance.NotConfigured
+            }
+            if (currentPayRuns() == draft) mutable.update { it.copy(payRunGlance = glance) }
         }
     }
 
@@ -742,4 +757,14 @@ internal fun JsonObject.with(path: List<String>, value: JsonElement): JsonObject
     if (path.size == 1) return JsonObject(this + (key to value))
     val inner = this[key] as? JsonObject ?: JsonObject(emptyMap())
     return JsonObject(this + (key to inner.with(path.drop(1), value)))
+}
+
+/** "At a glance" on the payment runs page (iOS `currentRunLine`): the rulebook's current run for the draft. */
+sealed interface PayRunGlance {
+    /** `activePaymentRunSummary(...).label`. */
+    data class Current(val label: String) : PayRunGlance
+    /** `notConfigured`: the draft has no payment runs. */
+    data object NotConfigured : PayRunGlance
+    /** No answer: "Couldn't load the rules — try again". */
+    data object RulesUnavailable : PayRunGlance
 }

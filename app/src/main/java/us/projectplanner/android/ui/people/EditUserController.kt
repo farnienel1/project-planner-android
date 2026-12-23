@@ -57,6 +57,11 @@ data class EditUserDraft(
     val utr: SensitiveDraft = SensitiveDraft(),
     /** The trade as picked and typed (1.146.0, P303). */
     val trade: TradePick? = null,
+    /**
+     * The last save left the person's own roster row behind (RULEBOOK §11): what the page says about it, and the next
+     * Save copies the row again. Null once a save settles it.
+     */
+    val rowLeft: String? = null,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -153,6 +158,8 @@ data class EditUserUi(
     /** Red above Save: a refused save's message, else `lineManagerRequiredError` for the draft. */
     val blockingMessage: String?,
     /** A grey line under Account actions ("User reactivated." / the type change's note). */
+    /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
+    val rowNotice: String? = null,
     val note: String?,
     val typeSheet: TypeSheet?,
     val confirmDeactivate: Boolean,
@@ -301,6 +308,7 @@ class EditUserController(
             online = online,
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
+            rowNotice = d.rowLeft,
             note = c.note,
             typeSheet = c.sheet,
             confirmDeactivate = c.confirm,
@@ -332,6 +340,7 @@ class EditUserController(
             active = d.active?.takeIf { sections.activeAction && it != loaded.active },
             sensitive = sensitive,
             trade = d.trade?.takeIf { sections.trade && it != TradePick(loaded.tradePreset, loaded.tradeCustom) },
+            retryRow = d.rowLeft != null,
         )
     }
 
@@ -379,7 +388,7 @@ class EditUserController(
         val loaded = latest.value as? EditUserState.Ready ?: return
         // Deactivate / Reactivate only where `editUserAccess` offers it (`sections.activeAction`, P226).
         if (saving.value || !loaded.sections.activeAction || !editing.connection.value) return
-        run(UserEdit(loaded.copy(repairLevel = null), active = active), closeOnSave = true)
+        run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = draft.value.rowLeft != null), closeOnSave = true)
     }
 
     private fun run(edit: UserEdit, closeOnSave: Boolean) {
@@ -389,9 +398,18 @@ class EditUserController(
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
+            // Only a save that left the roster row behind keeps the retry (and says so); any other answer settles it.
+            val rowLeft = when {
+                result is UserEditSave.SavedRowNotUpdated -> rowNotUpdated(result.reason)
+                result is UserEditSave.Failed && result.rowNotUpdated -> rowNotUpdated(null)
+                else -> null
+            }
+            draft.update { it.copy(rowLeft = rowLeft) }
             when (result) {
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
+                // Saved, but the page stays: it says the Operatives entry was not updated, and Save tries it again.
+                is UserEditSave.SavedRowNotUpdated -> Unit
                 else -> refusal.value = message(result, loaded)
             }
         }
@@ -492,6 +510,15 @@ class EditUserController(
     companion object {
         /** The app's `engine_failed` words, for a save the rules could not answer. */
         const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
+
+        /**
+         * The person saved, their own roster row not (RULEBOOK §11). Android's words: the rulebook has none (web's
+         * `profileSaveStepFailedMessage` is not packed; iOS ignores the failure), proposal P585.
+         */
+        internal fun rowNotUpdated(reason: String?): String {
+            val why = reason?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.endsWith(".")) ": $it" else ": $it." } ?: "."
+            return "Saved, but their entry in the Operatives list was not updated$why Tap Save to try again."
+        }
     }
 }
 

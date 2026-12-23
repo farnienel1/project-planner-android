@@ -369,6 +369,47 @@ class EditUserControllerTest {
         assertFalse(run.controller.closed.value)
     }
 
+    /** RULEBOOK §11: saved, the roster row not. The page stays, says so, and the next Save copies the row again. */
+    @Test
+    fun aRowLeftBehindStaysOpenSaysSoAndTheNextSaveTriesAgain() = runTest {
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions"))
+        val run = start(editing = editing)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertFalse(run.controller.closed.value)
+        assertEquals(
+            "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again.",
+            run.ui.rowNotice,
+        )
+        assertNull(run.ui.blockingMessage)
+        // The profile is now as saved: the toggle is no longer a change, the row copy still is.
+        run.state.value = ready(rows = listOf(row("materials", true), row("siteAudit", true), row("projects", true, editable = false)))
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        editing.answer = UserEditSave.Saved()
+        run.controller.save()
+        runCurrent()
+        val retry = editing.saves.last()
+        assertTrue(retry.retryRow)
+        assertNull(retry.toggles)
+        assertTrue(run.controller.closed.value)
+        assertNull(run.ui.rowNotice)
+    }
+
+    @Test
+    fun aFailedSaveThatLeftTheRowSaysBoth() = runTest {
+        val run = start(editing = FakeEditing(UserEditSave.Failed("Server said no.", partly = true, rowNotUpdated = true)))
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals("Server said no.", run.ui.blockingMessage)
+        assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
+        assertFalse(run.controller.closed.value)
+    }
+
     private companion object {
         val ALL = EditUserSections(true, true, true, true, true, true, true, trade = true)
     }
