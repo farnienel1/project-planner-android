@@ -72003,6 +72003,2147 @@
           "trade": true
         }
       }
+    },
+    {
+      "function": "leavePeopleFrom",
+      "name": "admin, manager, operative, ghost, two logins, pending invite, placeholder row",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        }
+      ],
+      "expected": [
+        {
+          "personKey": "u-ann",
+          "name": "Ann Admin",
+          "userId": "u-ann",
+          "operativeIds": [],
+          "aliasUserIds": []
+        },
+        {
+          "personKey": "u-max",
+          "name": "Max Manager",
+          "userId": "u-max",
+          "operativeIds": [],
+          "aliasUserIds": []
+        },
+        {
+          "personKey": "u-olly",
+          "name": "Olly Operative",
+          "userId": "u-olly",
+          "operativeIds": [
+            "OP-OLLY"
+          ],
+          "aliasUserIds": [
+            "INVITE-OLLY"
+          ]
+        },
+        {
+          "personKey": "u-gil",
+          "name": "Gil Ghost",
+          "userId": "u-gil",
+          "operativeIds": [],
+          "aliasUserIds": []
+        },
+        {
+          "personKey": "u-sam",
+          "name": "Sam Twologins",
+          "userId": "u-sam",
+          "operativeIds": [],
+          "aliasUserIds": [
+            "u-sam-1",
+            "u-sam-2"
+          ]
+        },
+        {
+          "personKey": "OP-LIST",
+          "name": "Lee List",
+          "userId": null,
+          "operativeIds": [
+            "OP-LIST"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "a confirmed booking on a leave day",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "OP-OLLY",
+            "projectId": "J1",
+            "status": "Confirmed",
+            "dayKey": "2026-11-17",
+            "timeSlot": "FULL_DAY",
+            "workStartTime": null,
+            "workEndTime": null
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-olly",
+            "operativeId": null,
+            "startDayKey": "2026-11-17",
+            "endDayKey": "2026-11-17",
+            "timeSlot": "FULL DAY",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": [
+        {
+          "id": "leave-clash-2026-11-17-u-olly-L1",
+          "kind": "leave_clash",
+          "personKey": "u-olly",
+          "personName": "Olly Operative",
+          "userId": "u-olly",
+          "operativeId": "OP-OLLY",
+          "dayKey": "2026-11-17",
+          "leaveId": "L1",
+          "leaveSlot": "FULL_DAY",
+          "leaveLabel": "Full day",
+          "leaveWindow": {
+            "start": 450,
+            "end": 960
+          },
+          "clashes": [
+            {
+              "bookingId": "B1",
+              "kind": "operative",
+              "label": "C123 Station Rd",
+              "start": 450,
+              "end": 960,
+              "overlapStart": 450,
+              "overlapEnd": 960
+            }
+          ],
+          "workingWindow": null,
+          "missing": [],
+          "missingHours": 0,
+          "bookedHours": 8.5,
+          "severity": "high",
+          "title": "Booked during annual leave",
+          "message": "Olly Operative is booked C123 Station Rd 07:30–16:00 on Tuesday 17 November while on full-day annual leave."
+        }
+      ]
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "a cancelled booking on a leave day",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "OP-OLLY",
+            "projectId": "J1",
+            "status": "Cancelled",
+            "dayKey": "2026-11-17",
+            "timeSlot": "FULL_DAY",
+            "workStartTime": null,
+            "workEndTime": null
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-olly",
+            "operativeId": null,
+            "startDayKey": "2026-11-17",
+            "endDayKey": "2026-11-17",
+            "timeSlot": "FULL DAY",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": []
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "a half-day leave with nothing else booked",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-olly",
+            "operativeId": null,
+            "startDayKey": "2026-11-18",
+            "endDayKey": "2026-11-18",
+            "timeSlot": "AM",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": [
+        {
+          "id": "leave-cover-2026-11-18-u-olly-L1",
+          "kind": "leave_cover",
+          "personKey": "u-olly",
+          "personName": "Olly Operative",
+          "userId": "u-olly",
+          "operativeId": "OP-OLLY",
+          "dayKey": "2026-11-18",
+          "leaveId": "L1",
+          "leaveSlot": "AM",
+          "leaveLabel": "AM",
+          "leaveWindow": {
+            "start": 450,
+            "end": 705
+          },
+          "clashes": [],
+          "workingWindow": {
+            "start": 705,
+            "end": 960
+          },
+          "missing": [
+            {
+              "start": 705,
+              "end": 720
+            },
+            {
+              "start": 750,
+              "end": 960
+            }
+          ],
+          "missingHours": 3.75,
+          "bookedHours": 0,
+          "severity": "medium",
+          "title": "Half-day unbooked",
+          "message": "Olly Operative has AM annual leave on Wednesday 18 November but is not booked for the PM (11:45–16:00, 3.75 hours)."
+        }
+      ]
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "a half-day leave with the other half booked under a former invite id",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [
+          {
+            "id": "B1",
+            "operativeId": "u-olly",
+            "projectId": "J1",
+            "status": "Confirmed",
+            "dayKey": "2026-11-18",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "11:45",
+            "workEndTime": "16:00"
+          }
+        ],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "INVITE-OLLY",
+            "operativeId": null,
+            "startDayKey": "2026-11-18",
+            "endDayKey": "2026-11-18",
+            "timeSlot": "AM",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": []
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "a half-day leave on a bank holiday",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-olly",
+            "operativeId": null,
+            "startDayKey": "2026-11-18",
+            "endDayKey": "2026-11-18",
+            "timeSlot": "AM",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": [
+          "2026-11-18"
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "a manager office day and a small works day on leave",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [],
+        "managerSiteBookings": [
+          {
+            "id": "M1",
+            "userId": "u-max",
+            "dayKey": "2026-11-19",
+            "timeSlot": "FULL_DAY",
+            "workStartTime": null,
+            "workEndTime": null,
+            "locationType": "office",
+            "locationId": null,
+            "customLocationName": null
+          },
+          {
+            "id": "M2",
+            "userId": "U-MAX",
+            "dayKey": "2026-11-20",
+            "timeSlot": "FULL_DAY",
+            "workStartTime": null,
+            "workEndTime": null,
+            "locationType": "small_work",
+            "locationId": "S1",
+            "customLocationName": null
+          }
+        ],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-max",
+            "operativeId": null,
+            "startDayKey": "2026-11-19",
+            "endDayKey": "2026-11-19",
+            "timeSlot": "FULL DAY",
+            "approved": true
+          },
+          {
+            "id": "L2",
+            "userId": "u-max",
+            "operativeId": null,
+            "startDayKey": "2026-11-20",
+            "endDayKey": "2026-11-20",
+            "timeSlot": "FULL DAY",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": [
+        {
+          "id": "leave-clash-2026-11-19-u-max-L1",
+          "kind": "leave_clash",
+          "personKey": "u-max",
+          "personName": "Max Manager",
+          "userId": "u-max",
+          "dayKey": "2026-11-19",
+          "leaveId": "L1",
+          "leaveSlot": "FULL_DAY",
+          "leaveLabel": "Full day",
+          "leaveWindow": {
+            "start": 450,
+            "end": 960
+          },
+          "clashes": [
+            {
+              "bookingId": "M1",
+              "kind": "manager",
+              "label": "Office",
+              "start": 450,
+              "end": 960,
+              "overlapStart": 450,
+              "overlapEnd": 960
+            }
+          ],
+          "workingWindow": null,
+          "missing": [],
+          "missingHours": 0,
+          "bookedHours": 8.5,
+          "severity": "high",
+          "title": "Booked during annual leave",
+          "message": "Max Manager is booked Office 07:30–16:00 on Thursday 19 November while on full-day annual leave."
+        },
+        {
+          "id": "leave-clash-2026-11-20-u-max-L2",
+          "kind": "leave_clash",
+          "personKey": "u-max",
+          "personName": "Max Manager",
+          "userId": "u-max",
+          "dayKey": "2026-11-20",
+          "leaveId": "L2",
+          "leaveSlot": "FULL_DAY",
+          "leaveLabel": "Full day",
+          "leaveWindow": {
+            "start": 450,
+            "end": 960
+          },
+          "clashes": [
+            {
+              "bookingId": "M2",
+              "kind": "manager",
+              "label": "SW7 Mill Lane",
+              "start": 450,
+              "end": 960,
+              "overlapStart": 450,
+              "overlapEnd": 960
+            }
+          ],
+          "workingWindow": null,
+          "missing": [],
+          "missingHours": 0,
+          "bookedHours": 8.5,
+          "severity": "high",
+          "title": "Booked during annual leave",
+          "message": "Max Manager is booked SW7 Mill Lane 07:30–16:00 on Friday 20 November while on full-day annual leave."
+        }
+      ]
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "two accounts with the same email: leave on one, booked on the other",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [],
+        "managerSiteBookings": [
+          {
+            "id": "M1",
+            "userId": "u-sam",
+            "dayKey": "2026-11-16",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "11:45",
+            "workEndTime": "16:00",
+            "locationType": "office",
+            "locationId": null,
+            "customLocationName": null
+          },
+          {
+            "id": "M2",
+            "userId": "u-sam-1",
+            "dayKey": "2026-11-17",
+            "timeSlot": "FULL_DAY",
+            "workStartTime": null,
+            "workEndTime": null,
+            "locationType": "custom",
+            "locationId": null,
+            "customLocationName": "Yard"
+          }
+        ],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-sam-2",
+            "operativeId": null,
+            "startDayKey": "2026-11-16",
+            "endDayKey": "2026-11-16",
+            "timeSlot": "AM",
+            "approved": true
+          },
+          {
+            "id": "L2",
+            "userId": "u-sam-2",
+            "operativeId": null,
+            "startDayKey": "2026-11-17",
+            "endDayKey": "2026-11-17",
+            "timeSlot": "FULL DAY",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": [
+        {
+          "id": "leave-clash-2026-11-17-u-sam-L2",
+          "kind": "leave_clash",
+          "personKey": "u-sam",
+          "personName": "Sam Twologins",
+          "userId": "u-sam",
+          "dayKey": "2026-11-17",
+          "leaveId": "L2",
+          "leaveSlot": "FULL_DAY",
+          "leaveLabel": "Full day",
+          "leaveWindow": {
+            "start": 450,
+            "end": 960
+          },
+          "clashes": [
+            {
+              "bookingId": "M2",
+              "kind": "manager",
+              "label": "Yard",
+              "start": 450,
+              "end": 960,
+              "overlapStart": 450,
+              "overlapEnd": 960
+            }
+          ],
+          "workingWindow": null,
+          "missing": [],
+          "missingHours": 0,
+          "bookedHours": 8.5,
+          "severity": "high",
+          "title": "Booked during annual leave",
+          "message": "Sam Twologins is booked Yard 07:30–16:00 on Tuesday 17 November while on full-day annual leave."
+        }
+      ]
+    },
+    {
+      "function": "leaveCoverageRowsForDays",
+      "name": "pending leave, an excluded person and a day outside the range give no rows",
+      "input": {
+        "users": [
+          {
+            "id": "u-ann",
+            "firstName": "Ann",
+            "surname": "Admin",
+            "email": "ann@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "firstName": "Max",
+            "surname": "Manager",
+            "email": "max@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-olly",
+            "firstName": "Olly",
+            "surname": "Operative",
+            "email": "Olly@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-gil",
+            "firstName": "Gil",
+            "surname": "Ghost",
+            "email": "",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": [],
+            "ghost": true
+          },
+          {
+            "id": "u-sam",
+            "firstName": "Sam",
+            "surname": "Twologins",
+            "email": "sam@site.test",
+            "isActive": true,
+            "passwordSet": true,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-pip",
+            "firstName": "Pip",
+            "surname": "Pending",
+            "email": "pip@site.test",
+            "isActive": true,
+            "passwordSet": false,
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ],
+        "operatives": [
+          {
+            "id": "OP-OLLY",
+            "firstName": "Olly",
+            "lastName": "Operative",
+            "email": "olly@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PIP",
+            "firstName": "Pip",
+            "lastName": "Pending",
+            "email": "pip@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-LIST",
+            "firstName": "Lee",
+            "lastName": "List",
+            "email": "lee@site.test",
+            "isActive": true
+          },
+          {
+            "id": "OP-PLACE",
+            "firstName": "Placeholder",
+            "lastName": "Row",
+            "email": "",
+            "isActive": true
+          }
+        ],
+        "userIdAliases": {
+          "u-sam-2": "u-sam",
+          "u-sam-1": "u-sam"
+        },
+        "projects": [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ],
+        "bookings": [],
+        "managerSiteBookings": [],
+        "leave": [
+          {
+            "id": "L1",
+            "userId": "u-olly",
+            "operativeId": null,
+            "startDayKey": "2026-11-17",
+            "endDayKey": "2026-11-17",
+            "timeSlot": "AM",
+            "approved": false
+          },
+          {
+            "id": "L2",
+            "userId": "u-max",
+            "operativeId": null,
+            "startDayKey": "2026-11-17",
+            "endDayKey": "2026-11-17",
+            "timeSlot": "AM",
+            "approved": true
+          },
+          {
+            "id": "L3",
+            "userId": "u-ann",
+            "operativeId": null,
+            "startDayKey": "2026-11-23",
+            "endDayKey": "2026-11-23",
+            "timeSlot": "AM",
+            "approved": true
+          }
+        ],
+        "includeWeekends": false,
+        "excludedUserIds": [
+          "U-MAX"
+        ],
+        "payrollPolicyState": null,
+        "startDayKey": "2026-11-16",
+        "endDayKey": "2026-11-20",
+        "timeZone": "Europe/London",
+        "bankHolidayDayKeys": []
+      },
+      "expected": []
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "office (job list)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "office"
+        },
+        [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ]
+      ],
+      "expected": "Office"
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "working from home (job list)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "working_from_home"
+        },
+        [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ]
+      ],
+      "expected": "Working from home"
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "site survey (job list)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "site_survey"
+        },
+        [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ]
+      ],
+      "expected": "Site survey"
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "a custom place (job list)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "custom",
+          "customLocationName": " Yard "
+        },
+        [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ]
+      ],
+      "expected": "Yard"
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "a job in the list (job list)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "project",
+          "locationId": "J1"
+        },
+        [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ]
+      ],
+      "expected": "C123 Station Rd"
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "a small work not in the list (job list)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "small_work",
+          "locationId": "GONE"
+        },
+        [
+          {
+            "id": "J1",
+            "jobNumber": "C123",
+            "siteName": "Station Rd"
+          },
+          {
+            "id": "S1",
+            "jobNumber": "SW7",
+            "siteName": "Mill Lane"
+          }
+        ]
+      ],
+      "expected": "Small work"
+    },
+    {
+      "function": "managerSiteBookingDisplayTitle",
+      "name": "a job (id to title)",
+      "input": null,
+      "args": [
+        {
+          "locationType": "project",
+          "locationId": "J1"
+        },
+        {
+          "J1": "Station Rd"
+        }
+      ],
+      "expected": "Station Rd"
+    },
+    {
+      "function": "scopedDeadlines",
+      "name": "an operative: assigned to them, a former id included",
+      "input": {
+        "deadlines": [
+          {
+            "id": "D-1",
+            "title": "First fix",
+            "assigneeUserIds": [
+              "u-olly"
+            ]
+          },
+          {
+            "id": "D-2",
+            "title": "Second fix",
+            "assigneeUserIds": [
+              "invite-olly",
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-3",
+            "title": "Handover",
+            "assigneeUserIds": [
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-4",
+            "title": "Nobody yet",
+            "assigneeUserIds": []
+          }
+        ],
+        "viewer": {
+          "id": "u-olly",
+          "email": "olly@site.test",
+          "role": "operative",
+          "permissions": {
+            "operativeMode": true
+          },
+          "formerUserIds": [
+            "INVITE-OLLY"
+          ],
+          "sameEmailUserIds": []
+        },
+        "roster": [
+          {
+            "id": "u-olly",
+            "email": "olly@site.test",
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            },
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "email": "max@site.test",
+            "role": "manager",
+            "permissions": {
+              "manager": true
+            },
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "D-1",
+          "title": "First fix",
+          "assigneeUserIds": [
+            "u-olly"
+          ]
+        },
+        {
+          "id": "D-2",
+          "title": "Second fix",
+          "assigneeUserIds": [
+            "invite-olly",
+            "u-max"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "scopedDeadlines",
+      "name": "an operative with their ids already worked out",
+      "input": {
+        "deadlines": [
+          {
+            "id": "D-1",
+            "title": "First fix",
+            "assigneeUserIds": [
+              "u-olly"
+            ]
+          },
+          {
+            "id": "D-2",
+            "title": "Second fix",
+            "assigneeUserIds": [
+              "invite-olly",
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-3",
+            "title": "Handover",
+            "assigneeUserIds": [
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-4",
+            "title": "Nobody yet",
+            "assigneeUserIds": []
+          }
+        ],
+        "viewer": {
+          "id": "u-olly",
+          "role": "operative"
+        },
+        "viewerIds": [
+          "U-OLLY"
+        ]
+      },
+      "expected": [
+        {
+          "id": "D-1",
+          "title": "First fix",
+          "assigneeUserIds": [
+            "u-olly"
+          ]
+        }
+      ]
+    },
+    {
+      "function": "scopedDeadlines",
+      "name": "an operative with nothing assigned",
+      "input": {
+        "deadlines": [
+          {
+            "id": "D-1",
+            "title": "First fix",
+            "assigneeUserIds": [
+              "u-olly"
+            ]
+          },
+          {
+            "id": "D-2",
+            "title": "Second fix",
+            "assigneeUserIds": [
+              "invite-olly",
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-3",
+            "title": "Handover",
+            "assigneeUserIds": [
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-4",
+            "title": "Nobody yet",
+            "assigneeUserIds": []
+          }
+        ],
+        "viewer": {
+          "id": "u-new",
+          "role": "operative"
+        },
+        "roster": [
+          {
+            "id": "u-olly",
+            "email": "olly@site.test",
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            },
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "email": "max@site.test",
+            "role": "manager",
+            "permissions": {
+              "manager": true
+            },
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "function": "scopedDeadlines",
+      "name": "a manager sees every deadline",
+      "input": {
+        "deadlines": [
+          {
+            "id": "D-1",
+            "title": "First fix",
+            "assigneeUserIds": [
+              "u-olly"
+            ]
+          },
+          {
+            "id": "D-2",
+            "title": "Second fix",
+            "assigneeUserIds": [
+              "invite-olly",
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-3",
+            "title": "Handover",
+            "assigneeUserIds": [
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-4",
+            "title": "Nobody yet",
+            "assigneeUserIds": []
+          }
+        ],
+        "viewer": {
+          "id": "u-max",
+          "email": "max@site.test",
+          "role": "manager",
+          "permissions": {
+            "manager": true
+          },
+          "formerUserIds": [],
+          "sameEmailUserIds": []
+        },
+        "roster": [
+          {
+            "id": "u-olly",
+            "email": "olly@site.test",
+            "role": "operative",
+            "permissions": {
+              "operativeMode": true
+            },
+            "formerUserIds": [
+              "INVITE-OLLY"
+            ],
+            "sameEmailUserIds": []
+          },
+          {
+            "id": "u-max",
+            "email": "max@site.test",
+            "role": "manager",
+            "permissions": {
+              "manager": true
+            },
+            "formerUserIds": [],
+            "sameEmailUserIds": []
+          }
+        ]
+      },
+      "expected": [
+        {
+          "id": "D-1",
+          "title": "First fix",
+          "assigneeUserIds": [
+            "u-olly"
+          ]
+        },
+        {
+          "id": "D-2",
+          "title": "Second fix",
+          "assigneeUserIds": [
+            "invite-olly",
+            "u-max"
+          ]
+        },
+        {
+          "id": "D-3",
+          "title": "Handover",
+          "assigneeUserIds": [
+            "u-max"
+          ]
+        },
+        {
+          "id": "D-4",
+          "title": "Nobody yet",
+          "assigneeUserIds": []
+        }
+      ]
+    },
+    {
+      "function": "scopedDeadlines",
+      "name": "an admin with a stray operative-mode flag sees every deadline",
+      "input": {
+        "deadlines": [
+          {
+            "id": "D-1",
+            "title": "First fix",
+            "assigneeUserIds": [
+              "u-olly"
+            ]
+          },
+          {
+            "id": "D-2",
+            "title": "Second fix",
+            "assigneeUserIds": [
+              "invite-olly",
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-3",
+            "title": "Handover",
+            "assigneeUserIds": [
+              "u-max"
+            ]
+          },
+          {
+            "id": "D-4",
+            "title": "Nobody yet",
+            "assigneeUserIds": []
+          }
+        ],
+        "viewer": {
+          "id": "u-ann",
+          "role": "admin",
+          "permissions": {
+            "adminAccess": true,
+            "operativeMode": true
+          }
+        },
+        "roster": []
+      },
+      "expected": [
+        {
+          "id": "D-1",
+          "title": "First fix",
+          "assigneeUserIds": [
+            "u-olly"
+          ]
+        },
+        {
+          "id": "D-2",
+          "title": "Second fix",
+          "assigneeUserIds": [
+            "invite-olly",
+            "u-max"
+          ]
+        },
+        {
+          "id": "D-3",
+          "title": "Handover",
+          "assigneeUserIds": [
+            "u-max"
+          ]
+        },
+        {
+          "id": "D-4",
+          "title": "Nobody yet",
+          "assigneeUserIds": []
+        }
+      ]
+    },
+    {
+      "function": "deadlineCreatedAt",
+      "name": "the created entry of a newest-first history",
+      "input": [
+        {
+          "id": "H-progress",
+          "type": "progress",
+          "atMs": 1794301200000,
+          "author": "Max"
+        },
+        {
+          "id": "H-assigned",
+          "type": "assigned",
+          "atMs": 1793608200000,
+          "author": "Max"
+        },
+        {
+          "id": "H-created",
+          "type": "created",
+          "atMs": 1793608200000,
+          "author": "Max"
+        }
+      ],
+      "expected": "2026-11-02T08:30:00.000Z"
+    },
+    {
+      "function": "deadlineCreatedAt",
+      "name": "no created entry",
+      "input": [
+        {
+          "id": "H-progress",
+          "type": "progress",
+          "atMs": 1794301200000,
+          "author": "Max"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "deadlineCreatedAt",
+      "name": "a created entry with no time",
+      "input": [
+        {
+          "id": "H-created",
+          "type": "created",
+          "atMs": null,
+          "author": "Max"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "function": "deadlineCreatedAt",
+      "name": "no history",
+      "input": null,
+      "expected": null
     }
   ],
   "worksCards": [

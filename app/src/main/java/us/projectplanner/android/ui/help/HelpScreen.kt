@@ -244,8 +244,8 @@ internal fun HelpTopicSheet(topic: HelpTopic, onDone: () -> Unit) {
         dragHandle = null,
         modifier = Modifier.testTag("categoryHelp"),
     ) {
-        // Done slides the sheet down first, as iOS's `dismiss()`, then lets it go.
-        HelpTopicContent(topic, onDone = { scope.launch { state.hide() }.invokeOnCompletion { onDone() } })
+        // Done slides the sheet down first, as iOS's `dismiss()`, then lets it go once it is gone (not if the slide was cut short).
+        HelpTopicContent(topic, onDone = { scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDone() } })
     }
 }
 

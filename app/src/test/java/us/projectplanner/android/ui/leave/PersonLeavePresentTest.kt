@@ -14,6 +14,7 @@ import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentSteps
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.data.LeaveBalance
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.ui.components.PageState
@@ -32,11 +33,15 @@ class PersonLeavePresentTest {
         todayKey = "2026-12-08",
         monthKey = "2026-12",
         dayKinds = (1..31).associate { d -> "2026-12-%02d".format(d) to obj("kind" to if (d == 24) "approvedFull" else "none") },
-        records = listOf(LeaveRecordRow(record, 2.0, note = "Ignored here")),
+        records = listOf(LeaveRecordRow(record, 2.0)),
         bankHolidays = holidays,
         bankHolidayStatus = status,
         fromCache = false,
         failedSources = 0,
+        // The rulebook's colours as given (`leaveCalendarDayColour`): the 24th green, the 25th a bank holiday.
+        dayColours = (1..31).associate { d ->
+            "2026-12-%02d".format(d) to LeaveDayColours(when (d) { 24 -> "approvedFull"; 25 -> "bankHoliday"; else -> "none" }, "selected")
+        },
     )
 
     private fun shown(state: PersonLeaveState) = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
@@ -47,8 +52,12 @@ class PersonLeavePresentTest {
         assertEquals(null, page.days.first { it.dayKey == "2026-12-24" }.bankHoliday)
         assertEquals(2.0, page.records.single().days)
         assertEquals(false, page.holidaysMissing)
-        // The decision note is My leave's only (iOS `HolidayRowView`); the person page leaves it out.
-        assertEquals(null, page.records.single().note)
+    }
+
+    /** Each day is drawn in the colour the rulebook gave for it, never one worked out from the day here. */
+    @Test fun eachDayKeepsTheRulebooksColour() {
+        val days = shown(state(HolidayStatus.Loaded)).days.associate { it.day to it.colour }
+        assertEquals(listOf("none", "approvedFull", "bankHoliday", "none"), listOf(23, 24, 25, 26).map { days[it] })
     }
 
     /** As iOS, the page shows while they load (no notice); when they could not be had it says so. */

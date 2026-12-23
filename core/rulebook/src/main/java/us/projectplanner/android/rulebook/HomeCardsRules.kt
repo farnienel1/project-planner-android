@@ -103,6 +103,24 @@ suspend fun RulebookEngine.onboardingChecklist(
 }
 
 /**
+ * `onboardingTeamCount({ roster, creatorUserId, userIdAliases })` (1.141.0, P35): the count behind "Invite your team"
+ * (`counts.people`): the roster's people other than the organisation's creator, under every id they go by. [roster] is
+ * `rosterPeople`'s folded rows, null while the roster has not loaded; [userIdAliases] is `rosterPeople`'s fold. Null when
+ * the engine had no answer; an answer of null (the roster not loaded) is `Answered(null)`. iOS: none yet
+ * (`GettingStartedHomeCard.checklist` counts in Swift; web hand-off v1.141.0 names this function).
+ */
+suspend fun RulebookEngine.onboardingTeamCount(roster: List<JsonObject>?, creatorUserId: String?, userIdAliases: JsonObject?): Answered<Int>? {
+    val input = JsonObject(mapOf(
+        "roster" to (roster?.let(::JsonArray) ?: JsonNull),
+        "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull),
+        "userIdAliases" to (userIdAliases ?: JsonNull),
+    ))
+    val answer = call("onboardingTeamCount", args(input)).valueOrNull() ?: return null
+    if (answer is JsonNull) return Answered(null)
+    return Answered(answer.int() ?: return null)
+}
+
+/**
  * `onboardingCardVisible({ checklist, viewerIsAdmin, org })`: admins only, every count loaded, a required item open, and
  * nobody has hidden it. iOS: `CanonicalBusinessEngine.onboardingCardVisible` (asked over the checklist it just built).
  */
