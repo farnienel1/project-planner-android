@@ -14,7 +14,6 @@ Do these after the next combined run has merged, in one docs PR: `python3 script
   Android's own work, except clash cards (P544).
 - New Low from #382's review: the Clashes chip on Warnings still shows "· 0" and "No active warnings" when its check was skipped
   (`WarningsScreen.kt`, `SKIPPED_BY_FILTER`).
-- Row 150: keep the combined text in `docs/rows/trade-payrun-logo-146.md` and delete the copy in `docs/rows/edit-add-user-147.md`.
 
 **Web requests (`docs/reports/WEB_ASKS_FOR_LAUNCH.md`)**
 - Drop P14, P161 (iPhone only), P8 and P560, and every number shipped in 1.144.0-1.149.0. Move P217 and P77 out of the blocking group.

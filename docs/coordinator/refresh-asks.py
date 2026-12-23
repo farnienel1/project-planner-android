@@ -44,7 +44,7 @@ def rep(a,b):
     assert t.count(a)==1,(t.count(a),a[:70]); t=t.replace(a,b)
 rep('**Checked against web `main` at rulebook 1.143.0**','**Checked against web `main` at rulebook 1.147.0**')
 rep("Android's mirror is 1.139.0 (1.140.0 is PR #336). Android does not build on 1.141.0 or later until the owner says so.",
-    "Android's mirror is 1.145.0 (PR #358); 1.146.0 and 1.147.0 follow, both approved. Android does not build on later versions until the owner says so. The `#` numbers\nbelow keep their gaps: a missing number has shipped.")
+    "Android's mirror is the `Version:` line of `docs/RULEBOOK.md`; each later version is taken once web has merged it. The `#` numbers\nbelow keep their gaps: a missing number has shipped.")
 rep('## Already shipped on web main — Android can build (after "Sync rulebook 1.143.0")','## Already shipped on web main — Android can build once the version is synced')
 rep('Check first: 1.143.0 added `unbookedLabourInputFromRecords` for the Weekly report, which may already cover part (b).',
     'Part (b) shipped in 1.143.0 (`unbookedLabourInputFromRecords`); the annual-leave rows are still open.')

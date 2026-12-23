@@ -15,7 +15,7 @@ Core flows first: Home, schedule, warnings, H&S signing, leave, timesheets.
 **Where the count stands:** 7 of 82 checklist rows are ✅ (A3, A5, A8, A17, A20, A21, A23), 9%, counting the rows in `docs/rows/` that are not in the table yet. None of the seven core flows
 is marked tested by the owner on his phone.
 
-### Every open change (checked against GitHub 23 Dec, 18:50 UTC)
+### Every open change (checked against GitHub 23 Dec, 18:59 UTC)
 
 "stopped" or a red `app-ui-tests` on these is on purpose: their tests run in combined run 4 (#388). "Second look" means a
 check, by somebody else, of a fix made after the review.
@@ -24,15 +24,15 @@ check, by somebody else, of a fix made after the review.
 |---|---|---|---|
 | [#367](https://github.com/farnienel1/project-planner-android/pull/367) `train2-23dec` | 92d85d8c | **Merged** as 09c760a7 | Combined run 2: #339, #341, #365, #366. |
 | [#380](https://github.com/farnienel1/project-planner-android/pull/380) `sync-rulebook-1.149.0` | ede601da | **Merged** as c05a88e5 | Rulebook 1.149.0. Reviewed. |
-| [#381](https://github.com/farnienel1/project-planner-android/pull/381) `train3-23dec` | 5bfdd7bf | Build running, release build passed, Rulebook passed | Combined run 3: #369, #370, #373, and the Warnings card's large-text layout; includes 1.149.0. Reviewed. Merge it when green (merge commit). |
-| [#386](https://github.com/farnienel1/project-planner-android/pull/386) `sync-rulebook-1.150.0` | 10e173cd | Build running, release build running, Rulebook passed | Rulebook 1.150.0 (Weekly report). **Reviewed**: the copy is exact. It merges when green. |
-| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | 80f51085 | Build waiting, release build waiting, Rulebook waiting | **Combined run 4**: every reviewed change below except #387, joined at 80f51085, with #381 and #386 inside. Its full tests are running (step 3). |
+| [#381](https://github.com/farnienel1/project-planner-android/pull/381) `train3-23dec` | 5bfdd7bf | Build passed, release build passed, Rulebook passed | Combined run 3: #369, #370, #373, and the Warnings card's large-text layout; includes 1.149.0. Reviewed. Merge it when green (merge commit). |
+| [#386](https://github.com/farnienel1/project-planner-android/pull/386) `sync-rulebook-1.150.0` | 10e173cd | Build passed, release build running, Rulebook passed | Rulebook 1.150.0 (Weekly report). **Reviewed**: the copy is exact. One screen-test part failed before any test ran (the runner's download of the phone image was damaged), so it gets its one re-run. It merges when green; #388 holds it too. |
+| [#388](https://github.com/farnienel1/project-planner-android/pull/388) `train4-23dec` | 80f51085 | Build waiting, release build waiting, Rulebook passed | **Combined run 4**: every reviewed change below except #387, joined at 80f51085, with #381 and #386 inside. Its full tests are running (step 3). |
 | [#376](https://github.com/farnienel1/project-planner-android/pull/376) `menu-offline-lock-rows` | 4d439ec8 | Build passed, release build passed, Rulebook passed | Sign-out question, app lock, offline list, menu rows (A7, A16, A80). **Reviewed clean, Build and Rulebook green.** Its screen tests have only the combined run left. |
 | [#382](https://github.com/farnienel1/project-planner-android/pull/382) `leave-rows-deadlines-148` | 344792e7 | Build passed, release build passed, Rulebook passed | Annual leave rows on Warnings, Home's real figure, operatives' deadlines. Built on #373. **Reviewed clean** at 344792e7, all builds green. |
 | [#384](https://github.com/farnienel1/project-planner-android/pull/384) `warnings-dismiss-149` | 92291012 | Build passed, release build passed, Rulebook passed | The rulebook's Dismiss and card words, wrapped and tested; nothing on screen yet. Built on #382. **Reviewed clean** at 92291012. Screen work: its "Not done" list. |
-| [#383](https://github.com/farnienel1/project-planner-android/pull/383) `job-day-list-149` | 0bcadb38 | Build running, release build running, Rulebook stopped | Job day list, PAYE note, leaving a booking group only on Save. Contains #368. **Reviewed clean** at 4e278c55. One wrong expected answer in a test corrected after that (0bcadb38). |
+| [#383](https://github.com/farnienel1/project-planner-android/pull/383) `job-day-list-149` | 0bcadb38 | Build passed, release build passed, Rulebook stopped | Job day list, PAYE note, leaving a booking group only on Save. Contains #368. **Reviewed clean** at 4e278c55. One wrong expected answer in a test corrected after that (0bcadb38). |
 | [#368](https://github.com/farnienel1/project-planner-android/pull/368) `booking-rules-144` | c2ac0ffb | Build stopped, release build stopped, Rulebook stopped | Booking rules, Active users, firm people, overtime reopen notice. All of it is inside #383; it shows as merged when that lands. |
-| [#371](https://github.com/farnienel1/project-planner-android/pull/371) `shell-lists-booking-parity` | 827020c1 | Build passed, release build running, Rulebook passed | Menus, tab bar, job lists, My list picker, Check these days (A9, A10, A37, A38, A31). **Reviewed clean** at 827020c1 (one Low: the My list save reads the ticks from when it was tapped). |
+| [#371](https://github.com/farnienel1/project-planner-android/pull/371) `shell-lists-booking-parity` | 827020c1 | Build passed, release build passed, Rulebook passed | Menus, tab bar, job lists, My list picker, Check these days (A9, A10, A37, A38, A31). **Reviewed clean** at 827020c1 (one Low: the My list save reads the ticks from when it was tapped). |
 | [#372](https://github.com/farnienel1/project-planner-android/pull/372) `trade-payrun-logo-146` | 045bd58d | Build stopped, release build stopped, Rulebook stopped | Edit user's trade, payment run mode, and deactivating now updates the Operatives row. Reviewed; **its last fixes (ca9d8d62 to 045bd58d) are getting a second look** (step 2). |
 | [#374](https://github.com/farnienel1/project-planner-android/pull/374) `leave-team-144` | 3b2f2731 | Build passed, release build passed, Rulebook passed | Team leave, a person's leave, the leave report (A62-A64). **Reviewed clean** at 3b2f2731 (one Low: base the bank-holiday warning on the shown years only). |
 | [#375](https://github.com/farnienel1/project-planner-android/pull/375) `book-labour-146` | 13264810 | Build running, release build running, Rulebook passed | Book labour on the rulebook, with the clock page (A28). **Reviewed**: its 1 High and 2 Medium were fixed in 13264810, and a second look found nothing left. |
@@ -132,7 +132,7 @@ Nothing here stops other work. Ask again only when he brings it up or when it be
    there is one; (4) in the Play Console, App content, Data safety: Crash logs and Diagnostics are collected, not shared, required, for
    App functionality, not linked to identity; (5) in the web chat, check that Crashlytics is on the website's processors list.
 4. **Try on his phone:** the app lock, and the five core flows that are ready (his checklist page lists them).
-   Until #372 has merged he deactivates people on the website, not in the Android app; tell him when that is over.
+   Until #372 has merged he manages deactivation on the website; tell him when that is over.
 5. **Small choices, one line each when he has a moment.** The web chat asks him P591, P584, P569 (c) and the clash card's hours text (P544), so don't ask those here:
    - Q141: which reset email should "Reset password" send? Q147: keep a job's day list on Android when the iPhone seems not to show it?
    - Clearing the phone's saved copy at sign-out is its own later change (`signout-clear-cache-147`), and its questions for him are in that branch's
