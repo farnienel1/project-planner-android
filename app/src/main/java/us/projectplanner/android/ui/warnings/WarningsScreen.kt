@@ -407,7 +407,9 @@ private fun PriorityBadge(severity: String?, tag: String) {
         else -> return
     }
     Row(
-        Modifier.heightIn(min = 24.dp).border(0.5.dp, ink.copy(alpha = 0.5f), CircleShape).padding(horizontal = 10.dp).testTag(tag),
+        // iOS `.frame(height: 24)` around `.caption2`. At larger text the words outgrow 24, so 4 above and below keep
+        // them off the capsule's hairline (24 still at normal text: 14 + 8).
+        Modifier.heightIn(min = 24.dp).border(0.5.dp, ink.copy(alpha = 0.5f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
