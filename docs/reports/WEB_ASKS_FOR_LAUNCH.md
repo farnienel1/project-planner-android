@@ -32,7 +32,7 @@ operatives), (2) pay and access correctness, (3) other parity, (4) polish.
 | P111 (b) | 1.141.0 | Company logo path and write (`companyLogoStoragePath`, `companyLogoWriteFields`) | A71, A73, A76 |
 | P301 | 1.141.0 | Home quick action order and hint keys | A11, A12 |
 | P235 | 1.142.0 | Timesheet export by email and the timesheet PDF | A66 |
-| P236 | 1.143.0 | The Weekly report's figures, sections and words | A35 |
+| P236 | 1.143.0 | The Weekly report's figures, sections and words (the report itself still waits on P542, P543) | A35 |
 
 Proposals cited by the rulebook **up to 1.139.0** are already in Android's mirror; where a row still names one (for
 example P17, P19, P31, P68, P76, P155, P222–P231, P232, P234, P330, P370, P380, P400, P410), what is left is Android
@@ -67,6 +67,8 @@ work or a later P-number listed below, not a web ask.
 
 | # | P | What it unblocks | Rows (known issues) | Paste-ready text | Owner question |
 |---|---|---|---|---|---|
+| 17a | P542 | The Weekly report's timesheet inputs (which signed weeks feed it, each pay run's sheet): without them Android cannot show the report's pay. | A35 (#463) | `docs/reports/WEB_PROMPT_P542_P543.md` (open PR weekly-report-143) | — |
+| 17b | P543 | The Weekly report's PDF and Excel files, and the Generate flow's words. | A35 (#464) | `docs/reports/WEB_PROMPT_P542_P543.md` (open PR weekly-report-143) | — |
 | 18 | P490 | A person can sign their own timesheet on Android (what the signature puts on the sheet). | A65 (#402) | `docs/reports/WEB_PROMPT_P490_P493.md` (open PR timesheets-own-save) | — |
 | 19 | P491 | The signed-copy step of every timesheet save. | A65 (#402) | `docs/reports/WEB_PROMPT_P490_P493.md` (open PR timesheets-own-save) | — |
 | 20 | P492 | The price work and expense entry forms (blank titles, ids, date checks). | A65 (#402) | `docs/reports/WEB_PROMPT_P490_P493.md` (open PR timesheets-own-save) | — |
