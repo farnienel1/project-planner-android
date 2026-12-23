@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
+import us.projectplanner.android.rulebook.editUserTradeError
 import us.projectplanner.android.rulebook.isSuperAdminAccount
 import us.projectplanner.android.rulebook.jobManagerRemovalWrites
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
@@ -56,9 +57,22 @@ sealed interface UserEditSave {
     /** The rulebook refused the change ([message] its words, with the people it names). Nothing was written. */
     data class Refused(val message: String) : UserEditSave
 
-    /** The server refused it or it could not be sent. [partly]: an earlier write of this save was already confirmed. */
-    data class Failed(val message: String, val partly: Boolean = false) : UserEditSave
+    /**
+     * Everything was saved except the person's own roster row (RULEBOOK §11 `linkedRosterRowProfileFields`): its copy
+     * failed ([reason], the server's words) or could not be made (null: no rulebook answer, or the rows not read). A
+     * second Save tries the copy again ([UserEdit.retryRow]).
+     */
+    data class SavedRowNotUpdated(val reason: String?) : UserEditSave
+
+    /**
+     * The server refused it or it could not be sent. [partly]: an earlier write of this save was already confirmed.
+     * [rowNotUpdated]: the roster row copy did not go through either (a second Save tries it again).
+     */
+    data class Failed(val message: String, val partly: Boolean = false, val rowNotUpdated: Boolean = false) : UserEditSave
 }
+
+/** The trade the picker chose: a `STAFF_TRADE_TYPES` value ("" for none) and "Other"'s own words ("" for none). */
+data class TradePick(val preset: String, val custom: String)
 
 /** The line managers the picker chose ([ids] candidate ids; [none] "No line manager"). */
 data class LineManagerPick(val ids: List<String>, val none: Boolean)
@@ -76,10 +90,14 @@ data class UserEdit(
     val active: Boolean? = null,
     /** VAT, then UTR, as typed, when either changed. */
     val sensitive: Pair<String, String>? = null,
+    /** The trade, when it was changed (only where `editUserAccess(...).sections.trade`, 1.146.0 P303). */
+    val trade: TradePick? = null,
+    /** The last save left the person's own roster row behind ([UserEditSave.SavedRowNotUpdated]): copy it again. */
+    val retryRow: Boolean = false,
 ) {
     val hasChanges: Boolean
         get() = lineManagers != null || toggles != null || annualLeaveEnabled != null || active != null || sensitive != null ||
-            loaded.repairLevel != null
+            trade != null || retryRow || loaded.repairLevel != null
 }
 
 /** Edit user's view of [UserEditor], so its controller is tested with a fake. */
@@ -98,11 +116,17 @@ interface UserEditing {
  *    `lineManagerRequiredError` on the person as saved, as iOS checks them first.
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
- *    `next` holds `permissionsWriteMap(draft, level)` (the map and each top-level toggle), `annualLeaveEnabled` and, in
+ *    `next` holds `permissionsWriteMap(draft, level)` (the map and each top-level toggle), `annualLeaveEnabled`, the
+ *    trade (`tradeTypePreset` / `tradeTypeCustom`, null when cleared; checked first with `editUserTradeError`) and, in
  *    the person's home organisation (`orgLineManagerEditTarget` "users"), the line manager fields
  *    (`memberLineManagerWriteFields`' three keys); elsewhere ("record") the whole `memberLineManagers/{uid}` record.
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
- *    update by admins only, as web), then the jobs the person stops managing (`jobManagerRemovalWrites`).
+ *    update by admins only, as web); the jobs the person stops managing (`jobManagerRemovalWrites`) come after 4b.
+ * 4b. After every save that wrote the profile or Active (and on [UserEdit.retryRow]), the person's own roster row
+ *    follows the record as saved ([LinkedRowCopier.copyStaffSave]: `linkedRosterRowFor`, `linkedRosterRowProfileFields`,
+ *    actor `staff`; RULEBOOK §11, web `syncLinkedOperative`). One that does not go through (or is not confirmed) never
+ *    stops what follows; the save ends [UserEditSave.SavedRowNotUpdated], or a later failure says the row was left.
+ * 4c. A deactivated person comes off their jobs (`jobManagerRemovalWrites`), after the row copy.
  * 5. VAT and UTR: `sensitiveProfileWriteFields` written whole to `sensitiveProfileDocPath`.
  *
  * Each later step runs only once the one before it is confirmed, as web `sequenceProfileSave`.
@@ -113,6 +137,8 @@ class UserEditor(
     private val listener: PlannedListener,
     override val connection: StateFlow<Boolean>,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
+    /** The copy onto the person's own roster row after a save (RULEBOOK §11); null: the row is never copied, and says so. */
+    private val rowCopier: LinkedRowCopier? = null,
 ) : UserEditing, ManagedJobsRemoval {
 
     /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
@@ -128,6 +154,8 @@ class UserEditor(
             engine.memberLineManagerWriteFields(pick.ids, pick.none, session.uid) ?: return UserEditSave.RulesUnavailable
         }
         val draft = draftPerson(loaded.person, edit, lineManagerRecord)
+        // The whole record as this save leaves it, for the roster row copy (§11): the checks' draft, the allowance and the trade.
+        val saved = savedPerson(draft, edit)
 
         // 1. The checks iOS runs before any write (`saveChanges` 1–2).
         if (edit.lineManagers != null) {
@@ -136,6 +164,14 @@ class UserEditor(
         }
         val required = engine.lineManagerRequiredError(draft, loaded.roster) ?: return UserEditSave.RulesUnavailable
         required.value?.let { return UserEditSave.Refused(it) }
+        edit.trade?.let { trade ->
+            // 1.146.0 (P303): only a trade the viewer changed is judged.
+            val error = engine.editUserTradeError(
+                loaded.tradePreset.ifEmpty { null }, loaded.tradeCustom.ifEmpty { null },
+                trade.preset.ifEmpty { null }, trade.custom.ifEmpty { null },
+            ) ?: return UserEditSave.RulesUnavailable
+            error.value?.let { return UserEditSave.Refused(it) }
+        }
         if (edit.active == false) {
             val block = engine.lineManagerChangeBlock(loaded.stored, loaded.storedRoster, personAccessChange(DEACTIVATE))
                 ?: return UserEditSave.RulesUnavailable
@@ -143,49 +179,96 @@ class UserEditor(
         }
 
         var partly = false
+        // A failure before the roster row copy: when this save already wrote something (or retries the copy), the row
+        // was not updated either, so the page keeps saying so and the next Save copies it.
+        fun stopped(out: UserEditSave): UserEditSave {
+            val pending = partly || edit.retryRow || (out is UserEditSave.Failed && out.partly)
+            return if (pending && out is UserEditSave.Failed && LinkedRowCopier.copiesARow(saved)) out.copy(rowNotUpdated = true) else out
+        }
         // 2. Finish a partly saved user type first (web: the type batch before the profile batch).
         loaded.repairLevel?.let { level ->
             when (val out = typeBatch(session, loaded, level, null)) {
                 is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
-                else -> return out
+                else -> return stopped(out)
             }
         }
 
         // 3. The profile batch.
-        val profile = profileOps(session, loaded, edit, lineManagerRecord) ?: return failedRules(partly)
+        val profile = profileOps(session, loaded, edit, lineManagerRecord) ?: return stopped(failedRules(partly))
         when (profile) {
-            is ProfileOps.Refused -> return if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message)
+            is ProfileOps.Refused -> return stopped(if (partly) UserEditSave.Failed(profile.message, partly = true) else UserEditSave.Refused(profile.message))
             is ProfileOps.Ops -> if (profile.ops.isNotEmpty()) {
                 when (val out = outcome(writer.batch(profile.ops, session.uid, SyncWriteTrigger.USER_ACTION), partly)) {
                     is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
-                    else -> return out
+                    else -> return stopped(out)
                 }
             }
         }
 
-        // 4. Active / inactive.
+        // 4. Active / inactive: the users documents and memberships (off their jobs is step 4c).
         edit.active?.let { active ->
             when (val out = activeWrites(session, loaded, active, partly)) {
                 is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
-                else -> return out
+                else -> return stopped(out)
             }
+        }
+
+        // 4b. RULEBOOK §11: after every save that wrote the profile or Active, and on a retry, the person's own roster
+        // row follows the record as saved (web `syncLinkedOperative` off the profile and Active writes). A copy that
+        // does not go through never stops what follows; the save then ends saying so, and a second Save tries it again.
+        val rowLeft = if (partly || edit.retryRow) copyRow(session, loaded, saved) else RowCopy.Done
+        fun after(out: UserEditSave): UserEditSave =
+            if (out is UserEditSave.Failed && rowLeft is RowCopy.Left) out.copy(rowNotUpdated = true) else out
+
+        // 4c. A deactivated person comes off their jobs (web `removeFromManagedJobs`) after the row copy, so a jobs read
+        // or write that fails never leaves their Operatives entry active.
+        if (edit.active == false) {
+            val jobs = removeFromJobs(session, loaded, personAccessChange(DEACTIVATE))
+            if (jobs !is UserEditSave.Saved && jobs != UserEditSave.NothingToSave) return after(jobs)
         }
 
         // 5. VAT and UTR.
         edit.sensitive?.let { (vat, utr) ->
-            val path = engine.sensitiveProfileDocPath(loaded.stored.text("id").orEmpty()) ?: return failedRules(partly)
-            val fields = when (val built = engine.sensitiveProfileWriteFields(utr, vat, session.uid)) {
-                null -> return failedRules(partly)
-                is SensitiveProfileWrite.Refused -> return UserEditSave.Failed(built.error, partly)
-                is SensitiveProfileWrite.Fields -> built.fields
-            }
-            val result = writer.setDocument(path, fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-            when (val out = outcome(result, partly)) {
-                is UserEditSave.Saved, UserEditSave.PendingSync -> partly = true
-                else -> return out
-            }
+            sensitiveStep(session, loaded, vat, utr, partly)?.let { out -> return after(out) }
         }
-        return UserEditSave.Saved()
+        return if (rowLeft is RowCopy.Left) UserEditSave.SavedRowNotUpdated(rowLeft.reason) else UserEditSave.Saved()
+    }
+
+    private sealed interface RowCopy {
+        data object Done : RowCopy
+        /** Not copied: [reason] the server's words, or null (no rulebook answer, or the rows not read). */
+        data class Left(val reason: String?) : RowCopy
+    }
+
+    /** The person's own roster row from [saved] ([LinkedRowCopier.copyStaffSave], actor `staff`; RULEBOOK §11). */
+    private suspend fun copyRow(session: Session, loaded: EditUserState.Ready, saved: JsonObject): RowCopy {
+        // Someone with no roster row to copy (not in operative mode) is never told their entry was not updated.
+        if (!LinkedRowCopier.copiesARow(saved)) return RowCopy.Done
+        val copier = rowCopier ?: return RowCopy.Left(null)
+        val inputs = loaded.linkedRow ?: return RowCopy.Left(null)
+        return when (val copy = copier.copyStaffSave(session, inputs, loaded.stored.text("id").orEmpty(), saved)) {
+            LinkedRowCopyResult.NotOperative, LinkedRowCopyResult.NoRow, is LinkedRowCopyResult.RowGone,
+            is LinkedRowCopyResult.NothingToWrite, is LinkedRowCopyResult.Written -> RowCopy.Done
+            // Not confirmed is not done, as every other write of this editor ([outcome]).
+            is LinkedRowCopyResult.PendingSync -> RowCopy.Left(NOT_CONFIRMED)
+            LinkedRowCopyResult.RulesUnavailable -> RowCopy.Left(null)
+            is LinkedRowCopyResult.Failed -> RowCopy.Left(copy.message)
+        }
+    }
+
+    /** VAT and UTR (`sensitiveProfileWriteFields` to `sensitiveProfileDocPath`). Null: saved. */
+    private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String, utr: String, partly: Boolean): UserEditSave? {
+        val path = engine.sensitiveProfileDocPath(loaded.stored.text("id").orEmpty()) ?: return failedRules(partly)
+        val fields = when (val built = engine.sensitiveProfileWriteFields(utr, vat, session.uid)) {
+            null -> return failedRules(partly)
+            is SensitiveProfileWrite.Refused -> return UserEditSave.Failed(built.error, partly)
+            is SensitiveProfileWrite.Fields -> built.fields
+        }
+        val result = writer.setDocument(path, fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+        return when (val out = outcome(result, partly)) {
+            is UserEditSave.Saved, UserEditSave.PendingSync -> null
+            else -> out
+        }
     }
 
     override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
@@ -279,6 +362,7 @@ class UserEditor(
             map.forEach { (key, value) -> next[key] = value }
         }
         edit.annualLeaveEnabled?.let { next["annualLeaveEnabled"] = JsonPrimitive(it) }
+        edit.trade?.let { next.putAll(tradeFields(it)) }
         if (edit.lineManagers != null) {
             val record = lineManagerRecord ?: return null
             val target = engine.orgLineManagerEditTarget(session.organizationId, loaded.stored["organizationId"]) ?: return null
@@ -329,10 +413,6 @@ class UserEditor(
             val out = outcome(result, sent)
             if (out is UserEditSave.Saved || out == UserEditSave.PendingSync) sent = true
             else if (profiles.isEmpty()) return out
-        }
-        if (!active) {
-            val jobs = removeFromJobs(session, loaded, personAccessChange(DEACTIVATE))
-            if (jobs !is UserEditSave.Saved && jobs != UserEditSave.NothingToSave) return jobs
         }
         return UserEditSave.Saved()
     }
@@ -438,6 +518,18 @@ class UserEditor(
         private fun rosterRow(row: JsonObject) =
             JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "organizationId" to (row["organizationId"] ?: JsonNull)))
 
+        /**
+         * The trade as `userProfileWriteFields` takes it: what was typed without the spaces around it, null when cleared
+         * (the builder then removes the stored field; RULEBOOK §11).
+         */
+        internal fun tradeFields(trade: TradePick): Map<String, JsonElement> = mapOf(
+            TRADE_PRESET to (trade.preset.trim().ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
+            TRADE_CUSTOM to (trade.custom.trim().ifEmpty { null }?.let(::JsonPrimitive) ?: JsonNull),
+        )
+
+        private const val TRADE_PRESET = "tradeTypePreset"
+        private const val TRADE_CUSTOM = "tradeTypeCustom"
+
         /** The stored person with the screen's toggles, top level and under `permissions` (the builder's draft). */
         fun withToggles(stored: JsonObject, toggles: Map<String, Boolean>): JsonObject {
             val map = LinkedHashMap((stored["permissions"] as? JsonObject).orEmpty())
@@ -448,8 +540,9 @@ class UserEditor(
         }
 
         /**
-         * The parsed person as this save would leave them (`lineManagerRequiredError`'s input): the toggles, and the line
-         * manager fields exactly as `memberLineManagerWriteFields` answered them ([lineManagerRecord]; null leaves them).
+         * The parsed person as this save would leave them (`lineManagerRequiredError`'s input, as iOS passes it): the
+         * toggles, the line manager fields exactly as `memberLineManagerWriteFields` answered them ([lineManagerRecord];
+         * null leaves them), and Active. The roster row copy adds the allowance and the trade ([savedPerson]).
          */
         fun draftPerson(person: JsonObject, edit: UserEdit, lineManagerRecord: JsonObject?): JsonObject {
             var out = edit.toggles?.let { withToggles(person, it) } ?: person
@@ -457,6 +550,14 @@ class UserEditor(
                 out = JsonObject(out + LINE_MANAGER_FIELDS.associateWith { key -> record[key] ?: JsonNull })
             }
             edit.active?.let { out = JsonObject(out + ("isActive" to JsonPrimitive(it))) }
+            return out
+        }
+
+        /** [draft] ([draftPerson]) with this save's allowance and trade: the record the roster row copy starts from (§11). */
+        fun savedPerson(draft: JsonObject, edit: UserEdit): JsonObject {
+            var out = draft
+            edit.annualLeaveEnabled?.let { out = JsonObject(out + ("annualLeaveEnabled" to JsonPrimitive(it))) }
+            edit.trade?.let { out = JsonObject(out + tradeFields(it)) }
             return out
         }
     }

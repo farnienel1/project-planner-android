@@ -2,7 +2,13 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,7 +34,7 @@ class PeopleFormRulesTest {
     @Test fun anAdminEditsAManagerAndEverySectionShows() = runTest {
         val access = answered(engine.editUserAccess(admin, manager, "c1", "o1"))
         assertTrue(access.canEdit)
-        assertEquals(EditUserSections(true, true, true, true, true, true, true), access.sections)
+        assertEquals(EditUserSections(true, true, true, true, true, true, true, trade = true), access.sections)
     }
 
     @Test fun theCreatorCountsAsTheSuperAdminWithoutTheFlag() = runTest {
@@ -46,7 +52,7 @@ class PeopleFormRulesTest {
     @Test fun anOperativesManagerEditsOperativesOnly() = runTest {
         val onOperative = answered(engine.editUserAccess(operativesManager, operative, "c1", "o1"))
         assertTrue(onOperative.canEdit)
-        assertEquals(EditUserSections(false, true, false, true, false, true, false), onOperative.sections)
+        assertEquals(EditUserSections(false, true, false, true, false, true, false, trade = true), onOperative.sections)
         assertFalse(answered(engine.editUserAccess(operativesManager, manager, "c1", "o1")).canEdit)
     }
 
@@ -57,6 +63,47 @@ class PeopleFormRulesTest {
         assertFalse(onGhost.sections.changeUserType)
         assertFalse(onGhost.sections.sensitive)
         assertFalse(onGhost.sections.permissions)
+    }
+
+    private fun ruleCalls(function: String): List<JsonObject> =
+        TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == function }
+
+    private fun JsonObject.textOrNull(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** 1.146.0 (P303): every contract case of `editUserAccess` gives its `sections.trade` through the wrapper. */
+    @Test fun theTradeSectionIsTheContracts() = runTest {
+        val cases = ruleCalls("editUserAccess")
+        assertTrue(cases.size >= 7)
+        var checked = 0
+        for (case in cases) {
+            val args = case.getValue("args").jsonArray
+            // 1.147.0's "no viewer" case is for the Super Admin card (P282, not built here); Android always has a viewer.
+            if (args[0] is JsonNull) continue
+            val (viewer, target, options) = args.map { it.jsonObject }
+            checked++
+            val access = answered(engine.editUserAccess(viewer, target, options.textOrNull("creatorUserId"), options.textOrNull("organizationId")))
+            val sections = case.getValue("expected").jsonObject.getValue("sections").jsonObject
+            assertEquals(case.getValue("name").jsonPrimitive.content, sections.getValue("trade").jsonPrimitive.boolean, access.sections.trade)
+        }
+        assertTrue("checked $checked", checked >= 7)
+    }
+
+    /** 1.146.0 (P303): `editUserTradeError` through the wrapper, for every contract case. */
+    @Test fun theTradeCheckIsTheContracts() = runTest {
+        val cases = ruleCalls("editUserTradeError")
+        assertEquals(4, cases.size)
+        for (case in cases) {
+            val (before, after) = case.getValue("args").jsonArray.map { it.jsonObject }
+            val answer = answered(engine.editUserTradeError(
+                before.textOrNull("tradeTypePreset"), before.textOrNull("tradeTypeCustom"),
+                after.textOrNull("tradeTypePreset"), after.textOrNull("tradeTypeCustom"),
+            ))
+            val expected = case.getValue("expected").let { if (it is JsonNull) null else it.jsonPrimitive.content }
+            assertEquals(case.getValue("name").jsonPrimitive.content, expected, answer.value)
+        }
+        assertEquals("Please choose a trade type. If you select Other, enter the trade name.", engine.editUserTradeRequiredMessage())
     }
 
     @Test fun theTradeListAndItsCheck() = runTest {

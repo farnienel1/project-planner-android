@@ -136,3 +136,11 @@ suspend fun RulebookEngine.leaveOperativeRowIdForAccount(account: JsonObject, op
  */
 suspend fun RulebookEngine.noticePersonName(person: JsonObject): String? =
     call("noticePersonName", args(person)).valueOrNull().textOrNull()
+
+/**
+ * `personSignatureName(user)` (§8, P79 (a)): the name stored beside a signature or on a saved report — first name and
+ * surname, else the email; empty when the person has neither. Null without an answer. A name inside a notice is
+ * [noticePersonName] instead (§13). iOS: `AppUser.fullName`, else `email`, in Swift.
+ */
+suspend fun RulebookEngine.personSignatureName(user: JsonObject): String? =
+    call("personSignatureName", args(user)).valueOrNull().textOrNull()

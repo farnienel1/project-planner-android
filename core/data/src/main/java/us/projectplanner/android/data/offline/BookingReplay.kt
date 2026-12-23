@@ -5,7 +5,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookingCancelledNotices
 import us.projectplanner.android.data.CancelledBooking
+import us.projectplanner.android.data.ChangedBooking
 import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.bookingPermissionRef
 import us.projectplanner.android.data.write.CreateDocumentFields
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -82,6 +84,8 @@ internal class BookingReplay(
     private val context: ReplaySessionContext? = null,
     /** "Booking cancelled" for a booking the replay deleted, with the copy it read (RULEBOOK §13 1.138.0). */
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
+    /** The overtime reopen notice for a booking the replay changed or deleted (RULEBOOK §25). */
+    private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
 ) {
     /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
     suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
@@ -112,7 +116,20 @@ internal class BookingReplay(
                 onSettledAfterTimeout = late,
             )
         }
+        // The edit reached the server now; one Firestore holds is told when the server confirms it ([confirmed]).
+        if (result == WriteResult.Saved) confirmed(entry, payload)
         return saveOutcome(entry, payload, path, result)
+    }
+
+    /**
+     * The server confirmed a queued save, at once or late: an edit tells the person whose overtime line it reopened,
+     * judged from the copy queued with it (iOS `OfflineSyncCoordinator`, `payload.previousBooking`) to the booking as the
+     * edit leaves it. A create reopens nothing, and an entry queued without its copy cannot be judged.
+     */
+    fun confirmed(entry: OutboxEntry, payload: BookingSavePayload) {
+        if (payload.isCreate) return
+        val previous = payload.previous ?: return
+        changed(entry, payload.collection, payload.documentId, previous, payload.landed(), payload.timeZone)
     }
 
     /**
@@ -154,10 +171,21 @@ internal class BookingReplay(
         return ReplayOutcome.Refused(message)
     }
 
-    /** "Booking cancelled" for a booking this replay deleted ([BookingCancelledNotices]); returns at once. */
+    /** "Booking cancelled" and the overtime reopen notice for a booking this replay deleted; returns at once. */
     private fun told(entry: OutboxEntry, collection: String, bookingId: String, stored: JsonObject, timeZone: String) {
         cancelled.bookingCancelled(
             CancelledBooking(entry.organizationId, entry.userId, collection, bookingId, stored, timeZone, SyncWriteTrigger.OFFLINE_REPLAY),
+        )
+        changed(entry, collection, bookingId, stored, null, timeZone)
+    }
+
+    /** The overtime reopen notice of one booking this replay changed ([OvertimeReopenNotices]); returns at once. */
+    private fun changed(entry: OutboxEntry, collection: String, bookingId: String, before: JsonObject, after: JsonObject?, timeZone: String) {
+        reopened.bookingChanged(
+            ChangedBooking(
+                entry.organizationId, entry.userId, collection, bookingId, before, after, timeZone,
+                changeId = entry.id, trigger = SyncWriteTrigger.OFFLINE_REPLAY,
+            ),
         )
     }
 

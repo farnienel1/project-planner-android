@@ -245,6 +245,11 @@
     <string name="org_pay_how">How you run pay</string>
     <string name="org_pay_mode_ranges">Set payment run date ranges</string>
     <string name="org_pay_mode_recurring">Choose recurring timeframe</string>
+    <!-- iOS `paymentRunModeButton` descriptions and examples (OrganisationInvoicingSettingsView). -->
+    <string name="org_pay_mode_ranges_description">Two runs a month on fixed days of the month.</string>
+    <string name="org_pay_mode_ranges_example">e.g. 1st–15th and 16th–31st</string>
+    <string name="org_pay_mode_recurring_description">A weekly run, paid in arrears for the previous week.</string>
+    <string name="org_pay_mode_recurring_example">e.g. Monday to Sunday, paid Friday</string>
     <string name="org_pay_periods">Pay periods</string>
     <string name="org_pay_run_n">Run %1$d</string>
     <string name="org_pay_start_day">Start day</string>

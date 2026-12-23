@@ -23,6 +23,7 @@ import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.data.UserEdit
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
@@ -53,6 +54,8 @@ class EditUserControllerTest {
         sensitive: SensitiveFields = SensitiveFields.Shown("GB1", "", "•••1", "", 20),
         repairLevel: String? = null,
         sections: EditUserSections = ALL,
+        tradePreset: String = "Electrician",
+        tradeCustom: String = "",
     ): EditUserState.Ready {
         val person = json("""{"id":"o1","firstName":"Olly","surname":"Operative"}""")
         return EditUserState.Ready(
@@ -66,6 +69,7 @@ class EditUserControllerTest {
             allowance = AllowanceToggle("Annual leave allowance", "d", "n", on = true), sensitive = sensitive, active = true,
             lineManagerLockedMessage = "LOCKED", adminLockedMessage = "ADMIN", nameRefusedMessage = "NAME",
             onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "Pending sync", offline = false,
+            tradePreset = tradePreset, tradeCustom = tradeCustom,
         )
     }
 
@@ -94,6 +98,10 @@ class EditUserControllerTest {
             "assignedManagerUserId" to (ids.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
             "hasNoLineManager" to JsonPrimitive(none),
         ))
+        // As `staffTradeLabel` and `staffTradeComplete(preset, "")` answer for these trades (STAFF_TRADE_TYPES).
+        override suspend fun tradeLabel(preset: String, custom: String): String =
+            if (preset == "Other") custom.trim().ifEmpty { "Other" } else preset.ifEmpty { "—" }
+        override suspend fun tradeNeedsWords(preset: String): Boolean = preset == "Other"
     }
 
     private class Run(val controller: EditUserController, val editing: FakeEditing, val rules: FakeRules, val state: MutableStateFlow<EditUserState>) {
@@ -304,8 +312,144 @@ class EditUserControllerTest {
         assertTrue(run.editing.saves.isEmpty())
     }
 
+    // MARK: The trade (1.146.0, P303)
+
+    @Test
+    fun aPickedTradeIsShownAndSentAsPicked() = runTest {
+        val run = start()
+        assertEquals("Electrician", run.ui.tradeLabel)
+        assertFalse(run.ui.tradeCustomShown)
+        run.controller.setTradePreset("Other")
+        runCurrent()
+        assertTrue("Other asks for its own words", run.ui.tradeCustomShown)
+        assertEquals("Other", run.ui.tradeLabel)
+        run.controller.setTradeCustom("Hoist driver")
+        runCurrent()
+        assertEquals("Hoist driver", run.ui.tradeLabel)
+        assertTrue(run.ui.canSave)
+        run.controller.save()
+        runCurrent()
+        assertEquals(TradePick("Other", "Hoist driver"), run.editing.saves.single().trade)
+    }
+
+    @Test
+    fun anotherTradeDropsOthersWordsAndTheSameOneKeepsThem() = runTest {
+        val run = start(state = ready(tradePreset = "Other", tradeCustom = "Estimator"))
+        run.controller.setTradePreset("Other")
+        runCurrent()
+        assertEquals(TradePick("Other", "Estimator"), run.ui.trade)
+        assertFalse("the same trade again is no change", run.ui.hasChanges)
+        run.controller.setTradePreset("Plumber")
+        runCurrent()
+        assertEquals(TradePick("Plumber", ""), run.ui.trade)
+        assertFalse(run.ui.tradeCustomShown)
+    }
+
+    @Test
+    fun theTradeIsNotSentWhereEditUserAccessKeepsItReadOnly() = runTest {
+        val run = start(state = ready(sections = ALL.copy(trade = false)))
+        run.controller.setTradePreset("Plumber")
+        run.controller.setAllowance(false)
+        runCurrent()
+        assertFalse("no words box where the trade is read only", run.ui.tradeCustomShown)
+        run.controller.save()
+        runCurrent()
+        assertNull(run.editing.saves.single().trade)
+    }
+
+    @Test
+    fun aRefusedTradeStaysOpenWithTheRulebooksWords() = runTest {
+        val editing = FakeEditing(UserEditSave.Refused("Please choose a trade type. If you select Other, enter the trade name."))
+        val run = start(editing = editing)
+        run.controller.setTradePreset("Other")
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals("Please choose a trade type. If you select Other, enter the trade name.", run.ui.blockingMessage)
+        assertFalse(run.controller.closed.value)
+    }
+
+    /** RULEBOOK §11: saved, the roster row not. The page stays, says so, and the next Save copies the row again. */
+    @Test
+    fun aRowLeftBehindStaysOpenSaysSoAndTheNextSaveTriesAgain() = runTest {
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions"))
+        val run = start(editing = editing)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertFalse(run.controller.closed.value)
+        assertEquals(
+            "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again.",
+            run.ui.rowNotice,
+        )
+        assertNull(run.ui.blockingMessage)
+        // The profile is now as saved: the toggle is no longer a change, the row copy still is.
+        run.state.value = ready(rows = listOf(row("materials", true), row("siteAudit", true), row("projects", true, editable = false)))
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        editing.answer = UserEditSave.Saved()
+        run.controller.save()
+        runCurrent()
+        val retry = editing.saves.last()
+        assertTrue(retry.retryRow)
+        assertNull(retry.toggles)
+        assertTrue(run.controller.closed.value)
+        assertNull(run.ui.rowNotice)
+    }
+
+    @Test
+    fun aFailedSaveThatLeftTheRowSaysBoth() = runTest {
+        val run = start(editing = FakeEditing(UserEditSave.Failed("Server said no.", partly = true, rowNotUpdated = true)))
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals("Server said no.", run.ui.blockingMessage)
+        assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
+        assertFalse(run.controller.closed.value)
+        // Second review of #372 (Medium): the refusal no longer turns Save off while the row is left to copy.
+        assertTrue(run.ui.canSave)
+    }
+
+    @Test
+    fun aRetryThatCopiesNothingKeepsTheLine() = runTest {
+        // Second review of #372 (Low 1): Offline, Refused and no rulebook answer copied nothing, so the row is still old.
+        val left = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions"))
+        val run = start(editing = editing)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        listOf(UserEditSave.RulesUnavailable, UserEditSave.Refused("Olly reports to them."), UserEditSave.Offline).forEach { answer ->
+            editing.answer = answer
+            run.controller.save()
+            runCurrent()
+            assertEquals("after $answer", left, run.ui.rowNotice)
+            assertTrue("after $answer", editing.saves.last().retryRow)
+            assertTrue("after $answer", run.ui.canSave)
+        }
+    }
+
+    @Test
+    fun theLineManagerRuleStillTurnsSaveOffWhileTheRowIsLeft() = runTest {
+        val rules = FakeRules()
+        val run = start(editing = FakeEditing(UserEditSave.SavedRowNotUpdated(null)), rules = rules)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        rules.required = Answered("Choose a line manager.")
+        run.controller.setLineManagers(emptyList(), none = false)
+        runCurrent()
+        assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
+        assertFalse(run.ui.canSave)
+    }
+
     private companion object {
-        val ALL = EditUserSections(true, true, true, true, true, true, true)
+        val ALL = EditUserSections(true, true, true, true, true, true, true, trade = true)
     }
 
     private class FakeDeleting(var answer: UserDeleteResult = UserDeleteResult.Deleted()) : UserDeleting {

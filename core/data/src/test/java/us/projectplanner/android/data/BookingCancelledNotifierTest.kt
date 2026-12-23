@@ -185,6 +185,43 @@ class BookingCancelledNotifierTest {
         assertEquals(JsonObject(mapOf("id" to JsonPrimitive("u-pat"))), input["actor"])
     }
 
+    /** The session's lists, unread for the first [unread] times each is asked. */
+    private inner class Slow(private val unread: Int) : OpenSessionReads {
+        var accessAsked = 0
+        var operativesAsked = 0
+        override val session: Session get() = this@BookingCancelledNotifierTest.session
+        override suspend fun bookingAccess(): ReplayBookingAccess? {
+            accessAsked++
+            return if (accessAsked > unread) ReplayBookingAccess(JsonObject(emptyMap()), listOf(job), managers) else null
+        }
+        override suspend fun linkedRowInputs(): LinkedRowInputs? = null
+        override suspend fun operatives(): List<JsonObject>? {
+            operativesAsked++
+            return if (operativesAsked > unread) this@BookingCancelledNotifierTest.operatives else null
+        }
+    }
+
+    /** Taken as empty, a booker or manager stored under one of those lists' rows would not be told. */
+    @Test fun aListStillLoadingIsAskedForOnceMore() = runTest {
+        val slow = Slow(unread = 1)
+        context.opened(slow)
+        assertEquals(NoticeReport(written = 1), notifier.send(removed()))
+        assertEquals(JsonArray(operatives), asked.single()["operatives"])
+        assertEquals(JsonArray(managers), asked.single()["managers"])
+        assertEquals(listOf(2, 2), listOf(slow.accessAsked, slow.operativesAsked))
+    }
+
+    /** As web: the people already known are still told, once. */
+    @Test fun aListThatNeverLoadsStillTellsThePeopleAlreadyKnown() = runTest {
+        val slow = Slow(unread = Int.MAX_VALUE)
+        context.opened(slow)
+        assertEquals(NoticeReport(written = 1), notifier.send(removed()))
+        assertEquals(JsonArray(roster), asked.single()["roster"])
+        assertEquals(JsonArray(emptyList()), asked.single()["operatives"])
+        assertEquals(JsonArray(emptyList()), asked.single()["managers"])
+        assertEquals(listOf(2, 2), listOf(slow.accessAsked, slow.operativesAsked))
+    }
+
     @Test fun whoAnotherNoticeAlreadyToldIsPassed() = runTest {
         context.opened(Open())
         notifier.send(removed(already = listOf("u-sam")))

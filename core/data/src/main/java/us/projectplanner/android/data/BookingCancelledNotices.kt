@@ -77,7 +77,7 @@ fun interface NoticeRowWriter {
  *   cannot be read is passed as `{ id, collection }`, as web does (the rulebook then has no managers to tell).
  * - **The people**: every users document of the organisation ([NoticeRosterSource], 1.138.1: not one per email); the
  *   Operatives and managers lists the open session holds, loaded now if the screen had not loaded them (the session's
- *   lists start when asked). For a delete of another organisation or account than the open session's (a replay after
+ *   lists start when asked; a slow one is asked for twice). For a delete of another organisation or account than the open session's (a replay after
  *   a switch) only the users are read; the other lists are passed empty, as web never loads them for a company that is
  *   no longer open.
  * - **The actor**: the open session's user, else `{ id }` (the rulebook finds the rest in the roster).
@@ -125,8 +125,11 @@ class BookingCancelledNotifier(
         // Nothing is sent while no roster is loaded (RULEBOOK §13).
         val roster = rosters.roster(org) ?: return NoticeReport(notWritten = 1)
         val reads = context.current(org, removed.actorUid)
-        val access = reads?.bookingAccess()
-        val operatives = reads?.operatives().orEmpty()
+        // A list still loading is asked for once more (10 s in all, as web's `LISTS_WAIT_MS`): without it a booker or a job
+        // manager stored under an Operatives or managers row is not found. Still unread, the people already known are told,
+        // as web: an unread list never tells the wrong person, and telling nobody would miss them all.
+        val access = reads?.let { it.bookingAccess() ?: it.bookingAccess() }
+        val operatives = reads?.let { it.operatives() ?: it.operatives() }.orEmpty()
         val managers = access?.managers.orEmpty()
         val jobId = engine.bookingJobId(bookingPermissionRef(removed.collection, row)) ?: return NoticeReport(rulesUnavailable = true)
         val job = jobId.value?.trim()?.takeIf { it.isNotEmpty() }?.let { jobOf(org, it, row, access?.jobs.orEmpty(), removed.timeZone) ?: return NoticeReport(rulesUnavailable = true) }

@@ -54,10 +54,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import us.projectplanner.android.data.CompanyLogoChange
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -171,6 +173,11 @@ class OrgSettingsViewModel @Inject constructor(
         users.value = shared.organization(session).users
         complianceData.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         editor.open(session)
+        // Logo picks left by a page closed mid-way, or a crash (as Insurance & accreditations): anything older than a
+        // day, never the pick this page holds.
+        viewModelScope.launch(Dispatchers.IO) {
+            sweepStaleLogoPicks(logoFolder(), (editor.state.value.logo as? CompanyLogoChange.Upload)?.source?.file, System.currentTimeMillis())
+        }
         // Clean pages follow the server; a draft keeps its own copy until it is saved or discarded.
         viewModelScope.launch { settings.collect { editor.baseChanged((it as? AccountLoad.Ready)?.value?.edit) } }
     }
@@ -404,7 +411,7 @@ fun OrgSettingsPageScreen(
                 companyCountry = e::companyCountry,
                 companyPostcode = e::companyPostcode,
                 pickLogoPhoto = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                pickLogoPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
+                pickLogoPdf = { pdfPicker.launch(arrayOf(LOGO_PDF_TYPE)) },
                 removeLogo = e::removeLogo,
                 currency = e::currency,
                 hoursField = e::hoursField,
@@ -417,6 +424,7 @@ fun OrgSettingsPageScreen(
                 payRuns = e::payRuns,
                 paymentDate = e::paymentDate,
                 recurringPayDay = e::recurringPayDay,
+                payRunMode = e::payRunMode,
                 save = e::save,
                 scheduleHours = e::scheduleHours,
                 cancelScheduled = e::cancelScheduledHours,

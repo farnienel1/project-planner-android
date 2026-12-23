@@ -7,6 +7,10 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -176,6 +180,29 @@ class OrganisationSettingsWriteWrappersTest {
         "paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"paymentDates":[20,5],"noteToUsers":"Hi","payePayday":25}"""
     private val recurring = """{"paymentRunMode":"recurring_timeframe","paymentDateMode":"weekly","recurringRunStartDay":"monday",
         "recurringRunEndDay":"sunday","recurringPaymentDay":"friday"}"""
+
+    /**
+     * 1.146.0 (P116): `paymentRunSettingsAfterModeChange` through the wrapper for every contract case. The mode and its
+     * payment date setting change together; `draft` keeps the reminders, `saved` has them rebuilt for the mode.
+     */
+    @Test fun aModeSwitchIsTheContracts() = runTest {
+        val cases = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "paymentRunSettingsAfterModeChange" }
+        assertEquals(3, cases.size)
+        for (case in cases) {
+            val args = case.getValue("args").jsonArray
+            val name = case.getValue("name").jsonPrimitive.content
+            val switched = answered(engine.paymentRunSettingsAfterModeChange(args[0].jsonObject, args[1].jsonPrimitive.content))
+            val expected = case.getValue("expected").jsonObject
+            assertEquals(name, CanonicalJson.write(expected.getValue("draft")), CanonicalJson.write(switched.draft))
+            assertEquals(name, CanonicalJson.write(expected.getValue("saved")), CanonicalJson.write(switched.saved))
+            for (side in listOf(switched.draft, switched.saved)) {
+                val pair = side.getValue("paymentRunMode").jsonPrimitive.content to side.getValue("paymentDateMode").jsonPrimitive.content
+                assertTrue(name, pair == ("date_ranges" to "specific_dates") || pair == ("recurring_timeframe" to "recurring_date"))
+            }
+        }
+    }
 
     @Test fun invoicingSettingsAreCheckedByTheRulebook() = runTest {
         val ranges = settings(dateRanges)

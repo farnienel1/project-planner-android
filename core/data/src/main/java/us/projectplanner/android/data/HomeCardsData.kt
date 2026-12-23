@@ -50,6 +50,11 @@ sealed interface HomeCardsState {
         val hideLabel: String = "",
         /** `ONBOARDING_DISMISS_CONFIRM`, the confirm's question. */
         val hideConfirm: String = "",
+        /**
+         * The team count (`rosterPeople` / `onboardingTeamCount`) had no answer: the Getting started card's place says
+         * "Couldn't load the rules — try again", and the insurance reminder still shows. [gettingStarted] is then null.
+         */
+        val gettingStartedRulesUnavailable: Boolean = false,
     ) : HomeCardsState
 }
 
@@ -232,7 +237,10 @@ class HomeCardsData(
             val field = engine.textConstant(OnboardingDismisser.DISMISSED_AT_CONSTANT) ?: return HomeCardsState.RulesUnavailable
             JsonObject(stored + (field to JsonPrimitive(at)))
         } ?: stored
-        val team = inputs.team as? Team.Counts ?: return HomeCardsState.RulesUnavailable
+        // No team count answer is the Getting started card's problem only: the insurance reminder stays (iOS draws the
+        // two cards apart, and its own Swift count cannot fail).
+        val team = inputs.team as? Team.Counts
+            ?: return HomeCardsState.Ready(null, optional, reminder, hideLabel, hideConfirm, gettingStartedRulesUnavailable = true)
         val jobs = when (val j = inputs.jobs) {
             Live.RulesUnavailable -> return HomeCardsState.RulesUnavailable
             // As iOS `ProjectStore.finishedLoadOrganizationId`: the number of job documents once the server answered.

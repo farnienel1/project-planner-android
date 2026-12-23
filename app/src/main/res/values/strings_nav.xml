@@ -26,13 +26,8 @@
     <string name="menu_manage_users">Manage users</string>
     <string name="menu_settings">Settings</string>
     <string name="menu_help">Help &amp; support</string>
-    <string name="menu_daily_overview">Daily overview</string>
-    <string name="menu_my_schedule">My Schedule</string>
-    <string name="menu_warnings">Warnings</string>
     <string name="menu_notifications">Notifications</string>
-    <string name="menu_tasks">Tasks</string>
-    <string name="menu_deadlines">Deadlines</string>
-    <string name="menu_weekly_report">Weekly report</string>
-    <string name="menu_organisation_settings">Organisation settings</string>
     <string name="menu_title">More</string>
+    <!-- Main Menu's navy card, iOS PPQuickCreateCard -->
+    <string name="main_menu_quick_create_title">Start something new</string>
 </resources>

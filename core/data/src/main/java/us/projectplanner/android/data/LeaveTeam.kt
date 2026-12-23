@@ -7,9 +7,24 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveTeamPeople
 import us.projectplanner.android.rulebook.annualLeaveTeamTabVisible
+import us.projectplanner.android.rulebook.bookingIdsForAccounts
 import us.projectplanner.android.rulebook.catalogueOperativeSubjects
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
+
+/** How Annual leave names a person: a user's `displayName`, a catalogue operative's `name`, else the email (as iOS's Team rows). */
+fun leavePersonName(person: JsonObject): String? =
+    listOf("displayName", "name", "email").firstNotNullOfOrNull { person.text(it)?.takeIf(String::isNotBlank) }
+
+/**
+ * The calendar years of each of [records]' first and last day (its own day keys, as the rulebook read them): the bank
+ * holidays its days are counted with. Only those two per record, never every year in between, so a record with a wrong
+ * end (say 2099) asks for one more year, not dozens; a record running through three or more calendar years is counted
+ * without its middle years' holidays (known issue #95). Null when a record has no day key.
+ */
+internal fun leaveRecordYears(records: List<JsonObject>): Set<Int>? = records.flatMap { record ->
+    listOf("startDayKey", "endDayKey").map { record.text(it)?.take(4)?.toIntOrNull() ?: return null }
+}.toSet()
 
 /**
  * The viewer's Annual leave Team, as the rulebook gives it: who is on the list (`annualLeaveTeamPeople`), whether the
@@ -40,6 +55,18 @@ internal data class LeaveTeam(
             "formerIds" to (person["formerUserIds"] ?: JsonArray(emptyList())),
             "aliasIds" to sameEmail,
         ))
+    }
+
+    /**
+     * [people] as `teamLeaveSoon` and `leaveAlsoOff` take them (1.144.0, P20): each with the `name` shown and `leaveIds`,
+     * every id their leave may be filed under (`bookingIdsForAccount`, the ids `leaveRecordsForAccount` matches). Null
+     * when the engine had no answer.
+     */
+    suspend fun withLeaveIds(engine: RulebookEngine, people: List<JsonObject>): List<JsonObject>? {
+        val ids = engine.bookingIdsForAccounts(people.map(::accountOf), JsonArray(operativeRows)) ?: return null
+        return people.zip(ids) { person, own ->
+            JsonObject(person + ("name" to JsonPrimitive(leavePersonName(person).orEmpty())) + ("leaveIds" to JsonArray(own.map(::JsonPrimitive))))
+        }
     }
 
     companion object {

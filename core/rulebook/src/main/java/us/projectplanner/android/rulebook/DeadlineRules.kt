@@ -41,39 +41,83 @@ suspend fun RulebookEngine.parseDeadlineDocument(documentId: String, data: JsonO
 
 /**
  * A read deadline (`parseDeadlineItem`) in the shape `deadlineDisplay` reads, as iOS `RulebookDeadlineDisplayInput`:
- * `due`, `start`, `completedAt` from the reader's `…Ms`. `createdAt` is not sent: iOS takes it from the "created"
- * history entry in Swift (proposal, see the report), so a deadline with no start has no pace line here yet.
+ * `due`, `start`, `completedAt` from the reader's `…Ms`, and [createdAt] as `deadlineCreatedAt(history)` gives it
+ * (1.148.0, P26: ISO-8601 UTC, null with no "created" entry), the start of a deadline's pace line when it has no start.
  */
-fun deadlineRuleRow(item: JsonObject): JsonObject = JsonObject(mapOf(
+fun deadlineRuleRow(item: JsonObject, createdAt: String? = null): JsonObject = JsonObject(mapOf(
     "status" to (item["status"] ?: JsonNull),
     "progress" to (item["progress"] ?: JsonPrimitive(0)),
     "due" to (item["dueMs"] ?: JsonNull),
     "start" to (item["startMs"] ?: JsonNull),
-    "createdAt" to JsonNull,
+    "createdAt" to (createdAt?.let(::JsonPrimitive) ?: JsonNull),
     "completedAt" to (item["completedAtMs"] ?: JsonNull),
     "title" to (item["title"] ?: JsonPrimitive("")),
 ))
 
 /**
+ * `scopedDeadlines({ deadlines, viewer, roster })` (1.148.0, P21): the deadlines this viewer sees, as given and in
+ * order. An operative sees those assigned to them under any id they go by (`personIdSet`); admins, managers and a
+ * viewer not known yet see every one. [roster] is every users document of the organisation. Null without an answer.
+ * iOS: `DLStore.scopedItems` in Swift at iOS main cd9b924 (the hand-off moves it to this export).
+ */
+suspend fun RulebookEngine.scopedDeadlines(deadlines: List<JsonObject>, viewer: JsonObject?, roster: List<JsonObject>): List<JsonObject>? {
+    val answer = call("scopedDeadlines", args(JsonObject(mapOf(
+        "deadlines" to JsonArray(deadlines),
+        "viewer" to (viewer ?: JsonNull),
+        "roster" to JsonArray(roster),
+    )))).valueOrNull() as? JsonArray ?: return null
+    return answer.map { it as? JsonObject ?: return null }
+}
+
+/**
+ * `deadlineCreatedAt(history)` (1.148.0, P26): when the deadline was added, from its "created" history entry, as
+ * ISO-8601 UTC (`Maybe(null)` when it has none or its time can't be read; null: no answer). Passed to `deadlineDisplay`
+ * as `createdAt`. iOS:
+ * `DLModels.createdAt` in Swift at iOS main cd9b924.
+ */
+suspend fun RulebookEngine.deadlineCreatedAt(history: JsonElement?): Maybe<String>? =
+    when (val v = (call("deadlineCreatedAt", args(history ?: JsonNull)) as? RuleAnswer.Value)?.json) {
+        null -> null
+        JsonNull -> Maybe(null)
+        is JsonPrimitive -> if (v.isString) Maybe(v.content) else null
+        else -> null
+    }
+
+/**
+ * [deadlineCreatedAt] for each item's `history` (as `parseDeadlineDocument` reads it), in trips ([batchInTrips]), in
+ * order. Null when any answer is missing.
+ */
+suspend fun RulebookEngine.deadlineCreatedAts(items: List<JsonObject>): List<String?>? {
+    if (items.isEmpty()) return emptyList()
+    return batchInTrips(items.map { RuleCall("deadlineCreatedAt", args(it["history"] ?: JsonNull)) }).map { answer ->
+        when (val v = (answer as? RuleAnswer.Value)?.json ?: return null) {
+            JsonNull -> null
+            is JsonPrimitive -> if (v.isString) v.content else return null
+            else -> return null
+        }
+    }
+}
+
+/**
  * `deadlineDisplay(item, nowMs, timeZone)` for many deadlines in trips of [READ_EACH_PER_TRIP] ([batchInTrips]), in
  * order. Null when any answer is missing. iOS: `CanonicalBusinessEngine.deadlineDisplay`.
  */
-suspend fun RulebookEngine.deadlineDisplays(items: List<JsonObject>, nowMs: Long, timeZone: String): List<JsonObject>? {
+suspend fun RulebookEngine.deadlineDisplays(items: List<JsonObject>, nowMs: Long, timeZone: String, createdAts: List<String?> = emptyList()): List<JsonObject>? {
     if (items.isEmpty()) return emptyList()
-    return batchInTrips(items.map { RuleCall("deadlineDisplay", args(deadlineRuleRow(it), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone))) })
+    return batchInTrips(items.mapIndexed { i, it -> RuleCall("deadlineDisplay", args(deadlineRuleRow(it, createdAts.getOrNull(i)), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone))) })
         .map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
 /** `deadlineTabCounts(items, nowMs, timeZone)`: a count per `DEADLINE_TABS` key. iOS: `CanonicalBusinessEngine.deadlineTabCounts`. */
-suspend fun RulebookEngine.deadlineTabCounts(items: List<JsonObject>, nowMs: Long, timeZone: String): Map<String, Int>? {
-    val row = call("deadlineTabCounts", args(JsonArray(items.map(::deadlineRuleRow)), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone)))
+suspend fun RulebookEngine.deadlineTabCounts(items: List<JsonObject>, nowMs: Long, timeZone: String, createdAts: List<String?> = emptyList()): Map<String, Int>? {
+    val row = call("deadlineTabCounts", args(JsonArray(items.mapIndexed { i, it -> deadlineRuleRow(it, createdAts.getOrNull(i)) }), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone)))
         .valueOrNull() as? JsonObject ?: return null
     return row.mapValues { (_, v) -> v.asInt() ?: return null }
 }
 
 /** `deadlineSummaryLine(items, nowMs, timeZone)`: "2 of 3 complete · 1 on time · Next: …". */
-suspend fun RulebookEngine.deadlineSummaryLine(items: List<JsonObject>, nowMs: Long, timeZone: String): String? =
-    call("deadlineSummaryLine", args(JsonArray(items.map(::deadlineRuleRow)), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone)))
+suspend fun RulebookEngine.deadlineSummaryLine(items: List<JsonObject>, nowMs: Long, timeZone: String, createdAts: List<String?> = emptyList()): String? =
+    call("deadlineSummaryLine", args(JsonArray(items.mapIndexed { i, it -> deadlineRuleRow(it, createdAts.getOrNull(i)) }), JsonPrimitive(nowMs.toDouble()), JsonPrimitive(timeZone)))
         .valueOrNull().asText()
 
 /** `deadlineDayText(dayKey, withYear)`: "Fri 27 Nov" (or with the year). */

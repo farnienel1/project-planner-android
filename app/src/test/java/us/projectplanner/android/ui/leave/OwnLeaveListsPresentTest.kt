@@ -12,6 +12,7 @@ import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.rulebook.LeavePersonRow
 import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.TeamLeaveSoon
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
 
 /**
@@ -34,7 +35,8 @@ class OwnLeaveListsPresentTest {
         mine: List<LeaveRecordRow> = listOf("a", "b", "c", "d", "e").map { record(it) },
     ) = AnnualLeaveState.Ready(
         todayKey = "2026-12-23", yearStartKey = "2026-01-01", yearEndKey = "2026-12-31", mine = mine, monthKey = "2026-12", dayKinds = emptyMap(),
-        teamVisible = false, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12", teamDays = emptyMap(), awayToday = 0,
+        teamVisible = false, teamPeople = emptyList(), waiting = emptyList(), teamEmptyMessage = "", teamMonthKey = "2026-12", teamDays = emptyMap(),
+        teamDayColours = emptyMap(), teamDayTitles = emptyMap(), teamSoon = TeamLeaveSoon(emptyList(), emptyList(), 0, 0, "0 soon"), yearLabel = "", waitingWords = emptyMap(), alsoOff = emptyMap(),
         users = emptyList(), balance = LeaveBalance.Loading, bankHolidays = emptyMap(), bankHolidayStatus = HolidayStatus.Loaded, fromCache = false, failedSources = 0,
         lists = lists, dayColours = emptyMap(),
     )

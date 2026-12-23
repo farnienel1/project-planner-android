@@ -33,11 +33,11 @@ import us.projectplanner.android.rulebook.payeClaimEvidencePath
 import us.projectplanner.android.rulebook.payeClaimEvidenceToDelete
 import us.projectplanner.android.rulebook.payeClaimEvidenceWriteFields
 import us.projectplanner.android.rulebook.payeClaimReportSnapshot
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.personalSiteAuditEvidence
 import us.projectplanner.android.rulebook.priceWorkUpdateWriteFields
 import us.projectplanner.android.rulebook.priceWorkValidationError
 import us.projectplanner.android.rulebook.priceWorkWriteFields
-import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
@@ -358,8 +358,8 @@ class PayeClaimEditor(
 
     /**
      * Generate report: saves the frozen copy (`payeClaimReportSnapshot`, written once, `generatedAt` server time) and
-     * reads it back from the server, so the PDF is drawn from the saved copy. The name is `rosterPersonName` of the
-     * person, else their email, until P79(a) (as `MaterialCatalogueEditor.creatorName`). iOS: `savePayeClaimReport`.
+     * reads it back from the server, so the PDF is drawn from the saved copy. The name is the person's
+     * `personSignatureName` (first name and surname, else their email). iOS: `savePayeClaimReport`.
      */
     suspend fun saveReport(
         session: Session,
@@ -418,8 +418,8 @@ class PayeClaimEditor(
         return ClaimReportOutcome.Saved(parsed)
     }
 
-    /** `rosterPersonName(person)`, else the person's email (P79(a)). Null when the engine had no answer. */
-    suspend fun personName(person: JsonObject): String? = engine.claimPersonName(person)
+    /** The person's name on a claim and its report: `personSignatureName` (P79 (a)). Null when the engine had no answer. */
+    suspend fun personName(person: JsonObject): String? = engine.personSignatureName(person)
 
     // MARK: - Plumbing
 
@@ -542,13 +542,4 @@ class PayeClaimEditor(
         WriteResult.NotAllowed -> ClaimOutcome.Failed(null)
         is WriteResult.Failed -> ClaimOutcome.Failed(result.message)
     }
-}
-
-/**
- * A claim's person name: `rosterPersonName(person)`, else the person's email, until P79 (a) (as `MaterialCatalogueEditor`).
- * Used for the stored `userName`, the report's generator and the saved-report rows. Null when the engine had no answer.
- */
-suspend fun RulebookEngine.claimPersonName(person: JsonObject): String? {
-    val name = rosterPersonName(person) ?: return null
-    return name.trim().ifEmpty { null } ?: person.text("email")?.trim().orEmpty()
 }

@@ -16,6 +16,7 @@ import us.projectplanner.android.data.SettingsSave
 import us.projectplanner.android.data.TaskSave
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxSignOutcome
+import us.projectplanner.android.data.VariationSave
 import us.projectplanner.android.data.WholesalerSave
 
 /**
@@ -107,6 +108,13 @@ object FeedbackOutcomes {
         WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> offline
         WholesalerSave.NothingToSave -> null
         is WholesalerSave.OnlineOnly, WholesalerSave.RulesUnavailable, is WholesalerSave.Failed, is WholesalerSave.Incomplete -> refused
+    }
+
+    /** Add, edit and status of a variation (iOS `VariationEditorSheet.save`, `VariationDetailView.applyStatus`). */
+    fun variation(result: VariationSave): SaveFeedback? = when (result) {
+        is VariationSave.Saved -> saved
+        VariationSave.Unchanged -> null
+        is VariationSave.Offline, is VariationSave.Refused, VariationSave.NoName, VariationSave.RulesUnavailable, is VariationSave.Failed -> refused
     }
 
     /**

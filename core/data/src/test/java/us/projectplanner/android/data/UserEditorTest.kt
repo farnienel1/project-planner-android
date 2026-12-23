@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -53,6 +54,9 @@ class UserEditorTest {
             val hit = calls.firstOrNull {
                 it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
             }
+            // RULEBOOK §11: every save then looks for the person's own roster row; these people have none, so nothing
+            // is copied (the copy itself is `UserEditorTradeTest`'s).
+            if (hit == null && function == "linkedRosterRowFor") return RuleAnswer.Value(JsonNull)
             if (hit == null) {
                 missed += "$function $args"
                 return RuleAnswer.NoAnswer("not canned: $function")
@@ -72,6 +76,12 @@ class UserEditorTest {
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+    }
+
+    /** No email claims, and no stored row is ever read (no row of theirs). */
+    private object NoClaims : LinkedRowReads {
+        override suspend fun emailClaims(organizationId: String, emails: List<String>): Map<String, String>? = emptyMap()
+        override suspend fun storedRow(organizationId: String, rowId: String): StoredRowRead = StoredRowRead.Gone
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -94,7 +104,8 @@ class UserEditorTest {
         val sink = FakeSink()
         val listener = Jobs(jobs)
         val online = MutableStateFlow(true)
-        val editor = UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), listener, online, readWaitMillis = 1_000)
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
+        val editor = UserEditor(engine, writer, listener, online, readWaitMillis = 1_000, rowCopier = LinkedRowCopier(engine, writer, NoClaims))
         return Setup(engine, sink, listener, editor, online)
     }
 
@@ -126,6 +137,7 @@ class UserEditorTest {
             allowance = AllowanceToggle("t", "d", "n", on = true), sensitive = sensitive, active = true,
             lineManagerLockedMessage = "LOCKED", adminLockedMessage = "", nameRefusedMessage = "",
             onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "Pending sync", offline = false,
+            linkedRow = LinkedRowInputs(person, parsedRoster, rows = emptyList(), privatePay = true),
         )
     }
 

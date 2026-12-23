@@ -28,6 +28,8 @@
     <string name="edit_user_setup_manager">Manager setup</string>
     <string name="edit_user_line_managers_row">Line manager(s)</string>
     <string name="edit_user_trade">Trade type</string>
+    <!-- iOS `tradeTypePickSection` TextField. -->
+    <string name="edit_user_trade_custom_hint">Enter trade name</string>
     <string name="edit_user_employment_timesheets">Employment &amp; timesheets</string>
     <string name="edit_user_vat">VAT number</string>
     <string name="edit_user_vat_placeholder">If VAT registered</string>

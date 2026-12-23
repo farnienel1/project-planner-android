@@ -20,6 +20,8 @@ androidxTestExtJunit = "1.3.0"
 espresso = "3.7.0"
 firebaseBom = "35.3.0"
 googleServices = "4.6.0"
+# Crash reports from release builds only (owner's request of 23 Dec 2026); the SDK's version comes from the Firebase BoM.
+firebaseCrashlyticsPlugin = "3.0.8"
 datastore = "1.3.0"
 # App lock (parity A6): BiometricPrompt needs a FragmentActivity; fragment is pinned so the biometric library does not
 # pull its old 1.2 fragment in.
@@ -59,6 +61,7 @@ firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
 firebase-storage = { module = "com.google.firebase:firebase-storage" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 firebase-appcheck-playintegrity = { module = "com.google.firebase:firebase-appcheck-playintegrity" }
 firebase-appcheck-debug = { module = "com.google.firebase:firebase-appcheck-debug" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
@@ -77,3 +80,4 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
+firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "firebaseCrashlyticsPlugin" }

@@ -64,7 +64,7 @@ class ScheduleSubcontractorModelTest {
         "id" to JsonPrimitive(id),
         "name" to JsonPrimitive(name),
         "subcontractorType" to JsonPrimitive(trade),
-        "contacts" to JsonArray(List(contacts) { obj("name" to "P$it") }),
+        "contacts" to JsonArray(List(contacts) { obj("id" to "$id-c$it", "name" to "P$it", "tradeType" to if (it == 0) " " else "Fire alarms", "position" to "Installer") }),
     ))
 
     private val viewer = obj("uid" to "u1")
@@ -184,6 +184,86 @@ class ScheduleSubcontractorModelTest {
         assertNull(ui.firmName)
         assertTrue(ui.selectedDays.isEmpty())
         assertEquals(SubBlocked.NoFirm, ui.blocked)
+    }
+
+    // MARK: - Who's attending
+
+    @Test
+    fun aFirmStartsFirmWideAndItsPeopleShowOnceThatIsTurnedOff() = runTest(UnconfinedTestDispatcher()) {
+        val h = backgroundScope.harness()
+        h.model.ready()
+        h.model.selectFirm("F2")
+        advanceUntilIdle()
+        assertTrue(h.model.ready().general)
+        assertTrue(h.model.ready().people.isEmpty())
+        h.model.setGeneral(false)
+        // iOS `displayTrade`: the person's trade, else their position.
+        assertEquals(
+            listOf(SubPersonUi("F2-c0", "P0", "Installer", picked = false), SubPersonUi("F2-c1", "P1", "Fire alarms", picked = false)),
+            h.model.ready().people,
+        )
+        h.model.togglePerson("F2-c1")
+        assertEquals(listOf(false, true), h.model.ready().people.map { it.picked })
+        // Another firm's person is never ticked.
+        h.model.togglePerson("F1-c0")
+        // Another firm: firm-wide again, nobody ticked.
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        assertTrue(h.model.ready().general)
+        h.model.setGeneral(false)
+        assertEquals(listOf(SubPersonUi("F1-c0", "P0", "Installer", picked = false)), h.model.ready().people)
+    }
+
+    @Test
+    fun confirmPassesThePeopleTickedAndTheFirm() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val h = backgroundScope.harness(saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F2")
+        advanceUntilIdle()
+        h.model.setGeneral(false)
+        h.model.togglePerson("F2-c1")
+        h.model.togglePerson("F2-c0")
+        h.model.confirm()
+        advanceUntilIdle()
+        val request = saver.requests.single()
+        assertEquals(listOf("F2-c1", "F2-c0"), request.contactIds)
+        assertEquals(firm("F2", "Volt Ltd", "Electrician", 2), request.firm)
+    }
+
+    /** iOS `useGeneralAttendance ? [] : selectedContactIds`: turned back on, nobody is named. */
+    @Test
+    fun generalTurnedBackOnSavesNobodyByName() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val h = backgroundScope.harness(saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F2")
+        advanceUntilIdle()
+        h.model.setGeneral(false)
+        h.model.togglePerson("F2-c1")
+        h.model.setGeneral(true)
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), saver.requests.single().contactIds)
+    }
+
+    /** Someone taken off the firm while the screen is open is no longer shown, so no longer saved. */
+    @Test
+    fun aPersonTheFirmNoLongerListsIsNotSaved() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val source = Source()
+        val h = backgroundScope.harness(source = source, saver = saver)
+        h.model.ready()
+        h.model.selectFirm("F2")
+        advanceUntilIdle()
+        h.model.setGeneral(false)
+        h.model.togglePerson("F2-c0")
+        h.model.togglePerson("F2-c1")
+        source.state.value = ScheduleSubcontractorState.Ready(snapshot(listOf(firm("F2", "Volt Ltd", "Electrician", 1))))
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf("F2-c0"), saver.requests.single().contactIds)
     }
 
     @Test

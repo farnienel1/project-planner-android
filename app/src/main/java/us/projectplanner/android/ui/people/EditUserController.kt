@@ -19,6 +19,7 @@ import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.TradePick
 import us.projectplanner.android.data.UserEdit
 import us.projectplanner.android.data.UserDeleteResult
 import us.projectplanner.android.data.UserDeleting
@@ -33,6 +34,8 @@ import us.projectplanner.android.rulebook.lineManagerRequiredError
 import us.projectplanner.android.rulebook.memberLineManagerWriteFields
 import us.projectplanner.android.rulebook.lineManagerSummaryLabel
 import us.projectplanner.android.rulebook.permissionToggleRows
+import us.projectplanner.android.rulebook.staffTradeComplete
+import us.projectplanner.android.rulebook.staffTradeLabel
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.profile.SensitiveDraft
 
@@ -52,6 +55,13 @@ data class EditUserDraft(
     val active: Boolean? = null,
     val vat: SensitiveDraft = SensitiveDraft(),
     val utr: SensitiveDraft = SensitiveDraft(),
+    /** The trade as picked and typed (1.146.0, P303). */
+    val trade: TradePick? = null,
+    /**
+     * The last save left the person's own roster row behind (RULEBOOK §11): what the page says about it, and the next
+     * Save copies the row again. Null once a save settles it.
+     */
+    val rowLeft: String? = null,
 )
 
 /** The Change user type sheet (iOS `changeUserTypeSheet`). [rows] null: no rulebook answer. */
@@ -99,6 +109,12 @@ interface EditUserRules {
 
     /** `memberLineManagerWriteFields({ assignedManagerUserIds, hasNoLineManager, writerUserId })`: the fields a pick saves. */
     suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject?
+
+    /** `staffTradeLabel(preset, custom)`: the trade row's value ("—" for none). */
+    suspend fun tradeLabel(preset: String, custom: String): String?
+
+    /** The trade needs its own words: `staffTradeComplete(preset, "")` is false for a chosen trade ("Other"), as Add user asks. */
+    suspend fun tradeNeedsWords(preset: String): Boolean?
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
@@ -115,6 +131,11 @@ class EngineEditUserRules(private val engine: RulebookEngine) : EditUserRules {
 
     override suspend fun lineManagerFields(ids: List<String>, none: Boolean, writerUserId: String): JsonObject? =
         engine.memberLineManagerWriteFields(ids, none, writerUserId)
+
+    override suspend fun tradeLabel(preset: String, custom: String): String? = engine.staffTradeLabel(preset.ifEmpty { null }, custom.ifEmpty { null })
+
+    override suspend fun tradeNeedsWords(preset: String): Boolean? =
+        if (preset.isBlank()) false else engine.staffTradeComplete(preset, "")?.not()
 }
 
 /** One Edit user page as shown. */
@@ -136,6 +157,13 @@ data class EditUserUi(
     val saving: Boolean,
     /** Red above Save: a refused save's message, else `lineManagerRequiredError` for the draft. */
     val blockingMessage: String?,
+    /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
+    val rowNotice: String? = null,
+    /**
+     * Whether [blockingMessage] turns Save off: always for `lineManagerRequiredError`; a refused save's message only
+     * while no roster row copy is left to retry ([rowNotice]), so Save can always copy it again.
+     */
+    val saveBlocked: Boolean = blockingMessage != null,
     /** A grey line under Account actions ("User reactivated." / the type change's note). */
     val note: String?,
     val typeSheet: TypeSheet?,
@@ -144,6 +172,12 @@ data class EditUserUi(
     val zone: String,
     /** iOS "Delete user?" is open. */
     val confirmDelete: Boolean = false,
+    /** The trade as the draft leaves it (the stored one until changed). */
+    val trade: TradePick = TradePick("", ""),
+    /** `staffTradeLabel` of [trade]: the trade row's value. */
+    val tradeLabel: String = "",
+    /** "Enter trade name" shows: the picked trade needs its own words. */
+    val tradeCustomShown: Boolean = false,
     /** A delete is being sent (the button and the dialog's Delete are greyed out). */
     val deleting: Boolean = false,
 ) {
@@ -154,7 +188,7 @@ data class EditUserUi(
     val showsDelete: Boolean get() = loaded.canDelete
 
     /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, or offline. */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && blockingMessage == null
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked
 }
 
 /** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */
@@ -165,6 +199,9 @@ interface EditUserActions {
     fun setActive(on: Boolean)
     fun setVat(value: SensitiveDraft)
     fun setUtr(value: SensitiveDraft)
+    /** A trade picked from the list: "Other"'s words are kept only when the same trade is picked again (as Add user). */
+    fun setTradePreset(value: String) = Unit
+    fun setTradeCustom(text: String) = Unit
     fun save()
     fun askDeactivate()
     fun cancelDeactivate()
@@ -259,6 +296,9 @@ class EditUserController(
         val label = rules.lineManagerLabel(person, loaded.roster)
         val required = rules.lineManagerRequired(person, loaded.roster) ?: return null
         val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
+        val trade = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
+        val tradeLabel = rules.tradeLabel(trade.preset, trade.custom) ?: return null
+        val tradeCustomShown = loaded.sections.trade && (rules.tradeNeedsWords(trade.preset) ?: return null)
         return EditUserUi(
             loaded = loaded,
             draft = d,
@@ -273,10 +313,15 @@ class EditUserController(
             online = online,
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
+            rowNotice = d.rowLeft,
+            saveBlocked = required.value != null || (c.refusal != null && d.rowLeft == null),
             note = c.note,
             typeSheet = c.sheet,
             confirmDeactivate = c.confirm,
             zone = session.timeZone,
+            trade = trade,
+            tradeLabel = tradeLabel,
+            tradeCustomShown = tradeCustomShown,
         )
     }
 
@@ -300,6 +345,8 @@ class EditUserController(
             annualLeaveEnabled = d.annualLeave?.takeIf { sections.allowance && it != loaded.allowance.on },
             active = d.active?.takeIf { sections.activeAction && it != loaded.active },
             sensitive = sensitive,
+            trade = d.trade?.takeIf { sections.trade && it != TradePick(loaded.tradePreset, loaded.tradeCustom) },
+            retryRow = d.rowLeft != null,
         )
     }
 
@@ -314,6 +361,19 @@ class EditUserController(
     override fun setActive(on: Boolean) = edited { it.copy(active = on) }
     override fun setVat(value: SensitiveDraft) = edited { it.copy(vat = value) }
     override fun setUtr(value: SensitiveDraft) = edited { it.copy(utr = value) }
+
+    override fun setTradePreset(value: String) {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        edited { d ->
+            val current = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
+            d.copy(trade = TradePick(value, if (value == current.preset) current.custom else ""))
+        }
+    }
+
+    override fun setTradeCustom(text: String) {
+        val loaded = latest.value as? EditUserState.Ready ?: return
+        edited { d -> d.copy(trade = (d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)).copy(custom = text)) }
+    }
 
     /** iOS `saveChanges`. */
     override fun save() {
@@ -334,7 +394,7 @@ class EditUserController(
         val loaded = latest.value as? EditUserState.Ready ?: return
         // Deactivate / Reactivate only where `editUserAccess` offers it (`sections.activeAction`, P226).
         if (saving.value || !loaded.sections.activeAction || !editing.connection.value) return
-        run(UserEdit(loaded.copy(repairLevel = null), active = active), closeOnSave = true)
+        run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = draft.value.rowLeft != null), closeOnSave = true)
     }
 
     private fun run(edit: UserEdit, closeOnSave: Boolean) {
@@ -344,9 +404,20 @@ class EditUserController(
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
+            // The roster row stays "not updated" until a save copies it: only a save that went through with the copy (or
+            // a failure after it) settles it; Offline, Refused and no rulebook answer copied nothing, so the line stays.
+            val rowLeft = when (result) {
+                is UserEditSave.SavedRowNotUpdated -> rowNotUpdated(result.reason)
+                is UserEditSave.Failed -> if (result.rowNotUpdated) draft.value.rowLeft ?: rowNotUpdated(null) else null
+                is UserEditSave.Saved, UserEditSave.NothingToSave, UserEditSave.PendingSync -> null
+                else -> draft.value.rowLeft
+            }
+            draft.update { it.copy(rowLeft = rowLeft) }
             when (result) {
                 is UserEditSave.Saved, UserEditSave.NothingToSave -> if (closeOnSave) _closed.value = true
                 UserEditSave.PendingSync -> { note.value = loaded.pendingSyncLabel; if (closeOnSave) _closed.value = true }
+                // Saved, but the page stays: it says the Operatives entry was not updated, and Save tries it again.
+                is UserEditSave.SavedRowNotUpdated -> Unit
                 else -> refusal.value = message(result, loaded)
             }
         }
@@ -447,6 +518,15 @@ class EditUserController(
     companion object {
         /** The app's `engine_failed` words, for a save the rules could not answer. */
         const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
+
+        /**
+         * The person saved, their own roster row not (RULEBOOK §11). Android's words: the rulebook has none (web's
+         * `profileSaveStepFailedMessage` is not packed; iOS ignores the failure), proposal P585.
+         */
+        internal fun rowNotUpdated(reason: String?): String {
+            val why = reason?.trim()?.takeIf { it.isNotEmpty() }?.let { if (it.endsWith(".")) ": $it" else ": $it." } ?: "."
+            return "Saved, but their entry in the Operatives list was not updated$why Tap Save to try again."
+        }
     }
 }
 

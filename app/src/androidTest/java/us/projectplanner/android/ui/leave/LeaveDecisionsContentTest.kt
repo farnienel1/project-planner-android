@@ -31,13 +31,13 @@ class LeaveDecisionsContentTest {
         val key = "2026-12-%02d".format(d)
         LeaveDayCell(key, d, if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = false, colours = LeaveDayColours(if (d == 18) "pending" else "none", "selected"))
     }
-    private val waiting = LeaveRow("h2", "Ollie Op", "18 Dec 2026", "AM", "pending", 0.5)
+    private val waiting = LeaveRow("h2", "Ollie Op", "Fri 18 Dec · AM · 0.5 days", cancellation = false)
 
     private fun team(row: LeaveRow) = LeaveUi.Ready(
         page = LeavePage.Team, teamVisible = true, waitingCount = 1, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = listOf(row), people = emptyList(),
+        teamYearLabel = "Jan 2026 – Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = listOf(row), people = emptyList(),
         teamEmptyMessage = "Nobody reports to you yet.", teamMonthTitle = "December 2026", teamLeadingBlanks = 1,
-        teamDays = emptyList(), awayToday = 0, offline = false,
+        teamDays = emptyList(), awayToday = 0, soonText = "0 soon", offline = false,
     )
 
     private val calls = mutableListOf<String>()
@@ -60,7 +60,7 @@ class LeaveDecisionsContentTest {
         showTeam(waiting)
         rule.onNodeWithTag("leave.waiting.h2.approve").performClick()
         rule.onNodeWithTag("leave.waiting.h2.decline").performClick()
-        assertEquals(listOf("approve h2", "decline h2 Ollie Op 18 Dec 2026"), calls)
+        assertEquals(listOf("approve h2", "decline h2 Ollie Op Fri 18 Dec · AM · 0.5 days"), calls)
         rule.onNodeWithTag("leave.waiting.h2.keepBooking").assertDoesNotExist()
     }
 
@@ -103,7 +103,7 @@ class LeaveDecisionsContentTest {
 
     private fun person(ui: LeaveDecisionsUi) {
         val page = PersonLeavePage.Shown(
-            "ollie", "Ollie Op", null, false, "December 2026", 1, days, emptyList(),
+            "ollie", "Ollie Op", null, false, "December 2026", 1, days, emptyList(), emptyList(), emptyList(),
             pendingDays = mapOf("2026-12-18" to PendingDayUi("2026-12-18", "h2", "18 Dec 2026 · AM")),
         )
         rule.setContent { PersonLeaveContent(PageState.Ready(page), onBack = {}, onMonth = {}, onReport = {}, decisions = LeaveDecisionsBinding(ui, actions)) }

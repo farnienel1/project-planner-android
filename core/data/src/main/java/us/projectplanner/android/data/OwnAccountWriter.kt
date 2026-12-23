@@ -192,8 +192,12 @@ class OwnAccountWriter(
      * The save then waits for the queue to send it, as iOS waits for Firestore's answer (`MyWorksPicksSaveOutcome.run`,
      * [queueWaitMillis]): sent → [OwnSave.Saved]; still waiting → [OwnSave.Queued] (Pending sync); left unsent →
      * [OwnSave.NotSent].
+     *
+     * @param onHandedOver called once, when Firestore or the phone's queue holds the list (iOS `MyWorksPicksModel.save`
+     *   returning): the ⚙ picker closes here. Never called when nothing was handed over (no rulebook answer, online only
+     *   while offline), so the picker can stay open and say so, as iOS's throwing `save` does.
      */
-    suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>): OwnSave {
+    suspend fun saveMyWorksPicks(session: Session, kind: String, ids: List<String>, onHandedOver: () -> Unit = {}): OwnSave {
         val path = engine.myWorksPicksPath(session.organizationId, session.uid) ?: return OwnSave.RulesUnavailable
         val fields = engine.myWorksPicksWriteFields(kind, ids) ?: return OwnSave.RulesUnavailable
         val serverTime = listOf(UPDATED_AT)
@@ -203,6 +207,7 @@ class OwnAccountWriter(
                 session, MY_LIST_ACTION,
                 PartialUpdatePayload(path, fields, withMetadata = false, serverTimeFields = serverTime, mergesDocument = true),
             )
+            if (queued == OwnSave.Queued) onHandedOver()
             if (!isOnline) return queued
             if (queued == OwnSave.Queued && id != null) return sentOrWaiting(id)
             // Online, a rulebook that no longer allows it offline never stops an online save: it is written now.
@@ -216,6 +221,7 @@ class OwnAccountWriter(
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = false,
                 serverTimeFields = serverTime,
+                onSending = onHandedOver,
             ),
         )
     }
