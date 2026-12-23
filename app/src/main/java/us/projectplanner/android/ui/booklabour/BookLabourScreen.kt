@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Business
@@ -144,6 +146,7 @@ fun BookLabourScreen(
     val check by m.check.collectAsStateWithLifecycle()
     val alert by m.alert.collectAsStateWithLifecycle()
     val sheet by m.sheet.collectAsStateWithLifecycle()
+    val second by m.secondBooking.collectAsStateWithLifecycle()
     BackHandler(onBack = m::back)
     Box(Modifier.fillMaxSize()) {
         BookLabourContent(
@@ -187,7 +190,29 @@ fun BookLabourScreen(
             onCancel = m::cancelCheck,
         )
     }
+    second?.let { SecondBookingDialog(it, onAdd = m::confirmSecondBooking, onCancel = m::cancelSecondBooking) }
     BookLabourAlertHost(alert, onDone = m::alertDone)
+}
+
+/**
+ * Book yourself in's "Another booking this day" (iOS `MyScheduleView` `confirmationDialog`): the rulebook's title and
+ * message (`secondBookingPrompt`), "Add booking" and "Cancel" (`SECOND_BOOKING_ADD_LABEL` / `_CANCEL_LABEL`).
+ */
+@Composable
+internal fun SecondBookingDialog(ask: SecondBookingAskUi, onAdd: () -> Unit, onCancel: () -> Unit) {
+    if (LocalAppLockCovering.current) return
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(ask.title) },
+        text = { Text(ask.message, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("managerScheduleContent.secondBookingMessage")) },
+        confirmButton = {
+            TextButton(onClick = onAdd, modifier = Modifier.testTag("managerScheduleContent.addBooking")) { Text(ask.addLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("managerScheduleContent.cancel")) { Text(ask.cancelLabel) }
+        },
+        modifier = Modifier.testTag("managerScheduleContent.secondBooking"),
+    )
 }
 
 /** The alerts over the screen, one at a time (iOS "Could not book" and the save's outcome). */
