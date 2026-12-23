@@ -17,8 +17,8 @@
     <string name="pay_overtime_team">Your team\'s overtime, expenses and price work</string>
     <string name="pay_user_timesheets">User Timesheets</string>
     <string name="pay_operative_timesheets">Operative Timesheets</string>
-    <string name="pay_user_timesheets_subtitle_admin">Review, sign off and export company timesheets</string>
-    <string name="pay_user_timesheets_subtitle_manager">Review, sign off and export your team\'s sheets</string>
+    <string name="pay_user_timesheets_subtitle_admin">Review company timesheets and change amounts</string>
+    <string name="pay_user_timesheets_subtitle_manager">Review your team\'s sheets and change amounts</string>
     <string name="pay_new_count" tools:ignore="PluralsCandidate">%1$d new</string>
     <string name="pay_awaiting_sign_off">Awaiting sign-off</string>
     <string name="pay_signed_off">Signed off</string>
@@ -39,7 +39,7 @@
 
     <!-- User / Operative Timesheets -->
     <string name="pay_help_awaiting">Operative signed — yellow pending clock until you counter-sign.</string>
-    <string name="pay_help_signed">Counter-signed and ready. Email and export sends timesheet PDFs to your email for filing. Once exported a timesheet never changes; a correction is made as a revision.</string>
+    <string name="pay_help_signed">Counter-signed and ready to export on the iPhone app or the website. Once exported a timesheet never changes; a correction is made as a revision.</string>
     <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …); earlier versions are listed under the latest.</string>
     <string name="pay_empty_awaiting_title">No timesheets awaiting sign-off</string>
     <string name="pay_empty_awaiting_body">When someone signs a timesheet that needs your counter-signature, it appears here.</string>
@@ -79,7 +79,7 @@
 
     <!-- Review Timesheet (A67, iOS OperativeTimesheetReviewView) -->
     <string name="pay_review_title">Review Timesheet</string>
-    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve, ✕ decline, or ⚙ edit. Changes are shown to the operative when you sign off.</string>
+    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve, ✕ decline, or ⚙ edit. Changes are shown to the operative when the timesheet is signed off.</string>
     <string name="pay_review_expenses_required">Expenses — review required</string>
     <string name="pay_review_price_work_required">Price work — review required</string>
     <string name="pay_review_agreed_with">Agreed with: %1$s · %2$s · %3$s</string>

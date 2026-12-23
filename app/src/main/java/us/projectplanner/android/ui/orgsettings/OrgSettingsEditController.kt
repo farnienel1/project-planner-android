@@ -12,6 +12,19 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CompanyChoices
+import us.projectplanner.android.data.CompanyLogoChange
+import us.projectplanner.android.data.LOGO_UPLOAD_FAILED_CODE
+import us.projectplanner.android.data.LogoPhotoCheck
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
+import us.projectplanner.android.data.UploadCheckResult
+import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CurrencyChoice
 import us.projectplanner.android.data.CutOffDraft
@@ -31,6 +44,38 @@ import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.followServerAnswer
 
+/** Why a picked logo was not taken (shown under the logo card, as iOS `errorMessage`). */
+sealed interface LogoProblem {
+    /** `uploadAllowed` / `photoPrepareRefusal`'s words. */
+    data class Words(val message: String) : LogoProblem
+
+    /** The picked file could not be copied or read. */
+    data object Unreadable : LogoProblem
+
+    /** No rulebook answer. */
+    data object RulesUnavailable : LogoProblem
+}
+
+/** What [LogoRedraw] made of a picked photo. */
+sealed interface LogoRedrawResult {
+    /** The redrawn copy, to check and keep ([UploadSource.photo] true, its name and type the redraw's). */
+    data class Ready(val source: UploadSource) : LogoRedrawResult
+
+    /** Even the smallest redraw is over the logo's cap. */
+    data object TooLarge : LogoRedrawResult
+
+    /** The phone could not decode or encode it: refused, never uploaded as picked. */
+    data object Failed : LogoRedrawResult
+}
+
+/**
+ * The phone's redraw of a picked logo photo (RULEBOOK §24: no EXIF or GPS, at most 2560 px, a JPEG stays JPEG and
+ * anything else becomes PNG; [PhoneLogoRedraw] in the app, a fake in tests).
+ */
+fun interface LogoRedraw {
+    suspend fun redraw(source: File, sourceType: String?, maxBytes: Long): LogoRedrawResult
+}
+
 /** The line under a page's editor after a save. */
 sealed interface OrgNote {
     data object Saved : OrgNote
@@ -40,6 +85,8 @@ sealed interface OrgNote {
     data object ReadOnly : OrgNote
     /** The rulebook's sentence, the offline message, or the server's refusal. */
     data class Failed(val message: String) : OrgNote
+    /** The logo's upload or link failed with Storage's [message] (blank: the page's own words for the logo). */
+    data class LogoFailed(val message: String) : OrgNote
     /** Saved on this phone, waiting for the server (known issue #128): amber, [red] after about 90 s. */
     data class WaitingForServer(val red: Boolean) : OrgNote
 }
@@ -55,6 +102,13 @@ data class OrgEditState(
     val gates: Map<OrgSettingsSave, ActionGate> = emptyMap(),
     val company: CompanyDraft? = null,
     val companyChoices: CompanyChoices? = null,
+    /** The logo as changed and not yet saved (iOS `selectedLogoImage` / `selectedLogoPDFData` / `logoRemoved`). */
+    val logo: CompanyLogoChange? = null,
+    /** True while a picked logo is copied, redrawn and checked: Save waits for it. */
+    val logoChecking: Boolean = false,
+    val logoProblem: LogoProblem? = null,
+    /** The logo card's footer, `uploadAllowedHint('company_logo')`; null until (or without) an answer. */
+    val logoHint: String? = null,
     val currency: String? = null,
     val currencies: List<CurrencyChoice>? = null,
     val hours: JsonObject? = null,
@@ -77,7 +131,7 @@ data class OrgEditState(
     fun dirty(page: OrgSettingsSave, base: OrgSettingsEditBase?): Boolean {
         base ?: return false
         return when (page) {
-            OrgSettingsSave.Company -> company != null && company != base.company
+            OrgSettingsSave.Company -> (company != null && company != base.company) || logo != null
             OrgSettingsSave.Currency -> currency != null && currency != base.currencyCode
             OrgSettingsSave.Hours -> hours != null && hours != base.policy
             OrgSettingsSave.Schedule -> schedule != null && schedule != base.scheduleOptions
@@ -93,7 +147,12 @@ data class OrgEditState(
  * offline gate, every value written and every refusal are the rulebook's). Lives in the page's view model; plain
  * Kotlin so the JVM tests drive it with a fake.
  */
-class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val scope: CoroutineScope) {
+class OrgSettingsEditController(
+    private val saves: OrgSettingsSaves,
+    private val scope: CoroutineScope,
+    /** A photo logo's redraw; without one every photo is refused (never uploaded as picked). */
+    private val logoRedraw: LogoRedraw = LogoRedraw { _, _, _ -> LogoRedrawResult.Failed },
+) {
     private val mutable = MutableStateFlow(OrgEditState())
     val state: StateFlow<OrgEditState> = mutable.asStateFlow()
 
@@ -118,7 +177,8 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             val may = saves.mayEdit(session)
             val currencies = saves.currencyChoices()
             val payChoices = saves.payRunChoices()
-            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices) }
+            val logoHint = saves.logoHint()
+            mutable.update { it.copy(mayEdit = may, currencies = currencies, payChoices = payChoices, logoHint = logoHint) }
         }
         gateJob = scope.launch {
             saves.online.collect { online ->
@@ -145,10 +205,14 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
     fun discard() {
         discards++
         hoursBase = null
+        // The logo: a pick still being made, or an upload not yet handed to Firestore, stops here and writes nothing.
+        pickJob?.cancel()
+        logoJob?.cancel()
+        (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file?.delete()
         mutable.update {
             val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
             OrgEditState(
-                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices,
+                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint,
                 saving = if (waiting.isEmpty()) null else it.saving, notes = waiting,
             )
         }
@@ -191,6 +255,89 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
             val now = mutable.value.company
             if (now?.countryCode == code && now.regionId.isEmpty()) company(now.copy(regionId = region))
         }
+    }
+
+    private var pickJob: Job? = null
+    private var logoJob: Deferred<SettingsSave>? = null
+
+    /**
+     * A logo was picked (iOS `PhotosPicker` / `fileImporter`). [copy] copies it into the app's cache (null: it could not
+     * be read). Save waits ([OrgEditState.logoChecking]) until it is ready:
+     *
+     * 1. a photo: `photoPrepareRefusal` and the type read from its bytes ([OrgSettingsSaves.logoPhotoCheck]), then the
+     *    phone's redraw ([LogoRedraw]: no EXIF or GPS, at most 2560 px, JPEG kept or PNG); the picked copy is deleted;
+     * 2. the file to upload (the redraw, or a PDF as picked) is checked with `uploadAllowed('company_logo')`;
+     * 3. allowed, it is kept until Save; refused, the rulebook's words show under the card (iOS `errorMessage`).
+     *
+     * A new pick replaces one still being made; Discard stops it. Every copy it made and does not keep is deleted.
+     */
+    fun pickLogo(copy: suspend () -> UploadSource?) {
+        if (mutable.value.saving != null) return
+        pickJob?.cancel()
+        mutable.update { it.copy(logoChecking = true, logoProblem = null, notes = it.notes - OrgSettingsSave.Company) }
+        pickJob = scope.launch {
+            val made = mutableListOf<File>()
+            var kept: File? = null
+            try {
+                val outcome = preparePick(copy, made)
+                ensureActive()
+                val replaced = (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file
+                when (outcome) {
+                    is PickOutcome.Keep -> {
+                        kept = outcome.change.source.file
+                        mutable.update { it.copy(logo = outcome.change, logoChecking = false) }
+                        if (replaced != kept) replaced?.delete()
+                    }
+                    is PickOutcome.Problem -> mutable.update { it.copy(logoChecking = false, logoProblem = outcome.problem) }
+                }
+            } finally {
+                made.filter { it != kept }.forEach { it.delete() }
+            }
+        }
+    }
+
+    private sealed interface PickOutcome {
+        data class Keep(val change: CompanyLogoChange.Upload) : PickOutcome
+        data class Problem(val problem: LogoProblem) : PickOutcome
+    }
+
+    /** The change to keep or why not. Adds every file it makes to [made]. */
+    private suspend fun preparePick(copy: suspend () -> UploadSource?, made: MutableList<File>): PickOutcome {
+        fun problem(p: LogoProblem) = PickOutcome.Problem(p)
+        val picked = copy() ?: return problem(LogoProblem.Unreadable)
+        made += picked.file
+        val source = if (!picked.photo) picked else {
+            val ready = when (val c = saves.logoPhotoCheck(picked.file)) {
+                is LogoPhotoCheck.Ready -> c
+                is LogoPhotoCheck.Refused -> return problem(LogoProblem.Words(c.message))
+                LogoPhotoCheck.RulesUnavailable -> return problem(LogoProblem.RulesUnavailable)
+            }
+            when (val r = logoRedraw.redraw(picked.file, ready.sourceType, ready.maxBytes)) {
+                is LogoRedrawResult.Ready -> r.source.also { made += it.file }
+                LogoRedrawResult.TooLarge -> return problem(saves.logoTooLarge()?.let { LogoProblem.Words(it) } ?: LogoProblem.RulesUnavailable)
+                LogoRedrawResult.Failed -> return problem(LogoProblem.Unreadable)
+            }
+        }
+        return when (val checked = saves.checkLogo(source)) {
+            is UploadCheckResult.Allowed -> PickOutcome.Keep(CompanyLogoChange.Upload(source, checked.contentType))
+            is UploadCheckResult.Refused -> problem(LogoProblem.Words(checked.message))
+            UploadCheckResult.RulesUnavailable -> problem(LogoProblem.RulesUnavailable)
+        }
+    }
+
+    /** The view model is gone: a pick still being made stops, and the kept copy is deleted. */
+    fun release() {
+        pickJob?.cancel()
+        logoJob?.cancel()
+        (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file?.delete()
+    }
+
+    /** Remove logo (iOS: the picks are dropped and `logoRemoved`), saved with Save. */
+    fun removeLogo() {
+        if (mutable.value.saving != null) return
+        pickJob?.cancel()
+        (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file?.delete()
+        mutable.update { it.copy(logo = CompanyLogoChange.Remove, logoProblem = null, notes = it.notes - OrgSettingsSave.Company) }
     }
 
     fun currentCompany(): CompanyDraft? = mutable.value.company ?: base?.company
@@ -388,7 +535,18 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         val st = mutable.value
         if (st.saving != null || !st.dirty(page, b)) return
         when (page) {
-            OrgSettingsSave.Company -> launchSave(page) { saves.saveCompany(s, b.companyDetails, st.company!!) }
+            OrgSettingsSave.Company -> {
+                // A logo still being copied or checked: Save waits for it (the bar is off meanwhile).
+                if (st.logoChecking) return
+                val draft = st.company?.takeIf { it != b.company }
+                val logo = st.logo
+                val generation = discards
+                launchSave(page) {
+                    // iOS `CompanyDetailsEditView.save`: the details first, then the logo.
+                    val details = if (draft != null) saves.saveCompany(s, b.companyDetails, draft) else SettingsSave.NothingToSave
+                    if (logo == null) details else thenLogo(details) { fallback -> logoStep(s, logo, generation, fallback) }
+                }
+            }
             OrgSettingsSave.Currency -> launchSave(page) { saves.saveCurrency(s, st.currency!!) }
             OrgSettingsSave.Hours -> {
                 val (org, loaded) = hoursBase ?: (b.organization to b.policy)
@@ -404,6 +562,54 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
                 }
             }
             OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
+        }
+    }
+
+    /**
+     * The logo after the details' answer [details]: only once they are saved (a refusal stops it, as iOS's `throw`);
+     * while the details wait for the server the logo follows their late answer, so the page keeps one waiting note.
+     */
+    private suspend fun thenLogo(details: SettingsSave, logo: suspend (fallback: SettingsSave) -> SettingsSave): SettingsSave = when (details) {
+        SettingsSave.Saved, SettingsSave.NothingToSave -> logo(details)
+        is SettingsSave.WaitingForServer -> SettingsSave.WaitingForServer(
+            ServerConfirmation {
+                when (val late = details.confirmation.outcome()) {
+                    SettingsSave.Saved, SettingsSave.NothingToSave -> when (val l = logo(late)) {
+                        is SettingsSave.WaitingForServer -> l.confirmation.outcome()
+                        else -> l
+                    }
+                    else -> late
+                }
+            },
+        )
+        else -> details
+    }
+
+    /**
+     * The logo's save, which Discard can stop ([discard] cancels it) until its write is handed to Firestore: discarded
+     * before it starts or while it runs, it writes nothing and the page gets [fallback] (the details' answer). Its
+     * copy is deleted once the logo is saved.
+     */
+    private suspend fun logoStep(session: Session, logo: CompanyLogoChange, generation: Int, fallback: SettingsSave): SettingsSave {
+        if (generation != discards) return fallback
+        val file = (logo as? CompanyLogoChange.Upload)?.source?.file
+        val result = coroutineScope {
+            val job = async { saves.saveCompanyLogo(session, logo) }
+            logoJob = job
+            try {
+                job.await()
+            } catch (e: CancellationException) {
+                if (job.isCancelled && isActive) fallback else throw e
+            } finally {
+                if (logoJob === job) logoJob = null
+            }
+        }
+        return when (result) {
+            SettingsSave.Saved -> result.also { file?.delete() }
+            is SettingsSave.WaitingForServer -> SettingsSave.WaitingForServer(
+                ServerConfirmation { result.confirmation.outcome().also { if (it == SettingsSave.Saved) file?.delete() } },
+            )
+            else -> result
         }
     }
 
@@ -478,7 +684,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
     }
 
     private fun OrgEditState.cleared(page: OrgSettingsSave): OrgEditState = when (page) {
-        OrgSettingsSave.Company -> copy(company = null)
+        OrgSettingsSave.Company -> copy(company = null, logo = null, logoProblem = null)
         OrgSettingsSave.Currency -> copy(currency = null)
         OrgSettingsSave.Hours -> copy(hours = null, hoursFrom = "")
         OrgSettingsSave.Schedule -> copy(schedule = null, newItem = "")
@@ -494,7 +700,7 @@ class OrgSettingsEditController(private val saves: OrgSettingsSaves, private val
         SettingsSave.ReadOnly -> OrgNote.ReadOnly
         is SettingsSave.Offline -> OrgNote.Failed(result.message)
         is SettingsSave.Invalid -> OrgNote.Failed(result.message)
-        is SettingsSave.Failed -> OrgNote.Failed(result.message)
+        is SettingsSave.Failed -> if (result.code == LOGO_UPLOAD_FAILED_CODE) OrgNote.LogoFailed(result.message) else OrgNote.Failed(result.message)
         is SettingsSave.WaitingForServer -> OrgNote.WaitingForServer(red = false)
     }
 }

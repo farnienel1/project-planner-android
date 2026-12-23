@@ -344,9 +344,13 @@ class MainTabsTest {
     /** Clients and Job types have no Android page yet: their rows are left out for everyone, as Home's tiles. */
     @Test fun unbuiltPagesHaveNoMoreRow() {
         show()
-        openMoreAndScrollTo("menu.wholesalers")
-        rule.onNodeWithTag("menu.jobTypes").assertDoesNotExist()
+        // Clients would be the sheet's first row: absent as soon as the sheet opens, before any scrolling.
+        rule.onNodeWithTag("tab.more").performClick()
+        rule.onNodeWithTag("more.sheet").assertExists()
         rule.onNodeWithTag("menu.clients").assertDoesNotExist()
+        rule.onNodeWithTag("more.sheet").performTouchInput { swipeUp() }
+        rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.wholesalers"))
+        rule.onNodeWithTag("menu.jobTypes").assertDoesNotExist()
         rule.onNodeWithTag("menu.wholesalers").assertIsDisplayed()
     }
 

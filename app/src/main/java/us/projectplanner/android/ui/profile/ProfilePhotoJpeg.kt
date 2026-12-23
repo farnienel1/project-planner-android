@@ -41,7 +41,12 @@ internal object ProfilePhotoJpeg {
         }
     }
 
-    private fun redraw(source: File): Bitmap? {
+    /**
+     * [source] decoded at most [ProfilePhotoFit.MAX_PIXEL_DIMENSION] px on its long edge, turned upright and drawn into a
+     * new bitmap (so no EXIF or GPS goes with it): on white when [opaque] (for a JPEG), else with its transparency kept
+     * (for a PNG, the company logo). Null when it cannot be decoded. May throw [OutOfMemoryError].
+     */
+    internal fun redraw(source: File, opaque: Boolean = true): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(source.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -64,13 +69,13 @@ internal object ProfilePhotoJpeg {
         }
         val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
         if (oriented !== decoded) decoded.recycle()
-        val opaque = Bitmap.createBitmap(oriented.width, oriented.height, Bitmap.Config.ARGB_8888)
-        Canvas(opaque).apply {
-            drawColor(Color.WHITE)
+        val drawn = Bitmap.createBitmap(oriented.width, oriented.height, Bitmap.Config.ARGB_8888)
+        Canvas(drawn).apply {
+            if (opaque) drawColor(Color.WHITE)
             drawBitmap(oriented, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
         }
         oriented.recycle()
-        return opaque
+        return drawn
     }
 
     private fun encode(base: Bitmap, longest: Int, maxDimension: Int?, quality: Int): ByteArray? {

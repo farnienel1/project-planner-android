@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.UploadCheck
 import us.projectplanner.android.rulebook.detectUploadContentType
@@ -123,6 +124,22 @@ class StorageUploader(
         } catch (e: SecurityException) {
             null
         }
+    }
+
+    /**
+     * The type `detectUploadContentType` reads from [file]'s first `UPLOAD_HEAD_BYTES` (e.g. `image/jpeg`, `image/heic`),
+     * before a photo is redrawn; `.value` null when it reads none or the file cannot be read. Null without an answer.
+     */
+    suspend fun detectedType(file: File): Answered<String>? = withContext(io) {
+        val headSize = engine.uploadHeadBytes() ?: return@withContext null
+        val head = try {
+            head(file, headSize)
+        } catch (e: IOException) {
+            return@withContext Answered(null)
+        } catch (e: SecurityException) {
+            return@withContext Answered(null)
+        }
+        engine.detectUploadContentType(head)
     }
 
     private suspend fun photoRefusal(file: File, size: Long): UploadCheckResult? {
