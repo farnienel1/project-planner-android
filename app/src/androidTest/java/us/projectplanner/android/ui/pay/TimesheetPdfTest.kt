@@ -12,7 +12,8 @@ import java.io.File
 
 /**
  * [TimesheetPdf] draws `timesheetDocument`'s page on A4 (595 × 842): a short sheet on one page, a long one carried on to
- * further pages (no row lost off the bottom), and a details line far longer than a page wrapped and continued.
+ * further pages (no row lost off the bottom), a details line far longer than a page wrapped and continued, money drawn
+ * whole inside the table (never "…"), long values and notes wrapped, and no row drawn on top of a "(cont.)".
  */
 @RunWith(AndroidJUnit4::class)
 class TimesheetPdfTest {
@@ -51,6 +52,53 @@ class TimesheetPdfTest {
     @Test fun aLongSheetCarriesOnToMorePages() {
         // 40 rows of at least 50 pt cannot fit on one 842 pt page.
         assertTrue(pages(TimesheetPdf.bytes(page(List(40) { row })), "timesheet-long.pdf") >= 3)
+    }
+
+    private val tableRight = 595f - 28f
+
+    /** Every money text is drawn whole, at the right of its place and inside the table, however wide. */
+    @Test fun moneyIsDrawnWholeInsideTheTable() {
+        val wide = listOf("CA\$12,345.67", "kr 12,345.67", "Rate not set")
+        val drawn = TimesheetPdf.draw(page(wide.map { row.copy(amountText = it) }).copy(totalText = "CA\$12,345.67"))
+        val texts = drawn.texts
+        assertTrue(texts.none { "…" in it.text })
+        for (money in wide) {
+            val placed = texts.first { it.text == money }
+            assertTrue("$money starts before the details end", placed.x >= 28f + 84f + 370f + 10f - 0.5f)
+            assertTrue("$money runs past the table", placed.x + placed.width <= tableRight - 8f + 0.5f)
+        }
+        val total = texts.last { it.text == "CA\$12,345.67" }
+        assertTrue(total.x + total.width <= tableRight - 16f + 0.5f)
+        assertEquals(14f, total.size)
+    }
+
+    /** A value too long for its column and a long note wrap onto more lines; every word is drawn. */
+    @Test fun longValuesAndNotesWrapWhole() {
+        val revision = "REV 2 · +CA\$12,345.67 from the previous version, and a further correction of the pay run"
+        val note = List(12) { "Rate updated to CA\$260.00/day from Mon 21 Sept." }.joinToString(" ")
+        val drawn = TimesheetPdf.draw(
+            page(listOf(row)).copy(
+                metaRows = listOf(TimesheetPdfMeta("Revision", revision) to TimesheetPdfMeta("Name", "Ada Booked")),
+                notes = listOf(note),
+            ),
+        )
+        // Lines are drawn one after another, so joined again they read as the whole value and the whole note.
+        val words = drawn.texts.joinToString(" ") { it.text }
+        assertTrue(words.contains(revision))
+        assertTrue(words.contains("• $note"))
+        assertTrue("the value wraps", drawn.texts.count { it.text.length > 3 && revision.contains(it.text) } >= 2)
+        assertTrue("the note wraps", drawn.texts.count { it.text.length > 3 && "• $note".contains(it.text) } >= 2)
+        assertTrue(drawn.texts.none { "…" in it.text })
+    }
+
+    /** After a row carried on to a new page, the next row starts below its "(cont.)". */
+    @Test fun theNextRowStartsBelowContinued() {
+        val long = row.copy(details = List(100) { "0.29 days × £225.00/day = £66.18" }.joinToString(" "))
+        val next = row.copy(date = "Fri 18 Sept")
+        val drawn = TimesheetPdf.draw(page(listOf(long, next)))
+        val cont = drawn.texts.last { it.text == "(cont.)" }
+        val nextDate = drawn.texts.single { it.text == "Fri 18 Sept" }
+        assertTrue(nextDate.page > cont.page || nextDate.baseline > cont.baseline + 8f)
     }
 
     @Test fun aRowTallerThanAPageIsContinued() {

@@ -9,6 +9,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayOutputStream
@@ -38,16 +39,20 @@ data class TimesheetPdfPage(
     companion object {
         private fun JsonObject.str(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-        private fun meta(value: Any?): TimesheetPdfMeta? {
-            val cell = value as? JsonObject ?: return null
-            return TimesheetPdfMeta(cell.str("label") ?: return null, cell.str("value") ?: return null)
-        }
-
         fun from(answer: JsonObject?): TimesheetPdfPage? {
             val doc = answer ?: return null
+            // Each row is one or two cells; a cell is JSON null (empty) or `{ label, value }`. Any other shape is no page.
             val metaRows = (doc["metaRows"] as? JsonArray)?.map { pair ->
                 val cells = pair as? JsonArray ?: return null
-                meta(cells.getOrNull(0)) to meta(cells.getOrNull(1))
+                if (cells.isEmpty() || cells.size > 2) return null
+                val read = cells.map { cell ->
+                    when (cell) {
+                        is JsonNull -> null
+                        is JsonObject -> TimesheetPdfMeta(cell.str("label") ?: return null, cell.str("value") ?: return null)
+                        else -> return null
+                    }
+                }
+                read[0] to read.getOrNull(1)
             } ?: return null
             val columns = (doc["columns"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return null } ?: return null
             if (columns.size != 3) return null
@@ -75,18 +80,27 @@ data class TimesheetPdfPage(
     }
 }
 
+/** One text the drawer put on a page (for tests): its words, page (from 1), left edge, baseline, size and drawn width. */
+data class TimesheetPdfText(val page: Int, val text: String, val x: Float, val baseline: Float, val size: Float, val width: Float)
+
+/** A drawn PDF: its bytes and every text on it, in drawing order. */
+class TimesheetPdfDrawn(val bytes: ByteArray, val texts: List<TimesheetPdfText>)
+
 /**
  * Draws a [TimesheetPdfPage] with Android's [PdfDocument]: the invoice family's look web draws
  * (`lib/timesheets/invoicePdf.ts` `INVOICE_PDF_STYLE`, rulebook 1.33.0): A4, a 28 pt margin, the navy title over the cyan
  * brand line and a navy rule, grey upper-case labels over navy values in two columns, a navy table header, hairline rows
- * whose project name and details wrap (never cut), a row taller than the page carried on with "(cont.)", the navy total
- * box and the notes. Layout only: nothing on the page is worked out here.
+ * whose project name and details wrap, a row taller than the page carried on with "(cont.)", the navy total box and the
+ * notes. Money is never shortened: a row's amount and the total sit at the table's inner right edge and are drawn smaller
+ * until they fit; a value under a label wraps to two lines (as the iPhone's 30 pt box), smaller if it needs to, and the
+ * notes wrap. Only the date and job number are cut with "…", as web. Layout only: nothing on the page is worked out here.
  */
 object TimesheetPdf {
     private const val PAGE_W = 595
     private const val PAGE_H = 842
     private const val MARGIN = 28f
     private const val BOTTOM = PAGE_H - 40f
+    private const val DETAILS_X = MARGIN + 84
     private const val DETAILS_WIDTH = 370
     private const val NAVY = 0xFF0E1F33.toInt()
     private const val CYAN = 0xFF2BBBEF.toInt()
@@ -95,6 +109,7 @@ object TimesheetPdf {
     private const val HAIRLINE = 0xFFEDEDED.toInt()
     private const val TOTAL_BOX = 0xFF12263E.toInt()
     private const val MUTED = 0xFF4D4D4D.toInt()
+    private const val WHITE = 0xFFFFFFFF.toInt()
     private const val CONTINUED = "(cont.)"
 
     private fun paint(size: Float, bold: Boolean, colour: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -103,14 +118,28 @@ object TimesheetPdf {
         typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
+    /** [paint], drawn smaller when [text] is wider than [maxWidth], so the whole text fits. */
+    private fun fitted(text: String, paint: TextPaint, maxWidth: Float): TextPaint {
+        var fit = paint
+        while (fit.measureText(text) > maxWidth && fit.textSize > 1f) {
+            fit = TextPaint(fit).apply { textSize = fit.textSize * minOf(0.98f, maxWidth / fit.measureText(text)) }
+        }
+        return fit
+    }
+
     /** The PDF's bytes. */
-    fun bytes(page: TimesheetPdfPage): ByteArray {
+    fun bytes(page: TimesheetPdfPage): ByteArray = draw(page).bytes
+
+    /** The PDF and every text drawn on it. */
+    fun draw(page: TimesheetPdfPage): TimesheetPdfDrawn {
         val document = PdfDocument()
         try {
-            Drawer(document).draw(page)
-            return ByteArrayOutputStream().also(document::writeTo).toByteArray()
+            val drawer = Drawer(document)
+            drawer.draw(page)
+            return TimesheetPdfDrawn(ByteArrayOutputStream().also(document::writeTo).toByteArray(), drawer.texts)
         } finally {
-            document.close()
+            // A failure to close never hides the error that stopped the drawing.
+            runCatching { document.close() }
         }
     }
 
@@ -121,6 +150,7 @@ object TimesheetPdf {
     }
 
     private class Drawer(private val document: PdfDocument) {
+        val texts = mutableListOf<TimesheetPdfText>()
         private var number = 0
         private lateinit var current: PdfDocument.Page
         private val canvas: Canvas get() = current.canvas
@@ -143,14 +173,36 @@ object TimesheetPdf {
             if (y + need > BOTTOM) flush()
         }
 
-        /** [text] with its baseline [fromTop] points from the top, cut with "…" to [maxWidth] when given (as web). */
-        private fun text(text: String, x: Float, fromTop: Float, paint: TextPaint, maxWidth: Float? = null) {
-            val shown = maxWidth?.let { TextUtils.ellipsize(text, paint, it, TextUtils.TruncateAt.END).toString() } ?: text
-            canvas.drawText(shown, x, fromTop, paint)
+        /** [text] with its baseline [fromTop] points from the top. */
+        private fun text(text: String, x: Float, fromTop: Float, paint: TextPaint) {
+            canvas.drawText(text, x, fromTop, paint)
+            texts += TimesheetPdfText(number, text, x, fromTop, paint.textSize, paint.measureText(text))
         }
 
-        private fun rect(x: Float, top: Float, w: Float, h: Float, colour: Int) {
-            canvas.drawRect(x, top, x + w, top + h, Paint().apply { color = colour })
+        /** The date and job number only: cut with "…" to [maxWidth], as web. */
+        private fun clipped(text: String, x: Float, fromTop: Float, paint: TextPaint, maxWidth: Float) =
+            text(TextUtils.ellipsize(text, paint, maxWidth, TextUtils.TruncateAt.END).toString(), x, fromTop, paint)
+
+        /** Money: whole, ending at [right], drawn smaller until it is no wider than [maxWidth]. */
+        private fun rightAligned(text: String, right: Float, fromTop: Float, paint: TextPaint, maxWidth: Float) {
+            val fit = fitted(text, paint, maxWidth)
+            text(text, right - fit.measureText(text), fromTop, fit)
+        }
+
+        /**
+         * A value under its label, its first baseline at [fromTop]: two lines at most at 12.5 pt, smaller when two do not
+         * hold it, and more lines only when even 8 pt does not. Returns how far below [fromTop] its last baseline is.
+         */
+        private fun metaValue(value: String, x: Float, fromTop: Float, width: Float): Float {
+            var paint = paint(12.5f, true, NAVY)
+            var lines = wrap(value, paint, width.toInt())
+            while (lines.size > 2 && paint.textSize > 8f) {
+                paint = TextPaint(paint).apply { textSize = maxOf(8f, textSize - 0.5f) }
+                lines = wrap(value, paint, width.toInt())
+            }
+            val step = paint.textSize * 1.2f
+            lines.forEachIndexed { i, line -> text(line, x, fromTop + step * i, paint) }
+            return step * (lines.size - 1)
         }
 
         fun draw(page: TimesheetPdfPage) {
@@ -164,14 +216,14 @@ object TimesheetPdf {
             y += 16
             val col = (tableWidth - 14) / 2
             val labelPaint = paint(9f, true, META_LABEL)
-            val valuePaint = paint(12.5f, true, NAVY)
             for ((left, right) in page.metaRows) {
-                left?.let { text(it.label.uppercase(), MARGIN, y, labelPaint); text(it.value, MARGIN, y + 14, valuePaint, col) }
-                right?.let { text(it.label.uppercase(), MARGIN + col + 14, y, labelPaint); text(it.value, MARGIN + col + 14, y + 14, valuePaint, col) }
-                y += 40
+                var below = 0f
+                left?.let { text(it.label.uppercase(), MARGIN, y, labelPaint); below = maxOf(below, metaValue(it.value, MARGIN, y + 14, col)) }
+                right?.let { text(it.label.uppercase(), MARGIN + col + 14, y, labelPaint); below = maxOf(below, metaValue(it.value, MARGIN + col + 14, y + 14, col)) }
+                y += 40 + if (below > 0f) below - 11f else 0f
             }
             y += 8
-            val header = paint(9.5f, true, 0xFFFFFFFF.toInt())
+            val header = paint(9.5f, true, WHITE)
             rect(MARGIN, y, tableWidth, 24f, NAVY)
             text(page.columns[0], MARGIN + 10, y + 16, header)
             text(page.columns[1], MARGIN + 156, y + 16, header)
@@ -187,8 +239,10 @@ object TimesheetPdf {
             y += 12
             ensure(46f)
             rect(MARGIN, y, tableWidth, 46f, TOTAL_BOX)
-            text(page.totalLabel, MARGIN + 16, y + 28, paint(12f, true, 0xFFFFFFFF.toInt()))
-            text(page.totalText, MARGIN + tableWidth - 90, y + 28, paint(14f, true, 0xFFFFFFFF.toInt()), 74f)
+            val totalLabel = paint(12f, true, WHITE)
+            text(page.totalLabel, MARGIN + 16, y + 28, totalLabel)
+            val totalRight = MARGIN + tableWidth - 16
+            rightAligned(page.totalText, totalRight, y + 28, paint(14f, true, WHITE), totalRight - (MARGIN + 16 + totalLabel.measureText(page.totalLabel) + 16))
             y += 58
             if (page.notes.isNotEmpty()) {
                 ensure(24f)
@@ -196,12 +250,19 @@ object TimesheetPdf {
                 y += 20
                 val notePaint = paint(10f, false, MUTED)
                 for (note in page.notes) {
-                    ensure(20f)
-                    text("• $note", MARGIN, y + 12, notePaint, tableWidth)
-                    y += 20
+                    for (line in wrap("• $note", notePaint, tableWidth.toInt())) {
+                        ensure(16f)
+                        text(line, MARGIN, y + 12, notePaint)
+                        y += 14
+                    }
+                    y += 6
                 }
             }
             document.finishPage(current)
+        }
+
+        private fun rect(x: Float, top: Float, w: Float, h: Float, colour: Int) {
+            canvas.drawRect(x, top, x + w, top + h, Paint().apply { color = colour })
         }
 
         private fun row(row: TimesheetPdfRow, tableWidth: Float) {
@@ -217,25 +278,28 @@ object TimesheetPdf {
             val rowTop = y
             rect(MARGIN, y, tableWidth, 0.8f, HAIRLINE)
             text(row.date, MARGIN + 10, y + 18, datePaint)
-            text(row.jobNumber, MARGIN + 10, y + 32, jobPaint, 70f)
-            text(row.amountText, MARGIN + tableWidth - 64, y + 26, paint(11.5f, true, NAVY), 56f)
+            clipped(row.jobNumber, MARGIN + 10, y + 32, jobPaint, 70f)
+            // From 10 pt after the details to 8 pt inside the table's right edge.
+            val amountRight = MARGIN + tableWidth - 8
+            rightAligned(row.amountText, amountRight, y + 26, paint(11.5f, true, NAVY), amountRight - (DETAILS_X + DETAILS_WIDTH + 10))
             var cursor = y + 18
-            var continued = false
+            var continuedTop: Float? = null
             fun place(value: String, paint: TextPaint, step: Float) {
                 if (cursor + 4 > BOTTOM) {
                     flush()
-                    continued = true
+                    continuedTop = y
                     cursor = y + 18
-                    text(row.date, MARGIN + 10, y + 18, datePaint, 70f)
-                    text(row.jobNumber, MARGIN + 10, y + 32, jobPaint, 70f)
+                    clipped(row.date, MARGIN + 10, y + 18, datePaint, 70f)
+                    clipped(row.jobNumber, MARGIN + 10, y + 32, jobPaint, 70f)
                     text(CONTINUED, MARGIN + 10, y + 45, jobPaint)
                 }
-                text(value, MARGIN + 84, cursor, paint)
+                text(value, DETAILS_X, cursor, paint)
                 cursor += step
             }
             names.forEachIndexed { i, name -> place(name, namePaint, if (i == names.lastIndex) 16f else 14f) }
             details.forEach { place(it, detailPaint, 12f) }
-            y = if (continued) cursor + 4 else rowTop + rowHeight
+            // A continued row ends below its "(cont.)" too, so the next row never starts on top of it.
+            y = continuedTop?.let { maxOf(cursor + 4, it + 50f) } ?: (rowTop + rowHeight)
         }
     }
 }

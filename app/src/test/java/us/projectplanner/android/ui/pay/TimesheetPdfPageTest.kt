@@ -32,5 +32,8 @@ class TimesheetPdfPageTest {
         assertNull(TimesheetPdfPage.from(null))
         assertNull(TimesheetPdfPage.from(Json.parseToJsonElement(answer.toString().replace("\"totalText\":\"£625.74\",", "")).jsonObject))
         assertNull(TimesheetPdfPage.from(Json.parseToJsonElement(answer.toString().replace("\"Details\",", "")).jsonObject))
+        // A cell that is neither empty (null) nor a label and a value is no page, never a page with the cell left out.
+        assertNull(TimesheetPdfPage.from(Json.parseToJsonElement(answer.toString().replace(",\"value\":\"GB 123\"", "")).jsonObject))
+        assertNull(TimesheetPdfPage.from(Json.parseToJsonElement(answer.toString().replace("\"GB 123\"},null]", "\"GB 123\"},7]")).jsonObject))
     }
 }
