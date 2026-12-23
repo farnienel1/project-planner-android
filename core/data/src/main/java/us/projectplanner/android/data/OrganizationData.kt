@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.leaveQueryPlan
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseClients
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
@@ -179,6 +180,14 @@ class OrganizationData(
     val managers: Flow<Live> = read(all("managers"), refuseUnread = true) { engine.parseManagers(it) }.shareIn(scope, sharing, 1)
     /** Kept as stored too: a firm's Insurance and RAMS documents are read from it (`parseSubcontractorDocuments`, wave 6 slice 4a). */
     val subcontractors: Flow<Live> = read(all("subcontractors"), keepStored = true, refuseUnread = true) { engine.parseSubcontractors(it) }.shareIn(scope, sharing, 1)
+
+    /**
+     * The organisation's clients (`parseClientDocument`), one listener for the session, as iOS `ProjectStore.clients`:
+     * the Clients pages, the job form and the More sheet's "N on file" share it. Recorded for the data check (RULEBOOK
+     * §27). Client documents that arrived but none could be read keep the clients held (iOS ProjectStore.swift:564-568
+     * passes `rowCount`; known issue #85).
+     */
+    val clients: Flow<Live> = read(all("clients"), refuseUnread = true) { engine.parseClients(it) }.shareIn(scope, sharing, 1)
 
     /** The organisation's leave defaults map, or null when it stores none (a value, so "no map" is told from "no document"). */
     private data class LeaveDefaultsMap(val map: JsonObject?)

@@ -104,6 +104,8 @@ class WorksListDataTest {
         assertEquals(listOf("p-done", "p-off"), ids(state.tabs["completed"]))
         assertEquals(mapOf("p-now" to "active", "p-later" to "upcoming", "p-done" to "completed", "p-off" to "inactive"), state.statuses)
         assertEquals(false, state.operativeMode)
+        // Not an operative: never "Jobs couldn't be matched to you" (RULEBOOK 1.137.0, P330).
+        assertNull(state.unmatched)
     }
 
     /** Known issue #12: every card's ring, days chip, type chip and manager line, from one batch (RULEBOOK §21). */
@@ -160,10 +162,66 @@ class WorksListDataTest {
         assertEquals(listOf("p-now"), ids(state.mine))
     }
 
+    private suspend fun operativeList(docs: Map<String, List<StoredDocument>>, kind: String = "projects"): WorksListState.Ready {
+        val raw = docs.getValue("users").last().data
+        val person = (engine.call("parseUserDocument", JsonArray(listOf(
+            JsonPrimitive("op-uid"), raw, JsonObject(mapOf("timeZone" to JsonPrimitive(zone))),
+        ))) as RuleAnswer.Value).json as JsonObject
+        val session = Session("op-uid", "op@example.test", "orgA", "Acme Build", zone, "operative", person, raw)
+        val listener = Listener(docs)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val now = { Instant.parse("2026-12-08T10:00:00Z").toEpochMilli() }
+        val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now)
+        val state = WorksListData(engine, org, listener, session, kind, scope, nowMs = now).list.first { it !is WorksListState.Loading }
+        assertTrue("got $state", state is WorksListState.Ready)
+        return state as WorksListState.Ready
+    }
+
+    private val operativeUser = doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative")
+
+    /**
+     * A booking of the operative's account: an operative reads only the jobs of their own bookings (`jobQueryPlan`
+     * queries none without one), so without it they hold no job of either kind and are never "unmatched".
+     */
+    private val operativeBooking = doc("b1", "operativeId" to "op-uid", "projectId" to "p-later", "date" to day("2026-12-08T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")
+
+    /** RULEBOOK 1.137.0 (P330): an operative no `operatives` row matches, while the organisation holds jobs of the kind. */
+    @Test fun anOperativeWithNoRowOfTheirsIsUnmatched() = runTest(timeout = 120.seconds) {
+        val state = operativeList(stored + mapOf("users" to stored.getValue("users") + operativeUser, "bookings" to listOf(operativeBooking)))
+        // The job they read (their booking's): the predicate holds whenever such a job is held; the screen shows the
+        // words only when the list is empty.
+        assertEquals(listOf("p-later"), ids(state.visible))
+        assertEquals("Jobs couldn\u2019t be matched to you", state.unmatched?.title)
+        assertEquals("Retry", state.unmatched?.retryLabel)
+        assertTrue(state.unmatched!!.message.startsWith("Your account isn\u2019t matched to an operative record yet"))
+    }
+
+    @Test fun anOperativeWithARowByEmailOrIdIsMatched() = runTest(timeout = 120.seconds) {
+        val byEmail = stored + mapOf(
+            "users" to stored.getValue("users") + operativeUser,
+            "bookings" to listOf(operativeBooking),
+            "operatives" to listOf(doc("op-row", "name" to "Op Erative", "email" to " OP@example.test ", "isActive" to false)),
+        )
+        assertNull(operativeList(byEmail).unmatched)
+        val byId = stored + mapOf(
+            "users" to stored.getValue("users") + operativeUser,
+            "bookings" to listOf(operativeBooking),
+            "operatives" to listOf(doc("op-uid", "name" to "Op Erative", "isActive" to true)),
+        )
+        assertNull(operativeList(byId).unmatched)
+    }
+
+    @Test fun noJobsOfTheKindIsNotUnmatched() = runTest(timeout = 120.seconds) {
+        // Their booking's job is a project; no small works is held, so the Small works list is not "unmatched".
+        val docs = stored + mapOf("users" to stored.getValue("users") + operativeUser, "bookings" to listOf(operativeBooking), "smallWorks" to emptyList())
+        assertEquals("Jobs couldn\u2019t be matched to you", operativeList(docs).unmatched?.title)
+        assertNull(operativeList(docs, "smallWorks").unmatched)
+    }
+
     /** An operative has no My list and sees the jobs of their own bookings (`visibleJobs`), with no picks read. */
     @Test fun anOperativeSeesTheirBookedJobs() = runTest(timeout = 120.seconds) {
         val docs = stored + mapOf(
-            "users" to stored.getValue("users") + doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative"),
+            "users" to stored.getValue("users") + operativeUser,
             "bookings" to listOf(doc("b1", "operativeId" to "op-uid", "projectId" to "p-later", "date" to day("2026-12-08T09:00:00Z"), "status" to "Confirmed", "timeSlot" to "FULL DAY")),
         )
         val raw = docs.getValue("users").last().data

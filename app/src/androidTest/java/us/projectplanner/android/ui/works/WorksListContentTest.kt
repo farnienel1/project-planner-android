@@ -280,4 +280,46 @@ class WorksListContentTest {
         }
         assertEquals(List(PhoneCondition.entries.size) { "all" }, chosen)
     }
+
+    // MARK: - Jobs couldn't be matched to you (RULEBOOK 1.137.0 P330; iOS `isUnmatchedOperativeWithJobs`)
+
+    private val unmatched = us.projectplanner.android.rulebook.WorksListUnmatchedWords(
+        "Jobs couldn\u2019t be matched to you",
+        "Your account isn\u2019t matched to an operative record yet, so assigned jobs can\u2019t be listed. Pull to refresh, or ask an admin to check the email on your operative profile.",
+        "Retry",
+    )
+
+    private fun unmatchedUi(offline: Boolean = false) =
+        ready(tab = "active", rows = emptyList(), showClient = false, tabHasJobs = false)
+            .copy(hasMine = false, counts = mapOf("all" to 0, "active" to 0, "upcoming" to 0, "completed" to 0), offline = offline, unmatched = unmatched)
+
+    @Test fun anUnmatchedOperativeIsToldWhyWithRetry() {
+        var pulls = 0
+        rule.setContent { WorksListContent(WorksKind.Projects, unmatchedUi(), onChoose = {}, refresh = PageRefresh(false) { pulls++ }) }
+        rule.onNodeWithTag("projects.empty").assertTextEquals(unmatched.title)
+        rule.onNodeWithTag("projects.empty.message").assertTextEquals(unmatched.message)
+        rule.onNodeWithTag("projects.retry").assertTextEquals("Retry").performClick()
+        assertEquals(1, pulls)
+    }
+
+    /** iOS: the unmatched words win over the load problem's (its title is checked first), with Retry. */
+    @Test fun unmatchedWinsOverALoadProblemOnSmallWorks() {
+        rule.setContent { WorksListContent(WorksKind.SmallWorks, unmatchedUi(offline = true), onChoose = {}, refresh = PageRefresh(false) {}) }
+        rule.onNodeWithTag("smallWorks.empty").assertTextEquals(unmatched.title)
+        rule.onNodeWithTag("smallWorks.retry").assertIsDisplayed()
+        rule.onNodeWithText("Couldn’t load small works").assertDoesNotExist()
+    }
+
+    @Test fun theUnmatchedStateStaysUsableUnderEachCondition() {
+        var pulls = 0
+        rule.showUnderEachCondition(content = {
+            WorksListContent(WorksKind.Projects, unmatchedUi(), onChoose = {}, refresh = PageRefresh(false) { pulls++ })
+        }) { condition ->
+            rule.onNodeWithTag("projects.empty").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("projects.empty.message").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("projects.retry").assertUsable().performClick()
+            if (condition.dark) rule.onNodeWithTag("projects.empty", useUnmergedTree = true).assertStandsOutInDark()
+        }
+        assertEquals(PhoneCondition.entries.size, pulls)
+    }
 }

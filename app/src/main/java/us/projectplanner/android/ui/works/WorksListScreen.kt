@@ -633,11 +633,12 @@ private fun Tag(label: String, colour: Color, tint: Color, modifier: Modifier) {
  * - My list with jobs in the list: the rulebook's `myWorksEmptyTitle` and `myWorksEmptyActionLabel` (opens the ⚙).
  * - A status tab while the list has jobs: "No projects in this filter" with "Show all projects" (iOS
  *   `isEmptyDueToStatusFilterOnly`, `chooseStatus(nil)`).
+ * - An operative no `operatives` row matches while jobs of the kind exist ([WorksUi.Ready.unmatched], the rulebook's
+ *   `worksListUnmatchedOperative`, 1.137.0 P330; iOS `isUnmatchedOperativeWithJobs`): its title, message and Retry
+ *   (`WORKS_LIST_UNMATCHED_OPERATIVE_TITLE` / `_MESSAGE`, `WORKS_LIST_RETRY_LABEL`), which does what a pull does here.
+ *   The icon is iOS's: the load-problem one when the list also failed to load, else the list's own.
  * - A load problem ([WorksUi.Ready.offline]): "Couldn’t load projects" with Retry, which does what a pull does here.
  * - Else "No projects found", with iOS `emptyCreatePrompt` when the person may create one (`canCreateJob`).
- *
- * iOS's "Jobs couldn’t be matched to you" (an operative with no operatives row on their email) is decided in Swift
- * (known issue #231, P330) and is not shown.
  */
 @Composable
 private fun WorksEmptyState(kind: WorksKind, ui: WorksUi.Ready, onChoose: (String) -> Unit, onOpenPicker: () -> Unit, onRetry: (() -> Unit)?) {
@@ -655,6 +656,11 @@ private fun WorksEmptyState(kind: WorksKind, ui: WorksUi.Ready, onChoose: (Strin
             message = stringResource(R.string.works_empty_filter_message), tag = kind.tag,
             button = stringResource(if (projects) R.string.works_show_all_projects else R.string.works_show_all_small_works),
             buttonTag = if (projects) "projects.showAll" else "smallWorks.showAllSmallWorks", onButton = { onChoose("all") },
+        )
+        ui.unmatched != null -> EmptyState(
+            if (ui.offline) Icons.Rounded.WifiOff else if (projects) Icons.Rounded.Folder else Icons.Rounded.Handyman, family,
+            ui.unmatched.title, message = ui.unmatched.message, tag = kind.tag,
+            button = onRetry?.let { ui.unmatched.retryLabel }, buttonTag = "${kind.tag}.retry", onButton = { onRetry?.invoke() },
         )
         ui.offline -> EmptyState(
             Icons.Rounded.WifiOff, family,

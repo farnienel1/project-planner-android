@@ -57,7 +57,11 @@ import us.projectplanner.android.rulebook.RulebookEngine
 @OptIn(ExperimentalCoroutinesApi::class)
 class BookLabourModelTest {
     /** Answers by function or constant name; anything else answers nothing, as a broken engine would. */
-    private class Canned : RulebookEngine {
+    private class Canned(
+        /** `secondBookingPrompt`'s answer (Book yourself in asks it on a one-day save); null: no answer. */
+        val prompt: JsonElement? = ASK_NOTHING,
+    ) : RulebookEngine {
+        val promptInputs = mutableListOf<JsonObject>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         private val values: Map<String, JsonElement> = mapOf(
@@ -71,12 +75,18 @@ class BookLabourModelTest {
             "offlineAvailability" to JsonPrimitive("onlineOnly"),
             "timesheetChangeDayLabel" to JsonPrimitive("Wed 16 Dec"),
             "WEEKEND_WEEKDAY_MIX_MESSAGE" to JsonPrimitive(MIX),
+            "SECOND_BOOKING_ADD_LABEL" to JsonPrimitive("Add booking"),
+            "SECOND_BOOKING_CANCEL_LABEL" to JsonPrimitive("Cancel"),
             "bookingClashRowText" to JsonObject(mapOf(
                 "lines" to JsonArray(listOf(JsonPrimitive("AM · C1 One"))),
                 "detail" to JsonPrimitive("Already booked · AM · C1 One"),
             )),
         )
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+            "secondBookingPrompt" -> {
+                promptInputs += args.first() as JsonObject
+                prompt?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
+            }
             "namedSlotKind" -> RuleAnswer.Value(JsonPrimitive(if ((args.firstOrNull() as? JsonPrimitive)?.content == "CUSTOM HOURS") "CUSTOM" else "NAMED"))
             else -> values[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
         }
@@ -143,10 +153,11 @@ class BookLabourModelTest {
         ): BookingSaveInput {
             inputs += Triple(place, hours, decisions)
             return BookingSaveInput(
-                requests = people.map { p ->
+                // One request per person and day, as BookLabourData builds them (Book yourself in's several days).
+                requests = snapshot.dayKeys.flatMap { day -> people.map { p -> day to p } }.map { (day, p) ->
                     BookingSaveRequest(
-                        BookLabourModel.requestId(p.userId, DAY), if (p.labour && place.job != null) "bookings" else "managerSiteBookings",
-                        p.labourPersonId ?: p.userId, p.personIds, p.name, DAY, hours.timeSlot,
+                        BookLabourModel.requestId(p.userId, day), if (p.labour && place.job != null) "bookings" else "managerSiteBookings",
+                        p.labourPersonId ?: p.userId, p.personIds, p.name, day, hours.timeSlot,
                         workStartTime = hours.start, workEndTime = hours.end, isBreakRemoved = hours.breakRemoved,
                         locationType = place.locationType, locationId = place.job?.let { (it["id"] as JsonPrimitive).content },
                     )
@@ -588,9 +599,9 @@ class BookLabourModelTest {
 
     private fun selfSnapshot(managed: Set<String> = setOf("job-1")) = snapshot(candidates = listOf(me)).copy(managedJobIds = managed)
 
-    private fun CoroutineScope.selfHarness(source: Source, saver: Saver): Harness {
+    private fun CoroutineScope.selfHarness(source: Source, saver: Saver, engine: Canned = Canned()): Harness {
         val closed = mutableListOf<Boolean>()
-        val model = BookLabourModel(Canned(), source, saver, session, MutableStateFlow(true), this, selfBooking = true) { closed += it }
+        val model = BookLabourModel(engine, source, saver, session, MutableStateFlow(true), this, selfBooking = true) { closed += it }
         model.start()
         return Harness(model, closed)
     }
@@ -750,6 +761,133 @@ class BookLabourModelTest {
         assertTrue(saver.saved.isEmpty())
     }
 
+    // MARK: - Another booking this day (iOS `MyScheduleView` `secondBookingDialog`, RULEBOOK 1.137.0 P370)
+
+    @Test
+    fun aOneDaySelfBookingAsksTheRulebookWithTheSaveAndTheJobs() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Canned()
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), saver, engine)
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("PM")
+        advanceUntilIdle()
+        val input = engine.promptInputs.single()
+        val request = input["request"] as JsonObject
+        assertEquals(JsonPrimitive("PM"), request["timeSlot"])
+        assertEquals(JsonPrimitive("u1"), request["personId"])
+        assertEquals(JsonPrimitive(DAY), request["dayKey"])
+        assertEquals(JsonArray(listOf(job)), input["places"])
+        assertEquals(JsonPrimitive("B-9"), ((input["existing"] as JsonArray).single() as JsonObject)["id"])
+        // The rulebook said no: no question, the booking is saved.
+        assertNull(h.model.secondBooking.value)
+        assertEquals(1, saver.saved.size)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun anotherBookingThisDayAsksFirstAndAddBookingSaves() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), saver, Canned(prompt = ASK))
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("PM")
+        advanceUntilIdle()
+        assertEquals(SecondBookingAskUi(TITLE, MESSAGE, "Add booking", "Cancel"), h.model.secondBooking.value)
+        assertTrue("nothing saved before the answer", saver.saved.isEmpty())
+        assertFalse(h.model.ready().saving)
+        h.model.confirmSecondBooking()
+        advanceUntilIdle()
+        assertNull(h.model.secondBooking.value)
+        assertEquals("PM", saver.saved.single().requests.single().timeSlot)
+        assertEquals(listOf(true), h.closed)
+    }
+
+    @Test
+    fun cancelOnAnotherBookingThisDaySavesNothingAndKeepsTheSlots() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), saver, Canned(prompt = ASK))
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("AM")
+        advanceUntilIdle()
+        h.model.cancelSecondBooking()
+        advanceUntilIdle()
+        assertNull(h.model.secondBooking.value)
+        assertTrue(saver.saved.isEmpty())
+        assertTrue(h.closed.isEmpty())
+        assertTrue(h.model.ready().step is BookLabourStep.Slot)
+        // A late tap on the closed question does nothing.
+        h.model.confirmSecondBooking()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+    }
+
+    @Test
+    fun addBookingOnADayWithLeaveRowsOpensCheckTheseDays() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { plan(rows = listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), saver, Canned(prompt = ASK))
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("PM")
+        advanceUntilIdle()
+        // Asked before the rows, as iOS asks before its leave gate.
+        assertNotNull(h.model.secondBooking.value)
+        assertNull(h.model.check.value)
+        h.model.confirmSecondBooking()
+        advanceUntilIdle()
+        assertNotNull(h.model.check.value)
+        assertTrue(saver.saved.isEmpty())
+    }
+
+    @Test
+    fun noAnswerOnTheSecondBookingQuestionSavesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val h = backgroundScope.selfHarness(Source(selfSnapshot()), saver, Canned(prompt = null))
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("PM")
+        advanceUntilIdle()
+        assertEquals(BookLabourAlert.RulesUnavailable, h.model.alert.value)
+        assertNull(h.model.secondBooking.value)
+        assertTrue(saver.saved.isEmpty())
+    }
+
+    @Test
+    fun severalDaysAndBookLabourAreNeverAsked() = runTest(UnconfinedTestDispatcher()) {
+        val several = Canned(prompt = ASK)
+        val h = backgroundScope.selfHarness(Source(severalDays()), noClash(), several)
+        h.model.ready()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertTrue(several.promptInputs.isEmpty())
+        assertNull(h.model.secondBooking.value)
+
+        val labour = Canned(prompt = ASK)
+        val saver = noClash()
+        val closed = mutableListOf<Boolean>()
+        val model = BookLabourModel(labour, Source(snapshot()), saver, session, MutableStateFlow(true), backgroundScope) { closed += it }
+        model.start()
+        model.ready()
+        model.tapPerson(max.userId)
+        advanceUntilIdle()
+        model.openOther()
+        advanceUntilIdle()
+        model.pickLocation("office")
+        advanceUntilIdle()
+        model.pickSlot("PM")
+        advanceUntilIdle()
+        assertTrue(labour.promptInputs.isEmpty())
+        assertEquals(1, saver.saved.size)
+    }
+
     private companion object {
         const val DAY = "2026-12-16"
         const val NEXT_DAY = "2026-12-17"
@@ -762,6 +900,12 @@ class BookLabourModelTest {
         fun outcome(kind: String, title: String, message: String) = BookingSaveOutcome.Finished(
             BookingSaveOutcomeText(kind, title, message, clearsSelection = kind != BookingSaveOutcomeText.NOT_SAVED, closesScreen = kind != BookingSaveOutcomeText.NOT_SAVED),
         )
+
+        const val TITLE = "Another booking this day"
+        const val MESSAGE = "You already have:\n• AM — C1 One\n\nAdd: PM?"
+
+        val ASK_NOTHING: JsonElement = JsonObject(mapOf("ask" to JsonPrimitive(false), "title" to JsonPrimitive(TITLE), "message" to JsonPrimitive("")))
+        val ASK: JsonElement = JsonObject(mapOf("ask" to JsonPrimitive(true), "title" to JsonPrimitive(TITLE), "message" to JsonPrimitive(MESSAGE)))
 
         val CONFIRMED = outcome(BookingSaveOutcomeText.CONFIRMED, "Booking Confirmed", "Operatives have been successfully booked.")
 
