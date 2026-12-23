@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,14 +18,61 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 
-/** iOS `OutboxRetryPolicy` and `SmartCacheService.updateOutboxRetryTimer` (parity A81). */
+/**
+ * iOS `OutboxRetryPolicy` and `SmartCacheService.updateOutboxRetryTimer` (parity A81), with the waits from the rulebook
+ * (1.147.0, P150: `offlineRetryDelaySeconds`), on the test's virtual clock. The canned waits are node's answers from the
+ * packed 1.147.0 rulebook: pass 0 → 60 s, 1 → 120, 2 → 300, 3 and every later pass → 600 (`OFFLINE_RETRY_DELAYS_SECONDS`).
+ */
 class OutboxRetryTimerTest {
     private val minute = 60_000L
 
-    @Test fun theWaitsAreOneTwoFiveThenTenMinutes() {
-        assertEquals(listOf(1L, 2L, 5L, 10L, 10L, 10L), (0..5).map { OutboxRetryTimer.delayBeforePass(it) / minute })
-        assertEquals(minute, OutboxRetryTimer.delayBeforePass(-1))
+    /** Node's `offlineRetryDelaySeconds(pass)` for passes 0 to 20. */
+    private val rulebookSeconds = (0..20).associateWith { listOf(60.0, 120.0, 300.0).getOrElse(it) { 600.0 } }
+
+    /** The timer's wait as `OutboxSync` asks it in the app: the rulebook's seconds, in milliseconds. */
+    private val rulebookWaits: suspend (Int) -> Long? = { pass -> rulebookSeconds[pass]?.let { (it * 1000).toLong() } }
+
+    /** The timer asks the rulebook for each pass in turn, and waits exactly that long before it (a fake clock). */
+    @Test fun eachPassWaitsTheRulebooksTime() = runTest(UnconfinedTestDispatcher()) {
+        val asked = mutableListOf<Int>()
+        val passesAt = mutableListOf<Long>()
+        OutboxRetryTimer(MutableStateFlow(1), MutableStateFlow(true), { pass -> asked += pass; rulebookWaits(pass) }) {
+            passesAt += testScheduler.currentTime
+        }.start(backgroundScope)
+        testScheduler.advanceTimeBy(48 * minute + 1)
+        testScheduler.runCurrent()
+        // 1, then + 2, + 5, + 10, + 10, + 10, + 10 minutes.
+        assertEquals(listOf(1L, 3L, 8L, 18L, 28L, 38L, 48L), passesAt.map { it / minute })
+        assertEquals((0..7).toList(), asked)
+    }
+
+    /** No answer from the rulebook: no timer pass is guessed, and nothing is sent by the timer. */
+    @Test fun noAnswerNoTimerPass() = runTest(UnconfinedTestDispatcher()) {
+        val retryable = MutableStateFlow(1)
+        var answer = false
+        var passes = 0
+        OutboxRetryTimer(retryable, MutableStateFlow(true), { pass -> if (answer) rulebookWaits(pass) else null }) { passes++ }
+            .start(backgroundScope)
+        testScheduler.advanceTimeBy(60 * minute)
+        testScheduler.runCurrent()
+        assertEquals(0, passes)
+        // The rulebook answers again and a change is queued: the timer starts from the first wait.
+        answer = true
+        retryable.value = 2
+        testScheduler.advanceTimeBy(minute)
+        testScheduler.runCurrent()
+        assertEquals(1, passes)
+    }
+
+    /** An answer that is not a wait (0 or less) is treated as no answer, so the timer never spins. */
+    @Test fun aWaitOfNothingIsNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        var passes = 0
+        OutboxRetryTimer(MutableStateFlow(1), MutableStateFlow(true), { 0L }) { passes++ }.start(backgroundScope)
+        testScheduler.advanceTimeBy(60 * minute)
+        testScheduler.runCurrent()
+        assertEquals(0, passes)
     }
 
     @Test fun onlyANewlyQueuedChangeRestartsTheWaits() {
@@ -46,7 +96,12 @@ class OutboxRetryTimerTest {
     }
 
     private class Rig(scope: TestScope, online: Boolean = true) {
-        val engine = CannedEngine(cannedOfflineRules)
+        val engine = CannedEngine(
+            cannedOfflineRules + ("offlineRetryDelaySeconds" to { args ->
+                // Node's answers (1.147.0): 60, 120, 300, then 600 seconds.
+                JsonPrimitive(listOf(60, 120, 300).getOrElse(args[0].jsonPrimitive.int) { 600 })
+            }),
+        )
         val sink = FakeSink()
         val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
         val replayer = OutboxReplayer(
@@ -56,6 +111,8 @@ class OutboxRetryTimerTest {
         val uid = MutableStateFlow<String?>("u1")
         val sync = OutboxSync(
             this.online, uid, MutableStateFlow(true), store.changes, replayer, entries = store.entries,
+            // As the app's DataModule: the rulebook's seconds, in milliseconds.
+            retryDelayMillis = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
         ).also { it.start(scope.backgroundScope) }
     }
 
@@ -167,7 +224,7 @@ class OutboxRetryTimerTest {
         val release = CompletableDeferred<Unit>()
         var started = 0
         var finished = 0
-        OutboxRetryTimer(retryable, MutableStateFlow(true)) {
+        OutboxRetryTimer(retryable, MutableStateFlow(true), rulebookWaits) {
             started++
             release.await()
             finished++

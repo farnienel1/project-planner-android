@@ -20,8 +20,10 @@ import kotlinx.coroutines.withContext
  * the connection toggled.
  *
  * - The timer runs while [retryable] is above 0, and stops itself when it falls to 0.
- * - Each pass waits [delayBeforePass]: 1, 2, 5, then every 10 minutes.
- * - A newly queued change (the count goes up) starts the waits again from 1 minute ([restartsBackoff]).
+ * - Each pass waits what the rulebook says ([delayMillis], `offlineRetryDelaySeconds(pass)`, 1.147.0 P150: 1, 2, 5,
+ *   then every 10 minutes). With no answer the timer stops rather than guess a wait; the other triggers still send,
+ *   and the next change in the count starts it again.
+ * - A newly queued change (the count goes up) starts the waits again from the first pass ([restartsBackoff]).
  * - A timer pass runs only while [online]; it never counts a failure as one of a change's tries (iOS
  *   `performSync(countsAsAttempt: false)`): [pass] sends with `countsAsAttempt = false`.
  *
@@ -30,12 +32,14 @@ import kotlinx.coroutines.withContext
  *
  * @param retryable how many queued changes the signed-in account may still retry on its own ([retryableCount]).
  * @param online whether the phone has a connection (and the rulebook is running) now.
+ * @param delayMillis the wait before timer pass n (0-based), in milliseconds: `offlineRetryDelaySeconds(n)`; null when
+ *   the rulebook did not answer.
  * @param pass one timer pass ([OutboxReplayer.replay] with `countsAsAttempt = false`).
  */
 class OutboxRetryTimer(
     private val retryable: Flow<Int>,
     private val online: Flow<Boolean>,
-    private val delaysMs: List<Long> = DELAYS_MS,
+    private val delayMillis: suspend (pass: Int) -> Long?,
     private val pass: suspend () -> Unit,
 ) {
     fun start(scope: CoroutineScope): Job = scope.launch {
@@ -53,7 +57,9 @@ class OutboxRetryTimer(
                 timer = launch {
                     var passIndex = 0
                     while (true) {
-                        delay(delayBeforePass(passIndex, delaysMs))
+                        // No answer (or one that is not a wait): no timer pass is guessed.
+                        val wait = waitBefore(passIndex) ?: return@launch
+                        delay(wait)
                         passIndex++
                         if (waiting.value <= 0) return@launch
                         if (!onlineNow.value) continue
@@ -74,19 +80,19 @@ class OutboxRetryTimer(
         }
     }
 
+    private suspend fun waitBefore(passIndex: Int): Long? = try {
+        delayMillis(passIndex)?.takeIf { it > 0 }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     companion object {
         /**
-         * iOS `OutboxRetryPolicy.delays` (60, 120, 300, 600 seconds). An engineering parameter (a retry backoff), not a
-         * business rule: a Swift constant with no rulebook export, copied as such until web proposal P150
-         * (`offlineRetryPlan`) packs it; then this list comes from the rulebook.
+         * A newly queued change starts the waits again from the first (RULEBOOK §2 1.147.0: "A newly queued item starts
+         * again at 1 minute"; iOS `OutboxRetryPolicy.restartsBackoff`): the count of retryable changes went up.
          */
-        val DELAYS_MS: List<Long> = listOf(60_000L, 120_000L, 300_000L, 600_000L)
-
-        /** The wait before timer pass [pass] (0-based); the last wait repeats (iOS `OutboxRetryPolicy.delay(beforePass:)`). */
-        fun delayBeforePass(pass: Int, delaysMs: List<Long> = DELAYS_MS): Long =
-            delaysMs[pass.coerceIn(0, delaysMs.size - 1)]
-
-        /** A newly queued change starts the waits again from the first (iOS `OutboxRetryPolicy.restartsBackoff`). */
         fun restartsBackoff(previousRetryable: Int, retryable: Int): Boolean = retryable > previousRetryable
 
         /**

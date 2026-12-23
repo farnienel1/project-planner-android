@@ -41,3 +41,13 @@ suspend fun RulebookEngine.offlineLastUpdatedLabel(isoUtc: String, timeZone: Str
 
 /** `OFFLINE_PENDING_SYNC_LABEL` ("Pending sync"). */
 suspend fun RulebookEngine.offlinePendingSyncLabel(): String? = textConstant("OFFLINE_PENDING_SYNC_LABEL")
+
+/**
+ * `offlineRetryDelaySeconds(pass)` (1.147.0, P150; RULEBOOK §2 "When a queued item is tried again by itself"): how long
+ * the phone waits before timer pass [pass] (0-based) while anything queued can still be tried — 1, 2, 5, then 10 minutes
+ * for every later pass (`OFFLINE_RETRY_DELAYS_SECONDS`). Null without an answer. iOS: `OutboxRetryPolicy.delay(beforePass:)`
+ * (its own Swift copy until it calls this).
+ */
+suspend fun RulebookEngine.offlineRetryDelaySeconds(pass: Int): Double? =
+    (call("offlineRetryDelaySeconds", args(JsonPrimitive(pass)), memo = true).valueOrNull() as? JsonPrimitive)
+        ?.takeUnless { it.isString }?.content?.toDoubleOrNull()

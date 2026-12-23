@@ -140,6 +140,7 @@ import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.rulebook.offlineRetryDelaySeconds
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
@@ -745,7 +746,8 @@ object DataModule {
 
     /**
      * Sends the queue whenever the phone is online with someone signed in (started by `ProjectPlannerApp`), and on the
-     * retry timer while changes wait ([us.projectplanner.android.data.offline.OutboxRetryTimer]).
+     * retry timer while changes wait ([us.projectplanner.android.data.offline.OutboxRetryTimer], the rulebook's
+     * `offlineRetryDelaySeconds`).
      */
     @Provides @Singleton
     fun provideOutboxSync(
@@ -761,6 +763,8 @@ object DataModule {
         store.changes,
         replayer,
         entries = store.entries,
+        // RULEBOOK §2 1.147.0 (P150): the waits are the rulebook's; no answer, no timer pass.
+        retryDelayMillis = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )
 
     /**
