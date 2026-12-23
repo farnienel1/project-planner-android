@@ -112,3 +112,30 @@ suspend fun RulebookEngine.myWorksPicksWriteFields(kind: String, ids: List<Strin
         "myWorksPicksWriteFields",
         args(JsonPrimitive(kind), JsonArray(ids.map(::JsonPrimitive)), JsonNull),
     ).valueOrNull() as? JsonObject
+
+// MARK: - An operative not matched to a row (RULEBOOK 1.137.0, P330; iOS `ProjectsView` / `SmallWorksView`
+// `isUnmatchedOperativeWithJobs`, decided in Swift there)
+
+/**
+ * The words of the "not matched" empty list: `WORKS_LIST_UNMATCHED_OPERATIVE_TITLE` ("Jobs couldn’t be matched to
+ * you"), `WORKS_LIST_UNMATCHED_OPERATIVE_MESSAGE` and `WORKS_LIST_RETRY_LABEL` ("Retry").
+ */
+data class WorksListUnmatchedWords(val title: String, val message: String, val retryLabel: String)
+
+/**
+ * `worksListUnmatchedOperative({ viewer, operatives, jobCount })`: the viewer is in operative mode, the organisation
+ * holds a job of the list's kind ([jobCount], every document of the kind) and no `operatives` row is theirs by the §21
+ * match (email or one of their ids; placeholder rows never count). Null: no answer. iOS: none (Swift
+ * `isUnmatchedOperativeWithJobs`, which matched by email only).
+ */
+suspend fun RulebookEngine.worksListUnmatchedOperative(viewer: JsonObject, operatives: List<JsonObject>, jobCount: Int): Boolean? {
+    val input = JsonObject(mapOf("viewer" to viewer, "operatives" to JsonArray(operatives), "jobCount" to JsonPrimitive(jobCount)))
+    return (call("worksListUnmatchedOperative", args(input)).valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()
+}
+
+/** [WorksListUnmatchedWords] from the rulebook's three constants. Null: no answer. */
+suspend fun RulebookEngine.worksListUnmatchedWords(): WorksListUnmatchedWords? = WorksListUnmatchedWords(
+    title = constant("WORKS_LIST_UNMATCHED_OPERATIVE_TITLE").valueOrNull().string() ?: return null,
+    message = constant("WORKS_LIST_UNMATCHED_OPERATIVE_MESSAGE").valueOrNull().string() ?: return null,
+    retryLabel = constant("WORKS_LIST_RETRY_LABEL").valueOrNull().string() ?: return null,
+)
