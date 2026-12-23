@@ -16,13 +16,11 @@
     <string name="menu_site_map">Site map</string>
     <string name="menu_site_audit">Site audit</string>
     <string name="menu_timesheets">Timesheets</string>
-    <string name="menu_timesheets_subtitle">My timesheets and operative sign-off</string>
     <string name="menu_qualifications">Qualifications</string>
     <string name="menu_my_qualifications">My qualifications</string>
     <string name="menu_job_types">Job types</string>
     <string name="menu_wholesalers">Wholesalers</string>
     <string name="menu_material_catalogue">Material catalogue</string>
-    <string name="menu_material_catalogue_subtitle">Organisation materials library</string>
     <string name="menu_subcontractors">Sub contractors</string>
     <string name="menu_add_user">Add user</string>
     <string name="menu_manage_users">Manage users</string>

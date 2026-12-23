@@ -422,7 +422,8 @@ internal fun TimesheetsLandingContent(
                             "pay.landing.users",
                             onUsers,
                             subtitle = stringResource(if (landing.seesEvery) R.string.pay_user_timesheets_subtitle_admin else R.string.pay_user_timesheets_subtitle_manager),
-                            detail = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
+                            // iOS draws the count as a white caption on a brand capsule (InvoicingView.swift:546–553).
+                            badge = landing.awaiting?.takeIf { it > 0 }?.let { stringResource(R.string.pay_new_count, it) },
                             family = PPFamily.People,
                         )
                     }

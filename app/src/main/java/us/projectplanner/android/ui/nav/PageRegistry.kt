@@ -23,8 +23,6 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.help.HelpScreen
-import us.projectplanner.android.ui.help.HelpTopic
-import us.projectplanner.android.ui.help.HelpTopicScreen
 import us.projectplanner.android.ui.help.PrivacyTermsScreen
 import us.projectplanner.android.ui.help.PrivacyTermsViewModel
 import us.projectplanner.android.ui.notifications.MyNotificationsScreen
@@ -330,8 +328,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         Routes.DELETE_MY_ACCOUNT -> DeleteMyAccountScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.MY_NOTIFICATIONS -> MyNotificationsScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
         Routes.NOTIFICATIONS -> NotificationsInboxScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back)
-        Routes.HELP -> HelpScreen(onBack = nav::back, onTopic = { nav.open(Routes.HELP_TOPIC, "id" to it.id) })
-        Routes.HELP_TOPIC -> HelpTopic.of(page.arg("id"))?.let { HelpTopicScreen(it, onBack = nav::back) } ?: NotBuiltYet(page)
+        Routes.HELP -> HelpScreen(onBack = nav::back)
         Routes.PRIVACY_TERMS -> PrivacyTermsScreen(hiltViewModel<PrivacyTermsViewModel>().pack, onBack = nav::back)
         Routes.ORGANISATION_SETTINGS -> OrgSettingsHubScreen(session, shared, hiltViewModel(key = page.encode()), onBack = nav::back) { route, args ->
             nav.open(route, *args.toList().toTypedArray())
