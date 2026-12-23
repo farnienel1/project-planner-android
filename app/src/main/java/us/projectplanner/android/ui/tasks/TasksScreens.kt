@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -98,7 +99,6 @@ import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
-import us.projectplanner.android.ui.settings.loadRemoteImage
 import us.projectplanner.android.ui.viewer.FileViewerDialog
 import us.projectplanner.android.ui.viewer.FileViewerRequest
 import us.projectplanner.android.ui.viewer.ViewerStyle
@@ -721,14 +721,17 @@ private fun ProofPhotoTile(photo: StoredLink, number: Int, taskId: String, onOpe
     val menu = rememberFileReportMenu(FileReportTarget(TASK_ATTACHMENT_SURFACE, taskId, photo.ref))
     var image by remember(photo.link) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(photo.link) { mutableStateOf(false) }
-    LaunchedEffect(photo.link) {
+    // About twice the tile's size in pixels (the tile is 90 dp tall and at least 90 dp wide).
+    val minSidePx = with(LocalDensity.current) { (PROOF_PHOTO_HEIGHT * 2).roundToPx() }
+    LaunchedEffect(photo.link, minSidePx) {
         val link = photo.link ?: return@LaunchedEffect
-        val loaded = loadRemoteImage(link)
+        val loaded = loadProofThumbnail(link, minSidePx)
         if (loaded == null) failed = true else image = loaded
     }
     Box(modifier) {
         Box(
-            Modifier.fillMaxWidth().height(PROOF_PHOTO_HEIGHT).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            // 90 dp as iOS; it grows only when the largest text needs room for "Failed to load".
+            Modifier.fillMaxWidth().heightIn(min = PROOF_PHOTO_HEIGHT).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .reportableClickable(menu, photo.link?.let { link -> { onOpen(link, title) } })
                 .semantics { contentDescription = label }
                 .testTag(tag),
@@ -739,7 +742,7 @@ private fun ProofPhotoTile(photo: StoredLink, number: Int, taskId: String, onOpe
                 shown != null -> Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
                 failed || photo.link == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Image, contentDescription = null, tint = PPInk.Ink2)
-                    if (failed) Text(stringResource(R.string.task_proof_photo_failed), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.failed"))
+                    if (failed) Text(stringResource(R.string.task_proof_photo_failed), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp).testTag("$tag.failed"))
                 }
                 else -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             }

@@ -413,4 +413,17 @@ class TasksContentTest {
             }
         }
     }
+
+    /** A proof photo that can't be read says "Failed to load" (iOS `TaskCompletionImageView`), whole under each condition. */
+    @Test fun failedToLoadStaysWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            // A host that never answers: the download fails, as a photo the server no longer has.
+            TaskDetailContent(completed(photos = listOf(StoredLink("https://unreachable.invalid/p.jpg", "https://unreachable.invalid/p.jpg")), files = emptyList()), onBack = {})
+        }) { _ ->
+            rule.onNodeWithTag("task.page").performScrollToNode(hasTestTag("task.completion.image.1"))
+            rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag("task.completion.image.1.failed"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("task.completion.image.1.failed", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("task.completion.image.1", useUnmergedTree = true).assertUsable()
+        }
+    }
 }

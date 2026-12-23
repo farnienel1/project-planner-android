@@ -238,7 +238,7 @@ fun CardDivider(start: Dp = 16.dp, end: Dp = 0.dp) {
 fun RemotePhoto(url: String?, size: Dp, modifier: Modifier = Modifier, shapeRadius: Dp? = null, placeholder: @Composable () -> Unit) {
     var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url) {
-        image = url?.let { loadRemoteImage(it) }
+        image = url?.let { loadImage(it) }
     }
     val shape = shapeRadius?.let { RoundedCornerShape(it) } ?: CircleShape
     Box(modifier.size(size).clip(shape), contentAlignment = Alignment.Center) {
@@ -251,8 +251,7 @@ fun RemotePhoto(url: String?, size: Dp, modifier: Modifier = Modifier, shapeRadi
     }
 }
 
-/** The picture at [url] (already checked by `safeExternalUrl`), or null when it can't be read. Display only. */
-internal suspend fun loadRemoteImage(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+private suspend fun loadImage(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
     runCatching {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
