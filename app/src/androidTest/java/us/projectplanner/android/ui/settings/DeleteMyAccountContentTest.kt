@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,7 +109,13 @@ class DeleteMyAccountContentTest {
         var closed = 0
         rule.setContent { DeleteMyAccountContent(ready, blocked = null, onBack = { closed++ }, closeButton = true) }
         rule.onNodeWithTag("deleteMyAccount.back").assertDoesNotExist()
-        rule.onNodeWithTag("deleteMyAccount.close").assertIsDisplayed().performClick()
+        // iOS `.cancellationAction`: Close at the start of the bar, the title centred on the page.
+        val close = rule.onNodeWithTag("deleteMyAccount.close").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = rule.onNodeWithTag("deleteMyAccount.title").fetchSemanticsNode().boundsInRoot
+        val page = rule.onNodeWithTag("deleteMyAccount.page").fetchSemanticsNode().boundsInRoot
+        assertTrue(close.right <= title.left)
+        assertTrue(kotlin.math.abs(title.center.x - page.center.x) < 2f)
+        rule.onNodeWithTag("deleteMyAccount.close").performClick()
         assertEquals(1, closed)
     }
 

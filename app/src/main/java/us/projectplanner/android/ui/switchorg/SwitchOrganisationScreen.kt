@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -78,13 +79,13 @@ fun SwitchOrganisationContent(
         onBack = onBack,
         // iOS `.refreshable { await reloadMemberships() }`: the memberships are read again (no outbox pass, as iOS).
         refresh = PageRefresh(ui.refreshing, onRefresh),
-        actions = {
-            onClose?.let {
-                TextButton(onClick = it, modifier = Modifier.testTag("switchOrganisation.close")) {
-                    Text(stringResource(R.string.close), color = Color.White)
-                }
+        // A gate's sheet: iOS `ToolbarItem(placement: .cancellationAction)`, "Close" at the start of the bar.
+        leading = if (onClose == null) null else ({
+            TextButton(onClick = onClose, modifier = Modifier.testTag("switchOrganisation.close")) {
+                // UIKit's bar buttons are a fixed 17 pt (no Dynamic Type), so "Close" never grows into the title.
+                Text(stringResource(R.string.close), color = Color.White, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, maxLines = 1)
             }
-        },
+        }),
     ) {
         item { IntroCard() }
         val rows = ui.rows
