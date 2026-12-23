@@ -9,16 +9,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -136,19 +133,12 @@ private fun NotSyncedRow(row: OfflineSyncResultRow, onOpenDay: (String) -> Unit,
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             val day = row.dayKey
             if (day != null) RowAction(row.openDayLabel, "notSynced.${row.id}.openDay") { onOpenDay(day) } else Spacer(Modifier)
-            RowAction(row.dismissLabel, "notSynced.${row.id}.gotIt") { onGotIt(row.id) }
+            RowAction(row.dismissLabel, "notSynced.${row.id}.gotIt", Alignment.CenterEnd) { onGotIt(row.id) }
         }
     }
 }
 
-/** iOS `.buttonStyle(.borderless)` in `.subheadline.weight(.semibold)`, starting at the row's own text edge. */
+/** iOS `.subheadline.weight(.semibold)`: "Open day" starts at the row's text edge, "Got it" ends at it. */
 @Composable
-private fun RowAction(label: String, tag: String, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = ListTint),
-        // Material's 58 dp minimum width would centre a short label away from the row's text edge.
-        modifier = Modifier.defaultMinSize(minWidth = 1.dp).testTag(tag),
-    ) { Text(label, style = SettingsText.Subheadline, fontWeight = FontWeight.SemiBold) }
-}
+private fun RowAction(label: String, tag: String, alignment: Alignment = Alignment.CenterStart, onClick: () -> Unit) =
+    OfflineRowButton(label, tag, SettingsText.Subheadline, ListTint, onClick, alignment = alignment)

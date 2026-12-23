@@ -122,11 +122,20 @@ class OfflineSyncViewModel @Inject constructor(
         .map { engine.offlineSyncResultTexts() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /**
+     * When each change was queued, by its id. On its own, so a slow engine never holds back the banner or "Change not
+     * saved". Asked again once [texts] answer, so an engine that starts late still dates the rows.
+     */
+    private val queuedTexts: StateFlow<Map<String, String>> = combine(control.entries, account, texts) { entries, who, _ ->
+        engine.withQueuedTexts(entries.map(::row), who?.timeZone).mapNotNull { change -> change.queuedText?.let { change.id to it } }.toMap()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     private val queue = combine(
-        connectivity.isOnline, control.syncing, control.entries, control.refused,
-    ) { online, syncing, entries, refused ->
+        connectivity.isOnline, control.syncing, control.entries, control.refused, queuedTexts,
+    ) { online, syncing, entries, refused, queuedAt ->
+        val changes = entries.map { entry -> row(entry).let { it.copy(queuedText = queuedAt[it.id]) } }
         // A refused My list is told on the list itself ("Your list was not saved.", WorksListViewModel), as iOS: no alert.
-        OfflineSyncUi(online, syncing, entries.map(::row), refused.filterNot { it.entry.actionId == OwnAccountWriter.MY_LIST_ACTION })
+        OfflineSyncUi(online, syncing, changes, refused.filterNot { it.entry.actionId == OwnAccountWriter.MY_LIST_ACTION })
     }
 
     val ui: StateFlow<OfflineSyncUi> = combine(
@@ -134,8 +143,6 @@ class OfflineSyncViewModel @Inject constructor(
     ) { base, records, banner, who, words ->
         val mine = if (who == null) emptyList() else control.visibleNotSynced(records, who.uid)
         base.copy(
-            // Asked again once the words above answer, so an engine that starts late still dates the rows.
-            changes = engine.withQueuedTexts(base.changes, who?.timeZone),
             notSyncedCount = mine.size,
             notSyncedTitle = words?.title,
             notSyncedBanner = words?.banner?.takeIf { banner && mine.isNotEmpty() },

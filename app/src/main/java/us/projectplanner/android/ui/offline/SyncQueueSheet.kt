@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,14 +17,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -219,18 +216,10 @@ private fun QueuedChangeRow(
     }
 }
 
-/** iOS `.buttonStyle(.borderless)` in `.caption.weight(.semibold)`, starting at the row's own text edge. */
+/** iOS `.caption.weight(.semibold)`, starting at the row's own text edge. */
 @Composable
-private fun RowButton(label: String, tag: String, enabled: Boolean, destructive: Boolean = false, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) PPInk.RedText else ListTint),
-        // Material's 58 dp minimum width would centre a short label away from the row's text edge.
-        modifier = Modifier.defaultMinSize(minWidth = 1.dp).testTag(tag),
-    ) { Text(label, style = SettingsText.Caption, fontWeight = FontWeight.SemiBold) }
-}
+private fun RowButton(label: String, tag: String, enabled: Boolean, destructive: Boolean = false, onClick: () -> Unit) =
+    OfflineRowButton(label, tag, SettingsText.Caption, if (destructive) PPInk.RedText else ListTint, onClick, enabled)
 
 /** iOS `PendingSyncBadge`: cloud icon and the label in orange, on an orange capsule at 12 %. */
 @Composable

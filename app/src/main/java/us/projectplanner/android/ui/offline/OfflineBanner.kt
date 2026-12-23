@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -70,7 +71,7 @@ fun OfflineBanner(ui: OfflineSyncUi, onOpenQueue: () -> Unit, modifier: Modifier
  */
 @Composable
 fun NotSyncedBanner(text: String, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    BannerLine(BannerRow(Icons.Rounded.Warning, FailedRed, text, "offlineBanner.notSynced"), onOpen, modifier, padStatusBar = true)
+    BannerLine(BannerRow(Icons.Rounded.SyncProblem, FailedRed, text, "offlineBanner.notSynced"), onOpen, modifier, padStatusBar = true)
 }
 
 /** iOS `statusRow`: 14 / 10 of padding, everything from the top, the row's tint at 12 % and a hairline under it. */

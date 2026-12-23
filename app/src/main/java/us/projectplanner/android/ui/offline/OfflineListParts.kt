@@ -1,10 +1,13 @@
 package us.projectplanner.android.ui.offline
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,8 +23,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +81,29 @@ internal fun OfflineBarButton(label: String, tag: String, onClick: () -> Unit, s
         modifier = Modifier.testTag(tag),
     ) {
         Text(label, fontSize = barButtonFontSize(), fontWeight = if (semibold) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+/**
+ * A row's text button (iOS `.buttonStyle(.borderless)`): its words start at the row's own text edge, or end at it with
+ * [alignment] CenterEnd. Not a Material button: that centres a word narrower than the 48 dp touch size.
+ */
+@Composable
+internal fun OfflineRowButton(
+    label: String,
+    tag: String,
+    style: TextStyle,
+    color: Color,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    alignment: Alignment = Alignment.CenterStart,
+) {
+    Box(
+        Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
+        contentAlignment = alignment,
+    ) {
+        Text(label, style = style, fontWeight = FontWeight.SemiBold, color = if (enabled) color else color.copy(alpha = 0.38f))
     }
 }
 
