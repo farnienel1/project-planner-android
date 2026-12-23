@@ -23,4 +23,4 @@ Do these after the next combined run has merged, in one docs PR: `python3 script
 **Other**
 - `docs/ANDROID_DECISIONS.md:10` and `docs/ANDROID_ARCHITECTURE.md:20` still say "No Crashlytics" (8 Dec). The owner chose
   Crashlytics on 23 Dec: correct both with or after #379.
-- `ANDROID_PARITY.md` (feature list, repo root) and the final report the owner asked for in his 23 Dec brief are still to do.
+- Bring `ANDROID_PARITY.md` (feature list, repo root) up to date and write the final report the owner asked for in his 23 Dec brief.

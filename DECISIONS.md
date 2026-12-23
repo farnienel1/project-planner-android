@@ -16,6 +16,7 @@ Newest first. Tags: [Certain] / [Likely] / [Guessing].
 4. **One PR per feature, several features at once.** The brief says to finish each feature before starting another.
    Each builder finishes one feature end to end before its next. Up to three builders run at once, on areas that do
    not share files. That is the only way to fit the deadline.
+   (Changed in the evening: see "Finish before starting" below.)
 5. **Rulebook 1.139.0 is synced first** (PR #329). It brings order emails (P400, P401, P440), the warnings priorities
    (P380) and the timesheet rules (P232, P234). Every P0 item below depends on it. Feature branches are built on top of
    it and say so.
@@ -56,12 +57,17 @@ Newest first. Tags: [Certain] / [Likely] / [Guessing].
 9. **A variation's job name** is the rulebook's `jobLine`. With no number and no site, web writes "Job" and the iPhone leaves
    it empty; Android keeps Add off until the owner chooses (P591).
 10. **The PAYE note on Edit booking** shows only to people who may see that person's pay (`canViewPersonPay`), as the
-    rulebook says. The iPhone shows it to everyone who can edit the booking.
+    rulebook says.
 11. **Warnings about erased people are dropped on every app** (owner, 23 Dec: "yes, ask web to drop the erased people
     warnings"). The rulebook already leaves them out except on double bookings; web was asked to add it there (P598).
     Android adds no filter of its own and gets it with the sync.
 12. **Commits name no model** (AGENTS.md). Commits before 14:27 UTC on 23 Dec carry one; they are not rewritten, because
     that needs a force-push.
+13. **Finish before starting.** Building across about 26 screens at once left nearly everything "in progress" and 7 of 82 finished. No new
+    screen is started until every open change has merged or been left out by name; then only the seven core flows.
+14. **"Add variation" stays hidden until P596.** The job name it stores is made by hand on web and iPhone, and the rulebook has no function for it.
+    Editing a variation and changing its status don't need it.
+15. **Clearing the phone's saved copy at sign-out is its own change** (`signout-clear-cache-147`), so crash reports and the currency choice can land first.
 
 ## Blocked on the owner
 

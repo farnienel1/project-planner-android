@@ -14,7 +14,7 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 | `ci-build.sh ["title" body-file]` | Run in a committed worktree, in the background. Pushes the branch, opens a draft PR if there is none, waits for GitHub's Build and prints PASSED or the errors. It stops that PR's own App UI and Firebase runs: they run once, in the combined PR. |
 | `refresh-pr.sh N SHA` | Merges main into a reviewed PR with a normal push. |
 | `wait-merge.sh N...` | Ends when one of them merges, closes, or loses its merge script. |
-| `refresh-asks.py` | Moves the web requests shipped in 1.144.0-1.146.0 out of `docs/reports/WEB_ASKS_FOR_LAUNCH.md`. Not run yet: run it with the batch docs PR, and add what 1.147.0-1.149.0 shipped. |
+| `refresh-asks.py` | Moves the web requests shipped in 1.144.0-1.147.0 out of `docs/reports/WEB_ASKS_FOR_LAUNCH.md`. Not run yet: run it with the batch docs PR, and add what 1.148.0 and 1.149.0 shipped. |
 | `WEB_NEXT.md` | What the web chat is building and where Android uses it. |
 | `mergemain.sh N [BASE_SHA]` | Merges main into PR N's branch (onto BASE_SHA when given, and pushes only if the branch is still at it; the push is a fast-forward). It resolves duplicate checklist / known-issue rows with `dedup.py`. On any conflict it stops and says so. |
 | `dedup.py` | Keeps one copy of each checklist or known-issue row after a merge (still needed for PRs opened before `docs/rows/`). |
@@ -23,7 +23,8 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 
 ```bash
 export COORD_TMP=<your scratchpad folder>
-export COMMIT_TRAILERS="Co-Authored-By: ... (this chat's trailer lines)"
+export COMMIT_TRAILERS="Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: <the web address of this chat>"   # never a model name
 mkdir -p "$COORD_TMP" && cp docs/coordinator/*.sh docs/coordinator/*.py "$COORD_TMP"/
 ```
 

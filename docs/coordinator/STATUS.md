@@ -38,7 +38,7 @@ is in `WEB_NEXT.md`, and the list for the next docs PR in `DOCS_TODO.md`. The no
   `ORDER_EMAILS_SHOWN` on once P400 / P401 sync; sync each rulebook release when the owner types
   `rulebook <version> merged`; iOS proposal: Sat + Sun shown with Monday offers FULL DAY.
 
-## 21 Dec, morning — new coordinator chat (latest; read this first)
+## 21 Dec, morning — new coordinator chat
 
 - **#274** (this PR): docs review done. Its two Medium findings are fixed in `autoland.sh`: it now takes the reviewed
   commit and stops if the head changes without a re-review, and it waits for every check and stops on any conclusion
