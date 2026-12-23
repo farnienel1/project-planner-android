@@ -44931,15 +44931,54 @@
     },
     {
       "function": "timesheetEntryAmountEdit",
-      "name": "declined, another amount: approved with the amount beside it (pays the entry's own amount today)",
+      "name": "declined, another amount: edited to it (pays the amount typed)",
       "input": {
         "priorDecision": "declined",
         "originalAmount": 40,
         "revisedAmount": 25
       },
       "expected": {
-        "managerDecision": "approved",
+        "managerDecision": "edited",
         "managerRevisedAmount": 25
+      }
+    },
+    {
+      "function": "timesheetEntryAmountEdit",
+      "name": "declined, a higher amount: edited to it",
+      "input": {
+        "priorDecision": "declined",
+        "originalAmount": 40,
+        "revisedAmount": 55.5
+      },
+      "expected": {
+        "managerDecision": "edited",
+        "managerRevisedAmount": 55.5
+      }
+    },
+    {
+      "function": "timesheetEntryAmountEdit",
+      "name": "declined, one penny more: still the amount typed",
+      "input": {
+        "priorDecision": "declined",
+        "originalAmount": 40,
+        "revisedAmount": 40.01
+      },
+      "expected": {
+        "managerDecision": "edited",
+        "managerRevisedAmount": 40.01
+      }
+    },
+    {
+      "function": "timesheetEntryAmountEdit",
+      "name": "approved, one penny more: the same amount (open question)",
+      "input": {
+        "priorDecision": "approved",
+        "originalAmount": 40,
+        "revisedAmount": 40.01
+      },
+      "expected": {
+        "managerDecision": "approved",
+        "managerRevisedAmount": null
       }
     },
     {
@@ -45736,7 +45775,7 @@
     },
     {
       "function": "timesheetReviewAmountEdit",
-      "name": "declined before, another amount",
+      "name": "declined before, another amount: pays it",
       "input": {
         "writerUserId": "UID-LM",
         "writerIsReviewer": true,
@@ -45804,7 +45843,7 @@
         "refusal": null,
         "message": null,
         "entry": {
-          "managerDecision": "approved",
+          "managerDecision": "edited",
           "managerRevisedAmount": 25
         },
         "sheet": {
@@ -45856,8 +45895,172 @@
               "dateMs": 1794873600000,
               "amount": 40,
               "receiptName": "",
-              "managerDecision": "approved",
+              "managerDecision": "edited",
               "managerRevisedAmount": 25,
+              "reviewFingerprint": "fp-exp-1"
+            }
+          ]
+        },
+        "reviewWrite": {
+          "extraEntryReviews.EXP-1": {
+            "decision": "edited",
+            "revisedAmount": 25,
+            "reviewedAmount": 40,
+            "reviewedFingerprint": "fp-exp-1",
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796119200000
+          }
+        },
+        "entryReviews": {
+          "PW-1": {
+            "decision": "approved",
+            "revisedAmount": null,
+            "reviewedAmount": 300,
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796061600000,
+            "reviewedFingerprint": "fp-pw-1",
+            "lateExtra": false
+          },
+          "EXP-1": {
+            "decision": "edited",
+            "revisedAmount": 25,
+            "reviewedAmount": 40,
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796119200000,
+            "reviewedFingerprint": "fp-exp-1",
+            "lateExtra": false
+          }
+        },
+        "follows": {
+          "reapplySignedCopy": false,
+          "signOffAgain": false
+        }
+      }
+    },
+    {
+      "function": "timesheetReviewAmountEdit",
+      "name": "declined before, back to the original amount: approved",
+      "input": {
+        "writerUserId": "UID-LM",
+        "writerIsReviewer": true,
+        "reviewedAtMs": 1796119200000,
+        "sheet": {
+          "operativeSignedAtMs": 1796058000000,
+          "operativeSignedByName": "Sam Lee",
+          "managerNote": "",
+          "payrollLineReviews": {},
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-pw-1",
+              "lateExtra": false
+            },
+            "EXP-1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 40,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-exp-1",
+              "lateExtra": false
+            }
+          },
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startMs": 1794960000000,
+              "endMs": 1795046400000,
+              "amount": 300,
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-pw-1"
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "",
+              "dateMs": 1794873600000,
+              "amount": 40,
+              "receiptName": "",
+              "managerDecision": "declined",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-exp-1"
+            }
+          ]
+        },
+        "list": "expenseEntries",
+        "entryId": "EXP-1",
+        "newAmount": 40
+      },
+      "expected": {
+        "refusal": null,
+        "message": null,
+        "entry": {
+          "managerDecision": "approved",
+          "managerRevisedAmount": null
+        },
+        "sheet": {
+          "operativeSignedAtMs": 1796058000000,
+          "operativeSignedByName": "Sam Lee",
+          "managerNote": "",
+          "payrollLineReviews": {},
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-pw-1",
+              "lateExtra": false
+            },
+            "EXP-1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 40,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-exp-1",
+              "lateExtra": false
+            }
+          },
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startMs": 1794960000000,
+              "endMs": 1795046400000,
+              "amount": 300,
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-pw-1"
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "",
+              "dateMs": 1794873600000,
+              "amount": 40,
+              "receiptName": "",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
               "reviewFingerprint": "fp-exp-1"
             }
           ]
@@ -45894,6 +46097,276 @@
         },
         "follows": {
           "reapplySignedCopy": false,
+          "signOffAgain": false
+        }
+      }
+    },
+    {
+      "function": "timesheetReviewAmountEdit",
+      "name": "a late extra declined before, another amount: pays it",
+      "input": {
+        "writerUserId": "UID-LM",
+        "writerIsReviewer": true,
+        "reviewedAtMs": 1796119200000,
+        "sheet": {
+          "operativeSignedAtMs": 1796058000000,
+          "operativeSignedByName": "Sam Lee",
+          "managerNote": "",
+          "payrollLineReviews": {},
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-pw-1",
+              "lateExtra": false
+            },
+            "EXP-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 40,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-exp-1",
+              "lateExtra": false
+            },
+            "LATE-1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 40,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-late-1",
+              "lateExtra": true
+            }
+          },
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startMs": 1794960000000,
+              "endMs": 1795046400000,
+              "amount": 300,
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-pw-1"
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "",
+              "dateMs": 1794873600000,
+              "amount": 40,
+              "receiptName": "",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-exp-1"
+            }
+          ],
+          "managerSignedAtMs": 1796061600000,
+          "managerSignedByUserId": "UID-LM",
+          "lateExtras": [
+            {
+              "id": "LATE-1",
+              "kind": "expense",
+              "title": "Fuel",
+              "details": "",
+              "jobNumber": "",
+              "dateMs": 1795219200000,
+              "amount": 40,
+              "managerDecision": "declined",
+              "managerRevisedAmount": null,
+              "lateState": "declined",
+              "reviewFingerprint": "fp-late-1"
+            }
+          ],
+          "weeklyReportOverride": {
+            "approvedAtMs": 1796061600000,
+            "lines": [],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "title": "Boxing in",
+                "dateMs": 1794960000000,
+                "amount": 300,
+                "decision": "approved"
+              }
+            ],
+            "expenses": [
+              {
+                "id": "EXP-1",
+                "title": "Parking",
+                "dateMs": 1794873600000,
+                "amount": 40,
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "list": "lateExtras",
+        "entryId": "LATE-1",
+        "newAmount": 25
+      },
+      "expected": {
+        "refusal": null,
+        "message": null,
+        "entry": {
+          "managerDecision": "edited",
+          "managerRevisedAmount": 25
+        },
+        "sheet": {
+          "operativeSignedAtMs": 1796058000000,
+          "operativeSignedByName": "Sam Lee",
+          "managerNote": "",
+          "payrollLineReviews": {},
+          "extraEntryReviews": {
+            "PW-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 300,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-pw-1",
+              "lateExtra": false
+            },
+            "EXP-1": {
+              "decision": "approved",
+              "revisedAmount": null,
+              "reviewedAmount": 40,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-exp-1",
+              "lateExtra": false
+            },
+            "LATE-1": {
+              "decision": "declined",
+              "revisedAmount": null,
+              "reviewedAmount": 40,
+              "reviewedByUserId": "UID-LM",
+              "reviewedAtMs": 1796061600000,
+              "reviewedFingerprint": "fp-late-1",
+              "lateExtra": true
+            }
+          },
+          "priceWorkEntries": [
+            {
+              "id": "PW-1",
+              "title": "Boxing in",
+              "details": "",
+              "jobNumber": "C646",
+              "agreedManagerName": "Pat Lee",
+              "startMs": 1794960000000,
+              "endMs": 1795046400000,
+              "amount": 300,
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-pw-1"
+            }
+          ],
+          "expenseEntries": [
+            {
+              "id": "EXP-1",
+              "title": "Parking",
+              "details": "",
+              "jobNumber": "",
+              "dateMs": 1794873600000,
+              "amount": 40,
+              "receiptName": "",
+              "managerDecision": "approved",
+              "managerRevisedAmount": null,
+              "reviewFingerprint": "fp-exp-1"
+            }
+          ],
+          "managerSignedAtMs": 1796061600000,
+          "managerSignedByUserId": "UID-LM",
+          "lateExtras": [
+            {
+              "id": "LATE-1",
+              "kind": "expense",
+              "title": "Fuel",
+              "details": "",
+              "jobNumber": "",
+              "dateMs": 1795219200000,
+              "amount": 40,
+              "managerDecision": "edited",
+              "managerRevisedAmount": 25,
+              "lateState": "declined",
+              "reviewFingerprint": "fp-late-1"
+            }
+          ],
+          "weeklyReportOverride": {
+            "approvedAtMs": 1796061600000,
+            "lines": [],
+            "priceWork": [
+              {
+                "id": "PW-1",
+                "title": "Boxing in",
+                "dateMs": 1794960000000,
+                "amount": 300,
+                "decision": "approved"
+              }
+            ],
+            "expenses": [
+              {
+                "id": "EXP-1",
+                "title": "Parking",
+                "dateMs": 1794873600000,
+                "amount": 40,
+                "decision": "approved"
+              }
+            ]
+          }
+        },
+        "reviewWrite": {
+          "extraEntryReviews.LATE-1": {
+            "decision": "edited",
+            "revisedAmount": 25,
+            "reviewedAmount": 40,
+            "reviewedFingerprint": "fp-late-1",
+            "lateExtra": true,
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796119200000
+          }
+        },
+        "entryReviews": {
+          "PW-1": {
+            "decision": "approved",
+            "revisedAmount": null,
+            "reviewedAmount": 300,
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796061600000,
+            "reviewedFingerprint": "fp-pw-1",
+            "lateExtra": false
+          },
+          "EXP-1": {
+            "decision": "approved",
+            "revisedAmount": null,
+            "reviewedAmount": 40,
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796061600000,
+            "reviewedFingerprint": "fp-exp-1",
+            "lateExtra": false
+          },
+          "LATE-1": {
+            "decision": "edited",
+            "revisedAmount": 25,
+            "reviewedAmount": 40,
+            "reviewedByUserId": "UID-LM",
+            "reviewedAtMs": 1796119200000,
+            "reviewedFingerprint": "fp-late-1",
+            "lateExtra": true
+          }
+        },
+        "follows": {
+          "reapplySignedCopy": true,
           "signOffAgain": false
         }
       }
@@ -64501,6 +64974,2280 @@
         }
       },
       "expected": false
+    },
+    {
+      "function": "leaveRowsForPerson",
+      "name": "days, months over the year end, a cancellation, a declined and a finished record",
+      "input": {
+        "records": [
+          {
+            "id": "a",
+            "startDayKey": "2026-12-24",
+            "endDayKey": "2026-12-29",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "u-1"
+          },
+          {
+            "id": "b",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-04",
+            "status": "pending",
+            "timeSlot": "AM",
+            "userId": "u-1"
+          },
+          {
+            "id": "c",
+            "startDayKey": "2026-12-30",
+            "endDayKey": "2026-12-30",
+            "status": "approved",
+            "timeSlot": "PM",
+            "userId": "u-1",
+            "cancellationRequested": true
+          },
+          {
+            "id": "d",
+            "startDayKey": "2026-12-23",
+            "endDayKey": "2026-12-23",
+            "status": "rejected",
+            "timeSlot": "FULL DAY",
+            "userId": "u-1"
+          },
+          {
+            "id": "e",
+            "startDayKey": "2026-12-01",
+            "endDayKey": "2026-12-02",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "u-1"
+          }
+        ],
+        "todayDayKey": "2026-12-23",
+        "timeZone": "Europe/London",
+        "nonWorkingDayKeys": [
+          "2026-12-25",
+          "2026-12-28"
+        ]
+      },
+      "expected": {
+        "upcoming": [
+          {
+            "id": "a",
+            "title": "Thu 24 Dec – Tue 29 Dec · 2 days",
+            "spanText": "Thu 24 Dec – Tue 29 Dec",
+            "days": 2,
+            "slotText": "Full day",
+            "status": "approved",
+            "statusText": "Approved",
+            "tone": "green"
+          },
+          {
+            "id": "c",
+            "title": "Wed 30 Dec",
+            "spanText": "Wed 30 Dec",
+            "days": 0.5,
+            "slotText": "PM",
+            "status": "cancelling",
+            "statusText": "Cancellation pending",
+            "tone": "amber"
+          },
+          {
+            "id": "b",
+            "title": "Mon 4 Jan",
+            "spanText": "Mon 4 Jan",
+            "days": 0.5,
+            "slotText": "AM",
+            "status": "pending",
+            "statusText": "Awaiting approval",
+            "tone": "amber"
+          }
+        ],
+        "requests": [
+          {
+            "id": "b",
+            "title": "Mon 4 Jan",
+            "spanText": "Mon 4 Jan",
+            "days": 0.5,
+            "slotText": "AM",
+            "status": "pending",
+            "statusText": "Awaiting approval",
+            "tone": "amber"
+          },
+          {
+            "id": "c",
+            "title": "Wed 30 Dec",
+            "spanText": "Wed 30 Dec",
+            "days": 0.5,
+            "slotText": "PM",
+            "status": "cancelling",
+            "statusText": "Cancellation pending",
+            "tone": "amber"
+          }
+        ],
+        "declined": [
+          {
+            "id": "d",
+            "title": "Wed 23 Dec",
+            "spanText": "Wed 23 Dec",
+            "days": 1,
+            "slotText": "Full day",
+            "status": "rejected",
+            "statusText": "Declined",
+            "tone": "red"
+          }
+        ],
+        "months": [
+          {
+            "monthKey": "2026-12",
+            "label": "December 2026",
+            "days": 2.5,
+            "daysText": "2.5 days",
+            "rowIds": [
+              "a",
+              "c"
+            ]
+          },
+          {
+            "monthKey": "2027-01",
+            "label": "January 2027",
+            "days": 0.5,
+            "daysText": "0.5 days",
+            "rowIds": [
+              "b"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "leaveRowsForPerson",
+      "name": "no leave",
+      "input": {
+        "records": [],
+        "todayDayKey": "2026-12-23",
+        "timeZone": "Pacific/Auckland"
+      },
+      "expected": {
+        "upcoming": [],
+        "requests": [],
+        "declined": [],
+        "months": []
+      }
+    },
+    {
+      "function": "teamLeaveSoon",
+      "name": "today 2026-12-21: former ids and email, pending never",
+      "input": {
+        "records": [
+          {
+            "id": "1",
+            "startDayKey": "2026-12-21",
+            "endDayKey": "2026-12-22",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "OLD-1"
+          },
+          {
+            "id": "2",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-05",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "bob@site.test",
+            "cancellationRequested": true
+          },
+          {
+            "id": "3",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-04",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          },
+          {
+            "id": "4",
+            "startDayKey": "2026-12-30",
+            "endDayKey": "2026-12-30",
+            "status": "pending",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          }
+        ],
+        "people": [
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "roster": [
+          {
+            "id": "boss",
+            "name": "Pat Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "other-boss",
+            "name": "Jo Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "todayDayKey": "2026-12-21",
+        "timeZone": "Europe/London",
+        "nonWorkingDayKeys": [
+          "2026-12-25",
+          "2026-12-28"
+        ]
+      },
+      "expected": {
+        "awayTodayIds": [
+          "U-1"
+        ],
+        "soonIds": [
+          "U-1",
+          "u-2",
+          "u-3"
+        ],
+        "awayTodayCount": 1,
+        "soonCount": 3,
+        "soonText": "3 soon"
+      }
+    },
+    {
+      "function": "teamLeaveSoon",
+      "name": "today 2026-12-28: former ids and email, pending never",
+      "input": {
+        "records": [
+          {
+            "id": "1",
+            "startDayKey": "2026-12-21",
+            "endDayKey": "2026-12-22",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "OLD-1"
+          },
+          {
+            "id": "2",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-05",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "bob@site.test",
+            "cancellationRequested": true
+          },
+          {
+            "id": "3",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-04",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          },
+          {
+            "id": "4",
+            "startDayKey": "2026-12-30",
+            "endDayKey": "2026-12-30",
+            "status": "pending",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          }
+        ],
+        "people": [
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "roster": [
+          {
+            "id": "boss",
+            "name": "Pat Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "other-boss",
+            "name": "Jo Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "todayDayKey": "2026-12-28",
+        "timeZone": "Europe/London",
+        "nonWorkingDayKeys": [
+          "2026-12-25",
+          "2026-12-28"
+        ]
+      },
+      "expected": {
+        "awayTodayIds": [],
+        "soonIds": [
+          "u-2",
+          "u-3"
+        ],
+        "awayTodayCount": 0,
+        "soonCount": 2,
+        "soonText": "2 soon"
+      }
+    },
+    {
+      "function": "leaveAlsoOff",
+      "name": "same line manager, a cancellation waiting still counts",
+      "input": {
+        "record": {
+          "id": "r",
+          "startDayKey": "2027-01-01",
+          "endDayKey": "2027-01-04",
+          "status": "pending",
+          "timeSlot": "FULL DAY",
+          "userId": "u-1"
+        },
+        "teamRecords": [
+          {
+            "id": "1",
+            "startDayKey": "2026-12-21",
+            "endDayKey": "2026-12-22",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "OLD-1"
+          },
+          {
+            "id": "2",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-05",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "bob@site.test",
+            "cancellationRequested": true
+          },
+          {
+            "id": "3",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-04",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          },
+          {
+            "id": "4",
+            "startDayKey": "2026-12-30",
+            "endDayKey": "2026-12-30",
+            "status": "pending",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          }
+        ],
+        "people": [
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "roster": [
+          {
+            "id": "boss",
+            "name": "Pat Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "other-boss",
+            "name": "Jo Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "names": [
+          "Bob Fox"
+        ],
+        "text": "Also off: Bob Fox"
+      }
+    },
+    {
+      "function": "leaveAlsoOff",
+      "name": "a request to cancel names nobody",
+      "input": {
+        "record": {
+          "id": "r",
+          "startDayKey": "2027-01-01",
+          "endDayKey": "2027-01-04",
+          "status": "approved",
+          "timeSlot": "FULL DAY",
+          "userId": "u-1",
+          "cancellationRequested": true
+        },
+        "teamRecords": [
+          {
+            "id": "1",
+            "startDayKey": "2026-12-21",
+            "endDayKey": "2026-12-22",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "OLD-1"
+          },
+          {
+            "id": "2",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-05",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "bob@site.test",
+            "cancellationRequested": true
+          },
+          {
+            "id": "3",
+            "startDayKey": "2027-01-04",
+            "endDayKey": "2027-01-04",
+            "status": "approved",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          },
+          {
+            "id": "4",
+            "startDayKey": "2026-12-30",
+            "endDayKey": "2026-12-30",
+            "status": "pending",
+            "timeSlot": "FULL DAY",
+            "userId": "u-3"
+          }
+        ],
+        "people": [
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "roster": [
+          {
+            "id": "boss",
+            "name": "Pat Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "other-boss",
+            "name": "Jo Hall",
+            "isActive": true,
+            "role": "manager",
+            "manager": true
+          },
+          {
+            "id": "U-1",
+            "name": "Ann Lee",
+            "email": "ann@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss",
+            "formerUserIds": [
+              "old-1"
+            ]
+          },
+          {
+            "id": "u-2",
+            "name": "Bob Fox",
+            "email": "bob@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "boss"
+          },
+          {
+            "id": "u-3",
+            "name": "Cy Orr",
+            "email": "cy@site.test",
+            "isActive": true,
+            "assignedManagerUserId": "other-boss"
+          }
+        ],
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "names": [],
+        "text": ""
+      }
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"inMonth\":false,\"kind\":\"approvedFull\"}",
+      "input": {
+        "inMonth": false,
+        "kind": "approvedFull"
+      },
+      "expected": "outside"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"selected\":true,\"bankHoliday\":true}",
+      "input": {
+        "selected": true,
+        "bankHoliday": true
+      },
+      "expected": "selected"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"teamCount\":1}",
+      "input": {
+        "teamCount": 1
+      },
+      "expected": "teamOne"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"teamCount\":1,\"teamPending\":true}",
+      "input": {
+        "teamCount": 1,
+        "teamPending": true
+      },
+      "expected": "teamOnePending"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"teamCount\":3}",
+      "input": {
+        "teamCount": 3
+      },
+      "expected": "teamMany"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"teamCount\":2,\"teamPending\":true}",
+      "input": {
+        "teamCount": 2,
+        "teamPending": true
+      },
+      "expected": "teamManyPending"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"bankHoliday\":true,\"kind\":\"approvedFull\"}",
+      "input": {
+        "bankHoliday": true,
+        "kind": "approvedFull"
+      },
+      "expected": "bankHoliday"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"kind\":\"approvedHalf\"}",
+      "input": {
+        "kind": "approvedHalf"
+      },
+      "expected": "approvedHalf"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"kind\":\"pendingFull\"}",
+      "input": {
+        "kind": "pendingFull"
+      },
+      "expected": "pending"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{\"weekend\":true}",
+      "input": {
+        "weekend": true
+      },
+      "expected": "weekend"
+    },
+    {
+      "function": "leaveCalendarDayColour",
+      "name": "{}",
+      "input": {},
+      "expected": "none"
+    },
+    {
+      "function": "leaveRecordColour",
+      "name": "approved half day",
+      "input": {
+        "id": "h",
+        "startDayKey": "2026-12-22",
+        "endDayKey": "2026-12-22",
+        "status": "approved",
+        "timeSlot": "AM"
+      },
+      "expected": "approvedHalf"
+    },
+    {
+      "function": "annualLeaveTeamFilter",
+      "name": "by firstName",
+      "input": {
+        "people": [
+          {
+            "displayName": "Zoe Adams",
+            "subtitle": "zoe@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Zoe",
+            "surnameSort": "Adams"
+          },
+          {
+            "displayName": "ann Lee",
+            "subtitle": "ann@site.test",
+            "tradeLabel": "Electrician",
+            "firstNameSort": "ann",
+            "surnameSort": "Lee"
+          },
+          {
+            "displayName": "Bob Fox",
+            "subtitle": "bob@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Bob",
+            "surnameSort": "Fox"
+          }
+        ],
+        "sort": "firstName"
+      },
+      "expected": [
+        {
+          "displayName": "ann Lee",
+          "subtitle": "ann@site.test",
+          "tradeLabel": "Electrician",
+          "firstNameSort": "ann",
+          "surnameSort": "Lee"
+        },
+        {
+          "displayName": "Bob Fox",
+          "subtitle": "bob@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Bob",
+          "surnameSort": "Fox"
+        },
+        {
+          "displayName": "Zoe Adams",
+          "subtitle": "zoe@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Zoe",
+          "surnameSort": "Adams"
+        }
+      ]
+    },
+    {
+      "function": "annualLeaveTeamFilter",
+      "name": "by surname",
+      "input": {
+        "people": [
+          {
+            "displayName": "Zoe Adams",
+            "subtitle": "zoe@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Zoe",
+            "surnameSort": "Adams"
+          },
+          {
+            "displayName": "ann Lee",
+            "subtitle": "ann@site.test",
+            "tradeLabel": "Electrician",
+            "firstNameSort": "ann",
+            "surnameSort": "Lee"
+          },
+          {
+            "displayName": "Bob Fox",
+            "subtitle": "bob@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Bob",
+            "surnameSort": "Fox"
+          }
+        ],
+        "sort": "surname"
+      },
+      "expected": [
+        {
+          "displayName": "Zoe Adams",
+          "subtitle": "zoe@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Zoe",
+          "surnameSort": "Adams"
+        },
+        {
+          "displayName": "Bob Fox",
+          "subtitle": "bob@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Bob",
+          "surnameSort": "Fox"
+        },
+        {
+          "displayName": "ann Lee",
+          "subtitle": "ann@site.test",
+          "tradeLabel": "Electrician",
+          "firstNameSort": "ann",
+          "surnameSort": "Lee"
+        }
+      ]
+    },
+    {
+      "function": "annualLeaveTeamFilter",
+      "name": "by trade",
+      "input": {
+        "people": [
+          {
+            "displayName": "Zoe Adams",
+            "subtitle": "zoe@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Zoe",
+            "surnameSort": "Adams"
+          },
+          {
+            "displayName": "ann Lee",
+            "subtitle": "ann@site.test",
+            "tradeLabel": "Electrician",
+            "firstNameSort": "ann",
+            "surnameSort": "Lee"
+          },
+          {
+            "displayName": "Bob Fox",
+            "subtitle": "bob@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Bob",
+            "surnameSort": "Fox"
+          }
+        ],
+        "sort": "trade"
+      },
+      "expected": [
+        {
+          "displayName": "ann Lee",
+          "subtitle": "ann@site.test",
+          "tradeLabel": "Electrician",
+          "firstNameSort": "ann",
+          "surnameSort": "Lee"
+        },
+        {
+          "displayName": "Bob Fox",
+          "subtitle": "bob@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Bob",
+          "surnameSort": "Fox"
+        },
+        {
+          "displayName": "Zoe Adams",
+          "subtitle": "zoe@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Zoe",
+          "surnameSort": "Adams"
+        }
+      ]
+    },
+    {
+      "function": "annualLeaveTeamFilter",
+      "name": "search and trade",
+      "input": {
+        "people": [
+          {
+            "displayName": "Zoe Adams",
+            "subtitle": "zoe@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Zoe",
+            "surnameSort": "Adams"
+          },
+          {
+            "displayName": "ann Lee",
+            "subtitle": "ann@site.test",
+            "tradeLabel": "Electrician",
+            "firstNameSort": "ann",
+            "surnameSort": "Lee"
+          },
+          {
+            "displayName": "Bob Fox",
+            "subtitle": "bob@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Bob",
+            "surnameSort": "Fox"
+          }
+        ],
+        "search": " FOX ",
+        "trade": "Plumber",
+        "sort": "trade"
+      },
+      "expected": [
+        {
+          "displayName": "Bob Fox",
+          "subtitle": "bob@site.test",
+          "tradeLabel": "Plumber",
+          "firstNameSort": "Bob",
+          "surnameSort": "Fox"
+        }
+      ]
+    },
+    {
+      "function": "annualLeaveTeamTrades",
+      "name": "each once",
+      "input": null,
+      "args": [
+        [
+          {
+            "displayName": "Zoe Adams",
+            "subtitle": "zoe@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Zoe",
+            "surnameSort": "Adams"
+          },
+          {
+            "displayName": "ann Lee",
+            "subtitle": "ann@site.test",
+            "tradeLabel": "Electrician",
+            "firstNameSort": "ann",
+            "surnameSort": "Lee"
+          },
+          {
+            "displayName": "Bob Fox",
+            "subtitle": "bob@site.test",
+            "tradeLabel": "Plumber",
+            "firstNameSort": "Bob",
+            "surnameSort": "Fox"
+          }
+        ]
+      ],
+      "expected": [
+        "Electrician",
+        "Plumber"
+      ]
+    },
+    {
+      "function": "jobActiveUsers",
+      "name": "every id of a person, two working days, a firm, somebody unknown",
+      "input": {
+        "job": {
+          "id": "job-1"
+        },
+        "bookings": [
+          {
+            "id": "a",
+            "operativeId": "OLD-1",
+            "projectId": "JOB-1",
+            "status": "Confirmed",
+            "date": "2026-11-16T00:00:00.000Z",
+            "timeSlot": "FULL DAY"
+          },
+          {
+            "id": "b",
+            "operativeId": "op-1",
+            "projectId": "JOB-1",
+            "status": "Confirmed",
+            "date": "2026-11-18T00:00:00.000Z",
+            "timeSlot": "FULL DAY"
+          },
+          {
+            "id": "c",
+            "operativeId": "u-1",
+            "projectId": "JOB-1",
+            "status": "Confirmed",
+            "date": "2026-11-18T00:00:00.000Z",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "17:00",
+            "workEndTime": "19:00",
+            "otMultiplierOverride": 2
+          },
+          {
+            "id": "d",
+            "operativeId": "u-1",
+            "projectId": "JOB-1",
+            "status": "Cancelled",
+            "date": "2026-11-19T00:00:00.000Z",
+            "timeSlot": "FULL DAY"
+          },
+          {
+            "id": "e",
+            "operativeId": "6a9632ba-1111",
+            "projectId": "JOB-1",
+            "status": "Confirmed",
+            "date": "2026-11-20T00:00:00.000Z",
+            "timeSlot": "FULL DAY"
+          },
+          {
+            "id": "f",
+            "operativeId": "u-1",
+            "projectId": "job-2",
+            "status": "Confirmed",
+            "date": "2026-11-20T00:00:00.000Z",
+            "timeSlot": "FULL DAY"
+          }
+        ],
+        "managerSiteBookings": [
+          {
+            "id": "m",
+            "userId": "u-1",
+            "locationId": "job-1",
+            "locationType": "project",
+            "date": "2026-11-21T00:00:00.000Z",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:30",
+            "workEndTime": "12:00"
+          }
+        ],
+        "subcontractorBookings": [
+          {
+            "id": "s",
+            "subcontractorId": "F-1",
+            "projectId": "job-1",
+            "status": "Tentative",
+            "date": "2026-11-17T00:00:00.000Z",
+            "timeSlot": "AM"
+          }
+        ],
+        "roster": {
+          "users": [
+            {
+              "id": "u-1",
+              "firstName": "Jo",
+              "surname": "Hall",
+              "email": "jo@site.test",
+              "formerUserIds": [
+                "old-1"
+              ],
+              "sameEmailUserIds": [],
+              "permissions": {
+                "manager": true
+              }
+            }
+          ],
+          "operatives": [
+            {
+              "id": "op-1",
+              "firstName": "Jo",
+              "lastName": "Hall",
+              "email": "JO@site.test"
+            }
+          ],
+          "managers": [],
+          "subcontractors": [
+            {
+              "id": "f-1",
+              "name": "Steele Roofing",
+              "subcontractorType": "Roofer"
+            }
+          ]
+        },
+        "policyState": {
+          "current": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "17:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "paidHoursDerived": true
+          },
+          "prior": null,
+          "effectiveFrom": "2026-11-18",
+          "scheduled": null,
+          "history": [
+            {
+              "effectiveFrom": "1970-01-01",
+              "policy": {
+                "standardDayStart": "07:30",
+                "standardDayEnd": "16:00",
+                "unpaidBreakMinutes": 30,
+                "standardPaidHours": 8,
+                "breakWindowStart": "12:00",
+                "breakWindowEnd": "12:30",
+                "weekdayOutsideStandardMultiplier": 1.5,
+                "saturday": {
+                  "allHoursAtMultiplierMode": false,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "13:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "sunday": {
+                  "allHoursAtMultiplierMode": true,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "16:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "paidHoursDerived": true
+              }
+            },
+            {
+              "effectiveFrom": "2026-11-18",
+              "policy": {
+                "standardDayStart": "07:30",
+                "standardDayEnd": "17:00",
+                "unpaidBreakMinutes": 30,
+                "standardPaidHours": 8,
+                "breakWindowStart": "12:00",
+                "breakWindowEnd": "12:30",
+                "weekdayOutsideStandardMultiplier": 1.5,
+                "saturday": {
+                  "allHoursAtMultiplierMode": false,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "13:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "sunday": {
+                  "allHoursAtMultiplierMode": true,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "16:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "paidHoursDerived": true
+              }
+            }
+          ]
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "people": [
+          {
+            "id": "op-op-1",
+            "key": "account:u-1",
+            "kind": "operative",
+            "personId": "u-1",
+            "name": "Jo Hall",
+            "subtitle": "Operative",
+            "initials": "JH",
+            "bookingCount": 3,
+            "days": 2,
+            "hours": 21,
+            "hoursText": "21",
+            "firstDayKey": "2026-11-16",
+            "lastDayKey": "2026-11-18",
+            "firstDateMs": 1794787200000,
+            "lastDateMs": 1794960000000,
+            "dayRows": [
+              {
+                "bookingId": "b",
+                "dayKey": "2026-11-18",
+                "dateMs": 1794960000000,
+                "hours": 9,
+                "hoursText": "9",
+                "timeText": "FULL DAY"
+              },
+              {
+                "bookingId": "c",
+                "dayKey": "2026-11-18",
+                "dateMs": 1794960000000,
+                "hours": 4,
+                "hoursText": "4",
+                "timeText": "17:00–19:00"
+              },
+              {
+                "bookingId": "a",
+                "dayKey": "2026-11-16",
+                "dateMs": 1794787200000,
+                "hours": 8,
+                "hoursText": "8",
+                "timeText": "FULL DAY"
+              }
+            ]
+          },
+          {
+            "id": "staff-u-1",
+            "key": "account:u-1",
+            "kind": "staff",
+            "personId": "u-1",
+            "name": "Jo Hall",
+            "subtitle": "Manager / staff",
+            "initials": "JH",
+            "bookingCount": 1,
+            "days": 1,
+            "hours": 6.545454545454546,
+            "hoursText": "6.5",
+            "firstDayKey": "2026-11-21",
+            "lastDayKey": "2026-11-21",
+            "firstDateMs": 1795219200000,
+            "lastDateMs": 1795219200000,
+            "dayRows": [
+              {
+                "bookingId": "m",
+                "dayKey": "2026-11-21",
+                "dateMs": 1795219200000,
+                "hours": 6.545454545454546,
+                "hoursText": "6.5",
+                "timeText": "07:30–12:00"
+              }
+            ]
+          },
+          {
+            "id": "sub-f-1",
+            "key": "firm:f-1",
+            "kind": "subcontractor",
+            "personId": "f-1",
+            "name": "Steele Roofing",
+            "subtitle": "Roofer",
+            "initials": "SR",
+            "bookingCount": 1,
+            "days": 1,
+            "hours": 4,
+            "hoursText": "4",
+            "firstDayKey": "2026-11-17",
+            "lastDayKey": "2026-11-17",
+            "firstDateMs": 1794873600000,
+            "lastDateMs": 1794873600000,
+            "dayRows": [
+              {
+                "bookingId": "s",
+                "dayKey": "2026-11-17",
+                "dateMs": 1794873600000,
+                "hours": 4,
+                "hoursText": "4",
+                "timeText": "AM"
+              }
+            ]
+          }
+        ],
+        "unlinked": [
+          {
+            "id": "op-6a9632ba-1111",
+            "key": "id:6a9632ba-1111",
+            "kind": "operative",
+            "personId": "6a9632ba-1111",
+            "name": "Unknown person · 6A9632BA",
+            "subtitle": "Operative",
+            "initials": "UP",
+            "bookingCount": 1,
+            "days": 1,
+            "hours": 9,
+            "hoursText": "9",
+            "firstDayKey": "2026-11-20",
+            "lastDayKey": "2026-11-20",
+            "firstDateMs": 1795132800000,
+            "lastDateMs": 1795132800000,
+            "dayRows": [
+              {
+                "bookingId": "e",
+                "dayKey": "2026-11-20",
+                "dateMs": 1795132800000,
+                "hours": 9,
+                "hoursText": "9",
+                "timeText": "FULL DAY"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "jobActiveUsers",
+      "name": "nobody booked",
+      "input": {
+        "job": {
+          "id": "job-1"
+        },
+        "bookings": [],
+        "managerSiteBookings": [],
+        "subcontractorBookings": null,
+        "roster": {
+          "users": [
+            {
+              "id": "u-1",
+              "firstName": "Jo",
+              "surname": "Hall",
+              "email": "jo@site.test",
+              "formerUserIds": [
+                "old-1"
+              ],
+              "sameEmailUserIds": [],
+              "permissions": {
+                "manager": true
+              }
+            }
+          ],
+          "operatives": [
+            {
+              "id": "op-1",
+              "firstName": "Jo",
+              "lastName": "Hall",
+              "email": "JO@site.test"
+            }
+          ],
+          "managers": [],
+          "subcontractors": [
+            {
+              "id": "f-1",
+              "name": "Steele Roofing",
+              "subcontractorType": "Roofer"
+            }
+          ]
+        },
+        "policyState": {
+          "current": {
+            "standardDayStart": "07:30",
+            "standardDayEnd": "17:00",
+            "unpaidBreakMinutes": 30,
+            "standardPaidHours": 8,
+            "breakWindowStart": "12:00",
+            "breakWindowEnd": "12:30",
+            "weekdayOutsideStandardMultiplier": 1.5,
+            "saturday": {
+              "allHoursAtMultiplierMode": false,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "13:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "sunday": {
+              "allHoursAtMultiplierMode": true,
+              "allHoursMultiplier": 2,
+              "definedWindowStart": "07:30",
+              "definedWindowEnd": "16:00",
+              "countsAsStandardHours": 8,
+              "outsideWindowMultiplier": 2,
+              "sameAsSaturday": false,
+              "breakPaid": true
+            },
+            "paidHoursDerived": true
+          },
+          "prior": null,
+          "effectiveFrom": "2026-11-18",
+          "scheduled": null,
+          "history": [
+            {
+              "effectiveFrom": "1970-01-01",
+              "policy": {
+                "standardDayStart": "07:30",
+                "standardDayEnd": "16:00",
+                "unpaidBreakMinutes": 30,
+                "standardPaidHours": 8,
+                "breakWindowStart": "12:00",
+                "breakWindowEnd": "12:30",
+                "weekdayOutsideStandardMultiplier": 1.5,
+                "saturday": {
+                  "allHoursAtMultiplierMode": false,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "13:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "sunday": {
+                  "allHoursAtMultiplierMode": true,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "16:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "paidHoursDerived": true
+              }
+            },
+            {
+              "effectiveFrom": "2026-11-18",
+              "policy": {
+                "standardDayStart": "07:30",
+                "standardDayEnd": "17:00",
+                "unpaidBreakMinutes": 30,
+                "standardPaidHours": 8,
+                "breakWindowStart": "12:00",
+                "breakWindowEnd": "12:30",
+                "weekdayOutsideStandardMultiplier": 1.5,
+                "saturday": {
+                  "allHoursAtMultiplierMode": false,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "13:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "sunday": {
+                  "allHoursAtMultiplierMode": true,
+                  "allHoursMultiplier": 2,
+                  "definedWindowStart": "07:30",
+                  "definedWindowEnd": "16:00",
+                  "countsAsStandardHours": 8,
+                  "outsideWindowMultiplier": 2,
+                  "sameAsSaturday": false,
+                  "breakPaid": true
+                },
+                "paidHoursDerived": true
+              }
+            }
+          ]
+        },
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "people": [],
+        "unlinked": []
+      }
+    },
+    {
+      "function": "canViewJobActiveUsers",
+      "name": "a manager of the job",
+      "input": null,
+      "args": [
+        {
+          "email": "JO@site.test",
+          "role": "manager",
+          "permissions": {
+            "manager": true
+          }
+        },
+        {
+          "managerIds": [
+            "m-1"
+          ]
+        },
+        [
+          {
+            "id": "M-1",
+            "email": "jo@site.test"
+          }
+        ]
+      ],
+      "expected": true
+    },
+    {
+      "function": "canViewJobActiveUsers",
+      "name": "a manager of another job",
+      "input": null,
+      "args": [
+        {
+          "email": "JO@site.test",
+          "role": "manager",
+          "permissions": {
+            "manager": true
+          }
+        },
+        {
+          "managerIds": [
+            "m-2"
+          ],
+          "managerId": null
+        },
+        [
+          {
+            "id": "M-1",
+            "email": "jo@site.test"
+          }
+        ]
+      ],
+      "expected": false
+    },
+    {
+      "function": "canViewJobActiveUsers",
+      "name": "an operative",
+      "input": null,
+      "args": [
+        {
+          "email": "JO@site.test",
+          "role": "operative",
+          "permissions": {
+            "manager": true
+          }
+        },
+        {
+          "managerId": "M-1"
+        },
+        [
+          {
+            "id": "M-1",
+            "email": "jo@site.test"
+          }
+        ]
+      ],
+      "expected": false
+    },
+    {
+      "function": "canViewJobActiveUsers",
+      "name": "an admin",
+      "input": null,
+      "args": [
+        {
+          "role": "admin"
+        },
+        {},
+        [
+          {
+            "id": "M-1",
+            "email": "jo@site.test"
+          }
+        ]
+      ],
+      "expected": true
+    },
+    {
+      "function": "canViewJobActiveUsers",
+      "name": "nobody signed in yet",
+      "input": null,
+      "args": [
+        null,
+        {},
+        [
+          {
+            "id": "M-1",
+            "email": "jo@site.test"
+          }
+        ]
+      ],
+      "expected": false
+    },
+    {
+      "function": "editSlotChoices",
+      "name": "a stored AM on a weekday",
+      "input": {
+        "storedTimeSlot": "AM",
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "policyState": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        }
+      },
+      "expected": {
+        "chips": [
+          {
+            "value": "AM",
+            "label": "Morning (AM)"
+          },
+          {
+            "value": "FULL DAY",
+            "label": "Full day"
+          },
+          {
+            "value": "CUSTOM",
+            "label": "Custom hours"
+          }
+        ],
+        "selected": "AM",
+        "storedSlotKnown": true,
+        "openedTimes": {
+          "start": "07:30",
+          "end": "12:00"
+        }
+      }
+    },
+    {
+      "function": "editSlotChoices",
+      "name": "a stored Full day on a weekday",
+      "input": {
+        "storedTimeSlot": "FULL_DAY",
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "policyState": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        }
+      },
+      "expected": {
+        "chips": [
+          {
+            "value": "FULL DAY",
+            "label": "Full day"
+          },
+          {
+            "value": "CUSTOM",
+            "label": "Custom hours"
+          }
+        ],
+        "selected": "FULL DAY",
+        "storedSlotKnown": true,
+        "openedTimes": {
+          "start": "07:30",
+          "end": "16:00"
+        }
+      }
+    },
+    {
+      "function": "editSlotChoices",
+      "name": "custom hours past midnight",
+      "input": {
+        "storedTimeSlot": "CUSTOM_HOURS",
+        "dayKey": "2026-11-17",
+        "workStartTime": "22:00",
+        "workEndTime": "06:00",
+        "timeZone": "Europe/London",
+        "policyState": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        }
+      },
+      "expected": {
+        "chips": [
+          {
+            "value": "FULL DAY",
+            "label": "Full day"
+          },
+          {
+            "value": "CUSTOM",
+            "label": "Custom hours"
+          }
+        ],
+        "selected": "CUSTOM",
+        "storedSlotKnown": true,
+        "openedTimes": {
+          "start": "22:00",
+          "end": "06:00"
+        }
+      }
+    },
+    {
+      "function": "editSlotChoices",
+      "name": "a Saturday",
+      "input": {
+        "storedTimeSlot": "CUSTOM_HOURS",
+        "dayKey": "2026-11-21",
+        "timeZone": "Europe/London",
+        "policyState": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        }
+      },
+      "expected": {
+        "chips": [
+          {
+            "value": "CUSTOM",
+            "label": "Custom hours"
+          }
+        ],
+        "selected": "CUSTOM",
+        "storedSlotKnown": true,
+        "openedTimes": {
+          "start": "07:30",
+          "end": "13:00"
+        }
+      }
+    },
+    {
+      "function": "editSlotChoices",
+      "name": "a stored Evening with times",
+      "input": {
+        "storedTimeSlot": "Evening",
+        "dayKey": "2026-11-17",
+        "workStartTime": "18:00",
+        "workEndTime": "22:00",
+        "timeZone": "Europe/London",
+        "policyState": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        }
+      },
+      "expected": {
+        "chips": [
+          {
+            "value": "FULL DAY",
+            "label": "Full day"
+          },
+          {
+            "value": "CUSTOM",
+            "label": "Custom hours"
+          }
+        ],
+        "selected": "CUSTOM",
+        "storedSlotKnown": false,
+        "openedTimes": {
+          "start": "18:00",
+          "end": "22:00"
+        }
+      }
+    },
+    {
+      "function": "editSlotChoices",
+      "name": "a stored Overtime without times",
+      "input": {
+        "storedTimeSlot": "OVERTIME",
+        "dayKey": "2026-11-17",
+        "timeZone": "Europe/London",
+        "policyState": {
+          "standardDayStart": "07:30",
+          "standardDayEnd": "16:00",
+          "unpaidBreakMinutes": 30,
+          "standardPaidHours": 8,
+          "breakWindowStart": "12:00",
+          "breakWindowEnd": "12:30",
+          "weekdayOutsideStandardMultiplier": 1.5,
+          "saturday": {
+            "allHoursAtMultiplierMode": false,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "13:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "sunday": {
+            "allHoursAtMultiplierMode": true,
+            "allHoursMultiplier": 2,
+            "definedWindowStart": "07:30",
+            "definedWindowEnd": "16:00",
+            "countsAsStandardHours": 8,
+            "outsideWindowMultiplier": 2,
+            "sameAsSaturday": false,
+            "breakPaid": true
+          },
+          "paidHoursDerived": true
+        }
+      },
+      "expected": {
+        "chips": [
+          {
+            "value": "FULL DAY",
+            "label": "Full day"
+          },
+          {
+            "value": "CUSTOM",
+            "label": "Custom hours"
+          }
+        ],
+        "selected": "FULL DAY",
+        "storedSlotKnown": false,
+        "openedTimes": {
+          "start": "07:30",
+          "end": "16:00"
+        }
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "custom hours",
+      "input": {
+        "collection": "bookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": true
+        },
+        "chip": "CUSTOM"
+      },
+      "expected": {
+        "timeSlot": "CUSTOM_HOURS",
+        "workStartTime": "18:00",
+        "workEndTime": "22:00",
+        "isBreakRemoved": true
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "Full day, labour",
+      "input": {
+        "collection": "bookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": true
+        },
+        "chip": "FULL DAY"
+      },
+      "expected": {
+        "timeSlot": "FULL DAY",
+        "workStartTime": null,
+        "workEndTime": null,
+        "isBreakRemoved": false
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "Full day, manager schedule",
+      "input": {
+        "collection": "managerSiteBookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": true
+        },
+        "chip": "FULL DAY"
+      },
+      "expected": {
+        "timeSlot": "FULL_DAY",
+        "workStartTime": null,
+        "workEndTime": null,
+        "isBreakRemoved": false
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "Full day with the break choice on screen",
+      "input": {
+        "collection": "bookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": true
+        },
+        "chip": "FULL DAY",
+        "fullDayBreakRemoved": true
+      },
+      "expected": {
+        "timeSlot": "FULL DAY",
+        "workStartTime": null,
+        "workEndTime": null,
+        "isBreakRemoved": true
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "AM never takes the break",
+      "input": {
+        "collection": "bookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": true
+        },
+        "chip": "AM",
+        "fullDayBreakRemoved": true
+      },
+      "expected": {
+        "timeSlot": "AM",
+        "workStartTime": null,
+        "workEndTime": null,
+        "isBreakRemoved": false
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "an unchanged Evening is kept as stored",
+      "input": {
+        "collection": "bookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": true
+        },
+        "chip": "CUSTOM",
+        "stored": {
+          "collection": "bookings",
+          "timeSlot": "Evening",
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": false
+        },
+        "openedTimes": {
+          "start": "18:00",
+          "end": "22:00"
+        }
+      },
+      "expected": {
+        "timeSlot": "Evening",
+        "workStartTime": "18:00",
+        "workEndTime": "22:00",
+        "isBreakRemoved": false
+      }
+    },
+    {
+      "function": "editSlotSave",
+      "name": "an Evening with new times becomes custom hours",
+      "input": {
+        "collection": "bookings",
+        "times": {
+          "workStartTime": "18:00",
+          "workEndTime": "23:00",
+          "isBreakRemoved": true
+        },
+        "chip": "CUSTOM",
+        "stored": {
+          "collection": "bookings",
+          "timeSlot": "Evening",
+          "workStartTime": "18:00",
+          "workEndTime": "22:00",
+          "isBreakRemoved": false
+        },
+        "openedTimes": {
+          "start": "18:00",
+          "end": "22:00"
+        }
+      },
+      "expected": {
+        "timeSlot": "CUSTOM_HOURS",
+        "workStartTime": "18:00",
+        "workEndTime": "23:00",
+        "isBreakRemoved": true
+      }
+    },
+    {
+      "function": "subcontractorBookingPeopleWriteFields",
+      "name": "two people and a contact with no name",
+      "input": null,
+      "args": [
+        [
+          "c2",
+          "c1",
+          "c3"
+        ],
+        {
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Steele"
+            },
+            {
+              "id": "c2",
+              "name": "Ann Steele"
+            },
+            {
+              "id": "c3",
+              "name": " "
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "bookedContactIds": [
+          "c2",
+          "c1",
+          "c3"
+        ],
+        "bookedOperativeNames": [
+          "Sam Steele",
+          "Ann Steele"
+        ]
+      }
+    },
+    {
+      "function": "subcontractorBookingPeopleWriteFields",
+      "name": "nobody picked",
+      "input": null,
+      "args": [
+        [],
+        {
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Steele"
+            },
+            {
+              "id": "c2",
+              "name": "Ann Steele"
+            },
+            {
+              "id": "c3",
+              "name": " "
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "bookedContactIds": [],
+        "bookedOperativeNames": []
+      }
+    },
+    {
+      "function": "subcontractorBookingPeopleWriteFields",
+      "name": "the firm is not loaded: ids only",
+      "input": null,
+      "args": [
+        [
+          "c1"
+        ],
+        null
+      ],
+      "expected": {
+        "bookedContactIds": [
+          "c1"
+        ]
+      }
+    },
+    {
+      "function": "resolveSubcontractorBookingPeople",
+      "name": "stored names win, each once",
+      "input": null,
+      "args": [
+        {
+          "bookedContactIds": [
+            "c2"
+          ],
+          "bookedOperativeNames": [
+            " Sam Steele ",
+            "Sam Steele",
+            " "
+          ]
+        },
+        {
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Steele"
+            },
+            {
+              "id": "c2",
+              "name": "Ann Steele"
+            },
+            {
+              "id": "c3",
+              "name": " "
+            }
+          ]
+        }
+      ],
+      "expected": [
+        "Sam Steele"
+      ]
+    },
+    {
+      "function": "resolveSubcontractorBookingPeople",
+      "name": "no stored names: the contacts, ids without case",
+      "input": null,
+      "args": [
+        {
+          "bookedContactIds": [
+            "C2",
+            "c1",
+            "gone"
+          ],
+          "bookedOperativeNames": []
+        },
+        {
+          "contacts": [
+            {
+              "id": "C1",
+              "name": "Sam Steele"
+            },
+            {
+              "id": "c2",
+              "name": "Ann Steele"
+            },
+            {
+              "id": "c3",
+              "name": " "
+            }
+          ]
+        }
+      ],
+      "expected": [
+        "Ann Steele",
+        "Sam Steele"
+      ]
+    },
+    {
+      "function": "resolveSubcontractorBookingPeople",
+      "name": "no stored names and no firm",
+      "input": null,
+      "args": [
+        {
+          "bookedContactIds": [
+            "c1"
+          ]
+        },
+        null
+      ],
+      "expected": []
     }
   ],
   "worksCards": [

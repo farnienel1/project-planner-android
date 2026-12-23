@@ -17,7 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The amount-edit wrappers (TimesheetAmountEditRules.kt) answer from the real packed rulebook (1.140.0). Every
+ * The amount-edit wrappers (TimesheetAmountEditRules.kt) answer from the real packed rulebook (1.145.0). Every
  * `timesheetEntryAmountEdit` and `timesheetReviewAmountEdit` entry of CrossPlatformContract.json's `ruleCalls` goes
  * through its wrapper and reads back as the contract's answer; the whole chain Review Timesheet's ⚙ makes
  * (`parseTimesheetEntries` → `timesheetReviewAmountEdit` → `timesheetSavePlan`) is checked on the contract's stored
@@ -46,15 +46,18 @@ class TimesheetAmountEditRulesTest {
     }
 
     /**
-     * Rulebook 1.140.0: £40 declined, then £25 typed, stays "approved" with £25 beside it, which pays the entry's own £40.
-     * CHANGES WITH 1.145.0 (owner decision: the new amount is paid). Update this expectation when that sync lands.
+     * Rulebook 1.145.0 (owner decision 23 Dec 2026): £40 declined, then £25 typed, pays the £25 typed. Typing the original
+     * £40 again approves it at £40. (Before 1.145.0 the first case stayed "approved" and paid £40.)
      */
-    @Test fun aDeclinedEntryRetypedKeepsItsOwnAmountUntil1145() = runTest {
+    @Test fun aDeclinedEntryRetypedPaysTheAmountTyped() = runTest {
         val got = engine.timesheetEntryAmountEdit("declined", 40.0, 25.0)!!
-        assertEquals("approved", got.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals("edited", got.getValue("managerDecision").jsonPrimitive.content)
         assertEquals(25.0, got.number("managerRevisedAmount"), 0.0)
-        // CHANGES WITH 1.145.0: what that decision pays is the entry's own £40, not the £25 typed.
-        assertEquals(40.0, engine.timesheetEntryEffectiveAmount("approved", 25.0, 40.0)!!, 0.0)
+        assertEquals(25.0, engine.timesheetEntryEffectiveAmount("edited", 25.0, 40.0)!!, 0.0)
+        val back = engine.timesheetEntryAmountEdit("declined", 40.0, 40.0)!!
+        assertEquals("approved", back.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals(JsonNull, back["managerRevisedAmount"])
+        assertEquals(40.0, engine.timesheetEntryEffectiveAmount("approved", null, 40.0)!!, 0.0)
     }
 
     @Test fun everyContractReviewAmountEditReadsThroughTheWrapper() = runTest {
@@ -141,15 +144,23 @@ class TimesheetAmountEditRulesTest {
         assertEquals("m1", review.getValue("reviewedByUserId").jsonPrimitive.content)
     }
 
-    /** CHANGES WITH 1.145.0: today the declined entry is saved "approved" with 250 beside it, which pays its own 300. */
-    @Test fun aDeclinedEntryRetypedIsSavedApprovedUntil1145() = runTest {
+    /** Rulebook 1.145.0: a declined 300 retyped as 250 is saved as an edit to 250, on the entry and on its review. */
+    @Test fun aDeclinedEntryRetypedIsSavedWithTheAmountTyped() = runTest {
         val stored = storedSheet()
         val declined = JsonObject(stored + ("priceWorkEntries" to JsonArray(stored.getValue("priceWorkEntries").jsonArray.map {
             JsonObject(it.jsonObject + ("managerDecision" to JsonPrimitive("declined")))
         })))
         val (edit, plan) = chain(declined, JsonPrimitive(250))
-        assertEquals("""{"managerDecision":"approved","managerRevisedAmount":250}""", CanonicalJson.write(edit["entry"]))
+        assertEquals("""{"managerDecision":"edited","managerRevisedAmount":250}""", CanonicalJson.write(edit["entry"]))
         assertEquals("update", plan!!.getValue("action").jsonPrimitive.content)
+        val update = plan.getValue("update").jsonObject
+        val row = update.getValue("priceWorkEntries").jsonArray.single().jsonObject
+        assertEquals("edited", row.getValue("managerDecision").jsonPrimitive.content)
+        assertEquals(250.0, row.number("managerRevisedAmount"), 0.0)
+        assertEquals(300.0, row.number("amount"), 0.0)
+        val review = update.getValue("extraEntryReviews.pw-1").jsonObject
+        assertEquals("edited", review.getValue("decision").jsonPrimitive.content)
+        assertEquals(250.0, review.number("revisedAmount"), 0.0)
     }
 
     @Test fun theSameAmountWritesOnlyTheReviews() = runTest {
