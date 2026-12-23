@@ -335,7 +335,7 @@ class BookingEditorTest {
 
     @Test fun anOfflineEditFromAGroupQueuesLeavingItToo() = runTest {
         online.value = false
-        assertEquals(BookingEditResult.PendingSync, editor().saveEdit(session, mine, grouped(), times, leaveGroup = true))
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, grouped(), times, leaveGroup = true))
         assertTrue(sink.written.isEmpty())
         val payload = store.entries.value.single().savePayload()
         assertEquals(listOf("bookingGroupId"), payload.remove)
