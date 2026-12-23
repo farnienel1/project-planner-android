@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,9 +75,10 @@ class LegalTermsContentTest {
         var dismissed = 0
         var signOuts = 0
         var deletes = 0
+        var switches = 0
     }
 
-    private fun show(ui: LegalTermsUi, isSuperAdmin: Boolean = false, withDelete: Boolean = false, largeFont: Boolean = false): Calls {
+    private fun show(ui: LegalTermsUi, isSuperAdmin: Boolean = false, withDelete: Boolean = false, largeFont: Boolean = false, withSwitch: Boolean = false): Calls {
         val calls = Calls()
         val actions = LegalTermsActions(
             onAccept = { calls.accepted += it },
@@ -85,6 +87,7 @@ class LegalTermsContentTest {
             onDismissError = { calls.dismissed++ },
             onSignOut = { calls.signOuts++ },
             onDeleteAccount = if (withDelete) ({ calls.deletes++ }) else null,
+            onSwitchOrganisation = if (withSwitch) ({ calls.switches++ }) else null,
         )
         rule.setContent {
             if (largeFont) {
@@ -219,6 +222,27 @@ class LegalTermsContentTest {
         show(LegalTermsUi(userId = "u1"))
         scrollTo("policyAcceptance.signOut")
         rule.onNodeWithTag("policyAcceptance.deleteMyAccount").assertDoesNotExist()
+    }
+
+    /** iOS `GateAccountActions(idPrefix: "policyAcceptance")`: Switch organisation above Sign Out, opening the switch page. */
+    @Test fun switchOrganisationIsOfferedAboveSignOutAndOpensTheSwitch() {
+        val calls = show(LegalTermsUi(userId = "u1"), withDelete = true, withSwitch = true)
+        scrollTo("policyAcceptance.signOut")
+        // The same item holds both: Switch organisation is drawn above Sign Out.
+        val switchTop = rule.onNodeWithTag("policyAcceptance.switchOrganisation").assertTextContains("Switch organisation")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(switchTop < rule.onNodeWithTag("policyAcceptance.signOut").fetchSemanticsNode().boundsInRoot.top)
+        scrollTo("policyAcceptance.switchOrganisation")
+        rule.onNodeWithTag("policyAcceptance.switchOrganisation").assertIsDisplayed()
+        rule.onNodeWithTag("policyAcceptance.switchOrganisation").performClick()
+        assertEquals(1, calls.switches)
+        assertEquals(0, calls.signOuts)
+    }
+
+    @Test fun switchOrganisationIsHiddenWithoutIt() {
+        show(LegalTermsUi(userId = "u1"))
+        scrollTo("policyAcceptance.signOut")
+        rule.onNodeWithTag("policyAcceptance.switchOrganisation").assertDoesNotExist()
     }
 
     @Test fun aDocumentsHeaderIsAButtonThatFoldsItsText() {

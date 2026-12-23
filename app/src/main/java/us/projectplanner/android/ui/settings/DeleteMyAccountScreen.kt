@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -216,15 +217,19 @@ fun DeleteMyAccountScreen(session: Session, shared: SessionDataViewModel, viewMo
     DeleteMyAccountPage(viewModel, onBack)
 }
 
-/** A gate's Delete my account (iOS `GateAccountActions` sheet); back closes it. */
+/**
+ * A gate's Delete my account (iOS `GateAccountActions` sheet): "Close" in the bar (`.cancellationAction`,
+ * `{idPrefix}.closeDelete`) in place of the back chevron, as the gates' Switch organisation page; the phone's Back
+ * closes it too.
+ */
 @Composable
 fun GateDeleteMyAccountScreen(uid: String, viewModel: DeleteMyAccountViewModel, onClose: () -> Unit) {
     LaunchedEffect(uid) { viewModel.openForGate(uid) }
-    DeleteMyAccountPage(viewModel, onClose)
+    DeleteMyAccountPage(viewModel, onClose, closeButton = true)
 }
 
 @Composable
-private fun DeleteMyAccountPage(viewModel: DeleteMyAccountViewModel, onBack: () -> Unit) {
+private fun DeleteMyAccountPage(viewModel: DeleteMyAccountViewModel, onBack: () -> Unit, closeButton: Boolean = false) {
     val visit = rememberSaveable { UUID.randomUUID().toString() }
     LaunchedEffect(visit) { viewModel.enter(visit) }
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -236,6 +241,7 @@ private fun DeleteMyAccountPage(viewModel: DeleteMyAccountViewModel, onBack: () 
             onBack()
         },
         actions = DeleteAccountActions(viewModel::confirmationChanged, viewModel::passwordChanged, viewModel::companyNameChanged, viewModel::delete),
+        closeButton = closeButton,
     )
 }
 
@@ -246,10 +252,25 @@ internal fun DeleteMyAccountContent(
     blocked: String?,
     onBack: () -> Unit,
     actions: DeleteAccountActions = DeleteAccountActions(),
+    /** True on a gate (iOS's sheet): [onBack] is the bar's "Close" (`deleteMyAccount.close`), with no back chevron. */
+    closeButton: Boolean = false,
 ) {
     val editable = !form.deleting
     // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.
-    PPPage(plainBar = true, title = stringResource(R.string.delete_account_title), tag = "deleteMyAccount", onBack = onBack, inlineTitle = true) {
+    PPPage(
+        plainBar = true,
+        title = stringResource(R.string.delete_account_title),
+        tag = "deleteMyAccount",
+        onBack = onBack.takeUnless { closeButton },
+        inlineTitle = true,
+        actions = {
+            if (closeButton) {
+                TextButton(onClick = onBack, modifier = Modifier.testTag("deleteMyAccount.close")) {
+                    Text(stringResource(R.string.close), color = Color.White)
+                }
+            }
+        },
+    ) {
         item {
             SettingsCard(Modifier.padding(top = 8.dp), tag = "deleteMyAccount.consequences") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

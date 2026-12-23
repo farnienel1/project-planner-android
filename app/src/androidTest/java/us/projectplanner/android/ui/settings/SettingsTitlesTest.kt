@@ -45,6 +45,14 @@ class SettingsTitlesTest {
         DeleteMyAccountContent(DeleteAccountForm(), blocked = null, onBack = {})
     }
 
+    /** A gate's Delete my account: the same title, with "Close" in place of Back, still whole and pressable. */
+    @Test fun deleteMyAccountOnAGateHasClose() {
+        rule.showUnderEachCondition(content = { DeleteMyAccountContent(DeleteAccountForm(), blocked = null, onBack = {}, closeButton = true) }) {
+            rule.onNodeWithTag("deleteMyAccount.close").assertUsable()
+            rule.onNodeWithTag("deleteMyAccount.title").assertUsable().assertTextEquals("Delete your account?").assertTextNotCut()
+        }
+    }
+
     @Test fun myNotifications() = titleStaysWhole("settingsNotificationsHub", "My notifications") {
         MyNotificationsContent(AccountLoad.Ready(listOf(NotificationToggle("bookedOntoJob", "Booked onto a job", "When you are booked", on = true))), onBack = {})
     }
