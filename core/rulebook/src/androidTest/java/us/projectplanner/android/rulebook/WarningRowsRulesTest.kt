@@ -46,10 +46,10 @@ class WarningRowsRulesTest {
     )
 
     private val ada = json(
-        """{"id":"unbooked-2026-12-14-u1","operativeId":"u1","operativeName":"Ada Lovelace","userId":"u1","personKey":"u1","dayKey":"2026-12-14","missingHours":8,"message":"Ada Lovelace is missing 8h on Monday 14 December."}""",
+        """{"id":"unbooked-2026-12-14-u1","operativeId":"u1","operativeName":"Ada Lovelace","userId":"u1","personKey":"u1","dayKey":"2026-12-14","missingHours":8,"message":"Ada Lovelace is missing 8h on Monday 14 December.","severity":"high"}""",
     )
     private val bob = json(
-        """{"id":"unbooked-2026-12-14-u2","operativeId":"u2","operativeName":"Bob Builder","userId":"u2","personKey":"u2","dayKey":"2026-12-14","missingHours":3.5,"message":"Bob Builder is missing 3.5h on Monday 14 December."}""",
+        """{"id":"unbooked-2026-12-14-u2","operativeId":"u2","operativeName":"Bob Builder","userId":"u2","personKey":"u2","dayKey":"2026-12-14","missingHours":3.5,"message":"Bob Builder is missing 3.5h on Monday 14 December.","severity":"high"}""",
     )
 
     @Test fun peopleShortOfTheirDayAreListedWithTheRulebooksWords() = runTest {
