@@ -64,12 +64,15 @@ The exact shapes are in `docs/RULEBOOK.md` §7 and §8 and in the contract sampl
 Names below are in web's manifest at efde2c3b. The rest is what the web chat said on 23 Dec: check it in the notes.
 
 - **Toolbox talks (1.152.0):** `toolboxTalkReminder` returns `fieldWrites` (`{ fieldPath, value }`) and `arrayRows`, written in one update. Pass it parsed rows.
+  `reminderSentAt` is stored as a Timestamp in both. Never write a reminder with `healthSafetySignatureWriteFields`: it replaces the whole entry.
 - **Leave lists (1.152.0):** `leavePhoneLists`, `leavePersonPageLists`, `teamLeaveHero`. Today back-to-back records join into one row. The owner has since
   chosen one row per booking, which comes in 1.160.0 with the same name and shape. Do not build on the join.
 - **Leave notices (1.152.0):** the three Android already calls also take the person's record (`decidedBy`, `bookedBy`, `manager`), with better fallback names; the names Android passes still work.
+- **Your requests (1.152.0):** `leaveRowsForPerson` now gives the latest start first. The comment at `LeaveDisplayRules.kt:95` still says "in the order given": correct it with the leave work.
 - **Calendar (1.153.0):** `scheduleCalendarEvents`, `scheduleCalendarIcs`, `scheduleCalendarPackedEvent`, `scheduleCalendarName`, `scheduleCalendarFileName`,
   `scheduleCalendarLeftOutMessage`, `scheduleCalendarResultMessage`, `scheduleCalendarFileMessage`, `SCHEDULE_CALENDAR_COPY`. Its `destinations` subtitles say "on this iPhone": don't show those.
-- **Payrun Snapshot and PAYE (1.154.0):** `payrunSnapshotBookingChanges` needs `nowMs`; `payrunSnapshotRowHasUnreadSheet` and the two messages serve known issue #570.
+- **Payrun Snapshot and PAYE (1.154.0):** `payrunSnapshotBookingChanges` needs `nowMs`, and each roster person needs `organizationSuperAdmin`
+  (`isOrganizationSuperAdmin`), or a founder's own sheet reads as waiting for a line manager; `payrunSnapshotRowHasUnreadSheet` and the two messages serve known issue #570.
 - **Deadlines (1.155.0):** `deadlineRescheduled`, `deadlineProgressed`, `deadlineCompleted`, `deadlineReopened`, `deadlineFormSave`, `deadlineFileAttached`, then
   `deadlineListSavePlan` in one Firestore transaction. When a second press finds the deadline already stored, still write the assignments.
 - **Sub contractors and wholesalers (1.156.0):** keep one new id for as long as a firm or operative sheet is open, so a retry never makes a second record.
