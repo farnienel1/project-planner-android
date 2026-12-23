@@ -6,6 +6,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -308,15 +310,7 @@ private fun WarningsHero(r: WarningsUi.Ready) {
             }
             IconTile(Icons.Rounded.Warning, PPFamily.Alert, size = 44.dp)
         }
-        r.counts?.let { counts ->
-            Row(Modifier.padding(top = 18.dp).fillMaxWidth().height(IntrinsicSize.Min).testTag("warnings.hero.priorities"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PriorityStat(counts.high, stringResource(R.string.warnings_priority_high), highlight = true, tag = "warnings.hero.high", modifier = Modifier.weight(1f))
-                PriorityDivider()
-                PriorityStat(counts.medium, stringResource(R.string.warnings_priority_medium), highlight = false, tag = "warnings.hero.medium", modifier = Modifier.weight(1f))
-                PriorityDivider()
-                PriorityStat(counts.low, stringResource(R.string.warnings_priority_low), highlight = false, tag = "warnings.hero.low", modifier = Modifier.weight(1f))
-            }
-        }
+        r.counts?.let { counts -> PriorityStats(counts.high, counts.medium, counts.low) }
         r.words?.legend?.let { legend ->
             Text(
                 legend, fontSize = 12.sp, lineHeight = 18.sp, color = PPColor.OnNavyCaption,
@@ -327,6 +321,56 @@ private fun WarningsHero(r: WarningsUi.Ready) {
 }
 
 /**
+ * iOS hero `HStack(spacing: 12) { PPStat · PPStatDivider · PPStat · PPStatDivider · PPStat }`
+ * (WarningsRevampViews.swift:55–62): three equal columns. At the largest text on a small phone a column is narrower
+ * than "Medium", which Compose would break mid-word ("Mediu" / "m"), where SwiftUI keeps the word whole. So the
+ * words are measured at the user's own text size: when any label or figure is wider than its column, the three stats
+ * stack one under another, full width, with a hairline between them. Text is never shrunk or cut.
+ */
+@Composable
+private fun PriorityStats(high: Int, medium: Int, low: Int) {
+    val stats = listOf(
+        Triple(high, stringResource(R.string.warnings_priority_high), "warnings.hero.high"),
+        Triple(medium, stringResource(R.string.warnings_priority_medium), "warnings.hero.medium"),
+        Triple(low, stringResource(R.string.warnings_priority_low), "warnings.hero.low"),
+    )
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.padding(top = 18.dp).fillMaxWidth().testTag("warnings.hero.priorities")) {
+        // Five children 12 apart (four gaps) plus two 1-wide hairlines, then three equal columns.
+        val column = (maxWidth - 12.dp * 4 - 2.dp) / 3
+        val widest = with(density) {
+            stats.maxOf { (value, label, _) ->
+                maxOf(
+                    measurer.measure(label, PriorityLabelStyle).size.width,
+                    measurer.measure(value.toString(), PriorityValueStyle).size.width,
+                ).toDp()
+            }
+        }
+        if (widest <= column) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                stats.forEachIndexed { i, (value, label, tag) ->
+                    if (i > 0) PriorityDivider()
+                    PriorityStat(value, label, highlight = i == 0, tag = tag, modifier = Modifier.weight(1f))
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                stats.forEachIndexed { i, (value, label, tag) ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                    PriorityStat(value, label, highlight = i == 0, tag = tag, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+private val PriorityValueStyle = TextStyle(
+    fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, fontFeatureSettings = "tnum",
+)
+private val PriorityLabelStyle = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+
+/**
  * iOS `PPStat` (PPHomeComponents.swift:191–220): the figure (`.title` rounded bold, monospaced digits; `warningAmber`
  * for High, else white) over its label (`.caption`, `onNavyCaption`, up to two lines). TalkBack reads "3 High".
  */
@@ -334,8 +378,7 @@ private fun WarningsHero(r: WarningsUi.Ready) {
 private fun PriorityStat(value: Int, label: String, highlight: Boolean, tag: String, modifier: Modifier = Modifier) {
     Column(modifier.semantics(mergeDescendants = true) {}.testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            value.toString(), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-            fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded,
+            value.toString(), style = MaterialTheme.typography.titleLarge.merge(PriorityValueStyle),
             color = if (highlight) PPColor.WarningAmber else Color.White,
             modifier = Modifier.testTag("$tag.value"),
         )
