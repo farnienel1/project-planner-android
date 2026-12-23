@@ -20,7 +20,10 @@ Newest first. Tags: [Certain] / [Likely] / [Guessing].
    (P380) and the timesheet rules (P232, P234). Every P0 item below depends on it. Feature branches are built on top of
    it and say so.
 6. **A local Android SDK was installed** in the cloud container (`/opt/android-sdk`, API 37.2, build tools 37.0.0), so
-   code is compiled and unit-tested before each push. There is **no emulator** here (no hardware virtualisation), so
+   code is compiled and unit-tested before each push. The container's network proxy sometimes answers "not found" for
+   library files that exist, and Gradle then remembers them as missing; a small retrying mirror on 127.0.0.1
+   (container only, never committed) fixed that. Each build uses about 3–4 GB of the container's 15 GB, so at most
+   three builders compile at once; the coordinator does not run its own full build while they do. There is **no emulator** here (no hardware virtualisation), so
    screen tests run only in CI's emulator job (`app-ui-tests`). Nothing has run on a real phone unless the owner
    says he tested it. Features are therefore marked "Built, not device-tested" until he does.
 7. **`ANDROID_PARITY.md`** (new, repo root) is the feature-level list the owner asked for, checked against the Kotlin.
