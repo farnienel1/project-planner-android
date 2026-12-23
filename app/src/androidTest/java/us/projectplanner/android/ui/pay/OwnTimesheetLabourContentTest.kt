@@ -4,8 +4,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -14,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,6 +89,21 @@ class OwnTimesheetLabourContentTest {
         rule.onNodeWithTag("pay.sheet.labourNotShown").assertDoesNotExist()
     }
 
+    @Test fun theAmountStandsBesideTheWordsAndIsReadAfterThem() {
+        rule.setContent { SheetContent(PageState.Ready(sheet(ready)), onBack = {}) }
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.a"))
+        // TalkBack reads a traversal group whole: the day, job, times and rate, then the amount beside them.
+        rule.onNodeWithTag("pay.sheet.line.a.words", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.IsTraversalGroup, true))
+        rule.onNode(hasTestTag("pay.sheet.line.a.rate") and hasAnyAncestor(hasTestTag("pay.sheet.line.a.words")), useUnmergedTree = true).assertExists()
+        rule.onNode(hasTestTag("pay.sheet.line.a.amount") and hasAnyAncestor(hasTestTag("pay.sheet.line.a.words")), useUnmergedTree = true).assertDoesNotExist()
+        // At the usual text size the amount is at the top end of the line, not under the words.
+        val words = rule.onNodeWithTag("pay.sheet.line.a.words", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val amount = rule.onNodeWithTag("pay.sheet.line.a.amount", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(words.top.value, amount.top.value, 1f)
+        assertTrue("the amount starts at ${amount.left}, the words end at ${words.right}", amount.left >= words.right)
+    }
+
     @Test fun noBookingsSaysSo() {
         val empty = SheetLabour.Ready(emptyList(), SheetLabourTotals("£0.00", null, "£0.00", false), emptyList(), false)
         rule.setContent { SheetContent(PageState.Ready(sheet(empty)), onBack = {}) }
@@ -121,8 +142,10 @@ class OwnTimesheetLabourContentTest {
             }
             if (condition.dark) {
                 rule.onNode(hasText("£522.00") and hasAnyAncestor(hasTestTag("pay.sheet.grandTotal")), useUnmergedTree = true).assertStandsOutInDark()
-                rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertStandsOutInDark()
-                rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertStandsOutInDark()
+                // The totals are below the lines: bring line b back on screen before its picture is taken.
+                rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.line.b"))
+                rule.onNodeWithTag("pay.sheet.line.b.overlap", useUnmergedTree = true).assertUsable().assertStandsOutInDark()
+                rule.onNodeWithTag("pay.sheet.line.b.rate", useUnmergedTree = true).assertUsable().assertStandsOutInDark()
             }
         }
     }
