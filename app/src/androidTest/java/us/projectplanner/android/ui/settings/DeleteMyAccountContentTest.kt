@@ -102,4 +102,19 @@ class DeleteMyAccountContentTest {
         rule.onNodeWithText(text(R.string.delete_account_deleting)).assertIsDisplayed()
         rule.onNodeWithTag("deleteMyAccount.submit").assertIsNotEnabled()
     }
+
+    /** On a gate (iOS `GateAccountActions`' sheet): "Close" in the bar, no back chevron; Settings keeps the chevron. */
+    @Test fun onAGateCloseReplacesTheBackChevron() {
+        var closed = 0
+        rule.setContent { DeleteMyAccountContent(ready, blocked = null, onBack = { closed++ }, closeButton = true) }
+        rule.onNodeWithTag("deleteMyAccount.back").assertDoesNotExist()
+        rule.onNodeWithTag("deleteMyAccount.close").assertIsDisplayed().performClick()
+        assertEquals(1, closed)
+    }
+
+    @Test fun fromSettingsTheBackChevronStaysAndThereIsNoClose() {
+        rule.setContent { DeleteMyAccountContent(ready, blocked = null, onBack = {}) }
+        rule.onNodeWithTag("deleteMyAccount.back").assertIsDisplayed()
+        rule.onNodeWithTag("deleteMyAccount.close").assertDoesNotExist()
+    }
 }

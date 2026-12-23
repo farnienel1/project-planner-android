@@ -78,7 +78,14 @@ class MaterialSendListControllerTest {
     private val deliveryCalls = Json.parseToJsonElement(javaClass.getResource("/material-delivery-canned.json")!!.readText())
         .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls, silent)
+    /**
+     * Sending a quote or an order (`material-send-review-canned.json`, the packed rulebook 1.139.0 run with node): one
+     * wholesaler per order and the resend review on this list (m1 draft, m2 ordered; w1 holds c1 and c2, w2 holds c3).
+     */
+    private val reviewCalls = Json.parseToJsonElement(javaClass.getResource("/material-send-review-canned.json")!!.readText())
+        .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
+
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls, silent)
 
     private fun TestScope.controller(engine: RulebookEngine = engine()) = MaterialSendListController(engine, this, sender).also { it.listReady(list) }
 
@@ -264,8 +271,15 @@ class MaterialSendListControllerTest {
         var result: MaterialSendResult = MaterialSendResult.Sent(2, 2),
         var may: Boolean? = true,
         var typed: Pair<Int, String>? = 3 to "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact.",
+        /** What [check] answers: null lets the press go on (who may send, online only, the recipient check). */
+        var refusal: MaterialSendResult? = null,
     ) : MaterialEmailSending {
         val sent = mutableListOf<MaterialSendInput>()
+        val checked = mutableListOf<MaterialSendInput>()
+        override suspend fun check(session: Session, input: MaterialSendInput): MaterialSendResult? {
+            checked += input
+            return refusal
+        }
         override val connection: StateFlow<Boolean> = MutableStateFlow(true)
         override suspend fun maySend(session: Session): Boolean? = may
         override suspend fun offlineAllowed(): Boolean? = false
@@ -283,8 +297,8 @@ class MaterialSendListControllerTest {
 
     private var oneOffIds = 0
 
-    private fun TestScope.emailController(email: FakeEmail, orderShown: Boolean = ORDER_EMAILS_SHOWN, engine: RulebookEngine = engine()) =
-        MaterialSendListController(engine, this, sender, email, session, newId = { "o${++oneOffIds}" }, orderShown = orderShown)
+    private fun TestScope.emailController(email: FakeEmail, engine: RulebookEngine = engine()) =
+        MaterialSendListController(engine, this, sender, email, session, newId = { "o${++oneOffIds}" })
             .also { it.listReady(list) }
 
     @Test fun theEmailRulesAreAskedOnOpenAndTryAgainAsksAgain() = runTest {
@@ -347,8 +361,7 @@ class MaterialSendListControllerTest {
 
     @Test fun anOrderHandsTheTickedLinesContactsAndOneOffsToTheSender() = runTest {
         val email = FakeEmail()
-        // Order is hidden for launch; this is the press once web P400 / P401 land and it is turned on.
-        val c = emailController(email, orderShown = true)
+        val c = emailController(email)
         advanceUntilIdle()
         c.toggleLine("m2")
         c.toggleContact("c3")
@@ -400,23 +413,155 @@ class MaterialSendListControllerTest {
         assertTrue(email.sent.isEmpty())
     }
 
-    @Test fun anOrderIsRefusedWhileOrderIsHidden() = runTest {
-        // Owner, 21 Dec 2026: Order ships at launch, but the flag stays off until web P400 / P401 sync. Not only the
-        // button: the controller refuses an Order too. Uses the state's own default (not the constant), as the screen test.
+    @Test fun anOrderToTwoWholesalersIsStoppedInTheRulebooksWords() = runTest {
         val email = FakeEmail()
-        val c = emailController(email, orderShown = SendEmailUi().orderShown)
+        val c = emailController(email)
         advanceUntilIdle()
-        assertFalse(c.email.value.orderShown)
+        c.toggleLine("m2")
+        c.toggleContact("c1")
+        c.toggleContact("c3")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        // iOS "Multiple wholesalers": `MATERIAL_ORDER_ONE_WHOLESALER_TITLE` and `materialOrderWholesalerCheck`'s message.
+        assertEquals(OneWholesalerAlert("Multiple wholesalers", "Orders can only go to one wholesaler at a time."), c.email.value.oneWholesaler)
+        assertTrue(email.sent.isEmpty())
+        assertFalse(c.email.value.sending)
+        c.dismissOneWholesaler()
+        assertNull(c.email.value.oneWholesaler)
+        // A quote to the same two wholesalers is never refused.
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertNull(c.email.value.oneWholesaler)
+        assertEquals("quote", email.sent.single().requestType)
+    }
+
+    @Test fun aTickedWholesalerWithNoIdIsNotGuessed() = runTest {
+        // Two wholesalers the reader gave no id: dropping the blanks would pass them as one wholesaler.
+        val noIds = list.copy(wholesalers = list.wholesalers.map { JsonObject(it - "id") })
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleLine("m2")
+        c.toggleContact("c1")
+        c.toggleContact("c3")
+        c.beginSend(MaterialRequestType.Order, noIds, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.RulesUnavailable, c.email.value.error)
+        assertNull(c.email.value.oneWholesaler)
+        assertTrue(email.sent.isEmpty())
+        assertFalse(c.email.value.sending)
+    }
+
+    @Test fun theSendersChecksComeFirstAsOnTheIPhone() = runTest {
+        // iOS `beginSend`: who may send and the recipient check before the wholesaler check and the review.
+        val refused = MaterialSendResult.Refused("Every recipient must be a valid email address.")
+        val email = FakeEmail(refusal = refused)
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.toggleContact("c3")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(refused, c.email.value.error)
+        assertNull(c.email.value.oneWholesaler)
+        assertNull(c.email.value.review)
+        assertTrue(email.sent.isEmpty())
+        assertEquals(1, email.checked.size)
+    }
+
+    @Test fun anOrderOfALineAlreadyOrderedOpensTheReview() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
         c.toggleContact("c1")
         c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
         advanceUntilIdle()
-        assertTrue(email.sent.isEmpty())
+        assertTrue("nothing is sent while the review is open", email.sent.isEmpty())
+        val review = c.email.value.review!!
+        assertEquals(MaterialRequestType.Order, review.type)
+        assertEquals("Some items on this list have already been ordered", review.headline)
+        assertEquals("Choose which previously sent items to include in this order.", review.subheadline)
+        assertEquals("Review materials", review.copy.title)
+        assertEquals(emptyList<ReviewLine>(), review.alreadyQuoted)
+        assertEquals(listOf(ReviewLine("m2", "Back box", "10no", "ordered")), review.alreadyOrdered)
+        assertEquals(listOf(ReviewLine("m1", "Pipe", "2no lengths", "draft")), review.fresh)
+        assertEquals(listOf("m2", "m1"), review.chosen)
         assertFalse(c.email.value.sending)
-        assertNull(c.email.value.sent)
-        // A Quote still goes.
+
+        // The red × leaves the ordered line out; Continue sends the new line only.
+        c.toggleReviewLine("m2")
+        assertEquals(listOf("m1"), c.email.value.review!!.chosen)
+        c.continueReview()
+        advanceUntilIdle()
+        assertNull(c.email.value.review)
+        assertEquals(listOf("m1"), email.sent.single().lines.map { it["id"]!!.jsonPrimitive.content })
+        assertEquals(SendConfirmation(MaterialRequestType.Order, itemCount = 2, recipientCount = 2), c.email.value.sent)
+    }
+
+    @Test fun theReviewKeepsTheListsOrderAndCancelSendsNothing() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        c.cancelReview()
+        assertNull(c.email.value.review)
+        assertTrue(email.sent.isEmpty())
+
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        c.continueReview()
+        advanceUntilIdle()
+        // iOS `proceedSend` sends the chosen lines in the list's order, not the review's.
+        assertEquals(listOf("m1", "m2"), email.sent.single().lines.map { it["id"]!!.jsonPrimitive.content })
+    }
+
+    @Test fun continueNeedsALineLeftIn() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleLine("m1")
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(listOf("m2"), c.email.value.review!!.alreadyOrdered.map { it.id })
+        c.toggleReviewLine("m2")
+        assertTrue(c.email.value.review!!.chosen.isEmpty())
+        c.continueReview()
+        advanceUntilIdle()
+        assertTrue(email.sent.isEmpty())
+        assertTrue("the review stays open", c.email.value.review != null)
+        // The + puts it back.
+        c.toggleReviewLine("m2")
+        assertEquals(listOf("m2"), c.email.value.review!!.chosen)
+    }
+
+    @Test fun aQuoteOfAnOrderedLineGoesStraightAway() = runTest {
+        // `partitionMaterialsForResend`: a quote asks only when a line was already sent for quote.
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
         c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
         advanceUntilIdle()
-        assertEquals("quote", email.sent.single().requestType)
+        assertNull(c.email.value.review)
+        assertEquals(listOf("m1", "m2"), email.sent.single().lines.map { it["id"]!!.jsonPrimitive.content })
+    }
+
+    @Test fun noRulebookAnswerForTheChecksSendsNothing() = runTest {
+        for (silent in listOf("materialOrderWholesalerCheck", "partitionMaterialsForResend", "resendHeadline", "MATERIAL_RESEND_REVIEW_COPY")) {
+            val email = FakeEmail()
+            val c = emailController(email, engine = engine(setOf(silent)))
+            advanceUntilIdle()
+            c.toggleContact("c1")
+            c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+            advanceUntilIdle()
+            assertEquals(silent, MaterialSendResult.RulesUnavailable, c.email.value.error)
+            assertNull(silent, c.email.value.review)
+            assertTrue(silent, email.sent.isEmpty())
+            assertFalse(silent, c.email.value.sending)
+        }
     }
 
     // MARK: - The required delivery editor (iOS `MaterialRequiredDeliveryEditor`)
@@ -456,7 +601,7 @@ class MaterialSendListControllerTest {
 
     @Test fun anOrderCarriesThePickedDelivery() = runTest {
         val email = FakeEmail()
-        val c = emailController(email, orderShown = true)
+        val c = emailController(email)
         advanceUntilIdle()
         c.setDeliveryDay("2026-12-14")
         advanceUntilIdle()
@@ -464,6 +609,9 @@ class MaterialSendListControllerTest {
         advanceUntilIdle()
         c.toggleContact("c1")
         c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        // m2 is already ordered: through the review, as iOS.
+        c.continueReview()
         advanceUntilIdle()
         assertEquals("2026-12-14T13:45:00.000Z", email.sent.single().deliveryAt)
         assertEquals("2026-12-14T13:45:00.000Z", c.deliveryAt(list))

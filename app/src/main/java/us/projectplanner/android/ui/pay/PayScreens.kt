@@ -165,9 +165,18 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             val doc = page.arg("doc").orEmpty()
             val state by vm.state("sheet|$doc|$person") { it.sheet(doc, person, page.arg("start"), page.arg("end")) }.collectAsStateWithLifecycle()
             val review by vm.review.collectAsStateWithLifecycle()
-            SheetContent(state, onBack = nav::back, review = SheetReviewActions(review.forSheet(doc)) { entry, decision ->
-                (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) }
-            })
+            var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
+            SheetContent(
+                state,
+                onBack = nav::back,
+                review = SheetReviewActions(
+                    ui = review.forSheet(doc),
+                    onDecide = { entry, decision -> (state as? PageState.Ready)?.value?.let { vm.decide(it, entry, decision) } },
+                    editing = editing,
+                    onEditing = { editing = it },
+                    onEditAmount = { entry, text, onSaved -> (state as? PageState.Ready)?.value?.let { vm.editAmount(it, person, entry, text, onSaved) } },
+                ),
+            )
         }
         Routes.OVERTIME -> {
             val state by vm.state("overtime") { it.overtimeHub }.collectAsStateWithLifecycle()
@@ -626,6 +635,7 @@ private fun UserSheetRow(row: SheetRow, timeZone: String, todayKey: String, onOp
 @Composable
 internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, review: SheetReviewActions = SheetReviewActions()) {
     val ready = (state as? PageState.Ready)?.value
+    ready?.let { ReviewAmountEdit(it, review) }
     PPPage(
         systemBar = true,
         title = stringResource(if (ready?.review != null) R.string.pay_review_title else R.string.pay_timesheet_title),

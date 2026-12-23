@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -378,5 +380,88 @@ class PeopleContentTest {
             rule.onNodeWithTag("userProfile.viewCertificate", useUnmergedTree = true).assertUsable().performClick()
         }
         assertEquals(List(PhoneCondition.entries.size) { "https://files.test/cscs.pdf" }, certificates)
+    }
+
+    /** A row Delete driven by the test, as [ManageUsersDeleteController] drives it. */
+    private class DeleteDriver {
+        var ui by mutableStateOf(RowDeleteUi())
+        var online by mutableStateOf(true)
+        val pressed = mutableListOf<String>()
+        var confirmed = 0
+        fun binding() = RowDeleteBinding(
+            ui = ui, online = online,
+            onLongPress = { pressed += it; ui = ui.copy(menuFor = it) },
+            onDismissMenu = { ui = ui.copy(menuFor = null) },
+            onChoose = { name -> ui = ui.copy(menuFor = null, confirm = RowDeleteTarget(ui.menuFor.orEmpty(), name)) },
+            onCancel = { ui = ui.copy(confirm = null) },
+            onConfirm = { confirmed++; ui = RowDeleteUi(error = "Cannot delete: they still line manage Sam Smith.") },
+            onErrorShown = { ui = ui.copy(error = null) },
+        )
+    }
+
+    /**
+     * iOS `ManageUsersView` row `.contextMenu` "Delete": a long press offers Delete, which asks "Delete User" before
+     * anything is sent; a refusal shows "Could not delete" with its message. A tap still opens the person.
+     */
+    @Test fun aLongPressOffersDeleteWhichAsksFirst() {
+        val driver = DeleteDriver()
+        rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, { opened += it }, rowDelete = driver.binding()) }
+        rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+        rule.onNodeWithTag("manageUsers.row.ollie").performClick()
+        assertEquals(listOf("ollie"), opened)
+        rule.onNodeWithTag("manageUsers.row.ollie").performTouchInput { longClick() }
+        assertEquals(listOf("ollie"), driver.pressed)
+        rule.onNodeWithTag("manageUsers.row.ollie.delete").assertIsDisplayed().performClick()
+        rule.onNodeWithText("Delete User").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.deleteMessage").assertTextEquals("Are you sure you want to delete Ollie Op? This action cannot be undone.")
+        assertEquals(0, driver.confirmed)
+        rule.onNodeWithTag("manageUsers.deleteConfirm").performClick()
+        assertEquals(1, driver.confirmed)
+        rule.onNodeWithText("Could not delete").assertIsDisplayed()
+        rule.onNodeWithTag("manageUsers.deleteError").assertTextEquals("Cannot delete: they still line manage Sam Smith.")
+        rule.onNodeWithTag("manageUsers.deleteErrorOk").performClick()
+        rule.onNodeWithTag("manageUsers.deleteError").assertDoesNotExist()
+    }
+
+    /** "Delete User" while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
+    @Test fun theDeleteAlertsDeleteIsGreyedOutOffline() {
+        val driver = DeleteDriver().apply { online = false; ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", "Ollie Op")) }
+        rule.setContent { ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = driver.binding()) }
+        rule.onNodeWithTag("manageUsers.deleteConfirm").assertIsNotEnabled()
+        rule.onNodeWithTag("manageUsers.deleteCancel").performClick()
+        rule.onNodeWithTag("manageUsers.deleteDialog").assertDoesNotExist()
+    }
+
+    /** The row Delete's menu, drawn whole and pressable. */
+    @Test fun theRowDeleteMenuStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(menuFor = "ollie") }.binding())
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
+            rule.onNodeWithTag("manageUsers.row.ollie.delete").assertUsable()
+            rule.assertTextsNotCut("manageUsers.row.ollie.delete")
+        }
+    }
+
+    /** "Delete User", drawn whole with both buttons pressable. */
+    @Test fun theDeleteAlertStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(confirm = RowDeleteTarget("ollie", "Ollie Op")) }.binding())
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.deleteMessage").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("manageUsers.deleteConfirm").assertUsable()
+            rule.onNodeWithTag("manageUsers.deleteCancel").assertUsable()
+        }
+    }
+
+    /** "Could not delete" with a long refusal, drawn whole. */
+    @Test fun couldNotDeleteStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
+        val long = "Cannot delete Ollie Op: they still line manage Sam Smith, Pat Lee and Jo Bloggs. Choose a new line manager for each of them first."
+        rule.showUnderEachCondition(content = {
+            ManageUsersContent(PageState.Ready(manage()), {}, {}, {}, {}, rowDelete = DeleteDriver().apply { ui = RowDeleteUi(error = long) }.binding())
+        }) { _ ->
+            rule.onNodeWithTag("manageUsers.deleteError").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("manageUsers.deleteErrorOk").assertUsable()
+        }
     }
 }

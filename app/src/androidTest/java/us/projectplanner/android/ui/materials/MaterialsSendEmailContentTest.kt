@@ -49,7 +49,7 @@ class MaterialsSendEmailContentTest {
     )
 
     private val maxMessage = "Add at most 3 email addresses that are not saved on a wholesaler. Save a regular supplier as a wholesaler contact."
-    private val ready = SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false, orderShown = true)
+    private val ready = SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false)
     private val ticked = SendListSelection(lineIds = setOf("m1", "m2"), contactIds = setOf("c1"))
 
     private val names = mutableListOf<String>()
@@ -62,11 +62,12 @@ class MaterialsSendEmailContentTest {
     private var dismissed = 0
     private var dones = 0
     private var ruleRetries = 0
+    private var oneWholesalerDismissed = 0
 
     private val actions = SendEmailActions(
         onName = { names += it }, onEmail = { emails += it }, onAdd = { adds++ }, onRemove = { removed += it },
         onPlainText = { plain += it }, onQuote = { quotes++ }, onOrder = { orders++ }, onDismissError = { dismissed++ },
-        onDone = { dones++ }, onRetryRules = { ruleRetries++ },
+        onDone = { dones++ }, onRetryRules = { ruleRetries++ }, onDismissOneWholesaler = { oneWholesalerDismissed++ },
     )
 
     private fun show(email: SendEmailUi = ready, selection: SendListSelection = ticked, online: Boolean = true) = rule.setContent {
@@ -94,16 +95,19 @@ class MaterialsSendEmailContentTest {
         assertEquals(1, orders)
     }
 
-    /**
-     * Owner, 21 Dec 2026: Order ships at launch, but the flag stays off until web P400 / P401 sync, so the Order button is
-     * not shown by default. Uses the state's own default (not the constant), so a default that drifts from the constant
-     * fails here (review of #297).
-     */
-    @Test fun orderIsHiddenByDefaultAndQuoteStillSends() {
-        show(ready.copy(orderShown = SendEmailUi().orderShown))
-        rule.onNodeWithTag("materialsSendList.order").assertDoesNotExist()
-        rule.onNodeWithTag("materialsSendList.quote").performScrollTo().assertIsEnabled().performClick()
-        assertEquals(1, quotes)
+    /** Owner, 21 Dec 2026: Quote and Order both ship at launch; Order shows on every Send list, as on the iPhone. */
+    @Test fun orderShowsByDefault() {
+        show(SendEmailUi(typedMax = 3, typedMessage = maxMessage, maySend = true, offlineAllowed = false))
+        rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(1, orders)
+    }
+
+    @Test fun anOrderToTwoWholesalersSaysSoInTheRulebooksWords() {
+        show(ready.copy(oneWholesaler = OneWholesalerAlert("Multiple wholesalers", "Orders can only go to one wholesaler at a time.")))
+        rule.onNodeWithTag("materialsSendList.oneWholesalerTitle").assertTextEquals("Multiple wholesalers")
+        rule.onNodeWithTag("materialsSendList.oneWholesaler").assertTextEquals("Orders can only go to one wholesaler at a time.")
+        rule.onNodeWithTag("materialsSendList.ok").performClick()
+        assertEquals(1, oneWholesalerDismissed)
     }
 
     @Test fun plainTextSaysSo() {
@@ -130,7 +134,7 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun noRulesAnswerSaysSoAndTryAgainAsksAgain() {
-        show(SendEmailUi(rulesUnavailable = true, orderShown = true))
+        show(SendEmailUi(rulesUnavailable = true))
         rule.onNodeWithTag("materialsSendList.emailRulesUnavailable").performScrollTo().assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("materialsSendList.emailRetry").performClick()
         assertEquals(1, ruleRetries)

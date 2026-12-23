@@ -1,0 +1,300 @@
+{
+  "rulebook": "1.139.0",
+  "note": "Produced by running the packed canonical-business.js 1.139.0 with node (a constant is an entry with no args, as RulebookEngine.constant asks it): each entry is a function, the exact arguments Android passes and the rulebook's answer. Sending a quote or an order (iOS MaterialsSendListSheet.beginSend and the Review materials sheet) on the canned list: m1 draft, m2 ordered; w1 holds c1 and c2, w2 holds c3.",
+  "calls": [
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "order",
+          "wholesalerIds": [
+            "w1"
+          ]
+        }
+      ],
+      "answer": {
+        "ok": true,
+        "message": null
+      }
+    },
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "order",
+          "wholesalerIds": [
+            "w1",
+            "w2"
+          ]
+        }
+      ],
+      "answer": {
+        "ok": false,
+        "message": "Orders can only go to one wholesaler at a time."
+      }
+    },
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "order",
+          "wholesalerIds": []
+        }
+      ],
+      "answer": {
+        "ok": true,
+        "message": null
+      }
+    },
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "quote",
+          "wholesalerIds": [
+            "w1",
+            "w2"
+          ]
+        }
+      ],
+      "answer": {
+        "ok": true,
+        "message": null
+      }
+    },
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "quote",
+          "wholesalerIds": [
+            "w1"
+          ]
+        }
+      ],
+      "answer": {
+        "ok": true,
+        "message": null
+      }
+    },
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "order",
+          "wholesalerIds": [
+            "w2"
+          ]
+        }
+      ],
+      "answer": {
+        "ok": true,
+        "message": null
+      }
+    },
+    {
+      "function": "materialOrderWholesalerCheck",
+      "args": [
+        {
+          "requestType": "quote",
+          "wholesalerIds": []
+        }
+      ],
+      "answer": {
+        "ok": true,
+        "message": null
+      }
+    },
+    {
+      "function": "partitionMaterialsForResend",
+      "args": [
+        [
+          {
+            "id": "m1",
+            "status": "draft"
+          },
+          {
+            "id": "m2",
+            "status": "ordered"
+          }
+        ],
+        "order"
+      ],
+      "answer": {
+        "alreadyQuoted": [],
+        "alreadyOrdered": [
+          "m2"
+        ],
+        "fresh": [
+          "m1"
+        ],
+        "needsDialog": true
+      }
+    },
+    {
+      "function": "partitionMaterialsForResend",
+      "args": [
+        [
+          {
+            "id": "m1",
+            "status": "draft"
+          },
+          {
+            "id": "m2",
+            "status": "ordered"
+          }
+        ],
+        "quote"
+      ],
+      "answer": {
+        "alreadyQuoted": [],
+        "alreadyOrdered": [
+          "m2"
+        ],
+        "fresh": [
+          "m1"
+        ],
+        "needsDialog": false
+      }
+    },
+    {
+      "function": "partitionMaterialsForResend",
+      "args": [
+        [
+          {
+            "id": "m1",
+            "status": "draft"
+          }
+        ],
+        "order"
+      ],
+      "answer": {
+        "alreadyQuoted": [],
+        "alreadyOrdered": [],
+        "fresh": [
+          "m1"
+        ],
+        "needsDialog": false
+      }
+    },
+    {
+      "function": "partitionMaterialsForResend",
+      "args": [
+        [
+          {
+            "id": "m1",
+            "status": "draft"
+          }
+        ],
+        "quote"
+      ],
+      "answer": {
+        "alreadyQuoted": [],
+        "alreadyOrdered": [],
+        "fresh": [
+          "m1"
+        ],
+        "needsDialog": false
+      }
+    },
+    {
+      "function": "partitionMaterialsForResend",
+      "args": [
+        [
+          {
+            "id": "m2",
+            "status": "ordered"
+          }
+        ],
+        "order"
+      ],
+      "answer": {
+        "alreadyQuoted": [],
+        "alreadyOrdered": [
+          "m2"
+        ],
+        "fresh": [],
+        "needsDialog": true
+      }
+    },
+    {
+      "function": "resendHeadline",
+      "args": [
+        0,
+        1
+      ],
+      "answer": "Some items on this list have already been ordered"
+    },
+    {
+      "function": "resendHeadline",
+      "args": [
+        1,
+        0
+      ],
+      "answer": "Some items on this list have already been sent for quote"
+    },
+    {
+      "function": "resendHeadline",
+      "args": [
+        1,
+        1
+      ],
+      "answer": "Some items have been quoted and some have been ordered"
+    },
+    {
+      "function": "resendSubheadline",
+      "args": [
+        "order"
+      ],
+      "answer": "Choose which previously sent items to include in this order."
+    },
+    {
+      "function": "resendSubheadline",
+      "args": [
+        "quote"
+      ],
+      "answer": "Choose which previously sent items to include in this quote request."
+    },
+    {
+      "function": "MATERIAL_ORDER_ONE_WHOLESALER_TITLE",
+      "args": [],
+      "answer": "Multiple wholesalers"
+    },
+    {
+      "function": "MATERIAL_ORDER_ONE_WHOLESALER_MESSAGE",
+      "args": [],
+      "answer": "Orders can only go to one wholesaler at a time."
+    },
+    {
+      "function": "MATERIAL_RESEND_REVIEW_COPY",
+      "args": [],
+      "answer": {
+        "title": "Review materials",
+        "alreadyQuotedTitle": "Already sent for quote",
+        "alreadyOrderedTitle": "Already ordered",
+        "newItemsTitle": "New items",
+        "excludeHint": "Tap the red × to exclude an item from this send.",
+        "cancelLabel": "Cancel",
+        "continueLabel": "Continue"
+      }
+    },
+    {
+      "function": "materialDeliveryInstant",
+      "args": [
+        "2026-03-29",
+        540,
+        "Europe/London"
+      ],
+      "answer": "2026-03-29T08:00:00.000Z"
+    },
+    {
+      "function": "materialDeliveryInstant",
+      "args": [
+        "2026-10-25",
+        540,
+        "Europe/London"
+      ],
+      "answer": "2026-10-25T09:00:00.000Z"
+    }
+  ]
+}
