@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -574,15 +576,16 @@ class MainTabsTest {
      */
     @Test fun theRowsShowTheRulebooksDetailsOnTheRight() {
         rule.setContent { Shell(details = flowOf(adminDetails)) }
-        openMoreAndScrollTo("menu.clients")
-        detail("menu.clients").assertTextEquals("2 on file")
+        openMoreAndScrollTo("menu.projects")
         detail("menu.projects").assertTextEquals("1 in progress")
         detail("menu.smallWorks").assertTextEquals("1 open")
         detail("menu.operatives").assertTextEquals("1 team members")
         detail("menu.managers").assertTextEquals("3 active")
         detail("menu.annualLeave").assertDoesNotExist()
-        val title = rule.onNodeWithText("Clients", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val words = detail("menu.clients").fetchSemanticsNode().boundsInRoot
+        // Clients has a detail ("2 on file", MenuDetailsTest) but no Android page yet, so no row: `unbuiltPagesHaveNoMoreRow`.
+        detail("menu.clients").assertDoesNotExist()
+        val title = rule.onNode(hasText("Managers") and hasAnyAncestor(hasTestTag("menu.managers")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val words = detail("menu.managers").fetchSemanticsNode().boundsInRoot
         assertTrue("the detail sits on the right of the title", words.left > title.right)
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.qualifications"))
         detail("menu.qualifications").assertTextEquals("1 expiring")
@@ -629,8 +632,9 @@ class MainTabsTest {
      */
     @Test fun theDetailsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = { Shell(details = flowOf(adminDetails)) }) { condition ->
-            openMoreAndScrollTo("menu.clients")
-            listOf("menu.clients", "menu.projects", "menu.smallWorks").forEach { tag ->
+            openMoreAndScrollTo("menu.projects")
+            listOf("menu.projects", "menu.smallWorks", "menu.managers").forEach { tag ->
+                rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).assertUsable()
                 detail(tag).assertIsDisplayed().assertTextMatchesIosLimit(lines = 1, ellipsis = true)
                 if (condition.dark) detail(tag).assertStandsOutInDark()

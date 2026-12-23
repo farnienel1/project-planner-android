@@ -448,14 +448,19 @@ class HomeOverviewData(
 
 /**
  * Home's warnings count from the Warnings page's scan. While the scan waits for the server it is "Scanning…"
- * ([WarningsData.untilServerAnswers] gives [WarningsState.Loading]). When some checks could not run, or (offline) the
- * list is only this phone's cache ([WarningsState.Ready.cacheOnly]), and nothing is active, the count is unknown ("–"), never "All clear" or 0 on a guess;
- * with rows active, those rows are counted.
+ * ([WarningsData.untilServerAnswers] gives [WarningsState.Loading]). When nothing is active and some checks could not
+ * run, or (offline) the list is only this phone's cache ([WarningsState.Ready.cacheOnly]), or some families are not
+ * listed on Android yet ([WarningsState.Ready.unlisted]: unbooked labour and annual leave, P166), the count is unknown
+ * ("–"), never "All clear" or 0 on a guess (owner report 21 Dec: "the warnings count said 0 when there are many").
+ * With rows active, the count is `warningSeverityCounts`' total ([WarningsState.Ready.counts]: a repeated key once, as
+ * iOS `WarningsService.warningCount` over `uniqueActive`), the same figure as the page's hero.
  */
 internal fun homeWarningsCountOf(state: WarningsState): HomeWarningsCount = when (state) {
     WarningsState.Loading -> HomeWarningsCount.Scanning
     is WarningsState.RulesUnavailable -> HomeWarningsCount.Unavailable
-    is WarningsState.Ready ->
-        if (state.active.isEmpty() && (state.skipped.isNotEmpty() || state.cacheOnly)) HomeWarningsCount.Unavailable
-        else HomeWarningsCount.Count(state.active.size)
+    is WarningsState.Ready -> {
+        val total = state.counts?.total ?: state.active.size
+        if (total == 0 && (state.skipped.isNotEmpty() || state.cacheOnly || state.unlisted.isNotEmpty())) HomeWarningsCount.Unavailable
+        else HomeWarningsCount.Count(total)
+    }
 }
