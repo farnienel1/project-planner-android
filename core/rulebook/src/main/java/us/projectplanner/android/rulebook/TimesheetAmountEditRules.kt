@@ -15,8 +15,8 @@ private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 
 /**
  * `timesheetEntryAmountEdit({ priorDecision, originalAmount, revisedAmount })`: `{ managerDecision, managerRevisedAmount }`,
- * the decision and revised amount a typed amount gives one entry. Rulebook 1.140.0 keeps a declined entry's decision
- * "approved with the amount beside it", which pays the entry's own amount; 1.145.0 changes that (owner decision).
+ * the decision and revised amount a typed amount gives one entry. A declined entry given a new amount pays that amount
+ * (rulebook 1.145.0, owner decision 23 Dec 2026); typing its original amount approves it.
  */
 suspend fun RulebookEngine.timesheetEntryAmountEdit(priorDecision: String?, originalAmount: Double, revisedAmount: Double): JsonObject? =
     call(

@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.AnnualLeaveState
 import us.projectplanner.android.data.GridCell
 import us.projectplanner.android.data.GridRow
@@ -12,6 +13,7 @@ import us.projectplanner.android.data.LeaveBalance
 import us.projectplanner.android.data.PersonLeaveState
 import us.projectplanner.android.data.TeamDayEntry
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.rulebook.LeavePersonRows
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 
 /**
@@ -25,11 +27,17 @@ class WeekendShadingPresentTest {
     private val december = (1..31).associate { d -> "2026-12-%02d".format(d) to obj("kind" to "none") }
     private val canned = setOf("2026-12-09", "2026-12-12")
 
+    /** The colours `leaveCalendarDayColour` gave for [canned]: the shading is this answer (1.144.0, P20). */
+    private val colours = december.keys.associateWith { LeaveDayColours(if (it in canned) "weekend" else "none", "selected") }
+
     @Test fun myLeaveCellsAreShadedFromTheRulebooksDays() {
-        val cells = AnnualLeaveViewModel.dayCells(december, "2026-12-08", weekendDayKeys = canned)
+        val cells = AnnualLeaveViewModel.dayCells(december, "2026-12-08", colours, weekendDayKeys = canned)
         assertEquals(canned, cells.filter { it.isWeekend }.map { it.dayKey }.toSet())
-        // No answer given: nothing is shaded, never a guess.
-        assertEquals(emptyList<String>(), AnnualLeaveViewModel.dayCells(december, "2026-12-08").filter { it.isWeekend }.map { it.dayKey })
+        assertEquals(canned, cells.filter { it.colour == "weekend" }.map { it.dayKey }.toSet())
+        // A picked day takes the rulebook's colour for a picked day.
+        assertEquals("selected", cells.first { it.dayKey == "2026-12-09" }.copy(isSelected = true).colour)
+        // No weekend days given: none is named one, never a guess.
+        assertEquals(emptyList<String>(), AnnualLeaveViewModel.dayCells(december, "2026-12-08", colours).filter { it.isWeekend }.map { it.dayKey })
     }
 
     @Test fun teamMonthCellsAreShadedFromTheRulebooksDays() {
@@ -54,6 +62,8 @@ class WeekendShadingPresentTest {
             fromCache = false,
             failedSources = 0,
             weekendDayKeys = canned,
+            lists = LeavePersonRows(emptyList(), emptyList(), emptyList(), emptyList()),
+            dayColours = colours,
         )
         assertEquals(canned, AnnualLeaveViewModel.teamCells(state).filter { it.isWeekend }.map { it.dayKey }.toSet())
         assertEquals(emptyList<String>(), AnnualLeaveViewModel.teamCells(state.copy(weekendDayKeys = emptySet())).filter { it.isWeekend }.map { it.dayKey })
@@ -70,9 +80,11 @@ class WeekendShadingPresentTest {
             fromCache = false,
             failedSources = 0,
             weekendDayKeys = canned,
+            dayColours = colours,
         )
         val page = (PersonLeaveViewModel.present(state) as PageState.Ready).value as PersonLeavePage.Shown
         assertEquals(canned, page.days.filter { it.isWeekend }.map { it.dayKey }.toSet())
+        assertEquals(canned, page.days.filter { it.colour == "weekend" }.map { it.dayKey }.toSet())
     }
 
     @Test fun jobGridTilesAreShadedFromTheRulebooksDays() {

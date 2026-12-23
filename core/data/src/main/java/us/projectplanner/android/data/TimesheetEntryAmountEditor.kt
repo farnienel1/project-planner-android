@@ -84,8 +84,7 @@ private val DECIMAL = Regex("""-?\d+(\.\d*)?|-?\.\d+""")
  *
  * Stopped, nothing written, when the rule says the signed copy must be rebuilt (`follows.reapplySignedCopy`): that needs
  * the signed-snapshot step, which has no rulebook function Android can call yet (P491, known issue #409). A declined entry
- * whose amount is retyped pays the entry's own amount under 1.140.0; the new amount from 1.145.0 (owner decision), with no
- * change here.
+ * whose amount is retyped pays the amount typed (rulebook 1.145.0, owner decision 23 Dec 2026).
  */
 class TimesheetEntryAmountEditor(
     private val engine: RulebookEngine,

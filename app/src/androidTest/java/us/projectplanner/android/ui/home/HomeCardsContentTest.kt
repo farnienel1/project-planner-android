@@ -32,6 +32,7 @@ import us.projectplanner.android.rulebook.OnboardingItem
 import us.projectplanner.android.rulebook.OrgComplianceReminder
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -138,6 +139,51 @@ class HomeCardsContentTest {
             rule.onNodeWithTag("home.gettingStarted.hideConfirm.hide").assertIsDisplayed().performClick()
         }
         assertEquals(PhoneCondition.entries.size, hides)
+    }
+
+    /**
+     * The card as the rulebook words it for a new company (1.143.0 `onboardingChecklist`, run with node: company "Acme
+     * Build", one person besides the creator, one job, no certificates), now that Android passes the team count (P35):
+     * every title, detail and button keeps its words whole at the largest text, in dark mode and on a small phone.
+     */
+    @Test fun theRulebooksSixStepsKeepTheirWordsWholeUnderEachCondition() {
+        val steps = listOf(
+            OnboardingItem("company", "Add your company details and logo", "Name, office address and logo — shown on reports and emails.", false, false, "companyDetails"),
+            OnboardingItem("workingHours", "Set your working hours", "The working day, lunch break and overtime rates used for pay.", false, false, "workingHours"),
+            OnboardingItem("payRuns", "Set the PAYE payday and payment runs", "When timesheets close and people are paid.", false, false, "paymentRuns"),
+            OnboardingItem("team", "Invite your team", "Add your managers and operatives.", true, false, "manageUsers"),
+            OnboardingItem("firstJob", "Add your first project or small works", "Then book people onto it.", true, false, "projects"),
+            OnboardingItem("accreditations", "Add insurance & accreditations", "Keep your certificates ready to share. We remind you before they expire.", false, true, "insuranceAccreditations"),
+        )
+        val real = HomeCardsState.Ready(
+            checklist.copy(
+                items = steps, doneCount = 2, total = 6, progressLabel = "2 of 6 done", progress = 1.0 / 3,
+                subtitle = "A few steps to set up your company. Each one ticks itself off when it’s done.",
+            ),
+            "Optional", null, hideLabel = "Hide", hideConfirm = withHide.hideConfirm,
+        )
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.fillMaxSize().background(PPInk.Page).verticalScroll(rememberScrollState())) {
+                HomeCardsContent(real, onRetry = {}, onOpen = { opened += it })
+            }
+        }) { _ ->
+            rule.onNodeWithTag("home.gettingStarted.title").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("home.gettingStarted.progressLabel").assertUsable().assertTextNotCut()
+            rule.assertTextsNotCut("home.gettingStarted.hide")
+            for (step in steps) {
+                rule.onNodeWithTag("home.gettingStarted.${step.key}").assertUsable()
+                rule.assertTextsNotCut("home.gettingStarted.${step.key}")
+            }
+        }
+        rule.onNodeWithTag("home.gettingStarted.team").assertUsable().performClick()
+        rule.onNodeWithTag("home.gettingStarted.payRuns").assertUsable().performClick()
+        assertEquals(
+            listOf(
+                HomeCardTarget.Open(Routes.MANAGE_USERS),
+                HomeCardTarget.Open(Routes.ORGANISATION_SETTINGS_PAGE, mapOf("section" to "payRuns")),
+            ),
+            opened,
+        )
     }
 
     @Test fun theInsuranceReminderOpensInsuranceAndAccreditations() {

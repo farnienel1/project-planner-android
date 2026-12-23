@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.PersonLeaveBookBasis
 import us.projectplanner.android.data.PersonLeaveBookResult
@@ -40,6 +41,7 @@ class PersonLeaveBookPresentTest {
         fromCache = false,
         failedSources = 0,
         book = book,
+        dayColours = (1..31).associate { d -> "2026-12-%02d".format(d) to LeaveDayColours(if (d == 21) "approvedHalf" else "none", "selected") },
     )
 
     private fun page(state: PersonLeaveState, saving: Boolean = false, availability: BookAvailability = BookAvailability(loaded = true)) =
@@ -91,7 +93,7 @@ class PersonLeaveBookPresentTest {
     }
 
     @Test fun aBlockedDaySaysWhyBankHolidayFirst() {
-        val weekendHoliday = LeaveDayCell("2026-12-26", 26, "none", isToday = false, isWeekend = true, bankHoliday = "Boxing Day")
+        val weekendHoliday = LeaveDayCell("2026-12-26", 26, "none", isToday = false, isWeekend = true, bankHoliday = "Boxing Day", colours = LeaveDayColours("bankHoliday", "selected"))
         assertEquals(PersonDayBlocked.BankHoliday("Boxing Day"), PersonDayBlocked.of(weekendHoliday))
         assertEquals(PersonDayBlocked.Weekend, PersonDayBlocked.of(weekendHoliday.copy(bankHoliday = null)))
         assertNull(PersonDayBlocked.of(weekendHoliday.copy(bankHoliday = null, isWeekend = false)))

@@ -976,8 +976,14 @@ object DataModule {
 
     /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
     @Provides @Singleton
-    fun provideOrgSettingsSaves(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): OrgSettingsSaves =
-        OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline)
+    fun provideOrgSettingsSaves(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        uploader: StorageUploader,
+        links: FileLinks,
+    ): OrgSettingsSaves = OrganisationSettingsEditor(engine, writer, gate, connectivity.isOnline, uploader = uploader, links = links)
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
