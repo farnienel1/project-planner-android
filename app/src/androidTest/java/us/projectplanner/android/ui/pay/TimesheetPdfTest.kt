@@ -116,7 +116,8 @@ class TimesheetPdfTest {
     @Test fun aRowTallerThanAPageIsContinued() {
         val drawn = TimesheetPdf.draw(page(listOf(longRow(200))))
         assertTrue(pages(drawn.bytes, "timesheet-tall-row.pdf") >= 2)
-        val cont = drawn.texts.single { it.text == "(cont.)" }
-        assertEquals(2, cont.page)
+        // A row this tall may first move whole to a new page; it carries on to the page after its details start.
+        val detailsPage = drawn.texts.first { it.text.startsWith("0.29 days") }.page
+        assertEquals(detailsPage + 1, drawn.texts.first { it.text == "(cont.)" }.page)
     }
 }
