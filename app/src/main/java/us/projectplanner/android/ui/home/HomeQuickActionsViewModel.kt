@@ -20,8 +20,10 @@ import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.homeQuickActionChoices
+import us.projectplanner.android.rulebook.homeQuickActionHintStorageKey
 import us.projectplanner.android.rulebook.homeQuickActionLayout
 import us.projectplanner.android.rulebook.homeQuickActionOptions
+import us.projectplanner.android.rulebook.homeQuickActionOrderStorageKey
 import us.projectplanner.android.rulebook.homeQuickActionRemovable
 import us.projectplanner.android.rulebook.homeQuickActionTiles
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
@@ -56,7 +58,9 @@ sealed interface HomeQuickActionsState {
  * `organizationSuperAdmin` from `isOrganizationSuperAdmin` (the organisation's stored `creatorUserId`), as the menu asks
  * `navigationPages` ([us.projectplanner.android.ui.nav.MenuViewModel]). As iOS, the grid does not wait for the
  * organisation document: it is drawn with no creator yet and asked again once the document answers.
- * The order is kept on this phone only ([HomeQuickActionStore], iOS `LocalLayoutPreferences`). Kotlin only moves the ids
+ * The order is kept on this phone only ([HomeQuickActionStore], iOS `LocalLayoutPreferences`), under the rulebook's keys
+ * (`homeQuickActionOrderStorageKey`, `homeQuickActionHintStorageKey`, 1.141.0 P301; asked once per session, and no answer
+ * is "Couldn't load the rules"). Kotlin only moves the ids
  * the person moved; a saved id the person may not have now is kept at the end of what is saved, as iOS keeps it
  * ("permission blips at launch cannot rewrite the user's layout").
  */
@@ -87,6 +91,11 @@ class HomeQuickActionsViewModel @Inject constructor(
     private var session: Session? = null
     private var user: JsonObject? = null
 
+    /** The rulebook's device keys for this session's person (null until asked, or when the engine had no answer). */
+    private var keys: Keys? = null
+
+    private data class Keys(val order: String, val hint: String)
+
     /**
      * The organisation document has answered (its creator is known). Until then the grid is drawn without the
      * creator's tiles, so Customise stays off and nothing is saved: a saved order must never drop tiles the person has.
@@ -109,7 +118,15 @@ class HomeQuickActionsViewModel @Inject constructor(
         asking?.cancel()
         creatorKnown = false
         _state.value = HomeQuickActionsState.Loading
+        keys = null
         asking = viewModelScope.launch {
+            val order = engine.homeQuickActionOrderStorageKey(session.uid)
+            val hint = engine.homeQuickActionHintStorageKey(session.uid)
+            if (order == null || hint == null) {
+                _state.value = HomeQuickActionsState.RulesUnavailable
+                return@launch
+            }
+            keys = Keys(order, hint)
             listener.listenOrganization(session.organizationId)
                 .map { rows -> creatorOf(rows) }
                 // Never blank while the organisation document is slow or missing: iOS draws the grid from the profile
@@ -144,12 +161,13 @@ class HomeQuickActionsViewModel @Inject constructor(
     private suspend fun rebuild() {
         val session = session ?: return
         val user = user ?: return
-        _state.value = build(engine, user, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId), store.order(session.uid))
+        val keys = keys ?: return
+        _state.value = build(engine, user, homeQuickActionOptions(profileLoading = false, organizationId = session.organizationId), store.order(keys.order))
     }
 
     /** Customise / Done (iOS `home.done2`). The first Customise on this phone shows the hint. */
     fun toggleCustomise() {
-        val uid = session?.uid ?: return
+        val keys = keys ?: return
         if (!creatorKnown) return
         if (_customising.value) {
             _customising.value = false
@@ -157,12 +175,12 @@ class HomeQuickActionsViewModel @Inject constructor(
             return
         }
         _customising.value = true
-        if (!store.hintShown(uid)) _hint.value = true
+        if (!store.hintShown(keys.hint)) _hint.value = true
     }
 
     /** The hint's OK: never shown again for this person on this phone. */
     fun dismissHint() {
-        session?.uid?.let(store::markHintShown)
+        keys?.hint?.let(store::markHintShown)
         _hint.value = false
     }
 
@@ -196,13 +214,13 @@ class HomeQuickActionsViewModel @Inject constructor(
      */
     private fun save(change: (List<String>) -> List<String>) {
         if (!creatorKnown) return
-        val session = session ?: return
+        val keys = keys ?: return
         val ready = _state.value as? HomeQuickActionsState.Ready ?: return
         val shown = ready.tiles.map { it.id }
         val next = change(shown)
         if (next == shown) return
-        val kept = store.order(session.uid).orEmpty().filter { it !in shown && it !in next }
-        store.setOrder(session.uid, next + kept)
+        val kept = store.order(keys.order).orEmpty().filter { it !in shown && it !in next }
+        store.setOrder(keys.order, next + kept)
         viewModelScope.launch { rebuild() }
     }
 

@@ -15,12 +15,14 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,6 +79,16 @@ class PayContentTest {
 
     private val ollie = SheetRow("ollie|2026-11-30|2026-12-06", "timesheet_ollie_1", "ollie", "Ollie Op", "2026-11-30", "2026-12-06", "awaiting", "REV 1")
 
+    /** The people tile promises only what Android does today: review and a new amount, never sign-off or export (#410). */
+    @Test fun thePeopleTileSaysOnlyWhatAndroidDoes() {
+        var every by mutableStateOf(false)
+        rule.setContent { TimesheetsLandingContent(PageState.Ready(landing().copy(seesEvery = every)), onBack = {}, onMine = {}, onOvertime = {}, onUsers = {}) }
+        rule.onNodeWithText("Review your team's sheets and change amounts").assertIsDisplayed()
+        every = true
+        rule.onNodeWithText("Review company timesheets and change amounts").assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("sign off and export", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+    }
+
     @Test fun aManagersLandingShowsTheTilesAndCounts() {
         val opened = mutableListOf<String>()
         rule.setContent { TimesheetsLandingContent(PageState.Ready(landing()), onBack = {}, onMine = { opened += "mine" }, onOvertime = { opened += "overtime" }, onUsers = { opened += "users" }) }
@@ -126,6 +138,24 @@ class PayContentTest {
         assertEquals(listOf(ollie), opened)
         rule.onNodeWithTag("pay.users.tab.exported").performClick()
         assertEquals(UserTimesheetsTab.Exported, tab)
+    }
+
+    /** The Signed tab's and Review Timesheet's notes promise no sign-off or export on Android either (#410). */
+    @Test fun theSignedAndReviewNotesSayOnlyWhatAndroidDoes() {
+        var review by mutableStateOf(false)
+        rule.setContent {
+            if (review) SheetContent(PageState.Ready(reviewSheet()), onBack = {})
+            else UserTimesheetsContent(
+                PageState.Ready(UserTimesheets("2026-12-08", true, emptyList(), listOf(ollie), emptyList())),
+                UserTimesheetsTab.Signed, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
+            )
+        }
+        rule.onNodeWithText("ready to export on the iPhone app or the website", substring = true).assertIsDisplayed()
+        assertEquals(0, rule.onAllNodesWithText("Email and export", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+        review = true
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.review.help"))
+        rule.onNodeWithTag("pay.review.help").assertTextContains("when the timesheet is signed off", substring = true)
+        assertEquals(0, rule.onAllNodesWithText("when you sign off", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
     }
 
     @Test fun aSheetShowsEntriesAndSignaturesReadOnly() {

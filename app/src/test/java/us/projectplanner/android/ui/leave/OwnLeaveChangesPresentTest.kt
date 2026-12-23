@@ -5,16 +5,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.LeaveChangeResult
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 
 /**
  * Your own leave changes' display choices (web P57): which day tap opens the slot editor (iOS `dayCell`:
- * `.approvedHalf(b)` / `.pendingHalf(b)` → `halfDayBookingEditor = b`), that no row offers "Request cancellation" until
- * P272, and what an outcome shows and plays.
+ * `.approvedHalf(b)` / `.pendingHalf(b)` → `halfDayBookingEditor = b`), and what an outcome shows and plays. What a row
+ * offers is [OwnLeaveListsPresentTest]'s.
  */
 class OwnLeaveChangesPresentTest {
     private fun cell(kind: String, recordId: String? = "H1", isWeekend: Boolean = false, bankHoliday: String? = null, isLocked: Boolean = false) =
-        LeaveDayCell("2026-12-21", 21, kind, isToday = false, isWeekend = isWeekend, bankHoliday = bankHoliday, isLocked = isLocked, recordId = recordId)
+        LeaveDayCell("2026-12-21", 21, kind, isToday = false, isWeekend = isWeekend, bankHoliday = bankHoliday, isLocked = isLocked, recordId = recordId, colours = LeaveDayColours("none", "selected"))
 
     @Test fun aHalfDayOpensItsRecordsEditor() {
         assertEquals("H1", AnnualLeaveViewModel.editsTheSlot(cell("approvedHalf")))
@@ -29,12 +30,6 @@ class OwnLeaveChangesPresentTest {
         // A weekend or bank holiday says so first, as iOS.
         assertNull(AnnualLeaveViewModel.editsTheSlot(cell("approvedHalf", isWeekend = true)))
         assertNull(AnnualLeaveViewModel.editsTheSlot(cell("approvedHalf", bankHoliday = "Boxing Day")))
-    }
-
-    /** A row offers "Request cancellation" only when `ownLeaveRowAction` says so (P272): Kotlin never decides who may ask. */
-    @Test fun noRowOffersCancellationUnlessTheRulebookSays() {
-        assertFalse(LeaveRow("H1", null, "21 Dec 2026", "AM", "approved", 0.5).canRequestCancellation)
-        assertFalse(LeaveRow("H1", null, "21 Dec 2026", "AM", "approved", 0.5).canRemove)
     }
 
     @Test fun anOutcomesAlertCarriesTheRulebooksOrTheServersWords() {

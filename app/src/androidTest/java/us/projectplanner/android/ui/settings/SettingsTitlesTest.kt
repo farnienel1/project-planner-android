@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +51,10 @@ class SettingsTitlesTest {
         rule.showUnderEachCondition(content = { DeleteMyAccountContent(DeleteAccountForm(), blocked = null, onBack = {}, closeButton = true) }) {
             rule.onNodeWithTag("deleteMyAccount.close").assertUsable()
             rule.onNodeWithTag("deleteMyAccount.title").assertUsable().assertTextEquals("Delete your account?").assertTextNotCut()
+            // Close (up to 1.3× at the largest text) never reaches under the title.
+            val close = rule.onNodeWithTag("deleteMyAccount.close").fetchSemanticsNode().boundsInRoot
+            val title = rule.onNodeWithTag("deleteMyAccount.title").fetchSemanticsNode().boundsInRoot
+            assertTrue("Close ${close.right} overlaps the title ${title.left}", close.right <= title.left)
         }
     }
 

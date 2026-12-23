@@ -88,3 +88,18 @@ suspend fun RulebookEngine.homeQuickActionLayout(saved: List<String>?, user: Jso
  */
 suspend fun RulebookEngine.homeQuickActionRemovable(id: String, user: JsonObject?, options: JsonObject): Boolean? =
     call("homeQuickActionRemovable", qaArgs(JsonPrimitive(id), user ?: JsonNull, options)).valueOrNull().qaBool()
+
+/**
+ * `homeQuickActionOrderStorageKey(uid)` (1.141.0, P301): where the device keeps this person's tile order
+ * (`homeQuickActionOrder.{uid}`; no signed-in account reads `anonymous`). iOS: none yet
+ * (`LocalLayoutPreferences.quickActionOrderKey(userId:)`, the same string).
+ */
+suspend fun RulebookEngine.homeQuickActionOrderStorageKey(uid: String?): String? =
+    call("homeQuickActionOrderStorageKey", qaArgs(uid?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().qaText()
+
+/**
+ * `homeQuickActionHintStorageKey(uid)` (1.141.0, P301): where the device notes that Customise's hint was shown
+ * (`homeQuickActionCustomizeHint.{uid}`). iOS: none yet (`HomeView.quickActionCustomizeHintKey`, the same string).
+ */
+suspend fun RulebookEngine.homeQuickActionHintStorageKey(uid: String?): String? =
+    call("homeQuickActionHintStorageKey", qaArgs(uid?.let(::JsonPrimitive) ?: JsonNull)).valueOrNull().qaText()
