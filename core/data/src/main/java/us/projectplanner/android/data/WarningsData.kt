@@ -45,6 +45,11 @@ import us.projectplanner.android.rulebook.sortWarningsByDate
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
 import us.projectplanner.android.rulebook.warningScopeFor
+import us.projectplanner.android.rulebook.WarningSeverityCounts
+import us.projectplanner.android.rulebook.warningSeverityCounts
+import us.projectplanner.android.rulebook.warningsEmptyPriorityText
+import us.projectplanner.android.rulebook.warningsEmptyTitle
+import us.projectplanner.android.rulebook.warningsPriorityLegendText
 
 /** One booking in a clash card. [start] and [end] are null when the rulebook gives the slot no times that day. */
 data class ClashBooking(
@@ -68,6 +73,13 @@ sealed interface WarningRow {
     /** The row's `resolutionKey` (its `warningResolutions` key). */
     val key: String
     val dayKey: String
+
+    /**
+     * The row's priority as the rulebook gave it (`severity`: "high", "medium" or "low"; RULEBOOK §5 "Priorities",
+     * 1.137.0, P380), as iOS `Warning.severity`. Null when the row carried none: no badge, and
+     * `warningSeverityCounts` does not count it.
+     */
+    val severity: String?
 }
 
 /** One clash warning: an operative cluster (`operativeClashGroups`) or a manager / admin clash (`managerClashGroups`). */
@@ -86,6 +98,8 @@ data class ClashCard(
     val pairs: List<ClashPair> = emptyList(),
     /** A manager clash's own `mgr-clash-…` key (`clashApprovalWrites`' `resolutionKey`); null for an operative cluster. */
     val ownKey: String? = null,
+    /** The group's `severity` (`operativeClashGroups` "high", `managerClashGroups` "medium"). */
+    override val severity: String? = null,
 ) : WarningRow
 
 /**
@@ -103,6 +117,8 @@ data class NoticeRow(
     val message: String,
     /** A material row's job (`projectLabel`, the rulebook's "{job number} {site name}"); null for the other kinds. */
     val detail: String? = null,
+    /** The row's `severity` ("low" for all three kinds, as the rulebook gives it). */
+    override val severity: String? = null,
 ) : WarningRow {
     companion object {
         const val QUALIFICATION = "qualification"
@@ -158,8 +174,32 @@ sealed interface WarningsState {
          * "All clear" on it.
          */
         val cacheOnly: Boolean = false,
+        /**
+         * `warningSeverityCounts` over [active] (the hero's High / Medium / Low and its total, iOS `WarningsService.totals`
+         * over `uniqueActive`: a row repeating a key counts once). Null only on a list made without the last step
+         * ([WarningsData.withCounts]); the page and Home then count [active].
+         */
+        val counts: WarningSeverityCounts? = null,
+        /** The rulebook's words for the hero legend and the empty state ([WarningsWords]). */
+        val words: WarningsWords? = null,
+        /**
+         * The families of warnings Android cannot list yet, so a count of nothing is never "All clear" (owner report 21
+         * Dec, "the warnings count said 0 when there are many"): unbooked labour and annual leave, whose people inputs
+         * iOS builds in Swift and web has not packed (known issue #108, proposal P166). Empty once P166 ships.
+         */
+        val unlisted: List<String> = WarningsData.UNLISTED_CHECKS,
     ) : WarningsState
 }
+
+/** The rulebook's Warnings words (1.137.0, P380): the hero legend and the empty state's title and line. */
+data class WarningsWords(
+    /** `WARNINGS_PRIORITY_LEGEND_TEXT`. */
+    val legend: String,
+    /** `WARNINGS_EMPTY_TITLE`. */
+    val emptyTitle: String,
+    /** `WARNINGS_EMPTY_PRIORITY_TEXT`. */
+    val emptyText: String,
+)
 
 /**
  * Warnings, read only, booking clashes (RULEBOOK §5, §10, §17). iOS: `WarningsDetailView` over
@@ -187,8 +227,8 @@ sealed interface WarningsState {
  * message, whether or not clashes are detected (as iOS).
  *
  * Not here: unbooked labour and annual leave (clash and half-day cover). iOS builds their people inputs in Swift and
- * the web builders are not packed (known issue #108, proposal P166). Severity (high / medium / low) and card words are
- * also Swift (P64).
+ * the web builders are not packed (known issue #108, proposal P166). Each row keeps the rulebook's `severity` and the
+ * list's High / Medium / Low figures are `warningSeverityCounts` (1.137.0, P380); iOS's other card words are Swift (P64).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WarningsData(
@@ -339,6 +379,8 @@ class WarningsData(
             .distinctUntilChanged()
             .flatMapLatest { built -> withMaterialRows(built, direction) }
             .distinctUntilChanged()
+            .mapLatest { state -> withCounts(engine, state) }
+            .distinctUntilChanged()
         return waitForServer(scan, online)
     }
 
@@ -375,7 +417,7 @@ class WarningsData(
             val key = (row.text("resolutionKey") ?: row.text("id"))?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val dayKey = row.text("dayKey") ?: return@mapNotNull null
             if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
-            NoticeRow(key, NoticeRow.MATERIALS, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), row.text("projectLabel"))
+            NoticeRow(key, NoticeRow.MATERIALS, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), row.text("projectLabel"), row.text("severity"))
         }
     }
 
@@ -609,7 +651,7 @@ class WarningsData(
             val key = row.text("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val message = row.text("message") ?: return@mapNotNull null
             if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
-            NoticeRow(key, NoticeRow.UNVERIFIED, "", row.text("title").orEmpty(), message)
+            NoticeRow(key, NoticeRow.UNVERIFIED, "", row.text("title").orEmpty(), message, severity = row.text("severity"))
         }
     }
 
@@ -672,7 +714,7 @@ class WarningsData(
             val dayKey = row.text("dayKey") ?: return@mapNotNull null
             val active = engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null
             if (!active) return@mapNotNull null
-            NoticeRow(key, NoticeRow.QUALIFICATION, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty())
+            NoticeRow(key, NoticeRow.QUALIFICATION, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), severity = row.text("severity"))
         }
     }
 
@@ -714,7 +756,7 @@ class WarningsData(
             val place = job?.let(MyScheduleData::jobLabel) ?: if (isSchedule) MyScheduleData.locationLabel(b) else MyScheduleData.PROJECT_BOOKING
             ClashBooking(b.text("id").orEmpty(), place, priced.start, priced.end, priced.hoursLabel)
         }
-        return ClashCard(group.text("resolutionKey").orEmpty(), kind, dayKey, name, rows)
+        return ClashCard(group.text("resolutionKey").orEmpty(), kind, dayKey, name, rows, severity = group.text("severity"))
     }
 
     companion object {
@@ -727,6 +769,40 @@ class WarningsData(
         const val CHECK_OPERATIVE_CLASHES = "operative clashes"
         const val CHECK_MANAGER_CLASHES = "manager clashes"
         const val CHECK_MATERIALS = "material cut-off"
+
+        /**
+         * The last step: the High / Medium / Low figures (`warningSeverityCounts` over every active row with its `severity`
+         * and key, as iOS `WarningsService.totals(for: uniqueActive)`) and the rulebook's words (`WARNINGS_PRIORITY_LEGEND_TEXT`,
+         * `WARNINGS_EMPTY_TITLE`, `WARNINGS_EMPTY_PRIORITY_TEXT`). No answer: "Couldn't load the rules — try again", naming
+         * the rule; never a count of Kotlin's own.
+         */
+        internal suspend fun withCounts(engine: RulebookEngine, state: WarningsState): WarningsState {
+            if (state !is WarningsState.Ready) return state
+            val counts = engine.warningSeverityCounts(severityRows(state.active)) ?: return WarningsState.RulesUnavailable("warningSeverityCounts")
+            // The words only label the page: without them the rows and figures still show (the hero has no legend, the
+            // empty state Android's own title and no line), never "Couldn't load the rules" for the whole page.
+            val legend = engine.warningsPriorityLegendText()
+            val emptyTitle = engine.warningsEmptyTitle()
+            val emptyText = engine.warningsEmptyPriorityText()
+            val words = if (legend != null && emptyTitle != null && emptyText != null) WarningsWords(legend, emptyTitle, emptyText) else null
+            return state.copy(counts = counts, words = words)
+        }
+
+        /** Families Android does not list yet ([WarningsState.Ready.unlisted]; known issue #108, P166). */
+        const val CHECK_UNBOOKED = "unbooked labour"
+        const val CHECK_ANNUAL_LEAVE = "annual leave"
+        val UNLISTED_CHECKS: List<String> = listOf(CHECK_UNBOOKED, CHECK_ANNUAL_LEAVE)
+
+        /**
+         * `warningSeverityCounts`' rows for [active]: each row's `severity` and its key as `resolutionKey` (the rule
+         * counts a repeated key once). Shape only.
+         */
+        internal fun severityRows(active: List<WarningRow>): List<JsonObject> = active.map { row ->
+            JsonObject(mapOf(
+                "severity" to (row.severity?.let(::JsonPrimitive) ?: JsonNull),
+                "resolutionKey" to JsonPrimitive(row.key),
+            ))
+        }
 
         /**
          * Data readiness, not a rule (iOS `WarningInputsReadiness`, `WarningsDisplayPhase.loading`): a list built while

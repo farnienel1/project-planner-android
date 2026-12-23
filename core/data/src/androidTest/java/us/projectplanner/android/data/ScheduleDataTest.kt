@@ -250,6 +250,8 @@ class ScheduleDataTest {
         assertEquals("2026-12-08", card.dayKey)
         assertEquals("Ollie Op", card.personName)
         assertEquals(setOf("b1", "b2"), card.bookings.map { it.id }.toSet())
+        // P380: an operative booking clash is High (`operativeClashGroups`' `severity`).
+        assertEquals("high", card.severity)
         assertTrue(state.approved.isEmpty())
     }
 
@@ -279,11 +281,14 @@ class ScheduleDataTest {
         val all = WarningsData(engine, sources("ada", docs)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
         assertTrue("got $all", all is WarningsState.Ready)
         assertEquals(listOf(
-            NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago"),
-            NoticeRow("qual-op1-ipaf", NoticeRow.QUALIFICATION, "2026-12-20", "Qualification expiry", "Sam Hill's IPAF expires in 12 days"),
+            NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago", severity = "low"),
+            NoticeRow("qual-op1-ipaf", NoticeRow.QUALIFICATION, "2026-12-20", "Qualification expiry", "Sam Hill's IPAF expires in 12 days", severity = "low"),
         ), notices(all))
         // Oldest first: the expired row, then the clash on the 8th, then the expiry on the 20th.
         assertEquals(listOf("qual-op1-cscs", "b1|b2", "qual-op1-ipaf"), (all as WarningsState.Ready).active.map { it.key })
+        // P380: the hero's figures are the rulebook's (`warningSeverityCounts`): the clash High, both expiries Low.
+        assertEquals(us.projectplanner.android.rulebook.WarningSeverityCounts(high = 1, medium = 0, low = 2, total = 3), all.counts)
+        assertEquals("No active warnings", all.words?.emptyTitle)
 
         val dismissed = docs + ("dismissedWarnings" to listOf(doc("qual|op1|cscs|2026-12-05", "operativeId" to "op1")))
         val afterDismiss = WarningsData(engine, sources("ada", dismissed)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
@@ -358,7 +363,7 @@ class ScheduleDataTest {
         assertTrue("got $state", state is WarningsState.Ready)
         val active = (state as WarningsState.Ready).active
         assertEquals(listOf("b1|b2", "unverified-op-uma"), active.map { it.key })
-        assertEquals(NoticeRow("unverified-op-uma", NoticeRow.UNVERIFIED, "", "Unverified operative", "Uma Un has not verified their account"), active.last())
+        assertEquals(NoticeRow("unverified-op-uma", NoticeRow.UNVERIFIED, "", "Unverified operative", "Uma Un has not verified their account", severity = "low"), active.last())
     }
 
     /**
@@ -374,7 +379,7 @@ class ScheduleDataTest {
         val row = (after as WarningsState.Ready).active.filterIsInstance<NoticeRow>().single()
         assertEquals(
             NoticeRow("materials-job-1-2026-12-09", NoticeRow.MATERIALS, "2026-12-09", "Material order not placed",
-                "No materials have been ordered for C1 tomorrow's work (cut-off 16:00).", "C1 One"),
+                "No materials have been ordered for C1 tomorrow's work (cut-off 16:00).", "C1 One", severity = "low"),
             row,
         )
         assertEquals(listOf("b1|b2", "materials-job-1-2026-12-09"), after.active.map { it.key })
