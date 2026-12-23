@@ -96,12 +96,12 @@
     <string name="warnings_approved_row">%1$s · %2$s</string>
     <string name="warnings_filter_qualifications">Qualifications · %1$d</string>
     <string name="warnings_filter_materials">Materials · %1$d</string>
-    <!-- iOS WarningsFilterChip .unbooked / .annualLeave. The count is "–" until Android lists those rows (known issue #108). -->
+    <!-- iOS WarningsFilterChip .unbooked / .annualLeave. Annual leave's count is "–" until Android lists those rows (known issue #108). -->
     <string name="warnings_filter_unbooked">Unbooked · %1$s</string>
     <string name="warnings_filter_annual_leave">Annual leave · %1$s</string>
     <string name="warnings_filter_count_unknown">–</string>
-    <!-- Android only: iOS lists these rows; Android does not yet (known issue #108), so it never says there are none. -->
-    <string name="warnings_filter_not_listed">Unbooked labour and annual leave warnings are not listed on Android yet. Check them on the iPhone or the website.</string>
+    <!-- Android only: iOS lists annual leave rows; Android does not yet (known issue #108), so it never says there are none. -->
+    <string name="warnings_filter_not_listed">Annual leave warnings are not listed on Android yet. Check them on the iPhone or the website.</string>
     <string name="warnings_sort_label">Sort</string>
     <string name="warnings_approve">Approve for weekly report</string>
     <string name="warnings_unapprove">Un-approve</string>

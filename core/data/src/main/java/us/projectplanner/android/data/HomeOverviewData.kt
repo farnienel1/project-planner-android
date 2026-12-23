@@ -275,7 +275,7 @@ class HomeOverviewData(
     nowMs: () -> Long = System::currentTimeMillis,
     taskSource: Flow<Live?> = org.tasks,
     /** [BankHolidays.watch]: the region's bank holidays for the organisation document and the years asked. */
-    watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears> = { _, _ -> flowOf(BankHolidayYears()) },
+    private val watchHolidays: (Flow<JsonObject?>, Flow<Set<Int>>) -> Flow<BankHolidayYears> = { _, _ -> flowOf(BankHolidayYears()) },
     /** What this phone stored for an admin's chosen figures; an admin's figures wait while it is [HomeStoredChoice.Loading]. */
     chosenMetrics: Flow<HomeStoredChoice> = flowOf(HomeStoredChoice.Loaded(null)),
     /** Asks the session's booking download for the days the warnings scan reads (`SessionDataViewModel.need`). */
@@ -333,7 +333,7 @@ class HomeOverviewData(
         .flatMapLatest { gate ->
             if (gate != HomeWarningsCount.Scanning) return@flatMapLatest flowOf(gate ?: HomeWarningsCount.Scanning)
             val direction = engine.parseWarningsSortDirection(null) ?: return@flatMapLatest flowOf(HomeWarningsCount.Unavailable)
-            val scan = WarningsData(engine, sources)
+            val scan = WarningsData(engine, sources, watchHolidays)
             merge(
                 scan.clashes(direction, online).map(::homeWarningsCountOf),
                 scan.scanWindow().transform<List<String>?, HomeWarningsCount> { days -> days?.let(need) },
