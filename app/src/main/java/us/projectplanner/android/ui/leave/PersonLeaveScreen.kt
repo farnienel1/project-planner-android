@@ -107,7 +107,7 @@ fun PersonLeaveScreen(
         adjustDone = adjustDone,
         onAdjustDoneShown = viewModel::doneShown,
         adjustReason = viewModel.reason,
-        book = PersonLeaveBookActions(onBook = viewModel::book, onChange = viewModel::changeSlot),
+        book = PersonLeaveBookActions(onBook = viewModel::book, onChange = viewModel::changeSlot, onRemove = viewModel::removeLeave),
         bookDone = bookDone,
         onBookDoneShown = viewModel::bookDoneShown,
     )
@@ -157,8 +157,10 @@ internal fun PersonLeaveContent(
     var slot by rememberSaveable { mutableStateOf(HolidayTimeSlot.FULL_DAY) }
     var confirm by remember { mutableStateOf<BookConfirm?>(null) }
     var blocked by remember { mutableStateOf<PersonDayBlocked?>(null) }
+    // The record "Remove this annual leave day" asks about (iOS `bookingPendingRemoval`).
+    var removing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(done) { if (done != null) selectedDay = null }
-    LaunchedEffect(bookDone) { if (bookDone is BookDone.Saved) selectedDay = null }
+    LaunchedEffect(bookDone) { if (bookDone is BookDone.Saved || bookDone is BookDone.Removed) selectedDay = null }
     Box(Modifier.fillMaxSize()) {
     PPPage(
         title = shown?.name ?: stringResource(R.string.person_leave_fallback_title),
@@ -212,7 +214,10 @@ internal fun PersonLeaveContent(
                         pendingPanel != null -> if (decisions != null) item { PendingDayPanel(pendingPanel, decisions) }
                         bookPanel == null -> Unit
                         approvedPanel != null -> item {
-                            ChangeDayPanel(approvedPanel, bookPanel, slot, onSlot = { slot = it }) {
+                            ChangeDayPanel(
+                                approvedPanel, bookPanel, slot, onSlot = { slot = it },
+                                onRemove = { removing = approvedPanel.recordId },
+                            ) {
                                 confirm = BookConfirm.Change(approvedPanel.recordId, approvedPanel.dayText, slot)
                             }
                         }
@@ -224,12 +229,6 @@ internal fun PersonLeaveContent(
                         }
                     }
                     if (page.holidaysMissing) item { Notice(stringResource(R.string.holidays_not_counted), "personLeave.holidaysMissing") }
-                    item {
-                        Text(
-                            stringResource(R.string.person_leave_remove_note), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("personLeave.readOnly"),
-                        )
-                    }
                     item { SectionTitle(stringResource(R.string.person_leave_records_title), rounded = false) }
                     if (page.records.isEmpty()) {
                         item { EmptyCard(stringResource(R.string.person_leave_records_empty), "personLeave.records.empty") }
@@ -265,6 +264,14 @@ internal fun PersonLeaveContent(
             when (asked) {
                 is BookConfirm.Book -> book.onBook(asked.dayKey, asked.slot)
                 is BookConfirm.Change -> book.onChange(asked.recordId, asked.slot)
+            }
+        }
+    }
+    removing?.let { recordId ->
+        shown?.bookPanel?.removeCopy?.let { copy ->
+            RemoveOtherLeaveDialog(copy, onKeep = { removing = null }) {
+                removing = null
+                book.onRemove(recordId)
             }
         }
     }

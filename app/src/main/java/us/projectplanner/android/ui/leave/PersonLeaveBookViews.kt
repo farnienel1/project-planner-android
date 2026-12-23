@@ -10,11 +10,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -28,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.rulebook.OtherLeaveRemoveCopy
 import us.projectplanner.android.ui.components.PPInk
 
 // Booking and changing a Team person's leave from their calendar (parity A63; iOS `OperativeAnnualLeaveCalendarView`
@@ -40,6 +48,8 @@ internal data class PersonLeaveBookActions(
     val onBook: (dayKey: String, slot: String) -> Unit = { _, _ -> },
     /** "Save change" on the confirm alert: the record and its new slot. */
     val onChange: (recordId: String, slot: String) -> Unit = { _, _ -> },
+    /** "Remove" on "Remove annual leave?": the record (iOS `removeApprovedBooking`). */
+    val onRemove: (recordId: String) -> Unit = {},
 )
 
 /** A confirm alert waiting for an answer (iOS `showBookConfirm` / `showChangeConfirm`). */
@@ -93,10 +103,19 @@ internal fun BookDayPanel(dayText: String, panel: BookPanelUi, slot: String, onS
  * iOS `changePanel(for:)`: "Change approved booking", "{day} · currently {slot}", the slot picker and the blue "Confirm
  * annual leave booking change" (off while the slot is the stored one, as iOS). Shown to anyone who can open the day; the
  * save is allowed only when `canBookLeaveFor` says so (iOS gates a ghost's change the same way; the line under the
- * button says why otherwise). iOS's "Remove this annual leave day" is not here (known issue #310, web P411).
+ * button says why otherwise). Under it iOS's red "Remove this annual leave day" (`OTHER_LEAVE_REMOVE_COPY`), only on a
+ * day whose record `canDecideLeave` lets the viewer remove ([ApprovedDayUi.removable]); offline it is off with the
+ * rulebook's online-only words (`annual_leave.remove_for_other`, 1.137.0 P411; the iPhone queued it).
  */
 @Composable
-internal fun ChangeDayPanel(day: ApprovedDayUi, panel: BookPanelUi, slot: String, onSlot: (String) -> Unit, onConfirm: () -> Unit) {
+internal fun ChangeDayPanel(
+    day: ApprovedDayUi,
+    panel: BookPanelUi,
+    slot: String,
+    onSlot: (String) -> Unit,
+    onRemove: () -> Unit = {},
+    onConfirm: () -> Unit,
+) {
     val tag = "personLeave.change"
     PanelCard(tag) {
         Text(
@@ -116,7 +135,68 @@ internal fun ChangeDayPanel(day: ApprovedDayUi, panel: BookPanelUi, slot: String
         }
         ConfirmButton(stringResource(R.string.person_leave_change_confirm_button), panel.enabled && slot != day.slot, "$tag.confirm", onConfirm)
         PanelProblems(panel, tag)
+        if (day.removable) RemoveDayButton(panel, onRemove, "$tag.remove")
     }
+}
+
+/**
+ * iOS's "Remove this annual leave day": a red ✕ and the words on a faint red tint, full width (`HolidayChrome.pending`).
+ * Off while saving and offline (the rulebook's online-only words under it); "Couldn't load the rules — try again" when
+ * the rulebook gave no words or no offline answer.
+ */
+@Composable
+private fun RemoveDayButton(panel: BookPanelUi, onRemove: () -> Unit, tag: String) {
+    val copy = panel.removeCopy
+    if (copy != null) {
+        val enabled = panel.removeEnabled
+        val ink = if (enabled) PPInk.RedText else LeavePalette.Ink2
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (enabled) PPInk.RedTint else LeavePalette.Line)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onRemove)
+                .padding(vertical = 12.dp, horizontal = 12.dp).testTag(tag),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Cancel, contentDescription = null, tint = ink)
+            Text(copy.buttonLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ink)
+        }
+    }
+    panel.removeOnlineOnlyMessage?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.offline"))
+    }
+    if (copy == null || panel.removeRulesUnavailable) {
+        Text(stringResource(R.string.engine_failed), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.testTag("$tag.rulesMissing"))
+    }
+}
+
+/**
+ * iOS `AnnualLeaveRemoveBookingConfirm`: a warning sign and "Remove annual leave?", "Are you sure you want to remove this
+ * user's annual leave booking? It has already been approved and booked in.", Keep it and a red Remove. Every word is
+ * the rulebook's (`OTHER_LEAVE_REMOVE_COPY`).
+ */
+@Composable
+internal fun RemoveOtherLeaveDialog(copy: OtherLeaveRemoveCopy, onKeep: () -> Unit, onRemove: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        icon = { Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.Amber) },
+        title = { Text(copy.confirmTitle, modifier = Modifier.testTag("annualLeaveRemoveBookingConfirm.title")) },
+        text = {
+            Text(
+                copy.confirmMessage,
+                modifier = Modifier.verticalScroll(rememberScrollState()).testTag("annualLeaveRemoveBookingConfirm.message"),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onRemove, modifier = Modifier.testTag("annualLeaveRemoveBookingConfirm.remove")) {
+                Text(copy.confirmLabel, color = PPInk.RedText, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeep, modifier = Modifier.testTag("annualLeaveRemoveBookingConfirm.keepIt")) { Text(copy.keepLabel) }
+        },
+        modifier = Modifier.testTag("annualLeaveRemoveBookingConfirm"),
+    )
 }
 
 @Composable
@@ -211,6 +291,7 @@ internal fun BookDoneAlert(done: BookDone, onShown: () -> Unit) {
     val (title, text) = when (done) {
         is BookDone.Saved -> stringResource(R.string.person_leave_success_title) to
             stringResource(if (done.changed) R.string.person_leave_booking_updated else R.string.person_leave_booked)
+        is BookDone.Removed -> done.title to done.message
         is BookDone.Error -> stringResource(R.string.leave_book_error_title) to (done.message ?: stringResource(R.string.person_leave_book_failed))
         BookDone.NotAllowed -> stringResource(R.string.leave_book_error_title) to stringResource(R.string.person_leave_book_not_allowed)
         BookDone.RulesUnavailable -> stringResource(R.string.leave_book_error_title) to stringResource(R.string.engine_failed)

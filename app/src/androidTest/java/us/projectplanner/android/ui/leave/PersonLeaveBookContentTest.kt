@@ -190,4 +190,112 @@ class PersonLeaveBookContentTest {
         assertEquals(emptyList<String>(), changed)
         assertEquals(true, PhoneCondition.entries.isNotEmpty())
     }
+
+    // MARK: - Removing the day (1.137.0, P411; iOS changePanel's "Remove this annual leave day")
+
+    private val removeCopy = us.projectplanner.android.rulebook.OtherLeaveRemoveCopy(
+        buttonLabel = "Remove this annual leave day",
+        confirmTitle = "Remove annual leave?",
+        confirmMessage = "Are you sure you want to remove this user's annual leave booking? It has already been approved and booked in.",
+        confirmLabel = "Remove",
+        keepLabel = "Keep it",
+        removed = "Annual leave deleted.",
+        successTitle = "Success",
+    )
+
+    private fun removablePage(panel: BookPanelUi = BookPanelUi("Ollie Op", mayBook = true, removeCopy = removeCopy), removable: Boolean = true) =
+        PageState.Ready(
+            PersonLeavePage.Shown(
+                "ollie", "Ollie Op", "ollie@example.test", false, "December 2026", 1, days, emptyList(),
+                approvedDays = mapOf("2026-12-21" to ApprovedDayUi("2026-12-21", "h-am", "21 Dec 2026", "AM", removable = removable)),
+                bookPanel = panel,
+            ),
+        )
+
+    private val removed = mutableListOf<String>()
+
+    private fun showRemovable(ui: PageState<PersonLeavePage>) = rule.setContent {
+        PersonLeaveContent(
+            ui, onBack = {}, onMonth = {}, onReport = {},
+            book = PersonLeaveBookActions(onRemove = { removed += it }),
+        )
+    }
+
+    @Test fun anApprovedDayIsRemovedAfterTheConfirm() {
+        showRemovable(removablePage())
+        tapDay("2026-12-21")
+        scrollTo("personLeave.change.remove")
+        rule.onNodeWithTag("personLeave.change.remove").assertIsEnabled()
+        rule.onNodeWithText("Remove this annual leave day").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.change.remove").performClick()
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.title").assertTextEquals("Remove annual leave?")
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.message")
+            .assertTextEquals("Are you sure you want to remove this user's annual leave booking? It has already been approved and booked in.")
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.remove").assertTextEquals("Remove").performClick()
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm").assertDoesNotExist()
+        assertEquals(listOf("h-am"), removed)
+    }
+
+    @Test fun keepItRemovesNothing() {
+        showRemovable(removablePage())
+        tapDay("2026-12-21")
+        scrollTo("personLeave.change.remove")
+        rule.onNodeWithTag("personLeave.change.remove").performClick()
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.keepIt").assertTextEquals("Keep it").performClick()
+        rule.onNodeWithTag("annualLeaveRemoveBookingConfirm").assertDoesNotExist()
+        assertEquals(emptyList<String>(), removed)
+    }
+
+    @Test fun whoMayNotDecideItSeesNoRemoveButton() {
+        showRemovable(removablePage(removable = false))
+        tapDay("2026-12-21")
+        scrollTo("personLeave.change.confirm")
+        rule.onNodeWithTag("personLeave.change.remove").assertDoesNotExist()
+    }
+
+    @Test fun offlineRemoveIsOffWithTheRulebooksWords() {
+        showRemovable(removablePage(BookPanelUi("Ollie Op", mayBook = true, removeCopy = removeCopy, removeOnlineOnlyMessage = "Connect to the internet to change this")))
+        tapDay("2026-12-21")
+        scrollTo("personLeave.change.remove.offline")
+        rule.onNodeWithTag("personLeave.change.remove.offline").assertTextEquals("Connect to the internet to change this")
+        rule.onNodeWithTag("personLeave.change.remove").assertIsNotEnabled()
+    }
+
+    @Test fun withoutTheRulebooksWordsThePanelSaysSo() {
+        showRemovable(removablePage(BookPanelUi("Ollie Op", mayBook = true, removeCopy = null, removeRulesUnavailable = true)))
+        tapDay("2026-12-21")
+        scrollTo("personLeave.change.remove.rulesMissing")
+        rule.onNodeWithTag("personLeave.change.remove.rulesMissing").assertTextEquals("Couldn't load the rules — try again")
+        rule.onNodeWithTag("personLeave.change.remove").assertDoesNotExist()
+    }
+
+    @Test fun aRemovalSaysTheRulebooksWords() {
+        show(page(), done = BookDone.Removed("Success", "Annual leave deleted."))
+        rule.onNodeWithText("Success").assertIsDisplayed()
+        rule.onNodeWithTag("personLeave.bookDone.text").assertTextEquals("Annual leave deleted.")
+        rule.onNodeWithTag("personLeave.bookDone.ok").performClick()
+        assertEquals(1, doneShown)
+    }
+
+    /** The remove button and its confirm at the largest text, in dark mode and on a small phone: whole and pressable. */
+    @Test fun removeStaysUsableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            PersonLeaveContent(
+                removablePage(), onBack = {}, onMonth = {}, onReport = {},
+                book = PersonLeaveBookActions(onRemove = { removed += it }),
+            )
+        }) { _ ->
+            tapDay("2026-12-21")
+            scrollTo("personLeave.change.remove")
+            rule.onNodeWithTag("personLeave.change.remove").assertUsable()
+            rule.assertTextsNotCut("personLeave.change.remove")
+            rule.onNodeWithTag("personLeave.change.remove").performClick()
+            listOf("annualLeaveRemoveBookingConfirm.title", "annualLeaveRemoveBookingConfirm.message").forEach { tag ->
+                rule.onNodeWithTag(tag).assertTextNotCut()
+            }
+            rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.remove").assertUsable()
+            rule.onNodeWithTag("annualLeaveRemoveBookingConfirm.keepIt").assertUsable().performClick()
+        }
+        assertEquals(emptyList<String>(), removed)
+    }
 }

@@ -96,4 +96,40 @@ class PersonLeaveBookPresentTest {
         assertEquals(PersonDayBlocked.Weekend, PersonDayBlocked.of(weekendHoliday.copy(bankHoliday = null)))
         assertNull(PersonDayBlocked.of(weekendHoliday.copy(bankHoliday = null, isWeekend = false)))
     }
+
+    // MARK: - Removing the day (1.137.0, P411)
+
+    private val copy = us.projectplanner.android.rulebook.OtherLeaveRemoveCopy("b", "t", "m", "Remove", "Keep it", "Annual leave deleted.", "Success")
+
+    @Test fun onlyARecordTheViewerMayDecideIsRemovable() {
+        assertEquals(false, page(state()).approvedDays.getValue("2026-12-21").removable)
+        val may = state(basis(true).copy(removable = setOf("h-am")))
+        assertEquals(true, page(may).approvedDays.getValue("2026-12-21").removable)
+    }
+
+    @Test fun theRemoveButtonFollowsTheRulebooksAnswers() {
+        val on = page(state(), availability = BookAvailability(loaded = true, removeCopy = copy)).bookPanel!!
+        assertEquals(copy, on.removeCopy)
+        assertEquals(true, on.removeEnabled)
+        // Offline (`annual_leave.remove_for_other` is online only): the words, the button off; booking unaffected.
+        val offline = page(state(), availability = BookAvailability(loaded = true, removeCopy = copy, removeMessage = "Connect")).bookPanel!!
+        assertEquals("Connect", offline.removeOnlineOnlyMessage)
+        assertEquals(false, offline.removeEnabled)
+        assertEquals(true, offline.enabled)
+        // No words or no offline answer: off, and the rules' failure.
+        assertEquals(false, page(state(), availability = BookAvailability(loaded = true)).bookPanel!!.removeEnabled)
+        val missing = page(state(), availability = BookAvailability(loaded = true, removeCopy = copy, removeRulesUnavailable = true)).bookPanel!!
+        assertEquals(true, missing.removeRulesUnavailable)
+        assertEquals(false, missing.removeEnabled)
+        // While saving: off.
+        assertEquals(false, page(state(), saving = true, availability = BookAvailability(loaded = true, removeCopy = copy)).bookPanel!!.removeEnabled)
+    }
+
+    @Test fun aRemovalPlaysTheRemovedSound() {
+        assertEquals(FeedbackEvent.LEAVE_REMOVED, PersonLeaveViewModel.removalFeedbackFor(PersonLeaveBookResult.Saved(false)))
+        assertEquals(FeedbackEvent.SAVED_OFFLINE, PersonLeaveViewModel.removalFeedbackFor(PersonLeaveBookResult.Saved(true)))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, PersonLeaveViewModel.removalFeedbackFor(PersonLeaveBookResult.NotAllowed))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, PersonLeaveViewModel.removalFeedbackFor(PersonLeaveBookResult.OnlineOnly("Offline")))
+        assertNull(PersonLeaveViewModel.removalFeedbackFor(PersonLeaveBookResult.NothingToChange))
+    }
 }
