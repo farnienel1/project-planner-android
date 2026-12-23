@@ -23,6 +23,7 @@ import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.clashManagerIds
 import us.projectplanner.android.rulebook.clashScanDays
+import us.projectplanner.android.rulebook.coverageWindow
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.leaveDayKind
 import us.projectplanner.android.rulebook.leaveHalfDayLabel
@@ -430,11 +431,22 @@ internal fun scopeInputFor(read: ReadViewer, users: List<JsonObject>, people: Js
  * The rulebook's `resolveWarningDetectionRaw` (top-level `warningDetection`, else `settings.warningDetection`) is not
  * exported; the lookahead fields read here come from the top-level map when there is one, as that function does.
  */
-internal suspend fun clashScanDaysFor(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? {
+internal suspend fun clashScanDaysFor(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? =
+    engine.clashScanDays(windowInput(engine, orgData, bookedDayKeys, now, zone) ?: return null)
+
+/**
+ * The rulebook's `coverageWindow` for the organisation now: the days Warnings' annual-leave rows cover (iOS
+ * `CanonicalBusinessEngine.coverageWindow`, web `computeWarningCoverageWindow`). Null without an answer.
+ */
+internal suspend fun coverageWindowFor(engine: RulebookEngine, orgData: JsonObject, now: Long, zone: String): JsonObject? =
+    engine.coverageWindow(windowInput(engine, orgData, null, now, zone) ?: return null)
+
+/** The stored detection and invoicing settings, through their readers, as `clashScanDays` / `coverageWindow` take them. */
+private suspend fun windowInput(engine: RulebookEngine, orgData: JsonObject, bookedDayKeys: List<String>?, now: Long, zone: String): JsonObject? {
     val raw = (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
     val detection = engine.parseWarningDetection(raw) ?: return null
     val invoicing = engine.parseInvoicing(orgData["invoicing"] as? JsonObject) ?: return null
-    return engine.clashScanDays(JsonObject(buildMap {
+    return JsonObject(buildMap {
         put("referenceIso", JsonPrimitive(DailyOverviewInput.iso(now)))
         put("timeZone", JsonPrimitive(zone))
         put("clashLookaheadMode", detection["clashLookaheadMode"] ?: JsonNull)
@@ -444,5 +456,5 @@ internal suspend fun clashScanDaysFor(engine: RulebookEngine, orgData: JsonObjec
         put("recurringRunStartDay", invoicing["recurringRunStartDay"] ?: JsonNull)
         put("recurringRunEndDay", invoicing["recurringRunEndDay"] ?: JsonNull)
         if (bookedDayKeys != null) put("bookedDayKeys", JsonArray(bookedDayKeys.map(::JsonPrimitive)))
-    }))
+    })
 }

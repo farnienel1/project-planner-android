@@ -73,17 +73,18 @@ class WarningsPrioritiesTest {
     }
 
     /**
-     * The owner's "0": Android cannot list annual leave yet (known issue #108, P166). Unbooked labour is listed since
-     * rulebook 1.143.0 (`unbookedLabourInputFromRecords`), so only annual leave is unlisted. A list with nothing else
-     * active is unknown ("–"), never "All clear" / 0. Failed before: Count(0).
+     * Every family is listed since rulebook 1.148.0 (annual leave, P166), so a server's empty list with every check run
+     * is a real 0. Before, Home showed "–" for it (known issue #108). A family still loading its leave records or bank
+     * holidays gives no figure ("Scanning…", review of #373 L1), whatever the other rows say; one that could not run
+     * leaves an empty list unknown ("–").
      */
-    @Test fun nothingListedIsNeverAllClearWhileLeaveIsNotChecked() {
+    @Test fun everyFamilyListedGivesTheRealFigureAndALoadingOneNone() {
         val clear = ready(emptyList(), WarningSeverityCounts(0, 0, 0, 0))
-        assertEquals(listOf(WarningsData.CHECK_ANNUAL_LEAVE), clear.unlisted)
-        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(clear))
-        // Once P166 ships and every family is listed, a server's empty list is a real all clear.
-        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(clear.copy(unlisted = emptyList())))
-        // Rows that are listed are counted as before.
-        assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(ready(listOf(clash), WarningSeverityCounts(1, 0, 0, 1))))
+        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(clear))
+        assertEquals(HomeWarningsCount.Scanning, homeWarningsCountOf(clear.copy(waiting = listOf(WarningsData.CHECK_ANNUAL_LEAVE))))
+        val one = ready(listOf(clash), WarningSeverityCounts(1, 0, 0, 1))
+        assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(one))
+        assertEquals(HomeWarningsCount.Scanning, homeWarningsCountOf(one.copy(waiting = listOf(WarningsData.CHECK_UNBOOKED))))
+        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(clear.copy(skipped = listOf(WarningsData.CHECK_ANNUAL_LEAVE))))
     }
 }

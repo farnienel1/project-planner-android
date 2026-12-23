@@ -40,7 +40,8 @@ class TasksDataTest {
         "organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB")),
         "users" to listOf(
             doc("admin-uid", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
-            doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative", "firstName" to "Al", "surname" to "Op"),
+            doc("op-uid", "organizationId" to "orgA", "email" to "op@example.test", "role" to "operative", "firstName" to "Al", "surname" to "Op",
+                "formerUserIds" to listOf("invite-op")),
         ),
         "operatives" to listOf(doc("op-row", "firstName" to "Al", "lastName" to "Op", "email" to "op@example.test", "isActive" to true)),
         "managers" to listOf(doc("m-row", "firstName" to "Mo", "lastName" to "Manager", "email" to "mo@example.test")),
@@ -77,6 +78,15 @@ class TasksDataTest {
                 "fileURL" to "https://files.example.test/drawings.pdf", "fileName" to "drawings.pdf", "siteAuditId" to "a1", "siteAuditTitle" to "Pre-start walk"),
             mapOf("id" to "d2", "title" to "Handover", "due" to day("2026-12-01T12:00:00Z"), "status" to "complete", "completedAt" to day("2026-11-30T10:00:00Z"),
                 "fileURL" to "http://files.example.test/handover.pdf"),
+        ))),
+        // P-TASK's deadlines: one assigned to the operative, one under their former invite id (stored upper case), one not.
+        "organizations/orgA/settings/deadlines_projects_P-TASK" to listOf(doc("deadlines_projects_P-TASK", "items" to listOf(
+            mapOf("id" to "d3", "title" to "Pull cables", "due" to day("2026-12-18T12:00:00Z"), "status" to "inProgress", "progress" to 10,
+                "assigneeUserIds" to listOf("op-uid"), "history" to listOf(mapOf("id" to "h1", "type" to "created", "at" to day("2026-11-18T09:00:00Z"), "author" to "Bo Boss"))),
+            mapOf("id" to "d4", "title" to "Test circuits", "due" to day("2026-12-16T12:00:00Z"), "start" to day("2026-12-01T00:00:00Z"),
+                "status" to "notStarted", "progress" to 0, "assigneeUserIds" to listOf("INVITE-OP")),
+            mapOf("id" to "d5", "title" to "Sign off", "due" to day("2026-12-19T12:00:00Z"), "status" to "notStarted", "progress" to 0,
+                "assigneeUserIds" to listOf("admin-uid")),
         ))),
         "organizations/orgA/settings/deadlineAssignments" to listOf(doc("deadlineAssignments", "projects" to mapOf("P-DEADLINE" to listOf("op-uid")))),
     )
@@ -260,11 +270,41 @@ class TasksDataTest {
         assertEquals(null, d2.fileLink)
     }
 
-    /** iOS filters an operative's deadlines in Swift; with no rulebook rule, Android shows none rather than all. */
-    @Test fun anOperativeGetsNoDeadlineListYet() = runTest(timeout = 120.seconds) {
+    /**
+     * Known issue #17 (P21, 1.148.0 `scopedDeadlines`): an operative sees only the deadlines assigned to them, under any id
+     * they go by (here their former invite id, stored in another case), and the counts and summary are of those. Before,
+     * Android showed operatives no list ("Your deadlines aren't on Android yet").
+     */
+    @Test fun anOperativeSeesTheDeadlinesAssignedToThem() = runTest(timeout = 120.seconds) {
         val w = world("op-uid", "operative")
-        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-booked", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
-        assertEquals(DeadlinesState.NotForOperativesYet, state)
+        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-task", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        assertTrue("got $state", state is DeadlinesState.Ready)
+        state as DeadlinesState.Ready
+        assertEquals(listOf("d4", "d3"), state.rows.map { it.item.text("id") })
+        assertEquals(mapOf("all" to 2, "overdue" to 0, "thisWeek" to 0, "behindPace" to 2, "completed" to 0), state.counts)
+        assertEquals("0 of 2 complete · 0 on time · Next: Test circuits, Wed 16 Dec", state.summary)
+    }
+
+    /** Staff see every deadline of the job, whoever it is assigned to (`scopedDeadlines`). */
+    @Test fun anAdminSeesEveryDeadlineOfTheJob() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin")
+        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-task", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        state as DeadlinesState.Ready
+        assertEquals(listOf("d4", "d3", "d5"), state.rows.map { it.item.text("id") })
+    }
+
+    /**
+     * Known issue #17 (P26, 1.148.0 `deadlineCreatedAt`): a deadline with no start date paces from its "created" history
+     * entry, so at 10% with two thirds of the time gone it is "Behind pace". Without `createdAt` it read "On track".
+     */
+    @Test fun aDeadlineWithNoStartPacesFromWhenItWasAdded() = runTest(timeout = 120.seconds) {
+        val w = world("admin-uid", "admin")
+        val state = DeadlinesData(engine, w.org, w.listener, w.session, "p-task", "projects", w.scope, nowMs = now).state.first { it !is DeadlinesState.Loading }
+        state as DeadlinesState.Ready
+        val d3 = state.rows.single { it.item.text("id") == "d3" }
+        assertEquals("Behind pace", d3.display.text("statusLabel"))
+        assertEquals("On track", state.rows.single { it.item.text("id") == "d5" }.display.text("statusLabel"))
+        assertEquals(2, state.counts["behindPace"])
     }
 
     /** Known issue #11: an operative's list holds the jobs of their bookings, tasks and deadlines (`visibleJobs`). */
