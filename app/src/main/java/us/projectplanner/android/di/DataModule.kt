@@ -140,6 +140,8 @@ import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SessionRepository
 import us.projectplanner.android.data.SessionStore
+import us.projectplanner.android.data.VariationEditor
+import us.projectplanner.android.data.VariationNotifier
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Singleton
@@ -327,6 +329,33 @@ object DataModule {
         reader = reader,
         rows = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    /**
+     * Adding, editing and changing the status of a variation (parity A52, RULEBOOK §22; iOS `FirebaseBackend.saveVariation`):
+     * the variation and its two settings copies in one transaction, online only, then "New variation added"
+     * ([VariationNotifier]) through the notice writer every other notice uses, from the app's scope.
+     */
+    @Provides @Singleton
+    fun provideVariationEditor(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        replayContext: ReplaySessionContext,
+        auth: AuthRepository,
+        notices: BookingLeaveNotices,
+    ): VariationEditor = VariationEditor(
+        engine, writer, reader, gate, connectivity.isOnline,
+        VariationNotifier(
+            engine = engine,
+            context = replayContext,
+            rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore)),
+            reader = reader,
+            rows = notices,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        ),
     )
 
     /**

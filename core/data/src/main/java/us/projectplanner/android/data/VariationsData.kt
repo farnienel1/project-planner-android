@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canSeeVariationCosts
 import us.projectplanner.android.rulebook.canSeeVariations
 import us.projectplanner.android.rulebook.canViewRemovedEvidence
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMoneyEach
 import us.projectplanner.android.rulebook.mergeVariationSources
@@ -28,6 +30,7 @@ import us.projectplanner.android.rulebook.openVariationCount
 import us.projectplanner.android.rulebook.parseVariationDocuments
 import us.projectplanner.android.rulebook.parseVariationLogDocument
 import us.projectplanner.android.rulebook.parseVariationTrackerDocument
+import us.projectplanner.android.rulebook.payrollTimePolicyTimeline
 import us.projectplanner.android.rulebook.removedEvidenceHeading
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.safeExternalUrls
@@ -39,6 +42,7 @@ import us.projectplanner.android.rulebook.variationListTotals
 import us.projectplanner.android.rulebook.variationPreviousNumbersEach
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTrackerOrder
+import us.projectplanner.android.rulebook.weekdayPaidHours
 
 /** A labour line: trade and the rulebook's "2 × 4h = 8h" (`variationLabourText`). */
 data class VariationLabour(val trade: String, val text: String)
@@ -124,6 +128,11 @@ data class VariationsPage(
     val currency: String = "",
     /** The Tracker page, while the tracker is on ([trackerEnabled]); null otherwise. */
     val tracker: VariationTracker? = null,
+    /** `parseVariationTrackerDocument`'s `prefix` and `padding`: how the next number is written (iOS `VariationStore.tracker`). */
+    val numberPrefix: String = "",
+    val numberPadding: Int = 0,
+    /** Today's paid weekday (`weekdayPaidHours`), the labour form's "Full day"; null without an answer (iOS: no shortcut). */
+    val fullDayHours: Double? = null,
 )
 
 /**
@@ -341,9 +350,22 @@ class VariationsData(
                 canSeeCosts = canSeeCosts,
                 currency = currency,
                 tracker = tracker,
+                numberPrefix = trackerRow.text("prefix") ?: return SiteState.RulesUnavailable,
+                numberPadding = trackerRow.siteNumber("padding")?.toInt() ?: return SiteState.RulesUnavailable,
+                fullDayHours = fullDay(organizationRows.documents.firstOrNull()?.data),
             ),
             offline,
         )
+    }
+
+    /**
+     * iOS `VariationEditorSheet.hourPresets`: `weekdayPaidHours` of the working hours in effect on the organisation's today
+     * (`payrollTimePolicyTimeline(...).current`). Null without an answer: the hours are typed, never a made-up day.
+     */
+    private suspend fun fullDay(organization: JsonObject?): Double? {
+        val today = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: return null
+        val policy = engine.payrollTimePolicyTimeline(organization ?: return null, today, session.timeZone)?.get("current") as? JsonObject ?: return null
+        return engine.weekdayPaidHours(policy)
     }
 
 }

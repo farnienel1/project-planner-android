@@ -1,0 +1,751 @@
+package us.projectplanner.android.ui.site
+
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.round
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.MaterialSuggestionPool
+import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SiteJob
+import us.projectplanner.android.data.VariationFormInput
+import us.projectplanner.android.data.VariationJob
+import us.projectplanner.android.data.VariationOpened
+import us.projectplanner.android.data.VariationSave
+import us.projectplanner.android.data.VariationSaving
+import us.projectplanner.android.data.VariationsPage
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.VariationCostInput
+import us.projectplanner.android.rulebook.currencySymbol
+import us.projectplanner.android.rulebook.formatMoneyEach
+import us.projectplanner.android.rulebook.nextVariationNumber
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.variationCostLineError
+import us.projectplanner.android.rulebook.variationCostLineFields
+import us.projectplanner.android.rulebook.variationLabourLineFields
+import us.projectplanner.android.rulebook.variationLabourTextEach
+import us.projectplanner.android.rulebook.variationLineTotalEach
+import us.projectplanner.android.rulebook.variationMaterialLineFields
+import us.projectplanner.android.rulebook.variationMaterialQuantity
+import us.projectplanner.android.rulebook.variationMaterialQuantityError
+import us.projectplanner.android.rulebook.variationMaterialUnits
+import us.projectplanner.android.rulebook.variationTotalsEach
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+
+/** Beside the number (iOS `voNumberNote`): "next in tracker", "next number", "your number" or "fixed". */
+enum class VariationNumberNote { NEXT_IN_TRACKER, NEXT, OWN, FIXED }
+
+/** iOS `LabourComposerState`. [hours] is the hours each as typed. */
+data class LabourComposer(
+    val open: Boolean = false,
+    val trade: String = "",
+    val operatives: Int = 1,
+    val hours: String = "",
+    val editId: String? = null,
+    /** The trade is already on the variation: that line's id. Add separate / Merge are asked. */
+    val duplicateOf: String? = null,
+) {
+    val hoursEach: Double get() = typedNumber(hours) ?: 0.0
+
+    /** iOS `canCommit`: a trade, at least one person and some hours. */
+    val canCommit: Boolean get() = trade.isNotBlank() && operatives >= 1 && hoursEach > 0
+}
+
+/** iOS `MaterialComposerState`. */
+data class MaterialComposer(val name: String = "", val quantity: String = "", val unit: String = "", val editId: String? = null)
+
+/** One line as the editor's cards show it. */
+data class VariationEditLine(val id: String, val title: String, val detail: String, val figure: String)
+
+/** What the rulebook works out from the form; every figure null until (or unless) it answers: the screen shows "—". */
+data class VariationFigures(
+    /** `variationTotals.labourHours` of the lines. */
+    val labourHours: Double? = null,
+    /** `variationLabourText` ("2 × 4h = 8h") of each line with a crew, by line id. */
+    val crewTexts: Map<String, String> = emptyMap(),
+    /** `variationLabourLineFields.hours` of the labour item being typed. */
+    val composerHours: Double? = null,
+    /** `variationTotals.customTotal` and `.subcontractorTotal`, in money. */
+    val customTotal: String? = null,
+    val subcontractorTotal: String? = null,
+    /** "2 × £10.00 = £20.00" of each cost line (`variationLineTotal`, `formatMoney`), by line id. */
+    val costTexts: Map<String, String> = emptyMap(),
+    /** `variationLineTotal` of the custom and the subcontractor line being typed, in money. */
+    val customComposerTotal: String? = null,
+    val subcontractorComposerTotal: String? = null,
+)
+
+/** The red line above Save variation. */
+sealed interface VariationEditorError {
+    /** The rulebook's or the server's own words. */
+    data class Words(val text: String) : VariationEditorError
+
+    /** iOS `VariationCrewHours.unavailableMessage`. */
+    data object Hours : VariationEditorError
+
+    /** "Couldn't load the rules — try again". */
+    data object Rules : VariationEditorError
+
+    /** The variation could not be read to edit it, or is only in the older settings copies (known issue #511). */
+    data object NotRead : VariationEditorError
+}
+
+/** iOS `VariationUndoNotice`: five seconds at the foot of the form. */
+sealed interface VariationToast {
+    data class Removed(val name: String) : VariationToast
+    data class Updated(val name: String) : VariationToast
+    data class Merged(val trade: String, val hours: Double) : VariationToast
+}
+
+/** The form (iOS `VariationEditorSheet`): New variation, or Edit variation for [editingId]. */
+data class VariationEditorUi(
+    val editingId: String?,
+    /** "J-1 · Station Road" as saved on a new variation. */
+    val jobName: String,
+    /** The number shown and saved: typed, else the next one; null while the rulebook has not answered. */
+    val number: String?,
+    val numberNote: VariationNumberNote,
+    val heading: String = "",
+    val description: String = "",
+    /** Lines as the rulebook's builders made them, or as `variationSaveRow` read them while nobody touched them. */
+    val labour: List<JsonObject> = emptyList(),
+    val materials: List<JsonObject> = emptyList(),
+    val customLines: List<JsonObject> = emptyList(),
+    val subcontractorLines: List<JsonObject> = emptyList(),
+    /** Names of the files already on it. Adding and removing files waits for the web (known issue #510). */
+    val evidence: List<String> = emptyList(),
+    val labourComposer: LabourComposer = LabourComposer(),
+    val materialComposer: MaterialComposer = MaterialComposer(),
+    val customComposer: VariationCostInput = VariationCostInput(),
+    val subcontractorComposer: VariationCostInput = VariationCostInput(),
+    /** `VARIATION_MATERIAL_UNITS`. */
+    val units: List<String> = emptyList(),
+    /** Trades typed on this form, then the organisation's own (`parseVariationTrades`). */
+    val trades: List<String> = emptyList(),
+    /** Catalogue names for the material being typed, best first. */
+    val suggestions: List<String> = emptyList(),
+    /** The organisation's subcontractors (id, name), A to Z. */
+    val firms: List<Pair<String, String>> = emptyList(),
+    val fullDayHours: Double? = null,
+    val canSeeCosts: Boolean = false,
+    val currencySymbol: String = "",
+    val figures: VariationFigures = VariationFigures(),
+    val error: VariationEditorError? = null,
+    val toast: VariationToast? = null,
+    val busy: Boolean = false,
+    /** Offline: the rulebook's words, and Save is greyed out. */
+    val blocked: String? = null,
+    /** No rulebook answer for the form: "Couldn't load the rules — try again" with Try again. */
+    val rulesUnavailable: Boolean = false,
+) {
+    /** iOS `canSave` (a heading, nothing on its way), online and with a number to save. */
+    val canSave: Boolean get() = heading.isNotBlank() && !busy && blocked == null && !rulesUnavailable && number != null
+
+    /** iOS `tradeChips`: the first six. */
+    val tradeChips: List<String> get() = trades.take(6)
+
+    val customRows: List<VariationEditLine> get() = customLines.map { VariationEditLine(it.id, it.text("name").orEmpty(), it.text("description").orEmpty(), figures.costTexts[it.id] ?: DASH) }
+    val subcontractorRows: List<VariationEditLine> get() = subcontractorLines.map { VariationEditLine(it.id, it.text("name").orEmpty(), it.text("quoteNumber").orEmpty(), figures.costTexts[it.id] ?: DASH) }
+
+    companion object {
+        const val DASH = "—"
+    }
+}
+
+internal val JsonObject.id: String get() = text("id").orEmpty()
+
+internal fun JsonObject.number(name: String): Double? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+
+/** iOS `variationDecimal`: "2,5" reads as 2.5; null when it is not a number. */
+internal fun typedNumber(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+
+/** iOS `variationNumberText`: a number as an input's text ("8", "2.5", "0.125"). */
+internal fun numberInput(value: Double): String =
+    String.format(java.util.Locale.UK, "%.3f", value).trimEnd('0').trimEnd('.')
+
+/**
+ * The variation form and the status control of one job (iOS `VariationEditorSheet`, `VariationDetailView.applyStatus`). It
+ * keeps what is typed; every line, total, number, refusal and stored field is the rulebook's, asked here or in
+ * [VariationSaving].
+ */
+class VariationEditorController(
+    private val engine: RulebookEngine,
+    private val saving: VariationSaving,
+    private val suggestions: MaterialSuggestions,
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
+) : VariationEditorActions {
+    private val _editor = MutableStateFlow<VariationEditorUi?>(null)
+
+    /** Non-null while the form is open. */
+    val editor: StateFlow<VariationEditorUi?> = _editor
+
+    private val _statusBusy = MutableStateFlow(false)
+
+    /** A status change is on its way: the control is greyed out. */
+    val statusBusy: StateFlow<Boolean> = _statusBusy
+
+    private val _alert = MutableStateFlow<VariationEditorError?>(null)
+
+    /** "Could not update status", or the variation could not be opened for editing. */
+    val alert: StateFlow<VariationEditorError?> = _alert
+
+    private var page: VariationsPage? = null
+    private var typedNumber: String? = null
+    private var opened: JsonObject? = null
+    private var pool: MaterialSuggestionPool? = null
+    private var extraTrades: List<String> = emptyList()
+    private var savedTrades: List<String> = emptyList()
+    private var undo: (() -> Unit)? = null
+
+    /** Counts forms opened and closed, so a late answer never reaches another form. */
+    private var sheet = 0
+    private var watching: Job? = null
+    private var working: Job? = null
+    private var searching: Job? = null
+    private var toasting: Job? = null
+
+    /** The page as it stands: a variation that loads while the form is open moves the next number on (iOS `shownVoNumber`). */
+    fun setPage(value: VariationsPage) {
+        page = value
+        if (_editor.value != null) {
+            _editor.update { it?.copy(canSeeCosts = value.canSeeCosts, fullDayHours = value.fullDayHours) }
+            refresh()
+        }
+    }
+
+    /** "Add variation". Off when the job shows neither a number nor a site name ([canAdd]). */
+    fun openNew() {
+        val page = page ?: return
+        if (!canAdd(page)) return
+        start(
+            VariationEditorUi(
+                editingId = null,
+                jobName = jobLine(page.job.jobNumber, page.job.siteName),
+                number = null,
+                numberNote = if (page.trackerEnabled) VariationNumberNote.NEXT_IN_TRACKER else VariationNumberNote.NEXT,
+            ),
+            page,
+        )
+    }
+
+    /** Detail › Edit: the form filled from the stored variation, read now. */
+    fun openEdit(variationId: String) {
+        val page = page ?: return
+        val mine = ++sheet
+        scope.launch {
+            val read = saving.open(session, variationId)
+            if (sheet != mine) return@launch
+            val row = when (read) {
+                is VariationOpened.Ready -> read.row
+                VariationOpened.RulesUnavailable -> return@launch show(VariationEditorError.Rules)
+                VariationOpened.NotRead -> return@launch show(VariationEditorError.NotRead)
+            }
+            start(
+                VariationEditorUi(
+                    editingId = variationId,
+                    jobName = row.text("parentName").orEmpty(),
+                    number = row.text("voNumber").orEmpty(),
+                    numberNote = VariationNumberNote.FIXED,
+                    heading = row.text("heading").orEmpty(),
+                    description = row.text("description").orEmpty(),
+                    labour = row.rows("labour"),
+                    materials = row.rows("materials"),
+                    customLines = row.rows("customLines"),
+                    subcontractorLines = row.rows("subcontractorLines"),
+                    evidence = row.rows("evidence").map { it.text("fileName").orEmpty() },
+                ),
+                page,
+            )
+            opened = row
+        }
+    }
+
+    private fun JsonObject.rows(name: String) = (this[name] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+
+    private fun start(ui: VariationEditorUi, page: VariationsPage) {
+        sheet++
+        opened = null
+        typedNumber = null
+        extraTrades = emptyList()
+        savedTrades = emptyList()
+        undo = null
+        _editor.value = ui.copy(canSeeCosts = page.canSeeCosts, fullDayHours = page.fullDayHours, labourComposer = freshLabour(page.fullDayHours, open = false))
+        load()
+        watching?.cancel()
+        watching = scope.launch { saving.online.collectLatest { refreshGate() } }
+    }
+
+    /** The form's lists: units, the currency's symbol and the organisation's trades. */
+    private fun load() {
+        val mine = sheet
+        val currency = page?.currency.orEmpty()
+        scope.launch {
+            val units = engine.variationMaterialUnits()
+            val symbol = engine.currencySymbol(currency)
+            if (sheet != mine) return@launch
+            _editor.update { ui ->
+                ui?.copy(
+                    units = units.orEmpty(),
+                    rulesUnavailable = ui.rulesUnavailable || units == null,
+                    currencySymbol = symbol.orEmpty(),
+                    materialComposer = if (ui.materialComposer.unit.isEmpty()) ui.materialComposer.copy(unit = units?.firstOrNull().orEmpty()) else ui.materialComposer,
+                )
+            }
+            // Picker suggestions only: a list that could not be read leaves the trade to be typed.
+            val trades = saving.savedTrades(session).orEmpty()
+            if (sheet != mine) return@launch
+            savedTrades = trades
+            _editor.update { it?.copy(trades = shownTrades()) }
+        }
+        refresh()
+    }
+
+    private suspend fun refreshGate() {
+        val mine = sheet
+        val gate = saving.gate()
+        if (sheet != mine) return
+        _editor.update { it?.copy(blocked = (gate as? ActionGate.Disabled)?.message, rulesUnavailable = gate == ActionGate.RulesUnavailable || (it.rulesUnavailable && it.number == null)) }
+    }
+
+    /** Try again on "Couldn't load the rules — try again". */
+    override fun retry() {
+        _editor.update { it?.copy(rulesUnavailable = false, error = null) }
+        load()
+        scope.launch { refreshGate() }
+    }
+
+    /** Asks the rulebook for the number and every figure of the form as it is now; only the latest answer counts. */
+    private fun refresh() {
+        val ui = _editor.value ?: return
+        val mine = sheet
+        val page = page ?: return
+        working?.cancel()
+        working = scope.launch {
+            val number = when {
+                ui.editingId != null -> ui.number
+                else -> typedNumber ?: engine.nextVariationNumber(page.exportRows, page.numberPrefix, page.numberPadding)
+            }
+            val figures = figures(ui, page.currency)
+            if (sheet != mine) return@launch
+            _editor.update { now ->
+                now?.copy(
+                    number = number,
+                    numberNote = when {
+                        now.editingId != null -> VariationNumberNote.FIXED
+                        typedNumber != null -> VariationNumberNote.OWN
+                        page.trackerEnabled -> VariationNumberNote.NEXT_IN_TRACKER
+                        else -> VariationNumberNote.NEXT
+                    },
+                    rulesUnavailable = now.rulesUnavailable || number == null,
+                    figures = figures,
+                )
+            }
+        }
+    }
+
+    private suspend fun figures(ui: VariationEditorUi, currency: String): VariationFigures {
+        val totals = engine.variationTotalsEach(
+            listOf(JsonObject(mapOf("labour" to JsonArray(ui.labour), "customLines" to JsonArray(ui.customLines), "subcontractorLines" to JsonArray(ui.subcontractorLines)))),
+        )?.singleOrNull()
+        val crews = ui.labour.filter { (it.number("operatives") ?: 1.0) > 1 }
+        val crewTexts = if (crews.isEmpty()) emptyList() else engine.variationLabourTextEach(crews)
+        val composer = ui.labourComposer
+        val base = VariationFigures(
+            labourHours = totals?.number("labourHours"),
+            crewTexts = crewTexts?.let { texts -> crews.mapIndexed { i, line -> line.id to texts[i] }.toMap() }.orEmpty(),
+            composerHours = if (composer.open) engine.variationLabourLineFields("", composer.trade, composer.operatives, composer.hoursEach)?.number("hours") else null,
+        )
+        if (!ui.canSeeCosts || totals == null) return base
+        val lines = ui.customLines + ui.subcontractorLines
+        val typed = listOf(ui.customComposer, ui.subcontractorComposer).map { JsonObject(mapOf("quantity" to JsonPrimitive(it.quantity), "cost" to JsonPrimitive(it.cost))) }
+        val each = engine.variationLineTotalEach(lines + typed) ?: return base
+        val amounts = listOf(totals.number("customTotal") ?: return base, totals.number("subcontractorTotal") ?: return base) + each + lines.map { it.number("cost") ?: 0.0 }
+        val money = engine.formatMoneyEach(amounts, currency) ?: return base
+        val lineMoney = money.subList(2, 2 + each.size)
+        val costMoney = money.subList(2 + each.size, money.size)
+        return base.copy(
+            customTotal = money[0],
+            subcontractorTotal = money[1],
+            costTexts = lines.mapIndexed { i, line -> line.id to "${numberInput(line.number("quantity") ?: 1.0)} × ${costMoney[i]} = ${lineMoney[i]}" }.toMap(),
+            customComposerTotal = lineMoney[lines.size],
+            subcontractorComposerTotal = lineMoney[lines.size + 1],
+        )
+    }
+
+    private fun change(work: (VariationEditorUi) -> VariationEditorUi) {
+        _editor.update { it?.let(work) }
+        refresh()
+    }
+
+    // MARK: - The details card
+
+    override fun setHeading(text: String) = _editor.update { it?.copy(heading = text) }
+    override fun setDescription(text: String) = _editor.update { it?.copy(description = text) }
+
+    /** The "VO number" alert's Save: a blank one changes nothing (iOS). */
+    override fun setNumber(text: String) {
+        if (_editor.value?.editingId != null || text.isBlank()) return
+        typedNumber = text.trim()
+        refresh()
+    }
+
+    /** "Use next number". */
+    override fun useNextNumber() {
+        typedNumber = null
+        refresh()
+    }
+
+    // MARK: - Labour
+
+    private fun freshLabour(fullDay: Double?, open: Boolean) = LabourComposer(open = open, hours = fullDay?.let(::numberInput).orEmpty())
+
+    private fun freshLabour(open: Boolean) = freshLabour(_editor.value?.fullDayHours, open)
+
+    /** "+ Add labour item". */
+    override fun openLabour() = change { it.copy(labourComposer = freshLabour(open = true)) }
+
+    override fun cancelLabour() = change { it.copy(labourComposer = freshLabour(open = false)) }
+
+    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade, duplicateOf = null)) }
+
+    /** "+ Custom trade": used on this form; the organisation's saved list is not changed (P590, known issue #512). */
+    override fun addTrade(typed: String) {
+        val name = typed.trim()
+        if (name.isEmpty()) return
+        if ((extraTrades + savedTrades).none { it.equals(name, ignoreCase = true) }) extraTrades = listOf(name) + extraTrades
+        _editor.update { it?.copy(trades = shownTrades()) }
+        chooseTrade(name)
+    }
+
+    private fun shownTrades() = (extraTrades + savedTrades).distinctBy { it.lowercase() }
+
+    override fun setOperatives(count: Int) = change { it.copy(labourComposer = it.labourComposer.copy(operatives = max(1, count))) }
+
+    override fun setHours(text: String) = change { it.copy(labourComposer = it.labourComposer.copy(hours = text)) }
+
+    /** The − and + of "Hours each": half an hour at a time, to the nearest half hour (iOS `bumpHours`). */
+    override fun bumpHours(by: Double) = change {
+        val composer = it.labourComposer
+        it.copy(labourComposer = composer.copy(hours = numberInput(max(0.0, round((composer.hoursEach + by) * 2) / 2))))
+    }
+
+    /** "Add · 8 hrs" / "Update line item"; a trade already on the variation asks Add separate / Merge first. */
+    override fun commitLabour() {
+        val ui = _editor.value ?: return
+        val composer = ui.labourComposer
+        if (!composer.canCommit) return
+        if (composer.editId == null) {
+            ui.labour.firstOrNull { it.text("trade") == composer.trade }?.let { twin ->
+                change { it.copy(labourComposer = it.labourComposer.copy(duplicateOf = twin.id)) }
+                return
+            }
+        }
+        addLabour()
+    }
+
+    /** "Add separate", and an add or update with no twin. */
+    override fun addLabour() {
+        val composer = _editor.value?.labourComposer ?: return
+        if (!composer.canCommit) return
+        onSheet {
+            val editId = composer.editId
+            val line = engine.variationLabourLineFields(editId ?: newId(), composer.trade.trim(), composer.operatives, composer.hoursEach) ?: return@onSheet fail(VariationEditorError.Hours)
+            if (editId != null) {
+                change { ui -> ui.copy(labour = ui.labour.map { if (it.id == editId) line else it }, labourComposer = freshLabour(open = false), error = null) }
+                toast(VariationToast.Updated(composer.trade))
+            } else {
+                change { ui -> ui.copy(labour = ui.labour + line, labourComposer = freshLabour(open = true), error = null) }
+            }
+        }
+    }
+
+    /** "Merge": the twin becomes one person with both lines' hours (`variationTotals`), as iOS. */
+    override fun mergeLabour() {
+        val ui = _editor.value ?: return
+        val composer = ui.labourComposer
+        val twin = ui.labour.firstOrNull { it.id == composer.duplicateOf } ?: return
+        onSheet {
+            val added = engine.variationLabourLineFields(twin.id, composer.trade.trim(), composer.operatives, composer.hoursEach)
+            val hours = added?.let { engine.variationTotalsEach(listOf(JsonObject(mapOf("labour" to JsonArray(listOf(twin, it)))))) }?.singleOrNull()?.number("labourHours")
+            val merged = hours?.let { engine.variationLabourLineFields(twin.id, twin.text("trade").orEmpty(), 1, it) } ?: return@onSheet fail(VariationEditorError.Hours)
+            change { now -> now.copy(labour = now.labour.map { if (it.id == twin.id) merged else it }, labourComposer = freshLabour(open = false), error = null) }
+            toast(VariationToast.Merged(twin.text("trade").orEmpty(), hours))
+        }
+    }
+
+    override fun editLabour(id: String) = change { ui ->
+        val line = ui.labour.firstOrNull { it.id == id } ?: return@change ui
+        // The crew from the reader; an old line is one person for its hours (iOS `LabourDraft`).
+        val crew = line.number("operatives")?.toInt()?.coerceAtLeast(1) ?: 1
+        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew, hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id))
+    }
+
+    override fun removeLabour(id: String) = remove(id, { it.labour }, { ui, lines -> ui.copy(labour = lines) }, "trade") { ui ->
+        if (ui.labourComposer.editId == id || ui.labourComposer.duplicateOf == id) ui.copy(labourComposer = freshLabour(open = false)) else ui
+    }
+
+    // MARK: - Materials
+
+    /** The catalogue to suggest from; null without a rulebook answer (no suggestions: the name is typed). */
+    fun setPool(value: MaterialSuggestionPool?) {
+        pool = value
+        search()
+    }
+
+    override fun setMaterial(value: MaterialComposer) {
+        val before = _editor.value?.materialComposer
+        _editor.update { it?.copy(materialComposer = value) }
+        if (before?.name != value.name) search()
+    }
+
+    private fun search() {
+        val mine = sheet
+        val query = _editor.value?.materialComposer?.name ?: return
+        searching?.cancel()
+        searching = scope.launch {
+            val hits = pool?.let { suggestions.rank(query, it) }.orEmpty().map { it.name }.distinct()
+            if (sheet == mine) _editor.update { if (it?.materialComposer?.name == query) it.copy(suggestions = hits) else it }
+        }
+    }
+
+    /** A catalogue name picked. The unit stays as chosen (iOS sets it from the catalogue in Swift: P593, known issue #514). */
+    override fun pickMaterial(name: String) {
+        searching?.cancel()
+        _editor.update { it?.copy(materialComposer = it.materialComposer.copy(name = name), suggestions = emptyList()) }
+    }
+
+    override fun commitMaterial() {
+        val composer = _editor.value?.materialComposer ?: return
+        val name = composer.name.trim()
+        if (name.isEmpty()) return
+        // iOS: a blank quantity is one.
+        val amount = composer.quantity.trim().ifEmpty { "1" }
+        onSheet {
+            val refusal = engine.variationMaterialQuantityError(amount) ?: return@onSheet fail(VariationEditorError.Rules)
+            refusal.value?.let { return@onSheet fail(VariationEditorError.Words(it)) }
+            val editId = composer.editId
+            val line = engine.variationMaterialLineFields(editId ?: newId(), name, amount, composer.unit) ?: return@onSheet fail(VariationEditorError.Rules)
+            searching?.cancel()
+            change { ui ->
+                ui.copy(
+                    materials = if (editId != null) ui.materials.map { if (it.id == editId) line else it } else ui.materials + line,
+                    materialComposer = MaterialComposer(unit = composer.unit), suggestions = emptyList(), error = null,
+                )
+            }
+            if (editId != null) toast(VariationToast.Updated(name))
+        }
+    }
+
+    override fun cancelMaterial() = _editor.update { it?.copy(materialComposer = MaterialComposer(unit = it.materialComposer.unit), suggestions = emptyList()) }
+
+    override fun editMaterial(id: String) {
+        val line = _editor.value?.materials?.firstOrNull { it.id == id } ?: return
+        onSheet {
+            val read = engine.variationMaterialQuantity(line) ?: return@onSheet fail(VariationEditorError.Rules)
+            searching?.cancel()
+            _editor.update { ui ->
+                ui?.copy(
+                    materialComposer = MaterialComposer(
+                        name = line.text("name").orEmpty(),
+                        // A stored text that is not a number is kept as it is (iOS `MaterialDraft`).
+                        quantity = read.number("quantityValue")?.let(::numberInput) ?: read.text("quantity").orEmpty(),
+                        unit = read.text("unit").orEmpty().ifEmpty { ui.units.firstOrNull().orEmpty() },
+                        editId = id,
+                    ),
+                    suggestions = emptyList(),
+                )
+            }
+        }
+    }
+
+    override fun removeMaterial(id: String) = remove(id, { it.materials }, { ui, lines -> ui.copy(materials = lines) }, "name") { ui ->
+        if (ui.materialComposer.editId == id) ui.copy(materialComposer = MaterialComposer(unit = ui.materialComposer.unit)) else ui
+    }
+
+    // MARK: - Custom items and subcontractors (only with `canSeeVariationCosts`)
+
+    fun setFirms(value: List<Pair<String, String>>) = _editor.update { it?.copy(firms = value) }
+
+    override fun setCustom(value: VariationCostInput) = change { it.copy(customComposer = value) }
+
+    /** A typed name is not the picked firm any more (iOS). */
+    override fun setSubcontractor(value: VariationCostInput) = change {
+        val before = it.subcontractorComposer
+        it.copy(subcontractorComposer = if (value.name != before.name && value.subcontractorId == before.subcontractorId) value.copy(subcontractorId = "") else value)
+    }
+
+    override fun commitCustom() = commitCost(subcontractor = false)
+    override fun commitSubcontractor() = commitCost(subcontractor = true)
+
+    private fun commitCost(subcontractor: Boolean) {
+        val ui = _editor.value ?: return
+        val typed = if (subcontractor) ui.subcontractorComposer else ui.customComposer
+        onSheet {
+            val refusal = engine.variationCostLineError(typed, subcontractor) ?: return@onSheet fail(VariationEditorError.Rules)
+            refusal.value?.let { return@onSheet fail(VariationEditorError.Words(it)) }
+            val isNew = typed.id.isEmpty()
+            val line = engine.variationCostLineFields(if (isNew) typed.copy(id = newId()) else typed, subcontractor) ?: return@onSheet fail(VariationEditorError.Rules)
+            fun List<JsonObject>.with(line: JsonObject) = if (any { it.id == line.id }) map { if (it.id == line.id) line else it } else this + line
+            change {
+                if (subcontractor) it.copy(subcontractorLines = it.subcontractorLines.with(line), subcontractorComposer = VariationCostInput(), error = null)
+                else it.copy(customLines = it.customLines.with(line), customComposer = VariationCostInput(), error = null)
+            }
+        }
+    }
+
+    override fun editCustom(id: String) = change { ui -> ui.customLines.firstOrNull { it.id == id }?.let { ui.copy(customComposer = costInput(it)) } ?: ui }
+    override fun editSubcontractor(id: String) = change { ui -> ui.subcontractorLines.firstOrNull { it.id == id }?.let { ui.copy(subcontractorComposer = costInput(it)) } ?: ui }
+    override fun cancelCustom() = change { it.copy(customComposer = VariationCostInput()) }
+    override fun cancelSubcontractor() = change { it.copy(subcontractorComposer = VariationCostInput()) }
+
+    private fun costInput(line: JsonObject) = VariationCostInput(
+        id = line.id, name = line.text("name").orEmpty(), description = line.text("description").orEmpty(),
+        subcontractorId = line.text("subcontractorId").orEmpty(), quoteNumber = line.text("quoteNumber").orEmpty(),
+        quantity = numberInput(line.number("quantity") ?: 1.0), cost = numberInput(line.number("cost") ?: 0.0),
+    )
+
+    override fun removeCustom(id: String) = remove(id, { it.customLines }, { ui, lines -> ui.copy(customLines = lines) }, "name") { ui ->
+        if (ui.customComposer.id == id) ui.copy(customComposer = VariationCostInput()) else ui
+    }
+
+    override fun removeSubcontractor(id: String) = remove(id, { it.subcontractorLines }, { ui, lines -> ui.copy(subcontractorLines = lines) }, "name") { ui ->
+        if (ui.subcontractorComposer.id == id) ui.copy(subcontractorComposer = VariationCostInput()) else ui
+    }
+
+    // MARK: - Remove, Undo and the notes at the foot
+
+    private fun remove(
+        id: String,
+        lines: (VariationEditorUi) -> List<JsonObject>,
+        put: (VariationEditorUi, List<JsonObject>) -> VariationEditorUi,
+        nameField: String,
+        clear: (VariationEditorUi) -> VariationEditorUi,
+    ) {
+        val ui = _editor.value ?: return
+        val index = lines(ui).indexOfFirst { it.id == id }
+        val removed = lines(ui).getOrNull(index) ?: return
+        change { clear(put(it, lines(it).filterNot { line -> line.id == id })) }
+        toast(VariationToast.Removed(removed.text(nameField).orEmpty())) {
+            change { now -> put(now, lines(now).toMutableList().apply { add(minOf(index, size), removed) }) }
+        }
+    }
+
+    private fun toast(message: VariationToast, restore: (() -> Unit)? = null) {
+        undo = restore
+        _editor.update { it?.copy(toast = message) }
+        toasting?.cancel()
+        toasting = scope.launch {
+            delay(TOAST_MS)
+            undo = null
+            _editor.update { it?.copy(toast = null) }
+        }
+    }
+
+    override fun undo() {
+        toasting?.cancel()
+        _editor.update { it?.copy(toast = null) }
+        undo?.invoke()
+        undo = null
+    }
+
+    private fun fail(error: VariationEditorError) = _editor.update { it?.copy(error = error) }
+
+    /** Runs [work] for the form that asked; a form opened since is never touched. */
+    private fun onSheet(work: suspend () -> Unit) {
+        val mine = sheet
+        scope.launch { if (sheet == mine) work() }
+    }
+
+    // MARK: - Save
+
+    override fun cancel() {
+        if (_editor.value?.busy == true) return
+        close()
+    }
+
+    private fun close() {
+        sheet++
+        listOf(watching, working, searching, toasting).forEach { it?.cancel() }
+        undo = null
+        opened = null
+        _editor.value = null
+    }
+
+    override fun save() {
+        val ui = _editor.value ?: return
+        val page = page ?: return
+        if (!ui.canSave) return
+        val base = opened
+        if (ui.editingId != null && base == null) return
+        _editor.value = ui.copy(busy = true, error = null)
+        val form = VariationFormInput(ui.number.orEmpty(), ui.heading, ui.description, ui.labour, ui.materials, ui.customLines, ui.subcontractorLines)
+        scope.launch {
+            val result =
+                if (base != null) saving.edit(session, base, form)
+                else saving.add(session, VariationJob(page.job.id, page.job.kind, ui.jobName), form, page.exportRows, page.numberPrefix, page.numberPadding)
+            Feedback.saved(FeedbackOutcomes.variation(result))
+            when (result) {
+                is VariationSave.Saved, VariationSave.Unchanged -> close()
+                else -> _editor.update { it?.copy(busy = false, error = error(result)) }
+            }
+        }
+    }
+
+    private fun error(result: VariationSave): VariationEditorError? = when (result) {
+        is VariationSave.Saved, VariationSave.Unchanged -> null
+        is VariationSave.Offline -> VariationEditorError.Words(result.message)
+        is VariationSave.Refused -> VariationEditorError.Words(result.message)
+        is VariationSave.Failed -> VariationEditorError.Words(result.message)
+        VariationSave.RulesUnavailable -> VariationEditorError.Rules
+    }
+
+    // MARK: - The status control
+
+    /** Open, Submitted or Closed on the detail page; Submitted has already been confirmed there. */
+    fun setStatus(variationId: String, status: String) {
+        if (_statusBusy.value) return
+        _statusBusy.value = true
+        scope.launch {
+            val result = saving.setStatus(session, variationId, status)
+            Feedback.saved(FeedbackOutcomes.variation(result))
+            _statusBusy.value = false
+            error(result)?.let(::show)
+        }
+    }
+
+    private fun show(error: VariationEditorError) {
+        _alert.value = error
+    }
+
+    fun dismissAlert() {
+        _alert.value = null
+    }
+
+    companion object {
+        /** iOS `showUndo`: five seconds. */
+        const val TOAST_MS = 5_000L
+
+        /**
+         * A new variation is saved with its job's name. With neither a job number nor a site name the iPhone stores a blank
+         * name and the web "Job": the owner decides which (P591), so until then Add stays off.
+         */
+        fun canAdd(page: VariationsPage): Boolean = page.allowed && canAdd(page.job)
+
+        private fun canAdd(job: SiteJob): Boolean = jobLine(job.jobNumber, job.siteName).isNotEmpty()
+    }
+}

@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.site
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -63,21 +67,35 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import us.projectplanner.android.R
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.MaterialCatalogueData
+import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.ReadState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.data.VariationEditor
 import us.projectplanner.android.data.VariationFile
 import us.projectplanner.android.data.VariationView
 import us.projectplanner.android.data.VariationsData
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.organizationLogoUrl
+import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.PPSegmentedControl
+import us.projectplanner.android.ui.components.PPSegment
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -114,10 +132,15 @@ import us.projectplanner.android.ui.theme.PPFamily
 @HiltViewModel
 class VariationsViewModel @Inject constructor(
     private val fetcher: StoredFileFetcher,
+    private val saving: VariationEditor,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<VariationsData?>(null)
     private val _export = MutableStateFlow<VariationsExportController?>(null)
+    private val _editor = MutableStateFlow<VariationEditorController?>(null)
+
+    /** Add, Edit and the status control ([VariationEditorController]), once [open] has run. */
+    val editor: StateFlow<VariationEditorController?> = _editor
 
     /** The Excel export's controller, once [open] has run. */
     val export: StateFlow<VariationsExportController?> = _export
@@ -134,6 +157,9 @@ class VariationsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String) {
         if (data.value != null) return
         data.value = VariationsData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
+        val controller = VariationEditorController(shared.engine, saving, MaterialSuggestions(shared.engine), viewModelScope, session)
+        _editor.value = controller
+        feed(controller, session, shared)
         _export.value = VariationsExportController(
             engine = shared.engine,
             scope = viewModelScope,
@@ -151,6 +177,30 @@ class VariationsViewModel @Inject constructor(
             ),
             logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, VariationsExportController.LOGO_TIMEOUT_MS) },
         )
+    }
+
+    /**
+     * What the form offers to pick from, read only while it is open (iOS `loadCatalogue`, `loadFirms`): the material
+     * catalogue's names and, for people who see costs, the organisation's subcontractors, A to Z.
+     */
+    private fun feed(controller: VariationEditorController, session: Session, shared: SessionDataViewModel) {
+        val isOpen = controller.editor.map { it != null }.distinctUntilChanged()
+        val suggestions = MaterialSuggestions(shared.engine)
+        val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
+        viewModelScope.launch {
+            isOpen.flatMapLatest { if (it) catalogue.state("") else emptyFlow() }.collectLatest { read ->
+                val items = (read as? ReadState.Ready)?.value?.items ?: return@collectLatest
+                controller.setPool(shared.engine.materialOrderUnitDetails()?.let { suggestions.pool(items, emptyList(), it) })
+            }
+        }
+        viewModelScope.launch {
+            controller.editor.map { it?.canSeeCosts == true }.distinctUntilChanged()
+                .flatMapLatest { if (it) shared.organization(session).subcontractors else emptyFlow() }
+                .collect { live ->
+                    val firms = (live as? Live.Rows)?.items.orEmpty().mapNotNull { row -> row.text("id")?.let { it to row.text("name").orEmpty() } }
+                    controller.setFirms(firms.sortedBy { it.second.lowercase() })
+                }
+        }
     }
 
     /**
@@ -227,6 +277,8 @@ fun VariationsListScreen(
     val controller by viewModel.export.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var filter by rememberSaveable { mutableStateOf("all") }
+    if (variationEditorPage(viewModel, state)) return
+    val editor by viewModel.editor.collectAsStateWithLifecycle()
     VariationsListContent(
         state.asPage(),
         filter,
@@ -236,6 +288,7 @@ fun VariationsListScreen(
         export = exportUi,
         onExport = { viewModel.exportWorkbook(session, it) },
         onTracker = onTracker,
+        onAdd = { editor?.openNew() },
     )
     // iOS `.sheet(item: $exportFile) { HSDocumentActivityView(activityItems: [file.url]) }`: the workbook, once.
     LaunchedEffect(exportUi.share) {
@@ -244,6 +297,23 @@ fun VariationsListScreen(
             controller?.shared()
         }
     }
+}
+
+/** The form over the page while it is open (iOS `.sheet { VariationEditorSheet }`), and what went wrong; true while it is open. */
+@Composable
+private fun variationEditorPage(viewModel: VariationsViewModel, state: SiteState<VariationsPage>): Boolean {
+    val controller by viewModel.editor.collectAsStateWithLifecycle()
+    val c = controller ?: return false
+    val form by c.editor.collectAsStateWithLifecycle()
+    val alert by c.alert.collectAsStateWithLifecycle()
+    LaunchedEffect(state) { (state as? SiteState.Ready)?.let { c.setPage(it.value) } }
+    val open = form
+    if (open != null) {
+        BackHandler(onBack = c::cancel)
+        VariationEditorContent(open, c)
+    }
+    alert?.let { VariationAlertDialog(it, onDismiss = c::dismissAlert) }
+    return open != null
 }
 
 /**
@@ -260,6 +330,23 @@ internal fun VariationsListContent(
     export: VariationsExportUi = VariationsExportUi(),
     onExport: (VariationsPage) -> Unit = {},
     onTracker: () -> Unit = {},
+    onAdd: () -> Unit = {},
+) = Column(Modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f)) { VariationsListPage(state, filter, onFilter, onBack, onOpen, export, onExport, onTracker) }
+    // iOS: "Add variation" stays at the foot of the list for everyone who may see the page (`WorkAccess.canAccessVariations`).
+    (state as? PageState.Ready)?.value?.takeIf { it.allowed }?.let { AddVariationBar(VariationEditorController.canAdd(it), onAdd) }
+}
+
+@Composable
+private fun VariationsListPage(
+    state: PageState<VariationsPage>,
+    filter: String,
+    onFilter: (String) -> Unit,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    export: VariationsExportUi,
+    onExport: (VariationsPage) -> Unit,
+    onTracker: () -> Unit,
 ) {
     val page = (state as? PageState.Ready)?.value
     // "Open" is the rulebook's `openVariationCount`; the other segments group each variation's own (rulebook) status.
@@ -448,6 +535,9 @@ private fun VariationCard(variation: VariationView, onClick: () -> Unit) {
 fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shared: SessionDataViewModel, variationId: String, jobId: String, kind: String, onBack: () -> Unit) {
     LaunchedEffect(session, jobId) { viewModel.open(session, shared, jobId, kind) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    if (variationEditorPage(viewModel, state)) return
+    val editor by viewModel.editor.collectAsStateWithLifecycle()
+    val statusBusy = editor?.statusBusy?.collectAsStateWithLifecycle()?.value == true
     // iOS `VariationEvidenceViewer`: `InAppRemoteDocumentViewer(title: "Evidence")`, noun "document" (parity A24).
     var viewing by rememberFileViewerRequest()
     val title = stringResource(R.string.viewer_evidence_title)
@@ -460,6 +550,9 @@ fun VariationDetailScreen(viewModel: VariationsViewModel, session: Session, shar
             state.asPage(), variationId, session.timeZone, onBack = onBack,
             onOpenFile = { file -> file.url?.let { viewing = FileViewerRequest(it, title, noun) } },
             onReportFile = { reporting = it },
+            onEdit = { editor?.openEdit(variationId) },
+            onStatus = { editor?.setStatus(variationId, it) },
+            statusBusy = statusBusy,
         )
     }
     viewing?.let { FileViewerDialog(it, onClose = { viewing = null }) }
@@ -475,12 +568,24 @@ internal fun VariationDetailContent(
     onBack: () -> Unit,
     onOpenFile: (VariationFile) -> Unit,
     onReportFile: (FileReportTarget) -> Unit = {},
+    onEdit: () -> Unit = {},
+    onStatus: (String) -> Unit = {},
+    statusBusy: Boolean = false,
 ) {
-    val variation = (state as? PageState.Ready)?.value?.variations?.firstOrNull { it.id == variationId }
+    val ready = (state as? PageState.Ready)?.value
+    val variation = ready?.variations?.firstOrNull { it.id == variationId }
     PPPage(
         title = variation?.voNumber?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.variation_title),
         tag = "variation",
         onBack = onBack,
+        // iOS toolbar "Edit", for everyone who may see the page.
+        actions = {
+            if (variation != null && ready.allowed) {
+                TextButton(onClick = onEdit, modifier = Modifier.testTag("variation.edit")) {
+                    Text(stringResource(R.string.variation_edit), color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
         header = { if (variation != null) DetailHeader(variation) },
     ) {
         stateItems(state, "variation") { ready ->
@@ -494,8 +599,8 @@ internal fun VariationDetailContent(
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.variation_status).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                         Spacer(Modifier.height(8.dp))
-                        val colour = VariationColors.of(shown.status)
-                        SitePill(statusTitle(shown.status), colour, colour.copy(alpha = 0.16f))
+                        StatusControl(shown, enabled = !statusBusy, onStatus)
+                        Text(stringResource(R.string.variation_status_who), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 8.dp).testTag("variation.status.who"))
                     }
                 }
                 Text(statusDefinition(shown.status), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
@@ -592,6 +697,35 @@ internal fun VariationDetailContent(
         }
     }
 }
+
+/** iOS `statusControl`: Open | Submitted | Closed; the current one again does nothing, Submitted asks "Submit to client?" first. */
+@Composable
+private fun StatusControl(variation: VariationView, enabled: Boolean, onStatus: (String) -> Unit) {
+    var submitting by rememberSaveable { mutableStateOf(false) }
+    val label = stringResource(R.string.variation_status_of, variation.voNumber)
+    PPSegmentedControl(
+        STATUSES.map { PPSegment("variation.status.$it", enabled) },
+        selectedIndex = STATUSES.indexOf(variation.status),
+        onSelect = { index ->
+            val status = STATUSES[index]
+            when {
+                status == variation.status -> Unit
+                status == "submitted" -> submitting = true
+                else -> onStatus(status)
+            }
+        },
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }.testTag("variation.status.control"),
+    ) { index, selected ->
+        Text(
+            statusTitle(STATUSES[index]), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPSystem.Label,
+            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = IosLineLimitShrink(13.sp, minScale = 0.5f),
+        )
+    }
+    if (submitting) SubmitVariationDialog(onSubmit = { submitting = false; onStatus("submitted") }, onCancel = { submitting = false })
+}
+
+/** `VARIATION_STATUSES`' order, as the filters above and iOS's picker show them. */
+private val STATUSES = listOf("open", "submitted", "closed")
 
 @Composable
 private fun DetailHeader(variation: VariationView) {
