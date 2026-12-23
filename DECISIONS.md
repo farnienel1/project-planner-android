@@ -26,6 +26,11 @@ Newest first. Tags: [Certain] / [Likely] / [Guessing].
 7. **`ANDROID_PARITY.md`** (new, repo root) is the feature-level list the owner asked for, checked against the Kotlin.
    `docs/ANDROID_PARITY_CHECKLIST.md` (one row per iPhone screen) stays as the detailed record.
 
+8. **Warnings on Home show "–", not 0, while two warning kinds are missing** (PR #331). Android cannot list unbooked
+   labour or annual-leave clashes until web publishes P166; on the iPhone those are usually most of the list. "0" or
+   "All clear" would be a guess; "–" is what the iPhone shows for a figure it does not know. The owner may prefer the
+   partial count with a note: asked 23 Dec.
+
 ## Blocked on the owner
 
 Each item says exactly what is needed. Work carries on with everything else meanwhile.
@@ -35,7 +40,8 @@ Each item says exactly what is needed. Work carries on with everything else mean
 2. **Web rulebook releases for the P0 items Android cannot build without** (web prompts already written, in
    `docs/reports/WEB_PROMPT_LAUNCH_21DEC.md`): P166 / P64 (warnings rows for unbooked labour and annual leave), P470
    (issuing toolbox talks), P360 / P361 (H&S Overdue and scheduled talks), P471–P473 (signed talk PDF, remind, uploads),
-   P482 (leave "Upcoming" and "Your requests"), P72 (overtime-reopen notice), P233 (reviewer's edited amount). The
+   P482 (leave "Upcoming" and "Your requests"), P72 (overtime-reopen notice), P233 (reviewer's edited amount), P21
+   (an operative's own deadlines: the iPhone's assignee filter is in Swift, not the rulebook; known issue #17). The
    owner pastes the prompt into a web chat and types `rulebook <version> merged` here when each lands.
 3. **iOS vs web disagreements** (his rule: tell him first). See "iOS vs web disagreements" in `ANDROID_PARITY.md`.
 4. **A real-phone test** of each core flow once its PR merges: nothing is device-tested until he does.
