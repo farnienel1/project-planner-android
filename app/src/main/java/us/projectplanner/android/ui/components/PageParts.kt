@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
@@ -318,12 +319,14 @@ fun PPPage(
     roundedTitle: Boolean = false,
     /**
      * iOS `ToolbarItem(placement: .cancellationAction)` on the navy bar (a sheet's "Close"): drawn at the start of the
-     * bar in place of the back chevron (give [onBack] null), with an invisible twin at the end so an [inlineTitle] stays
-     * centred, as UIKit centres it. Navy bar only (not [systemBar]); pages that pass it have no [actions].
+     * bar in place of the back chevron, so [onBack] must be null (passing both fails). An [inlineTitle] is laid out as
+     * UIKit does ([LeadingBar]): centred when it fits beside the button, otherwise just past it. Navy bar only (not
+     * [systemBar]); pages that pass it have no [actions].
      */
     leading: (@Composable RowScope.() -> Unit)? = null,
     body: LazyListScope.() -> Unit,
 ) {
+    require(onBack == null || leading == null) { "PPPage($tag): pass onBack or leading, not both" }
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
             PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, body = body)
@@ -518,11 +521,6 @@ fun PPSignOutCard(text: String, tag: String, onClick: () -> Unit, modifier: Modi
 }
 
 /**
- * iOS inline navigation title on the navy bar: headline, white, one line. UIKit's inline bar title is a fixed 17 pt that
- * does not grow with Dynamic Type (iOS shows the large-content viewer instead), as [PPSystemBar]'s, so at the largest
- * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
- */
-/**
  * [PPPage]'s bar with a [leading] button (iOS `.cancellationAction`) and an optional inline [title], as UIKit lays them
  * out: the title centred on the bar when it fits beside the button, otherwise moved along just past it, and cut with
  * "…" only when it is wider than all the room after the button.
@@ -550,6 +548,18 @@ private fun LeadingBar(leading: @Composable RowScope.() -> Unit, title: (@Compos
     }
 }
 
+/**
+ * The text size of a word button in the navy bar ([PPPage]'s `leading` "Close"): 17, growing with the phone's text size
+ * up to 1.3× and no further, so it stays readable at large text and never crowds the inline title off a small phone.
+ */
+@Composable
+internal fun barButtonFontSize(): TextUnit = with(LocalDensity.current) { (17.dp * minOf(fontScale, 1.3f)).toSp() }
+
+/**
+ * iOS inline navigation title on the navy bar: headline, white, one line. UIKit's inline bar title is a fixed 17 pt that
+ * does not grow with Dynamic Type (iOS shows the large-content viewer instead), as [PPSystemBar]'s, so at the largest
+ * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
+ */
 @Composable
 private fun InlineTitle(title: String, tag: String) {
     val size = with(LocalDensity.current) { 17.dp.toSp() }
