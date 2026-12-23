@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.ui.graphics.vector.ImageVector
 import us.projectplanner.android.R
+import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.tabs.MainTab
 
@@ -221,7 +222,19 @@ data class MenuEntry(
      * (`quickActionFamily`), or iOS's `.system` default.
      */
     val family: PPFamily = PPFamily.System,
-)
+    /**
+     * The row's id in the rulebook's `MAIN_MENU_DETAIL_ROW_IDS` (iOS `MainMenuRowSpec.id`): its grey detail on the right
+     * is `mainMenuRowDetails`' answer for that id ([detailIn]). Null: the row has no detail, as on iOS.
+     */
+    val detailId: String? = null,
+) {
+    /**
+     * The grey detail on the right of the row (iOS `MainMenuMoreSheet.moreRow`'s `detail: subtitle ?? badge`): the
+     * rulebook's words for [detailId] once [details] are ready; nothing while they load, have no answer, or the rulebook
+     * gives the row none ("N expiring" only when some qualification expires).
+     */
+    fun detailIn(details: MenuDetails): String? = detailId?.let { (details as? MenuDetails.Ready)?.details?.get(it) }
+}
 
 data class MenuSection(@StringRes val title: Int, val entries: List<MenuEntry>)
 
@@ -252,11 +265,11 @@ object MenuCatalog {
 
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
-            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives", family = PPFamily.People),
-            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers", family = PPFamily.People),
+            MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", detailId = "clients", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_projects, Icons.Rounded.Folder, MenuTarget.Tab(MainTab.Projects.name), "menu.projects", page = "projects", detailId = "projects", family = PPFamily.Sites),
+            MenuEntry(R.string.menu_small_works, Icons.Rounded.Construction, MenuTarget.Tab(MainTab.SmallWorks.name), "menu.smallWorks", page = "smallWorks", detailId = "small_works", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_operatives, Icons.Rounded.Groups, MenuTarget.Tab(MainTab.Operatives.name), "menu.operatives", page = "operatives", detailId = "operatives", family = PPFamily.People),
+            MenuEntry(R.string.menu_managers, Icons.Rounded.SupervisorAccount, MenuTarget.Tab(MainTab.Managers.name), "menu.managers", page = "managers", detailId = "managers", family = PPFamily.People),
             MenuEntry(R.string.menu_annual_leave, Icons.Rounded.WbSunny, MenuTarget.Tab(MainTab.AnnualLeave.name), "menu.annualLeave", page = "annualLeave", family = PPFamily.Plan),
             MenuEntry(R.string.menu_daily_overview, Icons.Rounded.Today, MenuTarget.Open(Routes.DAILY_OVERVIEW), "menu.dailyOverview", family = PPFamily.Plan),
             MenuEntry(R.string.menu_my_schedule, Icons.Rounded.CalendarMonth, MenuTarget.Open(Routes.MY_SCHEDULE), "menu.mySchedule", family = PPFamily.Plan),
@@ -265,15 +278,15 @@ object MenuCatalog {
             MenuEntry(R.string.menu_deadlines, Icons.Rounded.Flag, MenuTarget.Open(Routes.DEADLINES), "menu.deadlines", family = PPFamily.Plan),
             MenuEntry(R.string.menu_site_map, Icons.Rounded.Map, MenuTarget.Open(Routes.SITE_MAP), "menu.siteMap", family = PPFamily.Sites),
             MenuEntry(R.string.menu_site_audit, Icons.Rounded.DocumentScanner, MenuTarget.Open(Routes.SITE_AUDIT), "menu.siteAudit", family = PPFamily.Sites),
-            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", R.string.menu_timesheets_subtitle, family = PPFamily.Plan),
+            MenuEntry(R.string.menu_timesheets, Icons.Rounded.Assignment, MenuTarget.Open(Routes.TIMESHEETS), "menu.timesheets", family = PPFamily.Plan),
             MenuEntry(R.string.menu_weekly_report, Icons.Rounded.Summarize, MenuTarget.Open(Routes.WEEKLY_REPORT), "menu.weeklyReport", family = PPFamily.Plan),
         )),
         MenuSection(R.string.menu_section_tools, listOf(
-            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications", family = PPFamily.Trade),
+            MenuEntry(R.string.menu_qualifications, Icons.Rounded.School, MenuTarget.Open(Routes.QUALIFICATIONS), "menu.qualifications", detailId = "qualifications", family = PPFamily.Trade),
             MenuEntry(R.string.menu_my_qualifications, Icons.Rounded.Badge, MenuTarget.Open(Routes.MY_QUALIFICATIONS), "menu.myQualifications", family = PPFamily.Trade),
             MenuEntry(R.string.menu_job_types, Icons.Rounded.GridView, MenuTarget.Open(Routes.JOB_TYPES), "menu.jobTypes", family = PPFamily.Trade),
             MenuEntry(R.string.menu_wholesalers, Icons.Rounded.Apartment, MenuTarget.Open(Routes.WHOLESALERS), "menu.wholesalers", page = "wholesalers", family = PPFamily.Trade),
-            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", R.string.menu_material_catalogue_subtitle, family = PPFamily.Trade),
+            MenuEntry(R.string.menu_material_catalogue, Icons.Rounded.Inventory2, MenuTarget.Open(Routes.MATERIAL_CATALOGUE), "menu.materialCatalogue", family = PPFamily.Trade),
             MenuEntry(R.string.menu_subcontractors, Icons.Rounded.Engineering, MenuTarget.Tab(MainTab.SubContractors.name), "menu.subcontractors", page = "subContractors", family = PPFamily.People),
         )),
         MenuSection(R.string.menu_section_team, listOf(

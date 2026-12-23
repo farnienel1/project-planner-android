@@ -676,8 +676,18 @@ fun MenuRow(
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2) }
         }
         Spacer(Modifier.width(8.dp))
-        // iOS `PPMenuRow` detail: one line (`lineLimit(1)`, PPMenuComponents.swift:89–93).
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.detail")) }
+        // iOS `PPMenuRowLabel` detail (PPMenuComponents.swift:89–95): `.subheadline` (15) with `.monospacedDigit()`
+        // ("tnum"), secondary, one line (`lineLimit(1)`).
+        detail?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum"),
+                color = PPInk.Ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("$tag.detail"),
+            )
+        }
         IosRowChevron()
     }
 }
