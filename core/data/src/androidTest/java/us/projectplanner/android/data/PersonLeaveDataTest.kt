@@ -212,6 +212,11 @@ class PersonLeaveDataTest {
         assertEquals("none", s.dayKinds.getValue("2026-12-22").text("kind"))
         // Cell shading (known issue #116): the rulebook's `isWeekendDayKey`, not Kotlin's.
         assertEquals(setOf("2026-12-05", "2026-12-06", "2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-26", "2026-12-27"), s.weekendDayKeys)
+        // And each day's colour (`leaveCalendarDayColour`, 1.144.0): approved, a request, a weekend, a day with nothing.
+        assertEquals(
+            listOf("approvedFull", "pending", "weekend", "none"),
+            listOf("2026-12-11", "2026-12-18", "2026-12-12", "2026-12-21").map { s.dayColours.getValue(it).plain },
+        )
     }
 
     @Test fun theMonthMovesFromTheOrganisationsToday() = runTest(timeout = 120.seconds) {

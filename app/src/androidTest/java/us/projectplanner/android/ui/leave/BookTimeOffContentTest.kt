@@ -29,6 +29,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import kotlin.math.abs
+import us.projectplanner.android.data.LeaveDayColours
 
 /**
  * Book time off on My leave (S3; iOS `HolidayView` :637–651, `submitButton`, the tooltip sheet, toast and error alert):
@@ -45,6 +46,7 @@ class BookTimeOffContentTest {
             key, d, if (d == 11) "approvedFull" else "none", isToday = d == 8, isWeekend = d in setOf(5, 6, 12, 13, 19, 20, 26, 27),
             bankHoliday = if (d == 25) "Christmas Day" else null, isLocked = d == 11, isSelected = d == 14 || d == 15,
             spokenDate = "$d December 2026", selectedSlot = when (d) { 14 -> "FULL DAY"; 15 -> "AM"; else -> null },
+            colours = LeaveDayColours(when (d) { 25 -> "bankHoliday"; 11 -> "approvedFull"; in setOf(5, 6, 12, 13, 19, 20, 26, 27) -> "weekend"; else -> "none" }, "selected"),
         )
     }
 
@@ -60,7 +62,7 @@ class BookTimeOffContentTest {
 
     private fun ready(book: BookTimeOffUi? = book()) = LeaveUi.Ready(
         page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1, days = days,
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = emptyList(), waiting = emptyList(), people = emptyList(),
+        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = emptyList(), requests = emptyList(), waiting = emptyList(), people = emptyList(),
         teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(),
         awayToday = 0, offline = false, book = book,
     )
@@ -241,8 +243,8 @@ class BookTimeOffContentTest {
      * half day is the amber tint all over, as any pending day (`faceVisual`); the legend has iOS's "Half day" swatch.
      */
     @Test fun halfDaysAndTheLegendDrawTheIphoneGradients() {
-        val kinds = mapOf(17 to "approvedHalf", 21 to "pendingHalf")
-        show(ready().copy(days = days.map { cell -> kinds[cell.day]?.let { cell.copy(kind = it, isSelected = false) } ?: cell }))
+        val kinds = mapOf(17 to ("approvedHalf" to "approvedHalf"), 21 to ("pendingHalf" to "pending"))
+        show(ready().copy(days = days.map { cell -> kinds[cell.day]?.let { (kind, colour) -> cell.copy(kind = kind, isSelected = false, colours = LeaveDayColours(colour, "selected")) } ?: cell }))
         scrollTo("leave.day.2026-12-17")
         val half = rule.onNodeWithTag("leave.day.2026-12-17").captureToImage().toPixelMap()
         fun at(px: PixelMap, x: Float, y: Float): Color = px[(px.width * x).toInt(), (px.height * y).toInt()]
@@ -259,15 +261,34 @@ class BookTimeOffContentTest {
         rule.onNodeWithText("Half day").assertIsDisplayed()
     }
 
+    /**
+     * A day is drawn in the colour the rulebook gave it (`leaveCalendarDayColour`, 1.144.0 P20), not one worked out from
+     * the day: a bank holiday with leave on it is a bank holiday (the rulebook's order, and iOS's), and a picked day is
+     * blue. Before, Kotlin put the leave first.
+     */
+    @Test fun aDayIsDrawnInTheRulebooksColour() {
+        val leaveOnABankHoliday = days.map { if (it.day == 25) it.copy(kind = "approvedFull") else it }
+        show(ready().copy(days = leaveOnABankHoliday))
+        val expected = mapOf(25 to LeavePalette.VioletTint, 11 to LeavePalette.ApprovedFill, 12 to LeavePalette.Weekend, 14 to LeavePalette.SelectedFill, 16 to LeavePalette.Card)
+        for ((day, colour) in expected) {
+            val tag = "leave.day.2026-12-%02d".format(day)
+            scrollTo(tag)
+            val px = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+            assertNear("day $day", colour, px[(px.width * 0.2f).toInt(), (px.height * 0.5f).toInt()])
+        }
+        scrollTo("leave.day.2026-12-25")
+        rule.onNodeWithTag("leave.day.2026-12-25.bankHoliday", useUnmergedTree = true).assertExists()
+    }
+
     private fun assertNear(what: String, expected: Color, actual: Color) {
         val off = maxOf(abs(expected.red - actual.red), abs(expected.green - actual.green), abs(expected.blue - actual.blue))
         assertTrue("$what is $actual, not $expected", off <= 6f / 255f)
     }
 
     @Test fun aRequestStillQueuedSaysPendingSync() {
-        show(ready().copy(mine = listOf(LeaveRow("h9", null, "17 Dec 2026", "AM", "pending", 0.5, pendingSync = "Pending sync"))))
-        scrollTo("leave.mine.h9")
-        rule.onNodeWithTag("leave.mine.h9.pendingSync").assertIsDisplayed()
+        show(ready().copy(requests = listOf(LeaveListRow("h9", "Thu 17 Dec", "AM", "pending", "Awaiting approval", "amber", pendingSync = "Pending sync"))))
+        scrollTo("leave.request.h9")
+        rule.onNodeWithTag("leave.request.h9.pendingSync").assertIsDisplayed()
         rule.onNodeWithText("Pending sync").assertIsDisplayed()
     }
 

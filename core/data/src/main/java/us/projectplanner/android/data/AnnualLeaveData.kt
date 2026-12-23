@@ -30,6 +30,10 @@ import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
+import us.projectplanner.android.rulebook.LeaveDayColourInput
+import us.projectplanner.android.rulebook.LeavePersonRows
+import us.projectplanner.android.rulebook.leaveCalendarDayColours
+import us.projectplanner.android.rulebook.leaveRowsForPerson
 import us.projectplanner.android.rulebook.englishDayKeyTexts
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseHolidayDecisionNote
@@ -75,6 +79,25 @@ data class LeaveRecordRow(
      */
     val action: String? = null,
 )
+
+/**
+ * What a calendar day is coloured (`leaveCalendarDayColour`, 1.144.0 P20; one of
+ * [us.projectplanner.android.rulebook.LeaveCalendarColour]): [plain], and [picked] once the person looking has picked it.
+ * Both are asked for with the page, so a tap redraws at once and no screen decides a colour.
+ */
+data class LeaveDayColours(val plain: String, val picked: String)
+
+/**
+ * [LeaveDayColours] for each of a person's own calendar days: [dayKinds] (`leaveDayKind`'s answers), the region's
+ * [bankHolidays] and the [weekend] days (`isWeekendDayKey`). Null when the engine had no answer.
+ */
+internal suspend fun RulebookEngine.leaveDayColours(dayKinds: Map<String, JsonObject>, bankHolidays: Set<String>, weekend: Set<String>): Map<String, LeaveDayColours>? {
+    val days = dayKinds.map { (key, answer) ->
+        LeaveDayColourInput(kind = answer.text("kind") ?: return null, bankHoliday = key in bankHolidays, weekend = key in weekend)
+    }
+    val answers = leaveCalendarDayColours(days + days.map { it.copy(selected = true) }) ?: return null
+    return dayKinds.keys.withIndex().associate { (i, key) -> key to LeaveDayColours(plain = answers[i], picked = answers[days.size + i]) }
+}
 
 /** The person's own balance (iOS `AnnualLeaveBalanceHero`), or why it is not shown. Never a guessed figure. */
 sealed interface LeaveBalance {
@@ -175,6 +198,14 @@ sealed interface AnnualLeaveState {
         val request: LeaveRequestBasis? = null,
         /** The month's days in words for TalkBack (`englishDayKeyText` `dayMonthYear`, "14 December 2026"); empty without an answer. */
         val spokenDays: Map<String, String> = emptyMap(),
+        /**
+         * My leave's lists (`leaveRowsForPerson` over [mine]'s records, 1.144.0 P20): "Upcoming leave", and "Your requests"
+         * from what is waiting and what was declined, in the rulebook's words and order. Each row's note, "Pending sync"
+         * and action are [mine]'s, by record id.
+         */
+        val lists: LeavePersonRows,
+        /** What each day of [monthKey] is coloured ([LeaveDayColours]). */
+        val dayColours: Map<String, LeaveDayColours>,
     ) : AnnualLeaveState
 }
 
@@ -191,8 +222,8 @@ private const val SPOKEN_DAY_STYLE = "dayMonthYear"
  * employment type from the pay record (`annualLeaveEmploymentInput`, iOS `AnnualLeaveEmploymentModel`) and this
  * person's adjustments (`parseAnnualLeaveAdjustmentDocument`, iOS `AnnualLeaveAdjustmentsModel`).
  *
- * Not here yet: booking, deciding and cancelling (writes, wave 3); iOS's "Upcoming leave" and "Your requests" filters,
- * which are written in Swift (proposal P20), so Android lists every record with its status.
+ * My leave's "Upcoming leave" and "Your requests" are `leaveRowsForPerson`'s lists (1.144.0, P20), where iOS filters,
+ * joins and orders the records in Swift.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnnualLeaveData(
@@ -358,6 +389,8 @@ class AnnualLeaveData(
         // The month's days: calendar counting on the organisation's day key, no zone involved.
         val dayKeys = (1..month.lengthOfMonth()).map { month.atDay(it).toString() }
         val dayKinds = dayKeys.zip(engine.leaveDayKinds(dayKeys.map { mineRecords to it }, zone, nonWorking) ?: return unavailable).toMap()
+        // My leave's lists: the rulebook's rows, one per record, from the organisation's today.
+        val myLists = engine.leaveRowsForPerson(mineRecords, today, zone, nonWorking) ?: return unavailable
         // Each day as TalkBack says it ("14 December 2026", iOS `date.formatted(date: .long)`); without an answer the
         // cells keep their plain label.
         val spokenDays = engine.englishDayKeyTexts(dayKeys, SPOKEN_DAY_STYLE)?.let { dayKeys.zip(it).toMap() }.orEmpty()
@@ -407,6 +440,7 @@ class AnnualLeaveData(
         val teamDays = teamDayKeys.associateWith { byDay.getValue(it) }
         // Which cells of both months are shaded as a weekend is the rulebook's answer, in one trip; none, no page.
         val weekend = engine.isWeekendDayKeys((dayKeys + teamDayKeys).distinct(), zone) ?: return unavailable
+        val dayColours = engine.leaveDayColours(dayKinds, nonWorking.toSet(), weekend) ?: return unavailable
         val todayOff = byDay.getValue(today)
         val awayToday = todayOff.count { it.kind == "approvedFull" || it.kind == "approvedHalf" }
 
@@ -461,6 +495,8 @@ class AnnualLeaveData(
             weekendDayKeys = weekend,
             request = request,
             spokenDays = spokenDays,
+            lists = myLists,
+            dayColours = dayColours,
         )
     }
 

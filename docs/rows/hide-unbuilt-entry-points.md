@@ -2,7 +2,6 @@
 
 ## docs/ANDROID_PARITY_CHECKLIST.md
 
-| A45 | Clients (list, detail, new, edit), Job types | 🟡 built read only (list, detail with its jobs, Job types from `parseJobTypesDocument` and `mergeJobTypeCatalogues`) but closed until P36 says who may open them (known issue #37). For testers (branch `hide-unbuilt-entry-points`) nothing leads to the closed pages: no More row (`MenuCatalog.UNBUILT_ROUTES`), no Home tile (`HomeQuickActionsViewModel.UNBUILT`), and a Clients notice opens nothing | 6 | P36 |
 
 ## docs/ANDROID_KNOWN_ISSUES.md
 
