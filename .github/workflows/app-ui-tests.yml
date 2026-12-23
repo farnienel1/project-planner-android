@@ -70,6 +70,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           # The phone's log is kept (cleared first, a larger buffer) so a failure can be read beside the test report.
           # The runner runs each line on its own and stops at the first that fails, hence the marker file.
+          # Saving the log may fail without failing the part, as in firebase-rules-tests.yml: on 23 Dec 2026 a part whose
+          # 163 tests had all passed went red because `adb logcat -d` ended with 255. The last line still decides.
           # Which window has the focus is printed before and after the tests (known issue #134): some runs' test
           # windows never get it, so this log shows what holds it instead.
           # It is System UI's "Application Not Responding" dialog (the slow software-GPU emulator): failed runs end
@@ -83,7 +85,7 @@ jobs:
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} || touch app/build/app-tests-failed
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
-            adb logcat -d -v time > app/build/app-logcat.txt
+            timeout 60 adb logcat -d -v time > app/build/app-logcat.txt || true
             test ! -f app/build/app-tests-failed
       - name: Show the failed tests
         # The reports are only in the artifact; print each failure's name and message in the log too.
