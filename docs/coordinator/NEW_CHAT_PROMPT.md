@@ -10,7 +10,7 @@ everything on GitHub. Carry on from where it stopped, without asking me to repea
 **Start with this, in order:**
 1. Read `docs/HANDOVER.md`, the section "START HERE: 23 Dec 2026, evening". It has the state of every open pull request, what to do next, my decisions and what waits for me. If #391 is still open, read it from its branch `container-screen-tests`, which is newer.
 2. Read `docs/coordinator/README.md` and set up its tools as it says. Then `docs/coordinator/WEB_NEXT.md` and `docs/coordinator/DOCS_TODO.md`.
-3. Check the open pull requests on GitHub yourself: the handover is a snapshot. #390 and #391 are reviewed and are all that is left to merge: do it when every check is green. A failed check is yours to fix. The old chat has stopped.
+3. Check the open pull requests on GitHub yourself: the handover is a snapshot. #390, #391 and #392 are all that is left to merge: do it when each is reviewed and every check is green. A failed check is yours to fix. The old chat has stopped.
 4. Say hello to my web and iPhone chat (below). Then get on with "What to do next".
 
 **You can talk to my web and iPhone chat directly.** I approve this. It is my chat named "WEB/IOS 2". (Its id is in the copy
