@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -81,6 +83,10 @@ class PersonLeaveBookerTest {
             val id = text(a[0].jsonObject["id"])
             JsonArray(listOfNotNull(id?.takeIf { it != text(a[1].jsonObject["id"]) }).map(::JsonPrimitive))
         },
+        // As the pack's reader for these records: the stored fields with the id.
+        "parseHolidayDocuments" to { a ->
+            JsonArray(a[0].jsonArray.map { doc -> JsonObject(doc.jsonObject["data"]!!.jsonObject + ("id" to doc.jsonObject["id"]!!)) })
+        },
         "noticePersonName" to { a -> JsonPrimitive(text(a[0].jsonObject["firstName"]) ?: "Someone") },
         // The pack's rows for these inputs (node, 23 Dec), keyed on what the test checks.
         "holidayBookedForYouNotice" to { a -> noticeRow(a[0].jsonObject, "holiday_booked_for_you", "bookedByName") },
@@ -143,7 +149,11 @@ class PersonLeaveBookerTest {
     private fun booker() = PersonLeaveBooker(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, newId = { "B1" }, lateRefused = { lateRefusals++ },
         notices = CompanyActivityNotices { rows, actor -> told += rows to actor; NoticeReport() },
+        // A notice of a write that lands late is sent at once, in the callback, so the test sees it.
+        scope = CoroutineScope(Dispatchers.Unconfined),
     )
+
+    private val heldPath = "organizations/o1/holidayBookings/H1"
 
     private val held = JsonObject(mapOf(
         "id" to JsonPrimitive("H1"),
@@ -296,9 +306,11 @@ class PersonLeaveBookerTest {
 
     // MARK: - Remove (1.137.0, P411; iOS removeApprovedBooking)
 
-    @Test fun aRemovalIsABareDeleteThenTheCancelledNotice() = runTest {
+    @Test fun aRemovalIsOneTransactionThenTheCancelledNotice() = runTest {
+        sink.docs[heldPath] = held
         assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().removeForOther(basis(), held))
-        assertEquals(listOf(listOf<SinkOp>(SinkOp.DeleteDoc("organizations/o1/holidayBookings/H1"))), sink.batches)
+        assertEquals(listOf(listOf<Pair<String, Map<String, Any?>?>>(heldPath to null)), sink.committed)
+        assertTrue(sink.batches.isEmpty())
         assertEquals(listOf<String?>("u1"), decidedAbout)
         val row = told.single().first.single()
         assertEquals("holiday_cancelled_by_manager", text(row["type"]))
@@ -306,36 +318,98 @@ class PersonLeaveBookerTest {
         assertEquals("u1", text(row["userId"]))
     }
 
+    /** Review of #342 Low 2: who may, and the notice's slot, are read from the record the server holds, not the page's. */
+    @Test fun aRemovalJudgesAndWordsTheStoredRecord() = runTest {
+        sink.docs[heldPath] = JsonObject(held + mapOf("timeSlot" to JsonPrimitive("PM"), "userId" to JsonPrimitive("u2")))
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().removeForOther(basis(), held))
+        assertEquals(listOf<String?>("u2"), decidedAbout)
+        assertEquals("Lee for 2026-12-22 (PM)", text(told.single().first.single()["message"]))
+    }
+
+    @Test fun aRecordAlreadyGoneDeletesNothingAndTellsNobody() = runTest {
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().removeForOther(basis(), held))
+        assertTrue(sink.committed.all { it.isEmpty() })
+        assertTrue(told.isEmpty())
+    }
+
     @Test fun whoMayNotDecideRemovesNothing() = runTest {
+        sink.docs[heldPath] = held
         mayDecide = false
         assertEquals(PersonLeaveBookResult.NotAllowed, booker().removeForOther(basis(), held))
-        assertTrue(sink.batches.isEmpty())
+        assertTrue(sink.committed.all { it.isEmpty() })
+        assertEquals(held, sink.docs[heldPath])
         assertTrue(told.isEmpty())
     }
 
     @Test fun offlineARemovalWritesNothing() = runTest {
+        sink.docs[heldPath] = held
         online.value = false
         val b = booker()
         assertEquals(PersonLeaveBookResult.OnlineOnly("Connect to the internet to change this"), b.blocked(LeaveBookForOtherAction.REMOVE_FOR_OTHER))
         assertEquals(PersonLeaveBookResult.OnlineOnly("Connect to the internet to change this"), b.removeForOther(basis(), held))
-        assertTrue(sink.batches.isEmpty())
+        assertEquals(0, sink.transactionRuns)
         // Allowed offline by the rulebook: it goes ahead (Kotlin never decides it).
         removeAvailability = "allowedOffline"
         assertEquals(null, b.blocked(LeaveBookForOtherAction.REMOVE_FOR_OTHER))
     }
 
     @Test fun withoutTheRulebooksAnswerARemovalWritesNothing() = runTest {
-        for (missing in listOf("canDecideLeave", "leaveDecisionRequester", "offlineAvailability")) {
+        sink.docs[heldPath] = held
+        for (missing in listOf("canDecideLeave", "leaveDecisionRequester", "offlineAvailability", "parseHolidayDocuments")) {
             val b = PersonLeaveBooker(CannedEngine(rules - missing), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online)
             assertEquals(missing, PersonLeaveBookResult.RulesUnavailable, b.removeForOther(basis(), held))
         }
-        assertTrue(sink.batches.isEmpty())
+        assertTrue(sink.committed.all { it.isEmpty() })
+        assertEquals(held, sink.docs[heldPath])
     }
 
     @Test fun aRefusedRemovalTellsNobody() = runTest {
-        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(PersonLeaveBookResult.Failed("refused: permission-denied"), booker().removeForOther(basis(), held))
+        sink.docs[heldPath] = held
+        sink.transactionErrors += Refusal("permission-denied")
+        val done = booker().removeForOther(basis(), held)
+        assertTrue(done.toString(), done is PersonLeaveBookResult.Failed)
+        assertEquals(held, sink.docs[heldPath])
         assertTrue(told.isEmpty())
+    }
+
+    /**
+     * Review of #342 Medium 1: a removal the server has not answered is never "Annual leave deleted." and tells nobody.
+     * Before the fix a bare delete Firestore held past its wait came back Saved(pendingSync) and the notice went.
+     */
+    @Test fun aRemovalTheServerDoesNotAnswerIsNotDoneAndTellsNobody() = runTest {
+        sink.docs[heldPath] = held
+        sink.answerAtOnce = null
+        sink.transactionErrors += Refusal("unavailable")
+        val done = booker().removeForOther(basis(), held)
+        assertTrue(done.toString(), done is PersonLeaveBookResult.Failed)
+        assertTrue(sink.batches.isEmpty())
+        assertTrue(told.isEmpty())
+    }
+
+    /** Review of #342 Medium 1: a booking Firestore holds past its wait tells the person only once it lands. */
+    @Test fun aBookingHeldPastItsWaitTellsThePersonOnlyWhenItLands() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = true), booker().book(basis(), "2026-12-21", "PM"))
+        assertTrue(told.isEmpty())
+        sink.finish!!(null)
+        assertEquals("holiday_booked_for_you", text(told.single().first.single()["type"]))
+        assertEquals(0, lateRefusals)
+    }
+
+    @Test fun aBookingRefusedAfterItsWaitTellsNobody() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = true), booker().book(basis(), "2026-12-21", "PM"))
+        sink.finish!!(Refusal("permission-denied"))
+        assertTrue(told.isEmpty())
+        assertEquals(1, lateRefusals)
+    }
+
+    @Test fun aSlotChangeHeldPastItsWaitTellsThePersonOnlyWhenItLands() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = true), booker().changeSlot(basis(), held, "PM"))
+        assertTrue(told.isEmpty())
+        sink.deliverHeld()
+        assertEquals("Lee for 2026-12-22 (PM)", text(told.single().first.single()["message"]))
     }
 
     @Test fun theRemoveWordsAreTheRulebooks() = runTest {

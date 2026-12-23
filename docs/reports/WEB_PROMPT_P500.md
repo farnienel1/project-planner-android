@@ -23,4 +23,9 @@ finds no account; removeApprovedBooking uses booking.userId ?? person.userId, ni
 Proposal: holidayDecisionRecipients answers no one for a requester that is not a roster account (or the three notice
 builders return null for a recipient that is not one), so no app writes an unread notice row. Add a contract case for
 a catalogue-only record. Bump the rulebook version and note it in the changelog.
+
+Also (same section): noticePersonName never returns blank (it falls back to "Someone"), so the blank-name wording
+the two leave notices hold ("Your manager" / "Manager") can never be reached when an app passes noticePersonName's
+answer. Join the two rules: let the notice builders take the person and apply their own fallback, or have
+noticePersonName return blank when there is no name or email.
 ```
