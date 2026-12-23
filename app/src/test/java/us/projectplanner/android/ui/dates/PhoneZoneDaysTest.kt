@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.leave.AnnualLeaveViewModel
 import us.projectplanner.android.ui.materials.MaterialsFormat
 import us.projectplanner.android.ui.pay.PayFormat
@@ -119,7 +120,7 @@ class PhoneZoneDaysTest {
             PhoneZone.during(phone) {
                 // Annual leave calendars: the organisation's today, from the rulebook, is the only cell marked.
                 val kinds = week.associateWith { buildJsonObject { put("kind", JsonPrimitive("none")) } }
-                val cells = AnnualLeaveViewModel.dayCells(kinds, todayKey = "2026-12-11")
+                val cells = AnnualLeaveViewModel.dayCells(kinds, todayKey = "2026-12-11", colours = week.associateWith { LeaveDayColours("none", "selected") })
                 assertEquals(phone, listOf("2026-12-11"), cells.filter { it.isToday }.map { it.dayKey })
                 assertEquals(phone, (7..13).toList(), cells.map { it.day })
                 // The job page's day list: today opens first and is the only "today" card.

@@ -20,6 +20,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.data.LeaveDayColours
 
 /**
  * My leave's own changes (web P57): "Request cancellation" where `ownLeaveRowAction` offers it (P272, iOS
@@ -31,12 +32,12 @@ import us.projectplanner.android.ui.textOf
 class OwnLeaveChangeContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val approved = LeaveRow("h1", null, "21 Dec 2026", "AM", "approved", 0.5)
+    private val approved = LeaveListRow("h1", "Mon 21 Dec", "AM", "approved", "Approved", "green")
 
-    private fun ready(mine: List<LeaveRow> = listOf(approved)) = LeaveUi.Ready(
+    private fun ready(upcoming: List<LeaveListRow> = listOf(approved)) = LeaveUi.Ready(
         page = LeavePage.Mine, teamVisible = false, waitingCount = 0, monthTitle = "December 2026", leadingBlanks = 1,
-        days = (1..31).map { d -> LeaveDayCell("2026-12-%02d".format(d), d, if (d == 21) "approvedHalf" else "none", isToday = false, isWeekend = false, recordId = if (d == 21) "h1" else null) },
-        yearTitle = "1 Jan 2026 – 31 Dec 2026", mine = mine, waiting = emptyList(), people = emptyList(),
+        days = (1..31).map { d -> LeaveDayCell("2026-12-%02d".format(d), d, if (d == 21) "approvedHalf" else "none", isToday = false, isWeekend = false, recordId = if (d == 21) "h1" else null, colours = LeaveDayColours(if (d == 21) "approvedHalf" else "none", "selected")) },
+        yearTitle = "1 Jan 2026 – 31 Dec 2026", upcoming = upcoming, requests = emptyList(), waiting = emptyList(), people = emptyList(),
         teamEmptyMessage = "", teamMonthTitle = "December 2026", teamLeadingBlanks = 1, teamDays = emptyList(), awayToday = 0, offline = false,
     )
 
@@ -64,16 +65,16 @@ class OwnLeaveChangeContentTest {
     /** A row the rulebook does not offer it to shows no "Request cancellation". */
     @Test fun aRowNotOfferedItShowsNoCancellationButton() {
         show(ready())
-        scrollTo("leave.mine.h1")
-        rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertDoesNotExist()
+        scrollTo("leave.upcoming.h1")
+        rule.onNodeWithTag("leave.upcoming.h1.requestCancellation").assertDoesNotExist()
         rule.onNodeWithText("Request cancellation").assertDoesNotExist()
     }
 
-    /** P272: `ownLeaveRowAction` answered `requestCancellation` ([LeaveRow.canRequestCancellation]): the button asks. */
+    /** P272: `ownLeaveRowAction` answered `requestCancellation` ([LeaveListRow.canRequestCancellation]): the button asks. */
     @Test fun aRowOfferedItAsksToCancel() {
         show(ready(listOf(approved.copy(canRequestCancellation = true))))
-        scrollTo("leave.mine.h1.requestCancellation")
-        rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertIsDisplayed().performClick()
+        scrollTo("leave.upcoming.h1.requestCancellation")
+        rule.onNodeWithTag("leave.upcoming.h1.requestCancellation").assertIsDisplayed().performClick()
         assertEquals(listOf("cancel:h1"), asked)
     }
 
@@ -114,20 +115,20 @@ class OwnLeaveChangeContentTest {
 
     @Test fun aRowOfferedRemoveAsksFirst() {
         show(ready(listOf(approved.copy(canRemove = true))))
-        scrollTo("leave.mine.h1.remove")
-        rule.onNodeWithTag("leave.mine.h1.requestCancellation").assertDoesNotExist()
-        rule.onNodeWithTag("leave.mine.h1.remove").assertUsable().performClick()
-        assertEquals(listOf("remove:h1:21 Dec 2026"), asked)
+        scrollTo("leave.upcoming.h1.remove")
+        rule.onNodeWithTag("leave.upcoming.h1.requestCancellation").assertDoesNotExist()
+        rule.onNodeWithTag("leave.upcoming.h1.remove").assertUsable().performClick()
+        assertEquals(listOf("remove:h1:Mon 21 Dec"), asked)
     }
 
     @Test fun aRowNotOfferedRemoveShowsNone() {
         show(ready())
-        scrollTo("leave.mine.h1")
-        rule.onNodeWithTag("leave.mine.h1.remove").assertDoesNotExist()
+        scrollTo("leave.upcoming.h1")
+        rule.onNodeWithTag("leave.upcoming.h1.remove").assertDoesNotExist()
     }
 
     @Test fun theRemoveAlertUsesTheRulebooksWords() {
-        show(ready(listOf(approved.copy(canRemove = true))), LeaveChangesUi(confirmRemove = RemoveConfirmUi("h1", "21 Dec 2026", copy)))
+        show(ready(listOf(approved.copy(canRemove = true))), LeaveChangesUi(confirmRemove = RemoveConfirmUi("h1", "Mon 21 Dec", copy)))
         rule.onNodeWithText("Remove this booking?").assertIsDisplayed()
         rule.onNodeWithTag("leave.removeOwn.dates").assertIsDisplayed()
         rule.onNodeWithTag("leave.removeOwn.keep").assertUsable().performClick()
@@ -146,15 +147,15 @@ class OwnLeaveChangeContentTest {
         rule.showUnderEachCondition(content = {
             AnnualLeaveContent(ready(listOf(approved.copy(canRemove = true))), onPage = {}, onMonth = {})
         }) { condition ->
-            scrollTo("leave.mine.h1.remove")
-            rule.onNodeWithTag("leave.mine.h1.remove").assertUsable().assertTextNotCut()
-            if (condition.dark) rule.textOf("leave.mine.h1.remove").assertStandsOutInDark()
+            scrollTo("leave.upcoming.h1.remove")
+            rule.onNodeWithTag("leave.upcoming.h1.remove").assertUsable().assertTextNotCut()
+            if (condition.dark) rule.textOf("leave.upcoming.h1.remove").assertStandsOutInDark()
         }
     }
 
     @Test fun theRemoveAlertStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         rule.showUnderEachCondition(content = {
-            AnnualLeaveContent(ready(), onPage = {}, onMonth = {}, changes = LeaveChangesUi(confirmRemove = RemoveConfirmUi("h1", "21 Dec 2026", copy)))
+            AnnualLeaveContent(ready(), onPage = {}, onMonth = {}, changes = LeaveChangesUi(confirmRemove = RemoveConfirmUi("h1", "Mon 21 Dec", copy)))
         }) { _ ->
             rule.onNodeWithTag("leave.removeOwn.title").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("leave.removeOwn.confirm").assertUsable()

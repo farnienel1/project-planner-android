@@ -8,6 +8,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
@@ -83,6 +86,11 @@ import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetLabour
+import us.projectplanner.android.data.SheetLabourLine
+import us.projectplanner.android.data.SheetLabourTotals
+import us.projectplanner.android.data.SheetLineRate
+import us.projectplanner.android.data.SheetNotice
 import us.projectplanner.android.data.SheetRow
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
@@ -658,9 +666,17 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, rev
     ) {
         stateItems(state, "pay.sheet") { sheet ->
             if (sheet.review?.canDecide == true) item { Note(stringResource(R.string.pay_review_help), "pay.review.help") }
-            item { GroupTitle(stringResource(R.string.pay_this_period)) }
-            item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
-            if (sheet.total != null) item {
+            val labour = sheet.labour
+            if (labour != null) {
+                // The person's own sheet (iOS `MyTimesheetView`): the notes card, then "This period" with its lines and totals.
+                (labour as? SheetLabour.Ready)?.notices?.takeIf { it.isNotEmpty() }?.let { notices -> item { SheetNoticesCard(notices) } }
+                item { GroupTitle(stringResource(R.string.pay_this_period)) }
+                item { SheetLabourCard(labour) }
+            } else {
+                item { GroupTitle(stringResource(R.string.pay_this_period)) }
+                item { Note(stringResource(R.string.pay_labour_not_shown), "pay.sheet.labourNotShown", PPInk.Ink2) }
+            }
+            if (labour == null && sheet.total != null) item {
                 PPCard(tag = "pay.sheet.totals") {
                     InfoRow(stringResource(R.string.pay_hours_subtotal), sheet.labourTotal, "pay.sheet.labour")
                     InfoRow(stringResource(R.string.pay_approved_extras), sheet.extrasTotal, "pay.sheet.extras")
@@ -710,6 +726,215 @@ internal fun SheetContent(state: PageState<SheetDetail>, onBack: () -> Unit, rev
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** iOS `TimesheetNoticesCard` (amber rows): bookings changed since signing, overlapping bookings. */
+@Composable
+internal fun SheetNoticesCard(notices: List<SheetNotice>) {
+    PPCard(tag = "pay.sheet.notices") {
+        notices.forEachIndexed { i, notice ->
+            if (i > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().background(PPInk.AmberTint).padding(14.dp).testTag("pay.sheet.notice.${notice.id}")) {
+                Text(notice.text, color = PPInk.AmberText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * iOS `MyTimesheetView` "This period" card (InvoicingView.swift:3318–3455): each labour line (day, title, times, hours
+ * and rate, overlap chip, amount), then Hours subtotal, extras and Total; a line manager's adjustments are not shown yet
+ * (known issue #403). While the
+ * bookings or pay inputs load, or when the rules could not work the lines out, the card says so instead.
+ */
+@Composable
+internal fun SheetLabourCard(labour: SheetLabour) {
+    PPCard(tag = "pay.sheet.labourCard") {
+        when (labour) {
+            is SheetLabour.Waiting -> Text(
+                labour.message,
+                color = if (labour.failed) PPInk.RedText else PPInk.Ink2,
+                modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.waiting"),
+            )
+            is SheetLabour.Failed -> Text(labour.message, color = PPInk.RedText, modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.failed"))
+            is SheetLabour.Ready -> {
+                if (labour.lines.isEmpty()) {
+                    Text(
+                        stringResource(R.string.pay_no_bookings_period),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PPInk.Ink2,
+                        modifier = Modifier.padding(14.dp).testTag("pay.sheet.labour.empty"),
+                    )
+                }
+                labour.lines.forEachIndexed { i, line ->
+                    if (i > 0) RowDivider()
+                    SheetLabourLineRow(line)
+                }
+                SheetLabourTotalsRows(labour.totals)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLabourLineRow(line: SheetLabourLine) {
+    val struck = if (line.removed) TextDecoration.LineThrough else null
+    val rateText = line.overtimeText ?: stringResource(
+        R.string.pay_hours_rate_line,
+        line.hours,
+        when (val rate = line.rate) {
+            SheetLineRate.Paye -> stringResource(R.string.pay_rate_paye)
+            SheetLineRate.NotSet -> stringResource(R.string.pay_rate_not_set)
+            is SheetLineRate.PerDay -> stringResource(R.string.pay_rate_per_day, rate.money)
+            is SheetLineRate.PerHour -> stringResource(R.string.pay_rate_per_hour, rate.money)
+        },
+    )
+    val day = PayFormat.day(line.dayKey)
+    val dayStyle = LocalTextStyle.current.copy(fontWeight = FontWeight.Bold)
+    val smallStyle = MaterialTheme.typography.bodySmall
+    val rateStyle = smallStyle.copy(fontWeight = FontWeight.Medium)
+    val chipStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val overlapText = stringResource(R.string.pay_overlaps_booking)
+    val chipPadding = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val measurer = rememberTextMeasurer()
+    // The widest word of the line's texts (a word ends at a space, a hyphen or a slash): the column beside the amount
+    // must be at least this wide, or "07:30–16:00" would be split mid-word.
+    val longestWord = remember(measurer, day, line.title, line.times, rateText, line.overlapping, dayStyle, smallStyle, chipStyle) {
+        fun widest(text: String, style: androidx.compose.ui.text.TextStyle) = text.split(WORD_BREAK).filter { it.isNotBlank() }
+            .maxOfOrNull { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } ?: 0
+        maxOf(
+            widest(day, dayStyle), widest(line.title, smallStyle), widest(line.times, smallStyle), widest(rateText, rateStyle),
+            if (line.overlapping) widest(overlapText, chipStyle) + chipPadding else 0,
+        )
+    }
+    AmountBesideOrUnder(
+        Modifier.fillMaxWidth()
+            .background(if (line.overlapping) PPInk.AmberTint else Color.Transparent)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("pay.sheet.line.${line.id}"),
+        longestWord = longestWord,
+        main = {
+            // One group, so TalkBack reads all of the line's words before the amount beside them.
+            Column(
+                Modifier.semantics { isTraversalGroup = true }.testTag("pay.sheet.line.${line.id}.words"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(day, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck)
+                Text(line.title, style = smallStyle, color = PPInk.Ink2, textDecoration = struck)
+                if (line.times.isNotBlank()) Text(line.times, style = smallStyle, color = PPInk.Ink2, textDecoration = struck)
+                Text(
+                    rateText,
+                    style = smallStyle,
+                    fontWeight = FontWeight.Medium,
+                    color = if (line.rateHighlighted) PPInk.AmberText else PPInk.Ink,
+                    textDecoration = struck,
+                    modifier = Modifier.testTag("pay.sheet.line.${line.id}.rate"),
+                )
+                if (line.overlapping) {
+                    Text(
+                        overlapText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PPInk.AmberText,
+                        modifier = Modifier.clip(CircleShape).background(PPInk.AmberTint).padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("pay.sheet.line.${line.id}.overlap"),
+                    )
+                }
+            }
+        },
+    ) {
+        Text(line.amount, fontWeight = FontWeight.Bold, color = PPInk.Ink, textDecoration = struck, modifier = Modifier.testTag("pay.sheet.line.${line.id}.amount"))
+    }
+}
+
+/** Where a word may end on a line: after a space, a hyphen or a slash (the readability check's own rule). */
+private val WORD_BREAK = Regex("\\s+|(?<=[-/])")
+
+/**
+ * A labour line as iOS's `HStack(alignment: .top) { VStack { … }; Spacer(); amount }`: the words at the start and the
+ * amount at the top end, 8 apart, while the widest word ([longestWord]) fits beside the amount. With the largest text on
+ * a small phone it does not, so the words take the card's whole width and the amount goes under them at the end: no word
+ * is split and the text is never made smaller.
+ */
+@Composable
+private fun AmountBesideOrUnder(modifier: Modifier, longestWord: Int, main: @Composable () -> Unit, amount: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(main, amount), modifier = modifier) { (mainParts, amountParts), constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val amountPlaced = amountParts.single().measure(loose)
+        val beside = width - gap - amountPlaced.width
+        if (longestWord <= beside) {
+            val mainPlaced = mainParts.single().measure(loose.copy(maxWidth = beside))
+            layout(width, maxOf(mainPlaced.height, amountPlaced.height)) {
+                mainPlaced.placeRelative(0, 0)
+                amountPlaced.placeRelative(width - amountPlaced.width, 0)
+            }
+        } else {
+            val mainPlaced = mainParts.single().measure(loose)
+            val under = 2.dp.roundToPx()
+            layout(width, mainPlaced.height + under + amountPlaced.height) {
+                mainPlaced.placeRelative(0, 0)
+                amountPlaced.placeRelative(maxOf(0, width - amountPlaced.width), mainPlaced.height + under)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLabourTotalsRows(totals: SheetLabourTotals) {
+    RowDivider()
+    TotalsRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).testTag("pay.sheet.labourTotal"), label = {
+        Text(stringResource(R.string.pay_hours_subtotal), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }) {
+        Text(totals.labour, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }
+    totals.extras?.let { extras ->
+        TotalsRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp).testTag("pay.sheet.extrasTotal"), label = {
+            Text(stringResource(if (totals.managerSigned) R.string.pay_approved_extras else R.string.pay_extras_unreviewed), color = PPInk.Ink)
+        }) {
+            Text(extras, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    RowDivider()
+    TotalsRow(Modifier.padding(14.dp).testTag("pay.sheet.grandTotal"), label = {
+        Text(stringResource(R.string.pay_total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+    }) {
+        Text(totals.total, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
+    }
+}
+
+/**
+ * A totals line: the label at the start and the amount at the end, as iOS's `HStack { label; Spacer(); amount }`. When
+ * both do not fit side by side at their own widths (the largest text on a small phone), the label takes the whole width
+ * on its own line and the amount goes under it at the end, so no word is ever split; the text is never made smaller.
+ */
+@Composable
+private fun TotalsRow(modifier: Modifier, label: @Composable () -> Unit, value: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(contents = listOf(label, value), modifier = modifier.fillMaxWidth()) { (labelParts, valueParts), constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val labelPart = labelParts.single()
+        val valuePart = valueParts.single()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val valuePlaced = valuePart.measure(loose)
+        val labelWide = labelPart.maxIntrinsicWidth(constraints.maxHeight)
+        if (labelWide + gap + valuePlaced.width <= width) {
+            val labelPlaced = labelPart.measure(loose.copy(maxWidth = width - gap - valuePlaced.width))
+            val height = maxOf(labelPlaced.height, valuePlaced.height)
+            layout(width, height) {
+                labelPlaced.placeRelative(0, (height - labelPlaced.height) / 2)
+                valuePlaced.placeRelative(width - valuePlaced.width, (height - valuePlaced.height) / 2)
+            }
+        } else {
+            val labelPlaced = labelPart.measure(loose)
+            layout(width, labelPlaced.height + valuePlaced.height) {
+                labelPlaced.placeRelative(0, 0)
+                valuePlaced.placeRelative(maxOf(0, width - valuePlaced.width), labelPlaced.height)
             }
         }
     }

@@ -34,6 +34,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.data.LeaveDayColours
 
 /** A Team person's leave calendar (A63) and the Annual leave report (A64), read only, from plain UI state. */
 @RunWith(AndroidJUnit4::class)
@@ -42,7 +43,10 @@ class PersonLeaveContentTest {
 
     private val days = (1..31).map { d ->
         val key = "2026-12-%02d".format(d)
-        LeaveDayCell(key, d, if (d == 11) "approvedFull" else if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6))
+        LeaveDayCell(
+            key, d, if (d == 11) "approvedFull" else if (d == 18) "pendingHalf" else "none", isToday = d == 8, isWeekend = d % 7 in setOf(5, 6),
+            colours = LeaveDayColours(if (d == 11) "approvedFull" else if (d == 18) "pending" else if (d % 7 in setOf(5, 6)) "weekend" else "none", "selected"),
+        )
     }
 
     private fun person(canOpenReport: Boolean = true, records: List<LeaveRow> = listOf(LeaveRow("h1", null, "11 Dec 2026 – 15 Dec 2026", "FULL DAY", "approved", 3.0))) =
@@ -179,7 +183,8 @@ class PersonLeaveContentTest {
 
     /** Known issue #95: the region's bank holidays are marked; when some could not be loaded the page says so. */
     @Test fun theBankHolidaysOnThePersonsCalendar() {
-        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day") else it }
+        // The day's colour is the rulebook's (`leaveCalendarDayColour`, "bankHoliday"), and the violet dot goes with it.
+        val withHoliday = days.map { if (it.dayKey == "2026-12-25") it.copy(bankHoliday = "Christmas Day", colours = LeaveDayColours("bankHoliday", "selected")) else it }
         val shown = person().value
         show(PageState.Ready(shown.copy(days = withHoliday)))
         rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.day.2026-12-25"))
