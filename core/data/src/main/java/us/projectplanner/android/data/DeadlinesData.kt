@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.deadlineCreatedAts
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDisplays
 import us.projectplanner.android.rulebook.deadlineMovedNotes
@@ -21,6 +23,7 @@ import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.keyLabelList
 import us.projectplanner.android.rulebook.liveCollection
 import us.projectplanner.android.rulebook.parseDeadlineDocument
+import us.projectplanner.android.rulebook.scopedDeadlines
 import us.projectplanner.android.rulebook.text
 
 /** One deadline with its rulebook answers. */
@@ -51,8 +54,6 @@ sealed interface DeadlinesState {
     data object Loading : DeadlinesState
     data object RulesUnavailable : DeadlinesState
     data object NotFound : DeadlinesState
-    /** An operative's deadlines: iOS filters them in Swift and the rulebook has no rule yet (known issue). */
-    data object NotForOperativesYet : DeadlinesState
 
     data class Ready(
         val job: JsonObject,
@@ -76,9 +77,11 @@ sealed interface DeadlinesState {
  * `parseDeadlineDocument`; every status, tab, count, group and word is `deadlineDisplay` / `deadlineTabCounts` /
  * `deadlineSummaryLine` / `deadlineDayText` / `deadlineMovedNote`.
  *
- * People in operative mode get "Couldn't load the rules": iOS shows them only the deadlines assigned to them, and it
- * picks those in Swift (`DLStore.scopedItems`); the rulebook has no rule for it yet (proposal). Showing every deadline
- * would show them more than iOS does.
+ * Who sees which deadline is `scopedDeadlines` (1.148.0, P21, known issue #17; iOS `DLStore.scopedItems`): an operative
+ * only those assigned to them under any id they go by (`personIdSet` over the users roster), everyone else the whole
+ * job's. The viewer is the session's users document with its id, so the level is this company's (as Add user passes
+ * it). The tab counts, summary and groups are worked out on that list, as iOS feeds them. Each deadline's `createdAt` is
+ * `deadlineCreatedAt(history)` (P26, iOS `DLModels.createdAt`). Nothing is listed until the roster has loaded.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeadlinesData(
@@ -105,28 +108,29 @@ class DeadlinesData(
         emitAll(listener.listenDocument("organizations/${session.organizationId}/settings/$id").distinctUntilChanged().mapLatest { id to it })
     }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    val state: Flow<DeadlinesState> = combine(org.viewer, org.jobs, document, midnight) { viewer, jobs, doc, now -> Inputs(viewer, jobs, doc, now) }
+    val state: Flow<DeadlinesState> = combine(org.viewer, org.users, org.jobs, document, midnight) { viewer, users, jobs, doc, now -> Inputs(viewer, users, jobs, doc, now) }
         .mapLatest { build(it) }
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private data class Inputs(val viewer: ViewerState, val jobs: Live?, val doc: Pair<String, PlannedRows>?, val now: Long)
+    private data class Inputs(val viewer: ViewerState, val users: Live?, val jobs: Live?, val doc: Pair<String, PlannedRows>?, val now: Long)
 
     private suspend fun build(input: Inputs): DeadlinesState {
-        val (viewer, jobs, doc, now) = input
+        val (viewer, users, jobs, doc, now) = input
         val no = DeadlinesState.RulesUnavailable
-        if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || doc == null) return no
-        if (viewer !is ViewerState.Ready || jobs !is Live.Rows) return DeadlinesState.Loading
-        // Known issue: iOS filters an operative's deadlines in Swift; the rulebook has no rule for it yet.
-        if (operativeMode(viewer.viewer.viewer)) return DeadlinesState.NotForOperativesYet
+        if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || jobs is Live.RulesUnavailable || doc == null) return no
+        if (viewer !is ViewerState.Ready || users !is Live.Rows || jobs !is Live.Rows) return DeadlinesState.Loading
         val job = jobs.items.firstOrNull { it.text("id") == jobId && it.text("collection") == collection } ?: return DeadlinesState.NotFound
         val (documentId, rows) = doc
         val zone = session.timeZone
         val parsed = engine.parseDeadlineDocument(documentId, rows.documents.firstOrNull()?.data, jobId, zone) ?: return no
-        val items = (parsed["items"] as? kotlinx.serialization.json.JsonArray)?.map { it as? JsonObject ?: return no } ?: return no
-        val displays = engine.deadlineDisplays(items, now, zone) ?: return no
-        val counts = engine.deadlineTabCounts(items, now, zone) ?: return no
-        val summary = engine.deadlineSummaryLine(items, now, zone) ?: return no
+        val read = (parsed["items"] as? kotlinx.serialization.json.JsonArray)?.map { it as? JsonObject ?: return no } ?: return no
+        val me = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val items = engine.scopedDeadlines(read, me, users.items) ?: return no
+        val createdAts = engine.deadlineCreatedAts(items) ?: return no
+        val displays = engine.deadlineDisplays(items, now, zone, createdAts) ?: return no
+        val counts = engine.deadlineTabCounts(items, now, zone, createdAts) ?: return no
+        val summary = engine.deadlineSummaryLine(items, now, zone, createdAts) ?: return no
         val moved = engine.deadlineMovedNotes(items, zone) ?: return no
         val tabs = engine.keyLabelList("DEADLINE_TABS") ?: return no
         val groups = engine.keyLabelList("DEADLINE_GROUPS") ?: return no
@@ -148,8 +152,8 @@ class DeadlinesData(
             tabs = tabs,
             groups = groups,
             summary = summary,
-            fromCache = rows.fromCache || jobs.fromCache,
-            failedSources = rows.failedSources + jobs.failedSources,
+            fromCache = rows.fromCache || jobs.fromCache || users.fromCache,
+            failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
         )
     }
 }

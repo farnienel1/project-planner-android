@@ -55,6 +55,22 @@ class CompanyLogoRulesTest {
         assertEquals(listOf("updatedAt"), write.serverTimeFields)
     }
 
+    /**
+     * Second review of #353: a file from the logo's Files picker is checked claimed a PDF, as iOS claims it
+     * (`fileImporter(allowedContentTypes: [.pdf])`): a real PDF is allowed, a photo picked there is refused by its bytes.
+     */
+    @Test fun aPhotoClaimedAPdfIsRefusedByItsBytes() = runTest {
+        val pdfHead = byteArrayOf(37, 80, 68, 70, 45, 49, 46, 55)
+        assertEquals(UploadCheck(true, null, null, "application/pdf"), engine.uploadAllowed(COMPANY_LOGO_UPLOAD_KIND, "letterhead.pdf", "application/pdf", 1000, pdfHead))
+        val jpegHead = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1)
+        for (name in listOf("IMG_0001.jpg", "IMG_0001.pdf")) {
+            val photo = engine.uploadAllowed(COMPANY_LOGO_UPLOAD_KIND, name, "application/pdf", 1000, jpegHead)!!
+            assertEquals(name, false, photo.allowed)
+            assertEquals(name, "content_mismatch", photo.reason)
+            assertEquals(name, engine.uploadRefusalMessage(COMPANY_LOGO_UPLOAD_KIND, "content_mismatch"), photo.message)
+        }
+    }
+
     @Test fun theHintAndTheCapAreTheRulebooks() = runTest {
         assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", engine.uploadAllowedHint(COMPANY_LOGO_UPLOAD_KIND))
         assertNull(engine.uploadAllowedHint("not_a_kind"))

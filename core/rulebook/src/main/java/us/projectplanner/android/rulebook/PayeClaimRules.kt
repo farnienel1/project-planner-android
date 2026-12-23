@@ -226,6 +226,17 @@ suspend fun RulebookEngine.payeClaimEvidenceToDelete(evidence: List<JsonObject>,
 suspend fun RulebookEngine.claimEvidenceCountText(count: Int): String? =
     call("claimEvidenceCountText", args(JsonPrimitive(count)), memo = true).valueOrNull().textValue()
 
+/**
+ * `claimEvidencePhotoStampText(atMs, timeZone)` for many instants: "21 Dec 2026, 14:05" in the organisation's zone. iOS:
+ * `CanonicalBusinessEngine.claimEvidencePhotoStampText(at:)`. Null without an answer for any of them. The sync list uses
+ * it too, for when a change was queued (known issue #470).
+ */
+suspend fun RulebookEngine.claimEvidencePhotoStampTextEach(atMs: List<Long>, timeZone: String): List<String>? {
+    if (atMs.isEmpty()) return emptyList()
+    return batchInTrips(atMs.map { RuleCall("claimEvidencePhotoStampText", args(JsonPrimitive(it), JsonPrimitive(timeZone))) })
+        .map { it.valueOrNull().textValue()?.takeIf(String::isNotBlank) ?: return null }
+}
+
 /** `personalSiteAuditEvidence(audit, path)`: the evidence entry of an audit's frozen copy. iOS: `personalSiteAuditEvidence`. */
 suspend fun RulebookEngine.personalSiteAuditEvidence(audit: JsonObject, path: String): Answered<JsonObject>? =
     call("personalSiteAuditEvidence", args(audit, JsonPrimitive(path))).valueOrNull().optionalObject()

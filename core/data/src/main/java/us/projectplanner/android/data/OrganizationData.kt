@@ -135,6 +135,15 @@ class OrganizationData(
     private fun all(collection: String) = listOf<PlannedQuery>(PlannedQuery.All(collection))
 
     /**
+     * `securitySwitchOn(config, org, "privatePay")`, and true while `platformConfig/app` has not been read, as My Profile
+     * passes it ([AccountData]; iOS `SecuritySwitchContext.privatePay || !hasRead`: no pay key is written onto a roster
+     * row before the switch is known). Null: no answer.
+     */
+    val privatePay: Flow<Boolean?> = platformConfig.onStart { emit(null) }
+        .map { cfg -> if (cfg == null) true else engine.securitySwitchOn(cfg, org, "privatePay") }
+        .distinctUntilChanged()
+
+    /**
      * What each of these listeners holds, for the data check (RULEBOOK §27, [DataParityMonitor]), and the way to reload
      * one. Every list is recorded under its collection name.
      */
@@ -302,28 +311,46 @@ class OrganizationData(
         downloadStartAttempts.update { it + 1 }
     }
 
+    /** Set by [needWholeBookingHistory]. */
+    private val wholeHistoryNeeded = MutableStateFlow(false)
+
+    /**
+     * A history screen is open (a job's Active users): the booking download becomes the full archive (RULEBOOK §1
+     * "history screens ask for the full archive"), as web's `loadBookings(…, { fullHistory: true })`. It stays whole for
+     * the session, as a download never moves later. Asked again after an unanswered request (the page opened a second
+     * time), the rulebook is asked again too, as [retryDownloadStart].
+     */
+    fun needWholeBookingHistory() {
+        if (wholeHistoryNeeded.value && downloadStartUnanswered.value) retryDownloadStart()
+        wholeHistoryNeeded.value = true
+    }
+
     /**
      * `bookingLoadStart` over the days the screens need, and always today: a list (Projects, Small works) opened before
      * any day screen still gets its bookings, as on iOS, where the stores start from today. An empty list is skipped:
-     * the download never starts unbounded by accident (the whole history is a separate, explicit request).
+     * the download never starts unbounded by accident (the whole history is a separate, explicit request,
+     * [needWholeBookingHistory]).
      */
     val downloadStart: Flow<DownloadStart> = flow {
         var loadedFrom: String? = null
         var started = false
         downloadStartUnansweredState.value = false
         emit(DownloadStart.Loading)
-        combine(neededDayKeys, today, downloadStartAttempts) { needed, today, attempt ->
-            (needed + listOfNotNull(today)).distinct().sorted() to attempt
+        combine(neededDayKeys, today, downloadStartAttempts, wholeHistoryNeeded) { needed, today, attempt, whole ->
+            Triple((needed + listOfNotNull(today)).distinct().sorted(), whole, attempt)
         }
             .distinctUntilChanged()
-            .filter { (needed, _) -> needed.isNotEmpty() }
-            .collect { (needed, _) ->
-            val start = engine.bookingLoadStart(loadedFrom, needed)
+            .filter { (needed, whole, _) -> needed.isNotEmpty() || whole }
+            .collect { (needed, whole, _) ->
+            val start = engine.bookingLoadStart(loadedFrom, needed, fullHistory = whole)
             if (start == null) {
                 if (!started) emit(DownloadStart.RulesUnavailable) else downloadStartUnansweredState.value = true
                 return@collect
             }
-            if (started && !start.reload) {
+            // The whole collection while the download starts at a day: a move back the rule's `reload` does not flag
+            // (its full history answer is `{ startDayKey: null, reload: false }`).
+            val toWhole = start.startDayKey == null && loadedFrom != null
+            if (started && !start.reload && !toWhole) {
                 downloadStartUnansweredState.value = false
                 return@collect
             }

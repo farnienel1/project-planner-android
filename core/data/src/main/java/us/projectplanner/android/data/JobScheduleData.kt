@@ -20,9 +20,12 @@ import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
+import us.projectplanner.android.rulebook.JobScheduleDay
+import us.projectplanner.android.rulebook.jobScheduleDayList
 import us.projectplanner.android.rulebook.jobScheduleLeaveMarks
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.resolveSubcontractorBookingPeople
 import us.projectplanner.android.rulebook.scheduleCellHours
 import us.projectplanner.android.rulebook.scheduleDayCell
 import us.projectplanner.android.rulebook.scheduleRowPerson
@@ -54,11 +57,8 @@ data class GridBooking(
     val start: String?,
     val end: String?,
     val hours: String,
-    /**
-     * The tone of this booking on its own (`scheduleDayCell` of this one booking; for a firm's booking
-     * `subcontractorScheduleCell` of it alone): the day list's hours pill colour. Null with no rulebook tone.
-     */
-    val tone: String? = null,
+    /** A firm's booking: the names of the people booked (`resolveSubcontractorBookingPeople`); empty for firm-wide attendance. */
+    val people: List<String> = emptyList(),
 )
 
 /** One row of the grid: a person (`scheduleRowPerson`'s key) or a subcontractor firm. */
@@ -73,6 +73,10 @@ data class GridRow(
     val accountId: String? = null,
     val operativeId: String? = null,
     val managerId: String? = null,
+    /** A firm's row: the firm as `parseSubcontractorDocument` gave it (Edit booking's "Operatives on site"); null when it is not loaded. */
+    val firm: JsonObject? = null,
+    /** The collection and id of every booking on the row, one no tile can open included: the day list names them all. */
+    val listed: Set<Pair<String, String>> = emptySet(),
 )
 
 sealed interface JobScheduleState {
@@ -116,6 +120,8 @@ sealed interface JobScheduleState {
         val operatives: List<JsonObject> = emptyList(),
         /** The days of [dayKeys] the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): tile shading only. */
         val weekendDayKeys: Set<String> = emptySet(),
+        /** `jobScheduleDayList`: the week's days as a list, by booking id (the names and the taps are the grid's rows). */
+        val dayList: List<JobScheduleDay> = emptyList(),
     ) : JobScheduleState
 }
 
@@ -126,11 +132,12 @@ sealed interface JobScheduleState {
  * The job's bookings are those whose `bookingJobId` is the job (`normalizeDocumentId` on both sides); cancelled labour
  * bookings are left out (`bookingOccupiesDay`). Rows: one per person, `scheduleRowPerson` (former ids, same-email
  * accounts and catalogue rows are one person); one per firm for subcontractor bookings. Tiles: `payrollHoursResult` →
- * `scheduleCellHours`, `payrollMultipliedHours` → `scheduleDayCell`; firms `subcontractorScheduleCell`; leave
+ * `scheduleCellHours`, `payrollMultipliedHours` → `scheduleDayCell`; firms `subcontractorScheduleCell`, with who from the
+ * firm is booked (`resolveSubcontractorBookingPeople`, the day list's names); the day list `jobScheduleDayList`; leave
  * `jobScheduleLeaveMarks`, with the region's bank holidays as non-working days ([bankHolidays], known issue #9; when they
  * cannot be loaded the marks are worked out without them and [JobScheduleState.Ready.bankHolidayStatus] says so; they load on their own, so the grid never waits for Nager.Date).
  *
- * Not here (Swift-only on iPhone): the people and subcontractor counts and the day headcounts (iOS counts them in
+ * Not here (Swift-only on iPhone): the people and subcontractor counts (iOS counts them in
  * Swift), the role badges (iOS `ScheduleWeekAccountRole`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -268,10 +275,8 @@ class JobScheduleData(
                             )))
                         }
                     })
-                    // The day list's pill: this booking's own tile tone (`scheduleDayCell` of it alone, not on leave).
-                    val alone = (engine.scheduleDayCell(JsonObject(mapOf("bookings" to JsonArray(listOf(figure)), "onLeave" to JsonPrimitive(false)))) ?: return unavailable).value
                     editable(entry.collection, entry.booking)?.let {
-                        onTile += GridBooking(it, entry.booking, priced.start, priced.end, priced.hoursLabel, alone?.text("tone"))
+                        onTile += GridBooking(it, entry.booking, priced.start, priced.end, priced.hoursLabel)
                     }
                     figure
                 }
@@ -285,6 +290,7 @@ class JobScheduleData(
             GridRow(
                 key, if (unresolved) person.text("label").orEmpty() else nameOf(person, users.items, operatives.items, managers.items), unresolved, cells,
                 accountId = person.text("accountId"), operativeId = person.text("operativeId"), managerId = person.text("managerId"),
+                listed = rowEntries.mapNotNull { e -> e.booking.text("id")?.let { e.collection to it } }.toSet(),
             )
         }.sortedBy { it.name.lowercase() }
 
@@ -304,12 +310,32 @@ class JobScheduleData(
                 // Each booking's own line for the chooser: `subcontractorScheduleCell` of that booking alone (iOS).
                 val onTile = if (onDay.isEmpty()) emptyList() else onDay.mapNotNull { b ->
                     val single = (firmCell(listOf(b), day) ?: return unavailable).value
-                    editable(BookingCollection.SUBCONTRACTOR, b)?.let { GridBooking(it, b, null, null, single?.text("headline").orEmpty(), single?.text("tone")) }
+                    val named = engine.resolveSubcontractorBookingPeople(b, firm) ?: return unavailable
+                    editable(BookingCollection.SUBCONTRACTOR, b)?.let {
+                        GridBooking(it, b, null, null, single?.text("headline").orEmpty(), named)
+                    }
                 }
                 GridCell(day, cell, null, onTile)
             }
-            GridRow("sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells)
+            GridRow(
+                "sub:$firmId", firm?.text("name") ?: SUBCONTRACTOR, unresolved = false, cells = cells, firm = firm,
+                listed = firmBookings.mapNotNull { b -> b.text("id")?.let { BookingCollection.SUBCONTRACTOR to it } }.toSet(),
+            )
         }.sortedBy { it.name.lowercase() }
+
+        // The day list under the grid: the job's bookings of the week, each day read under its own working hours.
+        val dayList = engine.jobScheduleDayList(JsonObject(mapOf(
+            "dayKeys" to JsonArray(dayKeys.map(::JsonPrimitive)),
+            "bookings" to JsonArray(labourOnJob),
+            "managerSiteBookings" to JsonArray(scheduleOnJob),
+            "subcontractorBookings" to JsonArray(subsOnJob),
+            "settings" to JsonObject(mapOf(
+                "payrollPolicyState" to (settings.getValue(weekStart)["payrollPolicyState"] ?: JsonNull),
+                "payrollPolicy" to policyOn(weekStart),
+            )),
+            "timeZone" to JsonPrimitive(zone),
+            "todayKey" to JsonPrimitive(today),
+        ))) ?: return unavailable
 
         val legend = engine.constantStrings("JOB_SCHEDULE_LEGEND") ?: return unavailable
         // Which tiles are shaded as a weekend is the rulebook's answer, as every other rule on the grid: none, no grid.
@@ -333,6 +359,7 @@ class JobScheduleData(
             users = users.items,
             operatives = operatives.items,
             weekendDayKeys = weekend,
+            dayList = dayList,
         )
     }
 

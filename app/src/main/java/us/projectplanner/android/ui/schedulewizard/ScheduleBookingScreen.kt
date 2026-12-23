@@ -326,11 +326,11 @@ private fun Header(r: ScheduleBookingUi.Ready) {
 }
 
 /**
- * Tiles side by side at equal widths (iOS's `HStack`: the glance figures, Start and End), or one under another, full width, when a
+ * Tiles side by side at equal widths (iOS's `HStack`: the glance figures, Start and End, Edit booking's slot chips), or one under another, full width, when a
  * tile's longest word would not fit its share (large text on a small phone), so no word is split. Look only.
  */
 @Composable
-private fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun EqualOrStacked(spacing: Dp, modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val gap = spacing.roundToPx()
         val width = constraints.maxWidth

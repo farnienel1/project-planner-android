@@ -50,6 +50,8 @@ private suspend fun RulebookEngine.answer(function: String, vararg values: JsonE
  * @property changeUserType Change user type shows (admins; not a ghost or the Super Admin).
  * @property activeAction Deactivate / Reactivate shows (not themself or the Super Admin).
  * @property adminMembershipWrite the membership update is sent with Active (admins; web `setUserActive`).
+ * @property trade the trade is editable (1.146.0, P303: whoever may edit the person, a ghost included); otherwise it is
+ *   read only (`staffTradeLabel`).
  */
 data class EditUserSections(
     val lineManagers: Boolean,
@@ -59,15 +61,20 @@ data class EditUserSections(
     val changeUserType: Boolean,
     val activeAction: Boolean,
     val adminMembershipWrite: Boolean,
+    val trade: Boolean = false,
 ) {
     companion object {
         /** View only: nothing may be changed. */
-        val NONE = EditUserSections(false, false, false, false, false, false, false)
+        val NONE = EditUserSections(false, false, false, false, false, false, false, false)
     }
 }
 
-/** `editUserAccess`'s answer: [canEdit] "Edit profile" (true) or "View full profile" / View only (false). */
-data class EditUserAccess(val canEdit: Boolean, val sections: EditUserSections)
+/**
+ * `editUserAccess`'s answer: [canEdit] "Edit profile" (true) or "View full profile" / View only (false).
+ * [targetIsSuperAdmin] (1.147.0, P282): the person is shown as the Super Admin (their card and wording) — the
+ * organisation's creator (ids compared without case) or a person marked Super Admin. It needs no viewer.
+ */
+data class EditUserAccess(val canEdit: Boolean, val sections: EditUserSections, val targetIsSuperAdmin: Boolean)
 
 /**
  * `editUserAccess(viewer, target, { creatorUserId, organizationId })` (1.128.0, P226): who may edit whom on Edit user and
@@ -75,7 +82,7 @@ data class EditUserAccess(val canEdit: Boolean, val sections: EditUserSections)
  * organisation's `creatorUserId` (the creator counts as the Super Admin even without `isSuperAdmin` stored);
  * [organizationId] the open organisation (an Operatives manager edits only an operative of this company). iOS:
  * `UserStore.canOpenEditProfile` / `canEditTargetUserPermissions` and `EditUserView`'s section conditions (Swift; no
- * wrapper yet).
+ * wrapper yet); `targetIsSuperAdmin` is iOS `isOrganizationCreator` or `isSuperAdmin` (`EditUserView`'s Super Admin card).
  */
 suspend fun RulebookEngine.editUserAccess(viewer: JsonObject, target: JsonObject, creatorUserId: String?, organizationId: String?): EditUserAccess? {
     val options = JsonObject(buildMap {
@@ -86,6 +93,7 @@ suspend fun RulebookEngine.editUserAccess(viewer: JsonObject, target: JsonObject
     val s = o["sections"] as? JsonObject ?: return null
     return EditUserAccess(
         canEdit = o["canEdit"].asBool() ?: return null,
+        targetIsSuperAdmin = o["targetIsSuperAdmin"].asBool() ?: return null,
         sections = EditUserSections(
             lineManagers = s["lineManagers"].asBool() ?: return null,
             allowance = s["allowance"].asBool() ?: return null,
@@ -94,6 +102,7 @@ suspend fun RulebookEngine.editUserAccess(viewer: JsonObject, target: JsonObject
             changeUserType = s["changeUserType"].asBool() ?: return null,
             activeAction = s["activeAction"].asBool() ?: return null,
             adminMembershipWrite = s["adminMembershipWrite"].asBool() ?: return null,
+            trade = s["trade"].asBool() ?: return null,
         ),
     )
 }
@@ -115,6 +124,33 @@ suspend fun RulebookEngine.staffTradeTypes(): List<StaffTradeType>? =
  */
 suspend fun RulebookEngine.staffTradeComplete(preset: String, custom: String): Boolean? =
     answer("staffTradeComplete", JsonPrimitive(preset), JsonPrimitive(custom)).asBool()
+
+/**
+ * `editUserTradeError(before, after)` (1.146.0, P303): `EDIT_USER_TRADE_REQUIRED_MESSAGE` when the viewer changed the
+ * trade and the new one is not complete (`staffTradeComplete`), else `Answered(null)`, so an old incomplete trade never
+ * blocks another change. Each side is the stored `tradeTypePreset` / `tradeTypeCustom` (null for none). iOS:
+ * `EditUserView.runPersistUserEdits`' `tradeDirty && !StaffTradeTypeFormSection.isValid` (Swift; no wrapper yet). Null:
+ * no answer.
+ */
+suspend fun RulebookEngine.editUserTradeError(
+    beforePreset: String?,
+    beforeCustom: String?,
+    afterPreset: String?,
+    afterCustom: String?,
+): Answered<String>? {
+    fun side(preset: String?, custom: String?) = JsonObject(mapOf(
+        "tradeTypePreset" to (preset?.let(::JsonPrimitive) ?: JsonNull),
+        "tradeTypeCustom" to (custom?.let(::JsonPrimitive) ?: JsonNull),
+    ))
+    return when (val v = answer("editUserTradeError", side(beforePreset, beforeCustom), side(afterPreset, afterCustom))) {
+        null -> null
+        JsonNull -> Answered(null)
+        else -> v.asText()?.let { Answered(it) }
+    }
+}
+
+/** `EDIT_USER_TRADE_REQUIRED_MESSAGE` (1.146.0, P303): Edit user's refusal of an incomplete changed trade. */
+suspend fun RulebookEngine.editUserTradeRequiredMessage(): String? = constant("EDIT_USER_TRADE_REQUIRED_MESSAGE").valueOrNull().asText()
 
 // MARK: The Add user details step (P230)
 
@@ -153,25 +189,11 @@ suspend fun RulebookEngine.inviteDetailsError(
 }
 
 /**
- * Whether an invite at [level] must name a trade (the trade picker shows), asked of `inviteDetailsError` itself: a draft
- * whose names and email pass and whose trade is blank is refused with `INVITE_TRADE_REQUIRED_MESSAGE` exactly when the
- * level needs a trade. Kotlin keeps no list of levels. Null: no answer, or an answer that is neither (the rules changed).
- * Stands in until web proposal P285 (`inviteNeedsTrade(level)`). iOS: `StaffTradeTypeFormSection` shown for an
- * invited operative or manager (`AddUserView.swift` :922).
+ * `inviteNeedsTrade(level)` (1.147.0, P285): an invite at [level] must name a trade, so Add user's trade picker shows —
+ * operatives and managers, never an admin. Null: no answer. iOS: `StaffTradeTypeFormSection` shown for an invited
+ * operative or manager (`AddUserView.swift` :922).
  */
-suspend fun RulebookEngine.inviteTradeRequired(level: String): Boolean? {
-    val tradeMessage = constant("INVITE_TRADE_REQUIRED_MESSAGE").valueOrNull().asText() ?: return null
-    val answer = inviteDetailsError(TRADE_PROBE_NAME, TRADE_PROBE_NAME, TRADE_PROBE_EMAIL, level, "", "") ?: return null
-    return when (answer.value) {
-        null -> false
-        tradeMessage -> true
-        else -> null
-    }
-}
-
-/** The probe draft's names and email: any that pass `inviteDetailsError`'s first two checks. */
-private const val TRADE_PROBE_NAME = "Probe"
-private const val TRADE_PROBE_EMAIL = "probe@example.com"
+suspend fun RulebookEngine.inviteNeedsTrade(level: String): Boolean? = answer("inviteNeedsTrade", JsonPrimitive(level)).asBool()
 
 // MARK: Around the save (P231)
 

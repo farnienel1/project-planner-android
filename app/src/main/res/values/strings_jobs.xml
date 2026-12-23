@@ -37,6 +37,7 @@
     <string name="job_tile_deadlines">Deadlines</string>
     <string name="job_tile_site_audit">Site Audit</string>
     <string name="job_tile_variations">Variations</string>
+    <string name="job_tile_active_users">Active users</string>
 
     <!-- Tasks inside a job (ProjectDetailView.tasksContent) -->
     <string name="job_tasks_title">Tasks</string>
@@ -127,6 +128,5 @@
     <string name="deadline_site_audit">Site audit</string>
     <string name="deadline_attached_site_audit">Attached site audit</string>
     <string name="deadlines_job_not_found">This job couldn\'t be found. It may have been deleted, or you may no longer have access.</string>
-    <string name="deadlines_operative_not_yet">Your deadlines aren\'t on Android yet. Use the iPhone or web app for now.</string>
     <string name="job_maps_unavailable">No app on this phone can open maps.</string>
 </resources>

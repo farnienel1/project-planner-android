@@ -1,0 +1,312 @@
+package us.projectplanner.android.ui.booking
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.EditableBooking
+import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.EditSlotChip
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+
+/**
+ * Edit booking's slot chips and exactly what a save writes for each (rulebook 1.144.0 §4.3 `editSlotChoices` and
+ * `editSlotSave`, P74), on Daily Overview's, the job grid's and My Schedule's options. The answers are the packed script's
+ * (`booking-edit-slots-canned.json`; the figures `booking-editor-canned.json`); Wednesday 2026-12-09, Europe/London.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class BookingEditorSlotsTest {
+    private fun load(name: String): JsonObject = Json.parseToJsonElement(javaClass.getResource(name)!!.readText()).jsonObject
+    private val base = load("/booking-editor-canned.json")
+    private val c2 = load("/booking-editor-c2-canned.json")
+    private val slots = EditSlotAnswers.canned
+
+    private fun byKey(section: String, key: String): JsonElement =
+        slots[section]?.jsonObject?.get(key) ?: base[section]?.jsonObject?.get(key) ?: JsonNull
+
+    private inner class Canned(private val noAnswer: Set<String>) : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
+
+        private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.content
+        private fun day(args: JsonArray, index: Int): String = when (val e = args[index]) {
+            is JsonArray -> text(e.first())!!
+            else -> text(e)!!
+        }
+        private fun times(b: JsonObject) = "${text(b["workStartTime"])}-${text(b["workEndTime"])}-${text(b["isBreakRemoved"])}"
+
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            if (function in noAnswer) return RuleAnswer.NoAnswer("no answer: $function")
+            EditSlotAnswers.answer(function, args)?.let { return RuleAnswer.Value(it) }
+            val value: JsonElement = when (function) {
+                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
+                "parseManagerSiteBookingDocument" -> c2["parseMgr"]!!
+                "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
+                "unpaidBreakAppliesOnDay" -> byKey("breakApplies", day(args, 1))
+                "bookingBreakText" -> byKey("breakText", day(args, 1))
+                "payrollBreakOnDay" -> byKey("dayBreak", day(args, 1))
+                "weekendBookingNotes" -> byKey("notes", day(args, 1))
+                "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
+                "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
+                "payrollHoursResult" -> base["result"]!!
+                "payrollMultipliedHours" -> base["multiplied"]!!
+                "bookingHoursCountText" -> base["count"]!!
+                "saveHoursLabel" -> base["save"]!!
+                "bookingHoursTiles" -> base["tiles"]!!
+                "bookingBreakDeductionText" -> base["deduction"]!!
+                "bookingHoursBreakdownDays" -> base["breakdown"]!!
+                "customHoursBookingFields" -> args[0].jsonObject.let { byKey("customFields", "${text(it["startTime"])}-${text(it["endTime"])}-${text(it["isBreakRemoved"])}") }
+                "customHoursBreakWarning" -> byKey("warn", times(args[2].jsonObject))
+                "formatOverviewHours" -> base["overviewHours"]!!.jsonObject.entries
+                    .firstOrNull { it.key.toDouble() == text(args[0])!!.toDouble() }?.value ?: JsonNull
+                else -> return RuleAnswer.NoAnswer("not canned: $function")
+            }
+            return RuleAnswer.Value(value)
+        }
+    }
+
+    private val requests = mutableListOf<BookingEditRequest?>()
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @After fun closeEditors() = scopes.forEach { it.cancel() }
+
+    private fun TestScope.editor(
+        doc: String,
+        dayKey: String = WEDNESDAY,
+        options: BookingEditOptions = BookingEditOptions(showsRate = false),
+        noAnswer: Set<String> = emptySet(),
+    ): BookingEditorController {
+        val manager = doc == "mgr"
+        val target = BookingEditTarget(
+            booking = if (manager) EditableBooking(BookingCollection.MANAGER_SCHEDULE, "m-mgr", c2["docs"]!!.jsonObject["mgr"]!!.jsonObject)
+            else EditableBooking(BookingCollection.LABOUR, "b-$doc", byKey("docs", doc).jsonObject),
+            access = BookingAccess(JsonObject(emptyMap()), null, emptyList()),
+            dayKey = dayKey,
+            personName = "Ollie Op",
+            initials = "OO",
+            subtitle = "Wed 9 Dec · J100 High St",
+            place = "J100 High St",
+            policy = base["policy"]!!.jsonObject,
+            organization = JsonObject(emptyMap()),
+            canDelete = true,
+            options = options,
+        )
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        scopes += scope
+        val c = BookingEditorController(Canned(noAnswer), target, ZONE, scope) { requests += it }
+        advanceUntilIdle()
+        return c
+    }
+
+    /** Saves and hands back exactly the fields the booking would be written with (`BookingEditor.saveEdit`'s `next`). */
+    private fun TestScope.saved(c: BookingEditorController): JsonObject {
+        c.save()
+        advanceUntilIdle()
+        // The lunch question on custom hours that cover it, as on the iPhone: "Keep the break".
+        if (c.ui.value.breakWarning != null) {
+            c.keepBreak()
+            advanceUntilIdle()
+        }
+        return (requests.single() as BookingEditRequest.Save).next
+    }
+
+    private fun fields(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) ->
+        k to when (v) {
+            null -> JsonNull
+            is Boolean -> JsonPrimitive(v)
+            else -> JsonPrimitive(v as String)
+        }
+    })
+
+    private val BookingEditorUi.times get() = startText to endText
+    private val BookingEditorUi.chipWords get() = slotChips.map { it.label }
+
+    // MARK: - Opening
+
+    @Test fun aStoredMorningKeepsItsChipAndOpensOnItsOwnTimes() = runTest {
+        val ui = editor("am").ui.value
+        assertEquals(
+            listOf(EditSlotChip("AM", "Morning (AM)"), EditSlotChip("FULL DAY", "Full day"), EditSlotChip("CUSTOM", "Custom hours")),
+            ui.slotChips,
+        )
+        assertEquals("AM", ui.selectedSlot)
+        assertEquals("07:30" to "12:00", ui.times)
+    }
+
+    @Test fun aStoredFullDayOpensAsFullDay() = runTest {
+        val ui = editor("fullDay").ui.value
+        assertEquals(listOf("Full day", "Custom hours"), ui.chipWords)
+        assertEquals("FULL DAY", ui.selectedSlot)
+        assertEquals("07:30" to "16:00", ui.times)
+    }
+
+    /** A Saturday offers custom hours only: no row for one chip, but a stored Full day keeps its own chip. */
+    @Test fun aSaturdayShowsChipsOnlyForAStoredNamedSlot() = runTest {
+        assertEquals(emptyList<EditSlotChip>(), editor("custom", dayKey = SATURDAY).ui.value.slotChips)
+        val ui = editor("fullDay", dayKey = SATURDAY).ui.value
+        assertEquals(listOf("Full day", "Custom hours"), ui.chipWords)
+        assertEquals("FULL DAY" to ("07:30" to "13:00"), ui.selectedSlot to ui.times)
+    }
+
+    /** Evening and Overtime are no chip: with times they open as Custom hours, without as Full day. */
+    @Test fun aStoredWordThatIsNoChipOpensAsTheRulebookSays() = runTest {
+        val evening = editor("evening").ui.value
+        assertEquals("CUSTOM" to ("18:00" to "22:00"), evening.selectedSlot to evening.times)
+        assertEquals(listOf("Full day", "Custom hours"), evening.chipWords)
+        val overtime = editor("overtime").ui.value
+        assertEquals("FULL DAY" to ("07:30" to "16:00"), overtime.selectedSlot to overtime.times)
+    }
+
+    @Test fun savedUntouchedNothingIsWritten() = runTest {
+        for (doc in listOf("custom", "am", "fullDay", "fullDayTimes", "evening", "overtime", "mgr")) {
+            requests.clear()
+            assertEquals(doc, fields(), saved(editor(doc)))
+        }
+    }
+
+    // MARK: - Picking a chip
+
+    @Test fun pickingFullDayShowsItsTimesAndRemovesTheClockTimes() = runTest {
+        val c = editor("custom")
+        c.selectSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals("FULL DAY" to ("07:30" to "16:00"), c.ui.value.selectedSlot to c.ui.value.times)
+        assertEquals(fields("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null), saved(c))
+        // "Not synced" would say the booking as it will be.
+        val summary = (requests.single() as BookingEditRequest.Save).summary
+        assertEquals(Triple("FULL DAY", null, null), Triple(summary.timeSlot, summary.startTime, summary.endTime))
+    }
+
+    /** The "Unpaid break" switch is on this screen for a Full day, so its choice is kept (`fullDayBreakRemoved`). */
+    @Test fun aFullDayKeepsTheBreakChoiceOnScreen() = runTest {
+        val c = editor("custom")
+        c.selectSlot("FULL DAY")
+        c.setBreak(false)
+        assertEquals(
+            fields("timeSlot" to "FULL DAY", "workStartTime" to null, "workEndTime" to null, "isBreakRemoved" to true),
+            saved(c),
+        )
+    }
+
+    @Test fun aManagerScheduleFullDayIsStoredInItsOwnWord() = runTest {
+        val c = editor("mgr", options = BookingEditOptions.GRID_MANAGER)
+        c.selectSlot("FULL DAY")
+        assertEquals(fields("timeSlot" to "FULL_DAY", "workStartTime" to null, "workEndTime" to null), saved(c))
+    }
+
+    @Test fun theStoredChipPickedAgainWritesNothing() = runTest {
+        val c = editor("am")
+        c.selectSlot("FULL DAY")
+        c.selectSlot("AM")
+        advanceUntilIdle()
+        assertEquals("AM" to ("07:30" to "12:00"), c.ui.value.selectedSlot to c.ui.value.times)
+        assertEquals(fields(), saved(c))
+    }
+
+    @Test fun aMorningChangedToFullDayWritesTheSlotOnly() = runTest {
+        val c = editor("am")
+        c.selectSlot("FULL DAY")
+        assertEquals(fields("timeSlot" to "FULL DAY"), saved(c))
+    }
+
+    @Test fun aSlotNotOfferedCannotBePicked() = runTest {
+        val c = editor("custom")
+        c.selectSlot("AM")
+        advanceUntilIdle()
+        assertEquals("CUSTOM", c.ui.value.selectedSlot)
+    }
+
+    // MARK: - The wheels and the break on a named slot
+
+    /** iOS `syncSlotWithTimes`: a wheel moved off a named slot's times is custom hours. */
+    @Test fun aWheelMovedOnAMorningMakesItCustomHours() = runTest {
+        val c = editor("am")
+        c.setEnd(13 * 60)
+        advanceUntilIdle()
+        assertEquals("CUSTOM", c.ui.value.selectedSlot)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "13:00"), saved(c))
+    }
+
+    /** RULEBOOK §4.3: a named half never takes the unpaid break, whatever the switch says. */
+    @Test fun aMorningNeverStoresTheBreakTurnedOff() = runTest {
+        val c = editor("am")
+        c.setBreak(false)
+        assertEquals(fields(), saved(c))
+    }
+
+    /** No lunch question for a named slot; the slot and times nobody touched are not written (RULEBOOK §1). */
+    @Test fun onlyTheBreakIsWrittenWhenOnlyTheBreakMoved() = runTest {
+        for (doc in listOf("fullDay", "fullDayTimes", "evening", "overtime")) {
+            requests.clear()
+            val c = editor(doc)
+            c.setBreak(false)
+            assertEquals(doc, fields("isBreakRemoved" to true), saved(c))
+        }
+    }
+
+    @Test fun anEveningWithANewFinishBecomesCustomHours() = runTest {
+        val c = editor("evening")
+        c.setEnd(23 * 60)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workEndTime" to "23:00"), saved(c))
+    }
+
+    // MARK: - My Schedule (no chip row)
+
+    @Test fun withoutTheChipRowTheStoredSlotStillStays() = runTest {
+        val c = editor("fullDay", options = BookingEditOptions(showsSlotChips = false, showsRate = false))
+        assertEquals(emptyList<EditSlotChip>(), c.ui.value.slotChips)
+        assertEquals("07:30" to "16:00", c.ui.value.times)
+        c.setEnd(17 * 60)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "17:00"), saved(c))
+    }
+
+    // MARK: - No rulebook answer
+
+    @Test fun withNoChipsAnswerTheEditorSaysTheRulesDidNotLoad() = runTest {
+        val ui = editor("custom", noAnswer = setOf("editSlotChoices")).ui.value
+        assertTrue(ui.rulesUnavailable)
+        assertEquals(emptyList<EditSlotChip>(), ui.slotChips)
+    }
+
+    @Test fun withNoSaveAnswerNothingIsWritten() = runTest {
+        val c = editor("custom", noAnswer = setOf("editSlotSave"))
+        c.selectSlot("FULL DAY")
+        c.save()
+        advanceUntilIdle()
+        assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
+        assertNull(c.ui.value.breakWarning)
+        assertNotNull(c.ui.value.timeline)
+    }
+
+    private companion object {
+        const val ZONE = "Europe/London"
+        const val WEDNESDAY = "2026-12-09"
+        const val SATURDAY = "2026-12-12"
+    }
+}

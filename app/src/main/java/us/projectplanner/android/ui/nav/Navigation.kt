@@ -170,12 +170,18 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> { error("No navigator: 
 /**
  * Draws [tabs] with the page stack over it. Back closes the top page. Each page keeps its saved state while pages
  * above it are open.
+ *
+ * A page covers the tabs and their bar, as an iPhone sheet, full-screen cover or job page does. While [insideTab] says the
+ * whole stack is pages the iPhone pushes inside the open tab's own `NavigationStack` (Settings' pages), the tabs stay and
+ * get the top page to draw in place of their own content, above the bar.
  */
 @Composable
 fun PageHost(
     selectTab: (String) -> Unit,
-    tabs: @Composable () -> Unit,
+    tabs: @Composable (insidePage: (@Composable () -> Unit)?) -> Unit,
     page: @Composable (Page) -> Unit,
+    /** The open pages, first to last, are all pushed inside the open tab, so its bar stays. */
+    insideTab: (List<Page>) -> Boolean = { false },
     /** Always composed under the navigator, whatever page is open (push taps route from here). */
     always: @Composable () -> Unit = {},
 ) {
@@ -192,16 +198,21 @@ fun PageHost(
     CompositionLocalProvider(LocalNavigator provides navigator) {
         always()
         val top = stack.lastOrNull()
-        if (top == null) {
-            // The tabs keep their saved state (selected tab, scroll) while a page covers them.
-            holder.SaveableStateProvider("tabs") { tabs() }
-        } else {
-            BackHandler { navigator.back() }
-            val pageKey = key(stack.size, top)
-            val slot = remember(navigator, pageKey) { DraftSlot(navigator.drafts, pageKey) }
-            CompositionLocalProvider(LocalDraftSlot provides slot) {
-                holder.SaveableStateProvider(pageKey) { page(top) }
+        val topPage: (@Composable () -> Unit)? = top?.let { shown ->
+            {
+                BackHandler { navigator.back() }
+                val pageKey = key(stack.size, shown)
+                val slot = remember(navigator, pageKey) { DraftSlot(navigator.drafts, pageKey) }
+                CompositionLocalProvider(LocalDraftSlot provides slot) {
+                    holder.SaveableStateProvider(pageKey) { page(shown) }
+                }
             }
+        }
+        if (topPage == null || insideTab(stack)) {
+            // The tabs keep their saved state (selected tab, scroll) while a page covers them.
+            holder.SaveableStateProvider("tabs") { tabs(topPage) }
+        } else {
+            topPage()
         }
         navigator.pendingTab?.let { DiscardDraftsAlert(onKeep = navigator::keepEditing, onDiscard = navigator::discardAndShowTab) }
     }

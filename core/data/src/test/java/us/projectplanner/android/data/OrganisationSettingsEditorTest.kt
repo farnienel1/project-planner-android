@@ -23,6 +23,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.Answered
 
 /*
  * The Organisation settings saves' routing (wave 6 slice 1) with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The
@@ -90,7 +91,45 @@ class OrganisationSettingsEditorTest {
         },
         "invoicingToFirestore" to { a ->
             val s = a[0].jsonObject
-            JsonObject(mapOf("paymentRunMode" to s["paymentRunMode"]!!, "paymentRunDateRanges" to s["paymentRunDateRanges"]!!, "noteToUsers" to s["noteToUsers"]!!))
+            JsonObject(buildMap {
+                put("paymentRunMode", s["paymentRunMode"]!!)
+                put("paymentDateMode", s["paymentDateMode"]!!)
+                put("paymentRunDateRanges", s["paymentRunDateRanges"]!!)
+                put("noteToUsers", s["noteToUsers"]!!)
+                s["timesheetSubmission"]?.let { put("timesheetSubmission", it) }
+            })
+        },
+        // The contract's "two date ranges to a set period" and "a set period to date_ranges" (1.146.0, P116): the pair
+        // changes together; date ranges get the default ranges and two empty dates only when there are not two
+        // (RULEBOOK §4.5); `saved` has the reminders rebuilt (one for a set period, one per date range).
+        "paymentRunSettingsAfterModeChange" to { a ->
+            val settings = a[0].jsonObject
+            val recurring = (a[1] as JsonPrimitive).content == "recurring_timeframe"
+            val twoRanges = (settings["paymentRunDateRanges"] as? JsonArray)?.size == 2
+            val switched = JsonObject(settings + if (recurring) mapOf(
+                "paymentRunMode" to JsonPrimitive("recurring_timeframe"), "paymentDateMode" to JsonPrimitive("recurring_date"),
+            ) else mapOf(
+                "paymentRunMode" to JsonPrimitive("date_ranges"), "paymentDateMode" to JsonPrimitive("specific_dates"),
+            ) + if (recurring || twoRanges) emptyMap() else mapOf(
+                "paymentRunDateRanges" to Json.parseToJsonElement("""[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}]"""),
+                "paymentDates" to JsonArray(listOf(JsonPrimitive(""), JsonPrimitive(""))),
+            ))
+            val reminder = if (recurring) REMINDER_RECURRING else REMINDER_RANGE
+            JsonObject(mapOf(
+                "draft" to switched,
+                "saved" to JsonObject(switched + ("timesheetSubmission" to JsonArray(List(if (recurring) 1 else 2) { reminder }))),
+            ))
+        },
+        // As the rulebook's `activePaymentRunSummary` answers on 1 Jan 1970 (§4.5): `notConfigured` only for settings
+        // that are not an object; no date ranges are read as the default two (`parsePaymentRunDateRanges`), so the run
+        // is still 1–15 January.
+        "activePaymentRunSummary" to { a ->
+            val settings = a[0] as? JsonObject
+            when ((settings?.get("paymentRunMode") as? JsonPrimitive)?.content) {
+                null -> json("""{"notConfigured":true}""")
+                "recurring_timeframe" -> json("""{"notConfigured":false,"label":"Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"}""")
+                else -> json("""{"notConfigured":false,"label":"Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"}""")
+            }
         },
         "lineManagerReminderDaysValidationError" to { a ->
             if ((a[0] as JsonPrimitive).content in setOf("1", "2", "3")) JsonNull else JsonPrimitive("Choose 1, 2 or 3 days before payday for the line manager sign-off reminder.")
@@ -368,14 +407,81 @@ class OrganisationSettingsEditorTest {
         assertEquals(JsonNull, asked.getValue("invoicingToFirestore").single()[0].jsonObject["lineManagerReminderDaysBeforePayday"])
     }
 
-    @Test fun theStoredModesAreKeptWhateverTheDraftSays() = runTest {
+    /** 1.146.0 (P116): a switched mode goes with its payment date setting, and the reminders are rebuilt for it. */
+    @Test fun aSwitchedModeIsSavedWithItsPaymentDateAndItsRebuiltReminders() = runTest {
         sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
-        val draft = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
-        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), draft, reminderChanged = false, payeChanged = false))
-        assertEquals("date_ranges", sink.committedUpdates.single().second["invoicing.paymentRunMode"])
+        val rows = JsonArray(listOf(REMINDER_RANGE, REMINDER_RANGE))
+        val switched = editor().withRunMode(payRuns.copy(timesheetSubmission = rows), "recurring_timeframe")!!
+        assertEquals("recurring_timeframe" to "recurring_date", switched.runMode to switched.payDateMode)
+        assertEquals("the page keeps the reminders while editing", rows, switched.timesheetSubmission)
+
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), switched, reminderChanged = false, payeChanged = false))
+        val fields = sink.committedUpdates.single().second
+        // Exactly what is written: the pair together, the one reminder of a set period, nothing half-changed.
+        assertEquals(
+            setOf(
+                "invoicing.paymentRunMode", "invoicing.paymentDateMode", "invoicing.paymentRunDateRanges", "invoicing.noteToUsers",
+                "invoicing.timesheetSubmission", "updatedBy", "updatedFrom",
+            ),
+            fields.keys - "updatedAt",
+        )
+        assertEquals("recurring_timeframe", fields["invoicing.paymentRunMode"])
+        assertEquals("recurring_date", fields["invoicing.paymentDateMode"])
+        assertEquals(1, (fields["invoicing.timesheetSubmission"] as List<*>).size)
+        assertEquals("thursday", ((fields["invoicing.timesheetSubmission"] as List<*>).single() as Map<*, *>)["timesheetDeadlineWeekday"])
+        // The rulebook's `saved` is what is checked and written.
         val checked = asked.getValue("validateInvoicingSettings").single()[0].jsonObject
-        assertEquals(JsonPrimitive("date_ranges"), checked["paymentRunMode"])
-        assertEquals(JsonPrimitive("specific_dates"), checked["paymentDateMode"])
+        assertEquals(JsonPrimitive("recurring_date"), checked["paymentDateMode"])
+        assertEquals(1, (checked["timesheetSubmission"] as JsonArray).size)
+        val asks = asked.getValue("paymentRunSettingsAfterModeChange")
+        assertEquals(JsonPrimitive("recurring_timeframe"), asks.last()[1])
+    }
+
+    @Test fun switchingToDateRangesGivesTheRulebooksTwoRangesAndTwoEmptyDates() = runTest {
+        val recurring = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", ranges = emptyList(), paymentDates = emptyList())
+        val switched = editor().withRunMode(recurring, "date_ranges")!!
+        assertEquals("date_ranges" to "specific_dates", switched.runMode to switched.payDateMode)
+        assertEquals(listOf("1" to "15", "16" to "31"), switched.ranges)
+        assertEquals(listOf("", ""), switched.paymentDates)
+    }
+
+    @Test fun atAGlanceIsTheRulebooksCurrentRunForTheUnsavedChoices() = runTest {
+        // Review of #372 (M3): iOS `currentRunLine` over the draft, not the saved settings.
+        assertEquals(Answered("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), editor().payRunCurrent(payRuns, "Europe/London"))
+        val (settings, now, zone) = asked.getValue("activePaymentRunSummary").single()
+        assertEquals(JsonPrimitive("date_ranges"), settings.jsonObject["paymentRunMode"])
+        assertEquals(JsonPrimitive("Hello"), settings.jsonObject["noteToUsers"])
+        assertEquals(JsonPrimitive("1970-01-01T00:00:00Z"), now)
+        assertEquals(JsonPrimitive("Europe/London"), zone)
+        val recurring = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
+        assertEquals(Answered("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"), editor().payRunCurrent(recurring, "Europe/London"))
+        // No date ranges typed: the rule reads its default two, so there is still a current run.
+        assertEquals(Answered("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), editor().payRunCurrent(payRuns.copy(ranges = emptyList()), "Europe/London"))
+        assertNull(editor(engine(silent = setOf("activePaymentRunSummary"))).payRunCurrent(payRuns, "Europe/London"))
+    }
+
+    @Test fun anUnswitchedSaveStillWritesTheRulebooksSavedSettings() = runTest {
+        // Review of #372 (L1): web's Save always writes the reminders rebuilt for the mode, a switch or not; before,
+        // an unswitched Save skipped the rulebook and wrote the page's reminders as they were.
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), payRuns, reminderChanged = false, payeChanged = false))
+        val ask = asked.getValue("paymentRunSettingsAfterModeChange").single()
+        assertEquals(JsonPrimitive("date_ranges"), ask[1])
+        val fields = sink.committedUpdates.single().second
+        assertEquals("date_ranges", fields["invoicing.paymentRunMode"])
+        assertEquals("specific_dates", fields["invoicing.paymentDateMode"])
+        // `saved`'s reminders (one per date range), and the two ranges as typed.
+        assertEquals(2, (fields["invoicing.timesheetSubmission"] as List<*>).size)
+        assertEquals(2, (fields["invoicing.paymentRunDateRanges"] as List<*>).size)
+    }
+
+    @Test fun noSwitchAnswerChangesAndWritesNothing() = runTest {
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        val e = engine(silent = setOf("paymentRunSettingsAfterModeChange"))
+        assertNull(editor(e).withRunMode(payRuns, "recurring_timeframe"))
+        val switched = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
+        assertEquals(SettingsSave.RulesUnavailable, editor(e).savePayRuns(session(), switched, reminderChanged = false, payeChanged = false))
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     @Test fun aMissingOrganisationIsTheRulebooksMessage() = runTest {
@@ -472,5 +578,10 @@ class OrganisationSettingsEditorTest {
         assertEquals("bea@example.test", people[0].name)
         assertEquals(setOf("u2", "inv-u2"), people[0].ids)
         assertNull(editor(engine(silent = setOf("rosterSegment"))).excludablePeople(users))
+    }
+
+    private companion object {
+        val REMINDER_RANGE = Json.parseToJsonElement("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""").jsonObject
+        val REMINDER_RECURRING = Json.parseToJsonElement("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"thursday","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"tuesday","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""").jsonObject
     }
 }

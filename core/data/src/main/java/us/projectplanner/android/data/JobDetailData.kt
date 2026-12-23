@@ -17,6 +17,7 @@ import us.projectplanner.android.rulebook.canCreateJob
 import us.projectplanner.android.rulebook.canEditJob
 import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.canSeeVariations
+import us.projectplanner.android.rulebook.canViewJobActiveUsers
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.jobManagerDisplayNames
@@ -31,7 +32,7 @@ import us.projectplanner.android.rulebook.worksCardDeadline
 import us.projectplanner.android.rulebook.worksCardProgress
 
 /** A Manage tile on a job's page, in the iPhone's order (`ProjectDetailView.DetailTile`). */
-enum class JobTile { Scheduling, Visibility, Tasks, Materials, HealthSafety, Deadlines, SiteAudit, Variations }
+enum class JobTile { Scheduling, Visibility, Tasks, Materials, HealthSafety, Deadlines, SiteAudit, Variations, ActiveUsers }
 
 /** A job's page. */
 sealed interface JobDetailState {
@@ -78,14 +79,11 @@ sealed interface JobDetailState {
 /**
  * A project or small work's page (iOS `ProjectDetailView`), read only. Status, type, the tiles each person gets and
  * their badges are the rulebook's (`jobWorkStatus`, `jobTypeDisplayName`, `canScheduleOperatives`, `canCreateJob`,
- * `canSeeVariations`, `effectivePermissions`, `jobTileBadges`).
+ * `canSeeVariations`, `canViewJobActiveUsers`, `effectivePermissions`, `jobTileBadges`).
  *
  * The hero's bar, "% Complete" and days stat are the job card's (`worksCardProgress`, `worksCardDeadline`, P19 in
  * 1.122.2), and the Manager row is `jobManagerDisplayNames`. iOS has no wrapper for these yet (P19 Part B hand-off): it
  * still works them out in Swift (`WorksListProgress`, `heroDaysLeftStat`, `managerDisplayName`; known issue #45).
- *
- * Left out (Swift-only on iOS, proposal): the Active users tile, which iOS gates in Swift (admin flags, or a manager on
- * the job by email; known issue #32, proposal P32).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class JobDetailData(
@@ -130,6 +128,7 @@ class JobDetailData(
         val status = engine.jobWorkStatus(job, now, session.timeZone) ?: return no
         val type = if (collection == "smallWorks") null else engine.jobTypeDisplayName(job, collection) ?: return no
 
+        fun idEmail(row: JsonObject) = JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
         val tiles = if (operative) {
             val permissions = engine.effectivePermissions(session.userDocument) ?: return no
             listOfNotNull(
@@ -149,10 +148,12 @@ class JobDetailData(
                 JobTile.Deadlines,
                 JobTile.SiteAudit,
                 JobTile.Variations.takeIf { engine.canSeeVariations(role) ?: return no },
+                JobTile.ActiveUsers.takeIf {
+                    engine.canViewJobActiveUsers(session.userDocument, job, managers.items.map(::idEmail)) ?: return no
+                },
             )
         }
 
-        fun idEmail(row: JsonObject) = JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull)))
         val badges = engine.jobTileBadges(JsonObject(mapOf(
             "jobId" to JsonPrimitive(jobId),
             "bookings" to JsonArray(bookings.items),

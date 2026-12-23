@@ -1,0 +1,100 @@
+package us.projectplanner.android.rulebook
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The 1.149.0 card and Dismiss wrappers (WarningCardRules.kt, P63 / P64) answer from the real packed rulebook exactly as
+ * the contract's own samples (`ruleCalls`), and the batched ones give the single calls' answers in order.
+ */
+@RunWith(AndroidJUnit4::class)
+class WarningCardRulesTest {
+    private val engine get() = TestEngine.engine
+
+    private fun samples(function: String): List<JsonObject> = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+        .map { it.jsonObject }
+        .filter { it["function"]?.jsonPrimitive?.content == function }
+        .also { assertTrue("the contract has samples of $function", it.isNotEmpty()) }
+
+    private fun JsonObject.name() = getValue("name").jsonPrimitive.content
+    private fun JsonObject.input() = getValue("input").jsonObject
+
+    @Test fun everyCardSampleAnswersAsTheContract() = runTest {
+        val all = samples("warningCard")
+        all.forEach { assertEquals(it.name(), it["expected"], engine.warningCard(it.input())) }
+        assertEquals(all.map { it["expected"] }, engine.warningCards(all.map { it.input() }))
+    }
+
+    @Test fun everyDismissRequestSampleAnswersAsTheContract() = runTest {
+        val all = samples("warningDismissRequest")
+        all.forEach { assertEquals(it.name(), it["expected"], engine.warningDismissRequest(it.input())) }
+        assertEquals(all.map { it["expected"] }, engine.warningDismissRequests(all.map { it.input() }))
+    }
+
+    @Test fun theUnbookedDaysAnswerAsTheContract() = runTest {
+        samples("unbookedWarningDays").forEach { sample ->
+            val rows = sample.getValue("args").jsonArray[0].jsonArray.map { it.jsonObject }
+            assertEquals(sample.name(), sample["expected"], engine.unbookedWarningDays(rows)?.let(::JsonArray))
+        }
+    }
+
+    @Test fun everyDismissWritesSampleAnswersAsTheContract() = runTest {
+        samples("warningDismissWrites").forEach { sample ->
+            val input = sample.input()
+            val answer = engine.warningDismissWrites(
+                keys = input.getValue("keys").jsonArray.map { it.jsonPrimitive.content },
+                resolvedKeys = input["resolvedKeys"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
+                dismissedByUserId = input.getValue("dismissedByUserId").jsonPrimitive.content,
+                platform = input.getValue("platform").jsonPrimitive.content,
+            )
+            val expected = sample["expected"]
+            assertEquals(sample.name(), if (expected == null || expected is JsonNull) Maybe(null) else Maybe(expected.jsonArray.map { it.jsonObject }), answer)
+        }
+    }
+
+    @Test fun everyQualificationDismissSampleAnswersAsTheContract() = runTest {
+        samples("qualificationDismissWriteFields").forEach { sample ->
+            val input = sample.input()
+            fun text(name: String) = input.getValue(name).jsonPrimitive.content
+            val expected = sample["expected"]
+            assertEquals(
+                sample.name(),
+                Maybe(if (expected == null || expected is JsonNull) null else expected.jsonObject),
+                engine.qualificationDismissWriteFields(text("operativeId"), text("qualificationId"), text("expiryDayKey"), text("dismissedByUserId"), text("platform")),
+            )
+        }
+    }
+
+    @Test fun everyRemovedNoticeSampleAnswersAsTheContract() = runTest {
+        samples("warningRemovedNotice").forEach { sample ->
+            val input = sample.input()
+            assertEquals(sample.name(), sample["expected"], engine.warningRemovedNotice(input.getValue("actorName").jsonPrimitive.content, input.getValue("request").jsonObject))
+        }
+    }
+
+    @Test fun theDismissQuestionIsTheRulebooksWords() = runTest {
+        assertEquals(
+            WarningDismissCopy(
+                title = "Dismiss this warning?",
+                body = "Are you sure you would like to dismiss this warning? Any warnings that are dismissed will not reappear again.",
+                notice = "All admins will get a notification with who dismissed it and what was dismissed. It also appears in the notification centre on Home.",
+                confirm = "Dismiss permanently",
+                confirming = "Dismissing…",
+                cancel = "Keep warning",
+                button = "Dismiss",
+                failed = "Could not dismiss this warning. Try again.",
+            ),
+            engine.warningDismissCopy(),
+        )
+    }
+}

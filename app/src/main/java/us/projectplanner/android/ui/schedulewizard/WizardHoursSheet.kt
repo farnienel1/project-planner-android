@@ -488,9 +488,17 @@ class WizardHoursSheet(
     /** "Go back and change the hours". */
     fun goBack() = inputs.update { it.copy(warning = null) }
 
+    /**
+     * The last Save was the unpaid-break prompt confirmed, which already played `warningShown`: the "Check these days"
+     * of the same save stays silent (iOS `BookingConflictGate.skipsWarningHaptic`).
+     */
+    var warnedThisSave = false
+        private set
+
     /** Save (iOS `validateAndSave`; its end-after-start check is the rulebook's `customHoursBookingFields`, P196). */
     fun save(breakWarningConfirmed: Boolean = false) {
         if (inputs.value.busy || done) return
+        warnedThisSave = breakWarningConfirmed
         inputs.update { it.copy(busy = true, error = null) }
         scope.launch {
             val choice = try {

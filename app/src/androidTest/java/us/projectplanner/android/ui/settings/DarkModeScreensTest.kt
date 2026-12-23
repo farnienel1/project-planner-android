@@ -112,7 +112,8 @@ class DarkModeScreensTest {
     @Test fun thePrivacyCoverFollowsTheMode() {
         PPAppearance.choice = ThemeChoice.Dark
         rule.setContent { ProjectPlannerTheme { AppPrivacyCover() } }
-        assertEquals(darkPage, pageColour("appLock.privacyCover"))
+        // iOS `ProjectWorksRevampColors.canvas` in dark mode (`ProjectSmallWorksRevampTokens.swift:14`), not the page's black.
+        assertEquals(Color(0xFF12141A), pageColour("appLock.privacyCover"))
         assertEquals(darkPage, PPInk.Page)
     }
 }

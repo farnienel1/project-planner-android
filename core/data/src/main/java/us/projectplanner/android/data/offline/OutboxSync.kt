@@ -19,15 +19,17 @@ import kotlinx.coroutines.launch
  * `refreshConnectionAndSync`). The pass itself is [OutboxReplayer]; this only says when. "Retry now" in the sync list
  * and "Sync now" before signing out start their own pass ([OfflineSyncControl]).
  *
- * While changes the signed-in account queued are still waiting, [OutboxRetryTimer] also tries again after 1, 2, 5, then
- * every 10 minutes (iOS `OutboxRetryPolicy`); its passes never use up a change's tries.
+ * While changes the signed-in account queued are still waiting, [OutboxRetryTimer] also tries again after the rulebook's
+ * waits (`offlineRetryDelaySeconds`, 1.147.0 P150: 1, 2, 5, then every 10 minutes; iOS `OutboxRetryPolicy`); its passes
+ * never use up a change's tries.
  *
  * The trigger is `offlineReplay` (`SYNC_WRITE_TRIGGERS`): it sends only what the person queued, never a re-save.
  *
  * @param rulesReady true once the rulebook engine answers; a pass before that would only stop at once.
  * @param changes [OutboxStore.changes].
  * @param entries [OutboxStore.entries], for the retry timer; with none (the default) the timer never runs.
- * @param retryDelaysMs the retry timer's waits ([OutboxRetryTimer.DELAYS_MS]).
+ * @param retryDelayMillis the retry timer's wait before pass n, in milliseconds (`offlineRetryDelaySeconds(n)`); null
+ *   without an answer. The default never answers, so the timer never runs.
  */
 class OutboxSync(
     private val online: Flow<Boolean>,
@@ -36,7 +38,7 @@ class OutboxSync(
     private val changes: Flow<Int>,
     private val replayer: OutboxReplayer,
     private val entries: Flow<List<OutboxEntry>> = emptyFlow(),
-    private val retryDelaysMs: List<Long> = OutboxRetryTimer.DELAYS_MS,
+    private val retryDelayMillis: suspend (pass: Int) -> Long? = { null },
 ) {
     /** Bumped each time the app returns to the foreground: a new value is a new reason to send. */
     private val foregrounds = MutableStateFlow(0)
@@ -52,14 +54,14 @@ class OutboxSync(
     private data class Trigger(val userId: String, val changes: Int, val foregrounds: Int)
 
     fun start(scope: CoroutineScope) {
-        // The retry timer (iOS `OutboxRetryPolicy`): a pass every 1, 2, 5, then 10 minutes while a change can still be
-        // retried, online with the rulebook running; skipped while another pass runs (iOS `isSyncing`).
+        // The retry timer (iOS `OutboxRetryPolicy`): a pass after each of the rulebook's waits while a change can still
+        // be retried, online with the rulebook running; skipped while another pass runs (iOS `isSyncing`).
         val uidNow = signedInUserId.stateIn(scope, SharingStarted.Eagerly, null)
         OutboxRetryTimer(
             retryable = combine(entries, signedInUserId) { list, uid -> OutboxRetryTimer.retryableCount(list, uid) }
                 .distinctUntilChanged(),
             online = combine(online, rulesReady) { isOnline, ready -> isOnline && ready },
-            delaysMs = retryDelaysMs,
+            delayMillis = retryDelayMillis,
         ) {
             val uid = uidNow.value?.trim()?.takeIf { it.isNotEmpty() }
             if (uid != null && !replayer.passRunning.value) replayer.replay(uid, countsAsAttempt = false)

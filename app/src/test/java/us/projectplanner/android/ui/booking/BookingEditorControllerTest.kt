@@ -34,8 +34,9 @@ import us.projectplanner.android.rulebook.RulebookEngine
 /**
  * Edit booking's controller against canned rulebook answers. Every answer in `booking-editor-canned.json` was produced by
  * running the packed `canonical-business.js` 1.122.2 with node (default working hours, Europe/London; Wednesday
- * 2026-12-09 and Saturday 2026-12-12). Answers that depend on the times asked (`customHoursBreakWarning`) are canned per
- * times; the figures (`payrollHoursResult` and the texts) are one Wednesday 09:00–17:15 answer, as no test reads them.
+ * 2026-12-09). Answers that depend on the times asked (`customHoursBreakWarning`) are canned per
+ * times; the figures (`payrollHoursResult` and the texts) are one Wednesday 09:00–17:15 answer, as no test reads them. The
+ * slot chips and what each stores are [BookingEditorSlotsTest]'s.
  * Nothing here works a figure out. The real engine is tested on the emulator
  * (`BookingEditRulesTest`).
  */
@@ -75,20 +76,15 @@ class BookingEditorControllerTest {
             val value: JsonElement = when (function) {
                 "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
                 "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
-                "allowedTimeSlotsOnDay" -> byKey("allowed", day(args, 0))
-                "namedSlotKind" -> byKey("kind", text(args[0])!!)
-                "BOOKING_TIME_SLOTS" -> section("slots")
                 "unpaidBreakAppliesOnDay" -> byKey("breakApplies", day(args, 1))
                 "bookingBreakText" -> byKey("breakText", day(args, 1))
                 "payrollBreakOnDay" -> byKey("dayBreak", day(args, 1))
                 "weekendBookingNotes" -> byKey("notes", day(args, 1))
-                "customHoursPrefillForDays" -> byKey("prefill", day(args, 1))
                 // `bookingWheelTimes` / `bookingOnSiteHours` (1.127.0, P212 / P211), per times asked (the canned `wheel` /
                 // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
-                "halfDayWindows" -> section("windows")
-                "formatClockMinutes" -> byKey("clock", text(args[0])!!)
+                "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> section("result")
                 "payrollMultipliedHours" -> section("multiplied")
                 "bookingHoursCountText" -> section("count")
@@ -144,37 +140,6 @@ class BookingEditorControllerTest {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
         return BookingEditorController(Canned(noAnswer), target, ZONE, scope, deleteInPlace) { requests += it }
-    }
-
-    // MARK: - Slot offering (exactly the rulebook's list, plus Custom)
-
-    @Test fun theChipsAreTheRulebooksSlotsThenCustom() = runTest {
-        val c = editor("custom")
-        advanceUntilIdle()
-        // `allowedTimeSlotsOnDay` on a Wednesday: ["FULL DAY", "CUSTOM"].
-        assertEquals(listOf(BookingEditRouting.FULL_DAY, BookingEditRouting.CUSTOM), c.ui.value.slotChips)
-        assertEquals(BookingEditRouting.CUSTOM, c.ui.value.selectedSlot)
-    }
-
-    /** `allowedTimeSlotsOnDay` on a Saturday: ["CUSTOM"]. Only Custom: no chip row, as iOS (display only). */
-    @Test fun onASaturdayThereIsNoChipRow() = runTest {
-        val c = editor("custom", dayKey = SATURDAY)
-        advanceUntilIdle()
-        assertEquals(emptyList<String>(), c.ui.value.slotChips)
-        assertEquals(BookingEditRouting.CUSTOM, c.ui.value.selectedSlot)
-    }
-
-    /**
-     * Known issue #58: a stored AM on a day the rulebook does not offer AM opens as Custom (iOS adds the AM chip in Swift),
-     * on the rulebook's AM window (`halfDayWindows.am` 450–720 through `formatClockMinutes`: 07:30–12:00), not a full day.
-     */
-    @Test fun aStoredSlotTheRulebookDoesNotOfferOpensAsCustomOnItsOwnWindow() = runTest {
-        val c = editor("am")
-        advanceUntilIdle()
-        val ui = c.ui.value
-        assertEquals(listOf(BookingEditRouting.FULL_DAY, BookingEditRouting.CUSTOM), ui.slotChips)
-        assertEquals(BookingEditRouting.CUSTOM, ui.selectedSlot)
-        assertEquals("07:30" to "12:00", ui.startText to ui.endText)
     }
 
     @Test fun anUntouchedSaveAsksNothingAndSendsNothing() = runTest {
@@ -390,6 +355,5 @@ class BookingEditorControllerTest {
     private companion object {
         const val ZONE = "Europe/London"
         const val WEDNESDAY = "2026-12-09"
-        const val SATURDAY = "2026-12-12"
     }
 }

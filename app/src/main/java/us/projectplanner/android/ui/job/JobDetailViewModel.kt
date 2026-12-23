@@ -129,6 +129,7 @@ class JobDetailViewModel @Inject constructor() : ViewModel() {
                         when (tile) {
                             JobTile.Scheduling -> JobTileUi(tile, state.badges["tentativeBookings"], danger = true)
                             JobTile.Tasks -> JobTileUi(tile, state.badges["openTasks"], danger = false)
+                            JobTile.ActiveUsers -> JobTileUi(tile, state.badges["activeUsers"], danger = false)
                             else -> JobTileUi(tile, null, danger = false)
                         }
                     },

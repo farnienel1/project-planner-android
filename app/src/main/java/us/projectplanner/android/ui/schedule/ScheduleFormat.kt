@@ -16,6 +16,8 @@ object ScheduleFormat {
     private val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
     private val full = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.UK)
 
+    private val complete = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.UK)
+
     private fun date(key: String): LocalDate? = runCatching { LocalDate.parse(key) }.getOrNull()
 
     /** "Tuesday, 8 Dec". */
@@ -23,9 +25,6 @@ object ScheduleFormat {
 
     /** "Tue 8 Dec". */
     fun shortDay(key: String): String = date(key)?.format(short) ?: key
-
-    /** "Tue · 8 Dec" (iOS `schedulingShortDayTitle`, "EEE · d MMM"). */
-    fun listDay(key: String): String = date(key)?.let { "${it.format(weekday)} · ${it.format(dayMonth)}" } ?: key
 
     /** "Tue". */
     fun weekday(key: String): String = date(key)?.format(weekday) ?: ""
@@ -38,6 +37,9 @@ object ScheduleFormat {
 
     /** "7 Dec 2026". */
     fun fullDay(key: String): String = date(key)?.format(full) ?: key
+
+    /** "Tuesday, 8 December 2026" (iOS `.formatted(date: .complete, time: .omitted)`). */
+    fun completeDay(key: String): String = date(key)?.format(complete) ?: key
 }
 
 /**

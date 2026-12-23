@@ -199,6 +199,27 @@ suspend fun RulebookEngine.invoicingToFirestore(settings: JsonObject): JsonObjec
     answer("invoicingToFirestore", settings) as? JsonObject
 
 /**
+ * What `paymentRunSettingsAfterModeChange` answers (1.146.0, P116; RULEBOOK §4.5): whole settings. [draft] is what the
+ * page keeps while editing (the timesheet reminders as they were, so switching back before Save loses nothing);
+ * [saved] is what Save writes with `invoicingToFirestore`, the reminders rebuilt for the mode.
+ */
+data class PaymentRunModeSwitch(val draft: JsonObject, val saved: JsonObject)
+
+/**
+ * `paymentRunSettingsAfterModeChange(settings, nextMode)` (1.146.0, P116): the settings after the payment run mode is
+ * switched to [nextMode] (`date_ranges` or `recurring_timeframe`). The payment date goes with the mode
+ * (`paymentRunModeChange`): `recurring_date` with a set period, `specific_dates` with two date ranges, which get the
+ * default ranges and two empty payment dates when there are not two. The mode already in use changes nothing but the
+ * rebuilt reminders in [PaymentRunModeSwitch.saved]. iOS: `OrganisationInvoicingSettingsView`'s
+ * `.onChange(of: draft.paymentRunMode)` with `ensureTwoDateRanges` and `parseTimesheetSubmissionList` (Swift; no wrapper
+ * yet). Null: no answer.
+ */
+suspend fun RulebookEngine.paymentRunSettingsAfterModeChange(settings: JsonObject, nextMode: String): PaymentRunModeSwitch? {
+    val o = answer("paymentRunSettingsAfterModeChange", settings, JsonPrimitive(nextMode)) as? JsonObject ?: return null
+    return PaymentRunModeSwitch(o["draft"] as? JsonObject ?: return null, o["saved"] as? JsonObject ?: return null)
+}
+
+/**
  * `paymentRunHistoryAfterChange({ previous, next, existingHistory, recordedAtDayKey })`: the history to save. [previous]
  * and [next] are `{ paymentRunMode, ranges, recurringRunStartDay, recurringRunEndDay }` (iOS `paymentRunWindow()`).
  * iOS: `CanonicalBusinessEngine.paymentRunHistoryAfterChange` (`CanonicalBusinessEngine.swift`).

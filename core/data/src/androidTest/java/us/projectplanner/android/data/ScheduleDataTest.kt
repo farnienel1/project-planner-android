@@ -98,6 +98,18 @@ class ScheduleDataTest {
         return ScheduleSources(engine, org, listener, session, scope, now)
     }
 
+    /**
+     * Warnings over [sources]. [holidays] is the bank holiday source; the default can't load any year, so the unbooked
+     * family is left out and named ("unbooked labour") and these clash, qualification and material cases list only
+     * their own rows. The unbooked rows have their own cases below.
+     */
+    /** The first answer with every family run: not loading, and no check still waiting for its own inputs. */
+    private suspend fun Flow<WarningsState>.settled(): WarningsState =
+        first { it !is WarningsState.Loading && (it as? WarningsState.Ready)?.waiting?.isEmpty() != false }
+
+    private fun warnings(sources: ScheduleSources, holidays: BankHolidays = BankHolidays(engine, FakeNagerDate(failing = true))) =
+        WarningsData(engine, sources) { organization, years -> holidays.watch(organization, years) }
+
     @Test fun anOperativesWeekIsTheirOwnBookings() = runTest(timeout = 120.seconds) {
         val state = MyScheduleData(engine, sources("ollie"), BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading }
         assertTrue("got $state", state is MyScheduleState.Ready)
@@ -135,14 +147,66 @@ class ScheduleDataTest {
         assertNotNull(tuesday.cell)
         // The tile keeps its booking and the stored document Edit booking opens (slice 3C2).
         assertEquals(listOf("bookings" to "b1"), tuesday.bookings.map { it.booking.collection to it.booking.id })
-        // The day list's pill (A29): the booking's own `scheduleDayCell` tone; one booking on the tile, so the tile's tone.
-        assertEquals("standard", tuesday.bookings.single().tone)
-        assertEquals(tuesday.cell?.text("tone"), tuesday.bookings.single().tone)
+        // The day list (A29, P157) names the same booking, under the rulebook's words for the day.
+        assertEquals(week, ready.dayList.map { it.dayKey })
+        val listed = ready.dayList.first { it.dayKey == "2026-12-08" }
+        assertEquals(listOf("Tue · 8 Dec · Today", "1 booked", null), listOf(listed.title, listed.countText, listed.overtimeText))
+        assertEquals(listOf("bookings" to "b1"), listed.rows.map { it.collection to it.bookingId })
+        assertEquals("No bookings", ready.dayList.first { it.dayKey == "2026-12-10" }.countText)
         // The cancelled Thursday booking is not on the grid.
         assertEquals(null, row.cells.first { it.dayKey == "2026-12-10" }.cell)
         assertTrue(ready.legend.isNotEmpty())
         // Tile shading (known issue #116): the rulebook's `isWeekendDayKey` for each day of the week, not Kotlin's.
         assertEquals(setOf("2026-12-12", "2026-12-13"), ready.weekendDayKeys)
+    }
+
+    /**
+     * The day list (RULEBOOK §21, 1.149.0): labour bookings made together stand under one header, a firm has no hours, and
+     * every row is on the grid (its name and its tap come from there).
+     */
+    @Test fun theDayListShowsBookingsMadeTogether() = runTest(timeout = 120.seconds) {
+        fun labour(id: String, person: String, vararg more: Pair<String, Any?>) =
+            doc(id, "operativeId" to person, "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY", *more)
+        val docs = stored + mapOf(
+            "bookings" to listOf(
+                labour("g1", "ollie", "bookingGroupId" to "G-1"), labour("g2", "mia", "bookingGroupId" to "G-1"), labour("alone", "ada", "bookingGroupId" to "G-2"),
+            ),
+            "subcontractors" to listOf(doc("f1", "name" to "Steele Roofing", "subcontractorType" to "Roofing")),
+            "subcontractorBookings" to listOf(doc("s1", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY")),
+        )
+        val state = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        assertTrue("got $state", state is JobScheduleState.Ready)
+        val ready = state as JobScheduleState.Ready
+        val tuesday = ready.dayList.first { it.dayKey == "2026-12-08" }
+        assertEquals("4 booked", tuesday.countText)
+        assertEquals(setOf("g1", "g2"), tuesday.rows.take(2).map { it.bookingId }.toSet())
+        assertEquals(listOf("Group booking · 2 people", "Group booking · 2 people", null, null), tuesday.rows.map { it.group?.headerText })
+        assertEquals(listOf(true, false, false, false), tuesday.rows.map { it.startsGroup })
+        assertEquals("subcontractorBookings" to null, tuesday.rows.last().let { it.collection to it.hoursText })
+        val onRows = (ready.people + ready.subcontractors).flatMap { it.listed }.toSet()
+        assertEquals(onRows, tuesday.rows.map { it.collection to it.bookingId }.toSet())
+    }
+
+    /** A firm's row (RULEBOOK §37 P75): who from the firm each booking names, and the firm itself for Edit booking. */
+    @Test fun aFirmsBookingNamesItsPeople() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "subcontractors" to listOf(doc("f1", "name" to "Steele Roofing", "subcontractorType" to "Roofing", "contacts" to listOf(mapOf("id" to "C1", "name" to "Sam Steele"), mapOf("id" to "c2", "name" to "Ann Steele")))),
+            "subcontractorBookings" to listOf(
+                // Its stored names show first; ids alone are looked up on the firm, without letter case.
+                doc("s1", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-08"), "status" to "Confirmed", "timeSlot" to "FULL DAY", "bookedContactIds" to listOf("C1"), "bookedOperativeNames" to listOf("Samuel Steele")),
+                doc("s2", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-09"), "status" to "Confirmed", "timeSlot" to "FULL DAY", "bookedContactIds" to listOf("C2")),
+                doc("s3", "subcontractorId" to "f1", "projectId" to "job-1", "date" to day("2026-12-10"), "status" to "Confirmed", "timeSlot" to "FULL DAY"),
+            ),
+        )
+        val state = JobScheduleData(engine, sources("ada", docs), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading }
+        val row = (state as JobScheduleState.Ready).subcontractors.single()
+        assertEquals("Steele Roofing", row.name)
+        assertEquals("Steele Roofing", row.firm?.text("name"))
+        fun named(dayKey: String) = row.cells.first { it.dayKey == dayKey }.bookings.single().people
+        assertEquals(listOf("Samuel Steele"), named("2026-12-08"))
+        assertEquals(listOf("Ann Steele"), named("2026-12-09"))
+        // Firm-wide: nobody is named.
+        assertEquals(emptyList<String>(), named("2026-12-10"))
     }
 
     /** Known issue #9: a bank holiday inside leave is no leave mark on the job grid (`jobScheduleLeaveMarks`). */
@@ -244,7 +308,7 @@ class ScheduleDataTest {
     }
 
     @Test fun twoJobsOnOneDayAreAClash() = runTest(timeout = 120.seconds) {
-        val state = WarningsData(engine, sources("ada")).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val state = warnings(sources("ada")).clashes("oldest", flowOf(true)).settled()
         assertTrue("got $state", state is WarningsState.Ready)
         val card = (state as WarningsState.Ready).active.single() as ClashCard
         assertEquals("2026-12-08", card.dayKey)
@@ -256,13 +320,13 @@ class ScheduleDataTest {
     }
 
     @Test fun anApprovedClashMovesToApproved() = runTest(timeout = 120.seconds) {
-        val first = (WarningsData(engine, sources("ada")).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading } as WarningsState.Ready).active.single() as ClashCard
+        val first = (warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready).active.single() as ClashCard
         // The pair's stored key is the rulebook's (`clashResolutionKey`), as the approve button writes it on iOS.
         val pairKey = ((engine.call("clashResolutionKey", JsonArray(listOf(JsonObject(mapOf(
             "bookingAId" to JsonPrimitive("b1"), "bookingBId" to JsonPrimitive("b2"),
         ))))) as RuleAnswer.Value).json as JsonPrimitive).content
         val docs = stored + ("warningResolutions" to listOf(doc("r1", "resolutionKey" to pairKey, "status" to "approved")))
-        val state = WarningsData(engine, sources("ada", docs)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading } as WarningsState.Ready
+        val state = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
         assertTrue("got $state", state.active.isEmpty())
         assertEquals(listOf(first.key), state.approved.map { it.key })
     }
@@ -278,7 +342,7 @@ class ScheduleDataTest {
             "qualificationExpiryDates" to mapOf("cscs" to day("2026-12-05"), "ipaf" to day("2026-12-20")))
         val docs = stored + ("operatives" to listOf(sam))
         fun notices(state: WarningsState) = (state as WarningsState.Ready).active.filterIsInstance<NoticeRow>()
-        val all = WarningsData(engine, sources("ada", docs)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val all = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled()
         assertTrue("got $all", all is WarningsState.Ready)
         assertEquals(listOf(
             NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago", severity = "low"),
@@ -291,17 +355,17 @@ class ScheduleDataTest {
         assertEquals("No active warnings", all.words?.emptyTitle)
 
         val dismissed = docs + ("dismissedWarnings" to listOf(doc("qual|op1|cscs|2026-12-05", "operativeId" to "op1")))
-        val afterDismiss = WarningsData(engine, sources("ada", dismissed)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val afterDismiss = warnings(sources("ada", dismissed)).clashes("oldest", flowOf(true)).settled()
         assertEquals(listOf("qual-op1-ipaf"), notices(afterDismiss).map { it.key })
 
         val resolved = docs + ("warningResolutions" to listOf(doc("qual-op1-ipaf", "resolutionKey" to "qual-op1-ipaf", "status" to "dismissed")))
-        val afterResolve = WarningsData(engine, sources("ada", resolved)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val afterResolve = warnings(sources("ada", resolved)).clashes("oldest", flowOf(true)).settled()
         assertEquals(listOf("qual-op1-cscs"), notices(afterResolve).map { it.key })
     }
 
     /** The operative clash card carries its pairs with the rulebook's keys (`clashResolutionKey`), for Approve. */
     @Test fun aClashCardCarriesItsPairs() = runTest(timeout = 120.seconds) {
-        val card = (WarningsData(engine, sources("ada")).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading } as WarningsState.Ready).active.single() as ClashCard
+        val card = (warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready).active.single() as ClashCard
         assertEquals(1, card.pairs.size)
         assertEquals(setOf("b1", "b2"), setOf(card.pairs.single().bookingAId, card.pairs.single().bookingBId))
         assertEquals(null, card.ownKey)
@@ -322,7 +386,7 @@ class ScheduleDataTest {
         // (`parseWarningDetection(...).clashLookaheadDaysFallback`, as iOS `warningScanWindow`).
         val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
             "warningDetection" to mapOf("clashLookaheadMode" to "numberOfDays"))))
-        val state = WarningsData(engine, sources("ada", docs)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val state = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled()
         assertTrue("got $state", state is WarningsState.Ready)
         assertTrue("no notice", !(state as WarningsState.Ready).fallbackNotice.isNullOrBlank())
     }
@@ -342,11 +406,11 @@ class ScheduleDataTest {
         assertEquals(MyScheduleState.RulesUnavailable, MyScheduleData(engine, failed, BankHolidays(engine, FakeNagerDate())).week("2026-12-08").first { it !is MyScheduleState.Loading })
         assertEquals(JobScheduleState.RulesUnavailable, JobScheduleData(engine, sources("ada", failing = setOf("organization")), BankHolidays(engine, FakeNagerDate())).week("job-1", "2026-12-08").first { it !is JobScheduleState.Loading })
         // The page names what failed ("Details: organisation document").
-        assertEquals(WarningsState.RulesUnavailable("organisation document"), WarningsData(engine, sources("ada", failing = setOf("organization"))).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading })
+        assertEquals(WarningsState.RulesUnavailable("organisation document"), warnings(sources("ada", failing = setOf("organization"))).clashes("oldest", flowOf(true)).settled())
     }
 
     @Test fun approvalsThatCantBeReadAreNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
-        val state = WarningsData(engine, sources("ada", failing = setOf("warningResolutions"))).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val state = warnings(sources("ada", failing = setOf("warningResolutions"))).clashes("oldest", flowOf(true)).settled()
         assertEquals(WarningsState.RulesUnavailable("approvals (warningResolutions / acceptedBookingClashes read)"), state)
     }
 
@@ -359,7 +423,7 @@ class ScheduleDataTest {
             ("users" to stored.getValue("users") + doc("uma", "organizationId" to "orgA", "email" to "uma@example.test", "role" to "operative",
                 "firstName" to "Uma", "surname" to "Un", "passwordSet" to false, "createdAt" to day("2026-12-01"))) +
             ("operatives" to listOf(doc("op-uma", "firstName" to "Uma", "lastName" to "Un", "email" to "uma@example.test", "isActive" to true)))
-        val state = WarningsData(engine, sources("ada", docs)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val state = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled()
         assertTrue("got $state", state is WarningsState.Ready)
         val active = (state as WarningsState.Ready).active
         assertEquals(listOf("b1|b2", "unverified-op-uma"), active.map { it.key })
@@ -374,7 +438,7 @@ class ScheduleDataTest {
     @Test fun aJobBookedTomorrowWithNoMaterialsWarnsAfterTheCutOff() = runTest(timeout = 120.seconds) {
         val docs = stored + ("bookings" to stored.getValue("bookings") +
             doc("b4", "operativeId" to "ollie", "projectId" to "job-1", "date" to day("2026-12-09"), "status" to "Confirmed", "timeSlot" to "FULL DAY"))
-        val after = WarningsData(engine, sources("ada", docs, nowIso = "2026-12-08T17:00:00Z")).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val after = warnings(sources("ada", docs, nowIso = "2026-12-08T17:00:00Z")).clashes("oldest", flowOf(true)).settled()
         assertTrue("got $after", after is WarningsState.Ready)
         val row = (after as WarningsState.Ready).active.filterIsInstance<NoticeRow>().single()
         assertEquals(
@@ -384,12 +448,110 @@ class ScheduleDataTest {
         )
         assertEquals(listOf("b1|b2", "materials-job-1-2026-12-09"), after.active.map { it.key })
 
-        val before = WarningsData(engine, sources("ada", docs)).clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading } as WarningsState.Ready
+        val before = warnings(sources("ada", docs)).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
         assertTrue("got $before", before.active.none { it is NoticeRow })
 
-        val unread = WarningsData(engine, sources("ada", docs, failing = setOf("materials"), nowIso = "2026-12-08T17:00:00Z"))
-            .clashes("oldest", flowOf(true)).first { it !is WarningsState.Loading }
+        val unread = warnings(sources("ada", docs, failing = setOf("materials"), nowIso = "2026-12-08T17:00:00Z"))
+            .clashes("oldest", flowOf(true)).settled()
         assertTrue("got $unread", unread is WarningsState.Ready)
         assertTrue("got $unread", (unread as WarningsState.Ready).active.none { it is NoticeRow })
+    }
+
+    /**
+     * Rulebook 1.143.0 (known issue #108): the unbooked-labour rows from the stored documents, through the readers,
+     * `unbookedScanDays`, `rosterPeople`, `unbookedLabourInputFromRecords` and `unbookedLabourRows`. The expected keys
+     * are what node answered from the packed 1.143.0 and 1.148.0 scripts (the same) for the same people, bookings and window (Tuesday 8 to
+     * Monday 14 December, weekends off): Ollie is booked on Tuesday, his cancelled Thursday booking takes no day, and Mia
+     * is in the office on Wednesday.
+     */
+    @Test fun unbookedPeopleAreListedFromTheRulebook() = runTest(timeout = 120.seconds) {
+        val state = warnings(sources("ada"), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled()
+        assertTrue("got $state", state is WarningsState.Ready)
+        val ready = state as WarningsState.Ready
+        assertTrue("skipped ${ready.skipped}", WarningsData.CHECK_UNBOOKED !in ready.skipped)
+        val unbooked = ready.active.filterIsInstance<NoticeRow>().filter { it.kind == NoticeRow.UNBOOKED }
+        assertEquals(
+            listOf(
+                "unbooked-2026-12-08-ada", "unbooked-2026-12-08-mia", "unbooked-2026-12-09-ada", "unbooked-2026-12-09-ollie",
+                "unbooked-2026-12-10-ada", "unbooked-2026-12-10-mia", "unbooked-2026-12-10-ollie", "unbooked-2026-12-11-ada",
+                "unbooked-2026-12-11-mia", "unbooked-2026-12-11-ollie", "unbooked-2026-12-14-ada", "unbooked-2026-12-14-mia",
+                "unbooked-2026-12-14-ollie",
+            ).sorted(),
+            unbooked.map { it.key }.sorted(),
+        )
+        // Each row is the rulebook's: its words, its day and High.
+        assertTrue(unbooked.all { it.message.isNotBlank() && it.title.isEmpty() && it.severity == "high" && it.key.startsWith("unbooked-${it.dayKey}-") })
+        // The clash is still there, and the figures count every row (`warningSeverityCounts`).
+        assertTrue(ready.active.any { it is ClashCard })
+        // Annual leave ran too (no leave in this world: no rows, never skipped).
+        assertTrue("skipped ${ready.skipped}", WarningsData.CHECK_ANNUAL_LEAVE !in ready.skipped)
+        // A dismissed row is gone (`isWarningActive`).
+        val docs = stored + ("warningResolutions" to listOf(doc("r1", "resolutionKey" to "unbooked-2026-12-09-ollie", "status" to "dismissed")))
+        val after = warnings(sources("ada", docs), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertTrue(after.active.none { it.key == "unbooked-2026-12-09-ollie" })
+        assertTrue(after.active.any { it.key == "unbooked-2026-12-10-ollie" })
+    }
+
+    /** Without the bank holidays or the leave the check can't run: it is named, never an empty list or a 0. */
+    @Test fun unbookedLabourThatCantBeCheckedIsNamedNeverNone() = runTest(timeout = 120.seconds) {
+        val noHolidays = warnings(sources("ada")).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertTrue("skipped ${noHolidays.skipped}", WarningsData.CHECK_UNBOOKED in noHolidays.skipped)
+        assertTrue("skipped ${noHolidays.skipped}", WarningsData.CHECK_ANNUAL_LEAVE in noHolidays.skipped)
+        assertTrue(noHolidays.active.none { it is NoticeRow && it.kind == NoticeRow.UNBOOKED })
+        val noLeave = warnings(sources("ada", failing = setOf("holidayBookings")), BankHolidays(engine, FakeNagerDate()))
+            .clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertTrue("skipped ${noLeave.skipped}", WarningsData.CHECK_UNBOOKED in noLeave.skipped)
+        assertTrue("skipped ${noLeave.skipped}", WarningsData.CHECK_ANNUAL_LEAVE in noLeave.skipped)
+        assertTrue(noLeave.active.none { it is NoticeRow && (it.kind == NoticeRow.UNBOOKED || it.kind == NoticeRow.LEAVE) })
+        // The other families still stand.
+        assertTrue(noLeave.active.any { it is ClashCard })
+    }
+
+    /**
+     * Known issues #108 / #394 (1.148.0 `leaveCoverageRowsForDays`, P166): Ollie is booked on two jobs during full-day
+     * leave, and Mia is at the office on AM leave stored under her second login (same email). With the roster folded
+     * (`rosterPeople`) Mia's leave is hers: "Booked during annual leave". Without the fold node gives
+     * `leave-cover-2026-12-09-mia-2-h2`, a false "Half-day unbooked", and no clash for Mia.
+     */
+    /**
+     * Review of #382, M1: in "Full week" mode the leave rows cover Monday to Friday (`coverageWindow`, as web and the
+     * iPhone). Ollie is booked on Saturday 12 December while on leave; node lists that clash over the clash window
+     * without booked days (to Sunday 13th) and not over the coverage window.
+     */
+    @Test fun inFullWeekModeLeaveOnABookedSaturdayIsNotListed() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("organization" to listOf(doc("orgA", "name" to "Acme Build", "countryCode" to "GB",
+            "warningDetection" to mapOf("clashLookaheadMode" to "endOfWorkingWeek")))) +
+            ("bookings" to stored.getValue("bookings") + doc("b4", "operativeId" to "ollie", "projectId" to "job-1", "date" to day("2026-12-12"), "status" to "Confirmed", "timeSlot" to "FULL DAY")) +
+            ("holidayBookings" to listOf(
+                doc("h1", "userId" to "ollie", "status" to "Approved", "timeSlot" to "FULL DAY", "startDate" to day("2026-12-08"), "endDate" to day("2026-12-08")),
+                doc("h3", "userId" to "ollie", "status" to "Approved", "timeSlot" to "FULL DAY", "startDate" to day("2026-12-12"), "endDate" to day("2026-12-12")),
+            ))
+        val ready = warnings(sources("ada", docs), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled() as WarningsState.Ready
+        assertTrue("skipped ${ready.skipped}", WarningsData.CHECK_ANNUAL_LEAVE !in ready.skipped)
+        val onLeave = ready.active.filterIsInstance<NoticeRow>().filter { it.kind == NoticeRow.LEAVE }.map { it.key }
+        assertEquals(listOf("leave-clash-2026-12-08-ollie-h1"), onLeave)
+    }
+
+    @Test fun annualLeaveRowsAreTheRulebooksWithTheRosterFolded() = runTest(timeout = 120.seconds) {
+        val docs = stored + ("users" to stored.getValue("users") + doc("mia-2", "organizationId" to "orgA", "email" to "Mia@example.test", "role" to "manager",
+            "firstName" to "Mia", "surname" to "Manager", "passwordSet" to true)) + ("holidayBookings" to listOf(
+            doc("h1", "userId" to "ollie", "status" to "Approved", "timeSlot" to "FULL DAY", "startDate" to day("2026-12-08"), "endDate" to day("2026-12-08")),
+            doc("h2", "userId" to "mia-2", "status" to "Approved", "timeSlot" to "AM", "startDate" to day("2026-12-09"), "endDate" to day("2026-12-09")),
+        ))
+        val ready = warnings(sources("ada", docs), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true))
+            .settled() as WarningsState.Ready
+        assertTrue("skipped ${ready.skipped}", WarningsData.CHECK_ANNUAL_LEAVE !in ready.skipped)
+        val onLeave = ready.active.filterIsInstance<NoticeRow>().filter { it.kind == NoticeRow.LEAVE }
+        assertEquals(listOf("leave-clash-2026-12-08-ollie-h1", "leave-clash-2026-12-09-mia-h2"), onLeave.map { it.key }.sorted())
+        val mia = onLeave.single { it.key == "leave-clash-2026-12-09-mia-h2" }
+        assertEquals("Booked during annual leave", mia.title)
+        assertEquals("Mia Manager is booked Office 07:30–16:00 on Wednesday 9 December while on AM annual leave (07:30–11:45).", mia.message)
+        assertEquals("high", mia.severity)
+        // A dismissed row is gone (`isWarningActive`).
+        val dismissedDocs = docs + ("warningResolutions" to listOf(doc("r1", "resolutionKey" to "leave-clash-2026-12-08-ollie-h1", "status" to "dismissed")))
+        val after = warnings(sources("ada", dismissedDocs), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true))
+            .settled() as WarningsState.Ready
+        assertTrue(after.active.none { it.key == "leave-clash-2026-12-08-ollie-h1" })
+        assertTrue(after.active.any { it.key == "leave-clash-2026-12-09-mia-h2" })
     }
 }

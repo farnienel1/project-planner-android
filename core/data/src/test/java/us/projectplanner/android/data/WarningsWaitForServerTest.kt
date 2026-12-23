@@ -48,10 +48,8 @@ class WarningsWaitForServerTest {
     @Test fun aServerAllClearIsReal() {
         val clear = ready(emptyList(), fromCache = false)
         assertEquals(clear, WarningsData.untilServerAnswers(clear, online = true))
-        // Real once every family is listed; while unbooked labour and annual leave are not (P166) it is "–", never
-        // "All clear" (WarningsPrioritiesTest).
-        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(clear.copy(unlisted = emptyList())))
-        assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf(clear))
+        // Every family is listed since 1.148.0 (WarningsPrioritiesTest): a real 0.
+        assertEquals(HomeWarningsCount.Count(0), homeWarningsCountOf(clear))
     }
 
     @Test fun aFailedInputKeepsTheExistingFailurePath() {

@@ -19,13 +19,13 @@ import us.projectplanner.android.data.PersonalSiteAuditEditor
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
 import us.projectplanner.android.data.UploadSource
-import us.projectplanner.android.data.claimPersonName
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.personalAuditTakenTexts
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeyTextEach
+import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
@@ -92,7 +92,7 @@ data class PersonalAuditFormUi(
  * the activity.
  *
  * - The date starts on the organisation's today (`dayKeyInOrganizationZone(now)`) and the author is the person's
- *   roster name, else their email (`claimPersonName`, as claims; iOS `fullName`, else email, in Swift: P79 (a)).
+ *   `personSignatureName` (first name and surname, else their email; iOS `fullName`, else email, in Swift).
  * - Every photo is checked (`photoPrepareRefusal`, `uploadAllowed` for `personal_site_audit`) and has its location
  *   removed by [stripLocation]; a JPEG, PNG or WebP whose location could not be removed is refused with
  *   [locationRefused] and never uploaded. HEIC / HEIF keep theirs (owner Q92, known issue #78). Never shrunk (P92).
@@ -136,7 +136,7 @@ class PersonalAuditFormController(
             val note = engine.personalSiteAuditPrivateNote()
             val labels = engine.siteAuditFieldLabels()
             val today = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone)
-            val author = engine.claimPersonName(session.user)
+            val author = engine.personSignatureName(session.user)
             if (title == null || note == null || labels == null || today.isNullOrBlank() || author == null) {
                 _ui.update { it?.copy(words = null, notice = PersonalAuditNotice.RulesUnavailable { retryLoad() }) }
                 return@launch

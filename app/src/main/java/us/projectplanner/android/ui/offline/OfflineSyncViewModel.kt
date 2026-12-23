@@ -4,6 +4,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.rulebook.OfflineSyncResultTexts
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.claimEvidencePhotoStampTextEach
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import javax.inject.Inject
@@ -44,7 +46,14 @@ data class QueuedChange(
     val stuck: Boolean,
     val operation: String = OutboxOperation.PARTIAL_UPDATE,
     val collection: String? = null,
+    /** When it was queued (iOS `createdAt`), epoch milliseconds. */
+    val queuedAtMs: Long? = null,
+    /** [queuedAtMs] in the rulebook's words and the organisation's zone ([withQueuedTexts]); null without an answer. */
+    val queuedText: String? = null,
 ) {
+    /** The line under the title (iOS `displayDetail`): why the last try failed, else when it was queued. */
+    val detail: String? get() = lastError ?: queuedText
+
     /** iOS: "Undo delete" on a queued booking delete, "Undo replace" on a queued Replace (RULEBOOK §2). */
     val undoable: Boolean
         get() = operation == OutboxOperation.BOOKING_DELETE || operation == OutboxOperation.BOOKING_REPLACE
@@ -73,7 +82,19 @@ data class OfflineSyncUi(
     val showsBanner: Boolean get() = !online || syncing || pendingCount > 0 || failedCount > 0
 }
 
-/** The signed-in account and its organisation's zone, for "Not synced". */
+/**
+ * [changes] with when each was queued, for those with no error to show instead (iOS `displayDetail`):
+ * `claimEvidencePhotoStampText` in [timeZone], the organisation's. No answer, or no account yet: no line.
+ */
+internal suspend fun RulebookEngine.withQueuedTexts(changes: List<QueuedChange>, timeZone: String?): List<QueuedChange> {
+    val dated = changes.filter { it.lastError == null && it.queuedAtMs != null }
+    if (timeZone == null || dated.isEmpty()) return changes
+    val texts = claimEvidencePhotoStampTextEach(dated.mapNotNull { it.queuedAtMs }, timeZone) ?: return changes
+    val byId = dated.map { it.id }.zip(texts).toMap()
+    return changes.map { change -> byId[change.id]?.let { change.copy(queuedText = it) } ?: change }
+}
+
+/** The signed-in account and its organisation's zone, for "Not synced" and for when each change was queued. */
 private data class NotSyncedAccount(val uid: String, val timeZone: String)
 
 /** The "Not synced" page (iOS `NotSyncedView`): rows and words are the rulebook's. */
@@ -101,11 +122,20 @@ class OfflineSyncViewModel @Inject constructor(
         .map { engine.offlineSyncResultTexts() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /**
+     * When each change was queued, by its id. On its own, so a slow engine never holds back the banner or "Change not
+     * saved". Asked again once [texts] answer, so an engine that starts late still dates the rows.
+     */
+    private val queuedTexts: StateFlow<Map<String, String>> = combine(control.entries, account, texts) { entries, who, _ ->
+        engine.withQueuedTexts(entries.map(::row), who?.timeZone).mapNotNull { change -> change.queuedText?.let { change.id to it } }.toMap()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     private val queue = combine(
-        connectivity.isOnline, control.syncing, control.entries, control.refused,
-    ) { online, syncing, entries, refused ->
+        connectivity.isOnline, control.syncing, control.entries, control.refused, queuedTexts,
+    ) { online, syncing, entries, refused, queuedAt ->
+        val changes = entries.map { entry -> row(entry).let { it.copy(queuedText = queuedAt[it.id]) } }
         // A refused My list is told on the list itself ("Your list was not saved.", WorksListViewModel), as iOS: no alert.
-        OfflineSyncUi(online, syncing, entries.map(::row), refused.filterNot { it.entry.actionId == OwnAccountWriter.MY_LIST_ACTION })
+        OfflineSyncUi(online, syncing, changes, refused.filterNot { it.entry.actionId == OwnAccountWriter.MY_LIST_ACTION })
     }
 
     val ui: StateFlow<OfflineSyncUi> = combine(
@@ -168,6 +198,7 @@ class OfflineSyncViewModel @Inject constructor(
         entry.id, entry.actionId, entry.lastError?.ifBlank { null }, control.reachedAttemptLimit(entry),
         operation = entry.operation,
         collection = bookingCollection(entry),
+        queuedAtMs = entry.createdAtMs,
     )
 
     /** The booking collection a booking item names (`collection`, or the new booking's for a Replace). */
@@ -190,44 +221,17 @@ class OfflineSyncViewModel @Inject constructor(
 
     fun acknowledge(ids: Set<String>) = control.acknowledge(ids)
 
-    private val finishing = MutableStateFlow(false)
-    private val askAgainEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-
     /**
      * The sign-out flow with changes waiting (iOS `SignOutConfirmation`). It runs in this view model, which lives as
      * long as the signed-in screens, so turning the phone during "Finishing sync…" never drops it.
      */
-    val signOutQueue: SignOutQueue = object : SignOutQueue {
-        override val waiting: StateFlow<Int> = control.entries.map { it.size }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-        override val finishing: StateFlow<Boolean> = this@OfflineSyncViewModel.finishing.asStateFlow()
-
-        override val askAgain: Flow<Unit> = askAgainEvents
-
-        override fun syncNow() = finish {
-            val left = control.syncBeforeSignOut(auth.user.first()?.uid)
-            // Still waiting (offline or refused): ask again with the new count.
-            if (left > 0) askAgainEvents.tryEmit(Unit) else signOut()
-        }
-
-        override fun signOutAnyway() = finish {
-            control.waitUntilIdle()
-            signOut()
-        }
-    }
-
-    private fun finish(block: suspend () -> Unit) {
-        if (finishing.value) return
-        finishing.value = true
-        viewModelScope.launch {
-            try {
-                block()
-            } finally {
-                finishing.value = false
-            }
-        }
-    }
+    val signOutQueue: SignOutQueue = SignOutFlow(
+        scope = viewModelScope,
+        waiting = control.entries.map { it.size }.stateIn(viewModelScope, SharingStarted.Eagerly, 0),
+        syncFirst = { control.syncBeforeSignOut(auth.user.first()?.uid) },
+        waitUntilIdle = control::waitUntilIdle,
+        signOut = ::signOut,
+    )
 
     /** As `SessionViewModel.signOut`: the queue goes first, then Firebase signs out. */
     private suspend fun signOut() {
@@ -252,6 +256,47 @@ interface SignOutQueue {
 
     /** Lets a send in progress finish (at most the iOS limit), then signs out, discarding what is waiting. */
     fun signOutAnyway()
+}
+
+/**
+ * iOS `SignOutConfirmationModifier`'s two buttons with changes waiting, one at a time (iOS `guard !isSyncing`):
+ * "Sync now" sends what is waiting ([syncFirst], how many are left), then signs out, or asks again when some are left
+ * (offline or refused); "Sign out anyway" lets a send in progress finish ([waitUntilIdle]), then signs out.
+ */
+internal class SignOutFlow(
+    private val scope: CoroutineScope,
+    override val waiting: StateFlow<Int>,
+    private val syncFirst: suspend () -> Int,
+    private val waitUntilIdle: suspend () -> Unit,
+    private val signOut: suspend () -> Unit,
+) : SignOutQueue {
+    private val busy = MutableStateFlow(false)
+    override val finishing: StateFlow<Boolean> = busy.asStateFlow()
+
+    private val askAgainEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    override val askAgain: Flow<Unit> = askAgainEvents
+
+    override fun syncNow() = finish {
+        // Still waiting (offline or refused): ask again with the new count.
+        if (syncFirst() > 0) askAgainEvents.tryEmit(Unit) else signOut()
+    }
+
+    override fun signOutAnyway() = finish {
+        waitUntilIdle()
+        signOut()
+    }
+
+    private fun finish(block: suspend () -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            try {
+                block()
+            } finally {
+                busy.value = false
+            }
+        }
+    }
 }
 
 /** Nothing queued: screens shown before the queue exists (and tests) sign out as before. */

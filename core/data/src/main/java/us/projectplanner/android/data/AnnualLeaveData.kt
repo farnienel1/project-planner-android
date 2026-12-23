@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.text
 import java.time.LocalDate
 import java.time.YearMonth
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.annualLeaveTeamEmptyMessage
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
@@ -54,12 +55,44 @@ import us.projectplanner.android.rulebook.leaveRecordsForAccounts
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveYearBounds
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.LeaveRowStatusAnswer
+import us.projectplanner.android.rulebook.TeamLeaveSoon
+import us.projectplanner.android.rulebook.leaveAlsoOff
+import us.projectplanner.android.rulebook.leaveDaysTexts
+import us.projectplanner.android.rulebook.leaveYearLabel
+import us.projectplanner.android.rulebook.teamLeaveSoon
+import us.projectplanner.android.rulebook.teamLeaveSoonDays
 
 /**
  * One Team person off on a day (iOS `TeamLeaveEntry`): `leaveDayKind` over that person's records gave [kind]
  * (`approvedFull`, `pendingHalf`…); [timeSlot] is the deciding record's own (`recordId`).
  */
-data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: String?)
+data class TeamDayEntry(val person: JsonObject, val kind: String, val timeSlot: String?) {
+    /** The day is still a request: `leaveDayKind` answered `pendingFull` or `pendingHalf`. */
+    val pending: Boolean get() = kind == "pendingFull" || kind == "pendingHalf"
+}
+
+/**
+ * A leave record in the rulebook's words (1.144.0, P20), from its `leaveRowsForPerson` row: [spanText] ("Mon 8 Dec – Fri
+ * 12 Dec"), [daysText] `leaveDaysText` of the row's days ("5 days"), [slotText] ("Full day", "AM", "PM"), [status] the
+ * status word and its tone.
+ */
+data class LeaveRecordWords(val spanText: String, val daysText: String, val slotText: String, val status: LeaveRowStatusAnswer)
+
+/**
+ * [LeaveRecordWords] by record id for every one of [records], finished leave too. `leaveRowsForPerson` words what is not
+ * over before the day it is asked from (`upcoming` and `declined`), so it is asked from the earliest record's first day.
+ * Null when the engine had no answer, or none for one of them.
+ */
+internal suspend fun RulebookEngine.leaveRecordWords(records: List<JsonObject>, timeZone: String, nonWorkingDayKeys: List<String>): Map<String, LeaveRecordWords>? {
+    if (records.isEmpty()) return emptyMap()
+    val firstDay = records.minOf { it.text("startDayKey") ?: return null }
+    val lists = leaveRowsForPerson(records, firstDay, timeZone, nonWorkingDayKeys) ?: return null
+    val rows = lists.upcoming + lists.declined
+    val daysTexts = leaveDaysTexts(rows.map { it.days }) ?: return null
+    val words = rows.zip(daysTexts) { row, days -> row.id to LeaveRecordWords(row.spanText, days, row.slotText, LeaveRowStatusAnswer(row.status, row.statusText, row.tone)) }.toMap()
+    return words.takeIf { records.all { it.text("id") in words } }
+}
 
 /**
  * One of the person's leave records with its leave days (`leaveDaysInRange` over the record's own days) and, on My
@@ -169,8 +202,17 @@ sealed interface AnnualLeaveState {
         /** The Team calendar's month (`YYYY-MM`) and, for each of its days, who on the Team list is off. */
         val teamMonthKey: String,
         val teamDays: Map<String, List<TeamDayEntry>>,
-        /** Team people with approved leave today, half days included (iOS `teamAwayTodayCount`). */
-        val awayToday: Int,
+        /** `leaveCalendarDayColour` for each day of [teamDays]: one person or more, any of it a request, a bank holiday, a weekend. */
+        val teamDayColours: Map<String, String>,
+        /** Each day of [teamDays] in words, "Mon 8 Dec" (`englishDayKeyText`), for the day opened (iOS `singleDay`). */
+        val teamDayTitles: Map<String, String>,
+        /**
+         * Who on the Team list is away today and in the next days (`teamLeaveSoon`, 1.144.0 P20; iOS
+         * `teamAwayTodayCount`, `teamAwaySoonCount`): approved leave, half days and a waiting cancellation included.
+         */
+        val teamSoon: TeamLeaveSoon,
+        /** The organisation's leave year in words, "Jan 2026 – Dec 2026" (`leaveYearLabel`; iOS `teamLeaveYearLabel`). */
+        val yearLabel: String,
         /** The roster the screen names people from. */
         val users: List<JsonObject>,
         /** The person's own balance for the leave year containing today. */
@@ -182,10 +224,12 @@ sealed interface AnnualLeaveState {
         val fromCache: Boolean,
         val failedSources: Int,
         /**
-         * Each waiting request's day count by record id: `leaveDaysInRange` over its own range with the region's bank
-         * holidays, as [mine] (iOS `AnnualLeaveDateFormat.leaveDays` on the "Waiting for you" card).
+         * Each waiting request in the rulebook's words, by record id: its days, and how many (over its own range with the
+         * region's bank holidays; iOS `AnnualLeaveDateFormat` on the "Waiting for you" card).
          */
-        val waitingDays: Map<String, Double> = emptyMap(),
+        val waitingWords: Map<String, LeaveRecordWords>,
+        /** "Also off: …" for each waiting request, by record id (`leaveAlsoOff`, 1.144.0 P20); "" when nobody is. */
+        val alsoOff: Map<String, String>,
         /**
          * The days of both calendars' months the rulebook calls a weekend (`isWeekendDayKey`, organisation zone): cell
          * shading only (known issue #116).
@@ -211,6 +255,9 @@ sealed interface AnnualLeaveState {
 
 /** `englishDayKeyText`'s style for a calendar day read aloud: "14 December 2026". */
 private const val SPOKEN_DAY_STYLE = "dayMonthYear"
+
+/** `englishDayKeyText`'s style for the Team calendar's opened day: "Mon 8 Dec" (iOS `AnnualLeaveDateFormat.singleDay`). */
+private const val TEAM_DAY_STYLE = "shortWeekdayDayShortMonth"
 
 /**
  * Annual leave (RULEBOOK §9), read only: the person's own leave, a month of the leave calendar, and the Team list.
@@ -354,11 +401,14 @@ class AnnualLeaveData(
         }
         val balanceBase = employment?.let { LeaveBalanceInputs.base(person, defaults, it, today, zone) }
 
-        // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`) and the months shown,
-        // asked for here and loaded on their own (the page redraws as they arrive). Until then the days are counted
-        // without them and the balance waits.
+        // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`), the months shown and the
+        // days `teamLeaveSoon` looks ahead, then (below) the years of the leave the page counts. Asked for here and loaded
+        // on their own (the page redraws as they arrive). Until then the days are counted without them and the balance
+        // waits.
         val rangeYears = balanceBase?.let { LeaveBalanceInputs.rangeYears(engine, it) ?: return unavailable }
-        val shownYears = setOf(month.year, teamMonth.year)
+        val soonEnd = engine.addCalendarDayKeys(today, engine.teamLeaveSoonDays() ?: return unavailable) ?: return unavailable
+        val soonYears = listOf(today, soonEnd).map { it.take(4).toIntOrNull() ?: return unavailable }
+        val shownYears = setOf(month.year, teamMonth.year) + soonYears
         holidayYears.update { it + shownYears + rangeYears.orEmpty() }
         val nonWorking = holidays.dayKeys
 
@@ -406,11 +456,10 @@ class AnnualLeaveData(
             users.items,
         ) ?: return unavailable
         val empty = engine.annualLeaveTeamEmptyMessage(team.viewer) ?: return unavailable
-        val waitingDays = waiting.associate { record ->
-            val start = record.text("startDayKey") ?: return unavailable
-            val end = record.text("endDayKey") ?: return unavailable
-            record.text("id").orEmpty() to (engine.leaveDaysInRange(record, start, end, zone, nonWorking) ?: return unavailable)
-        }
+        // Leave running into another year is counted with that year's bank holidays too, as on a person's page.
+        val neededYears = shownYears + (leaveRecordYears(mineRecords + waiting) ?: return unavailable)
+        holidayYears.update { it + neededYears }
+        val waitingWords = engine.leaveRecordWords(waiting, zone, nonWorking) ?: return unavailable
 
         // The Team calendar, as iOS `teamLeave(on:)` / `teamAway(on:)`: each listed person's records under every id they
         // go by (`leaveRecordsForAccount`), then `leaveDayKind` for each day. Only people with records are asked.
@@ -425,11 +474,10 @@ class AnnualLeaveData(
             val perPerson = engine.leaveRecordsForAccounts(leave.items, accounts, operativeRows) ?: return unavailable
             people.zip(perPerson).filter { it.second.isNotEmpty() }.also { teamRecordsCache = recordsKey to it }
         }
-        // `leaveDayKind` for each day of the month (and today) for each person with records, in trips of 250 (`leaveDayKinds`).
-        val askDays = (teamDayKeys + today).distinct()
-        val asks = askDays.flatMap { day -> teamRecords.map { (_, records) -> records to day } }
+        // `leaveDayKind` for each day of the month for each person with records, in trips of 250 (`leaveDayKinds`).
+        val asks = teamDayKeys.flatMap { day -> teamRecords.map { (_, records) -> records to day } }
         val answers = engine.leaveDayKinds(asks, zone, nonWorking) ?: return unavailable
-        val byDay = askDays.withIndex().associate { (d, day) ->
+        val teamDays = teamDayKeys.withIndex().associate { (d, day) ->
             day to teamRecords.indices.mapNotNull { p ->
                 val (person, records) = teamRecords[p]
                 val answer = answers[d * teamRecords.size + p]
@@ -437,12 +485,19 @@ class AnnualLeaveData(
                 if (kind == "none") null else TeamDayEntry(person, kind, records.firstOrNull { it.text("id") == answer.text("recordId") }?.text("timeSlot"))
             }
         }
-        val teamDays = teamDayKeys.associateWith { byDay.getValue(it) }
         // Which cells of both months are shaded as a weekend is the rulebook's answer, in one trip; none, no page.
         val weekend = engine.isWeekendDayKeys((dayKeys + teamDayKeys).distinct(), zone) ?: return unavailable
-        val dayColours = engine.leaveDayColours(dayKinds, nonWorking.toSet(), weekend) ?: return unavailable
-        val todayOff = byDay.getValue(today)
-        val awayToday = todayOff.count { it.kind == "approvedFull" || it.kind == "approvedHalf" }
+        val bankHolidayDays = nonWorking.toSet()
+        val dayColours = engine.leaveDayColours(dayKinds, bankHolidayDays, weekend) ?: return unavailable
+        val teamDayColours = teamDayKeys.zip(
+            engine.leaveCalendarDayColours(teamDayKeys.map { day ->
+                val off = teamDays.getValue(day)
+                LeaveDayColourInput(teamCount = off.size, teamPending = off.any { it.pending }, bankHoliday = day in bankHolidayDays, weekend = day in weekend)
+            }) ?: return unavailable,
+        ).toMap()
+        val teamDayTitles = teamDayKeys.zip(engine.englishDayKeyTexts(teamDayKeys, TEAM_DAY_STYLE) ?: return unavailable).toMap()
+        val clashes = teamClashes(team, people, users.items, leave.items, waiting, today, nonWorking) ?: return unavailable
+        val yearLabel = engine.leaveYearLabel(yearStart, yearEnd) ?: return unavailable
 
         // The balance (known issue #15): never shown without the pay record, the bank holidays of its own leave years (a
         // month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
@@ -484,20 +539,56 @@ class AnnualLeaveData(
             teamEmptyMessage = empty,
             teamMonthKey = teamMonth.toString(),
             teamDays = teamDays,
-            awayToday = awayToday,
+            teamDayColours = teamDayColours,
+            teamDayTitles = teamDayTitles,
+            teamSoon = clashes.soon,
+            yearLabel = yearLabel,
             users = users.items + team.cataloguePeople,
             balance = balance,
             bankHolidays = holidays.holidays.associate { it.dayKey to it.name },
-            bankHolidayStatus = holidays.status(shownYears),
+            bankHolidayStatus = holidays.status(neededYears),
             fromCache = rows.any { it.fromCache },
             failedSources = rows.sumOf { it.failedSources },
-            waitingDays = waitingDays,
+            waitingWords = waitingWords,
+            alsoOff = clashes.alsoOff,
             weekendDayKeys = weekend,
             request = request,
             spokenDays = spokenDays,
             lists = myLists,
             dayColours = dayColours,
         )
+    }
+
+    /** `teamLeaveSoon` for the Team list, and "Also off: …" for each waiting request by record id (`leaveAlsoOff`). */
+    private data class TeamClashes(val soon: TeamLeaveSoon, val alsoOff: Map<String, String>)
+
+    /** [teamClashes]' last answer with what it was asked with, so a month tap doesn't ask again. */
+    @Volatile private var teamClashesCache: Pair<List<Any?>, TeamClashes>? = null
+
+    /**
+     * Who on the Team list ([listed]) is away today and soon, and who else is off beside each of [waiting] (1.144.0,
+     * P20). "Also off" is asked with everyone, not only the list: the roster's people (`rosterPeople`, which picks the
+     * document that stands for someone with two accounts on one email) and the catalogue operatives with no account. The
+     * rulebook decides who shares a line manager. Null when the engine had no answer.
+     */
+    private suspend fun teamClashes(
+        team: LeaveTeam,
+        listed: List<JsonObject>,
+        users: List<JsonObject>,
+        records: List<JsonObject>,
+        waiting: List<JsonObject>,
+        today: String,
+        nonWorking: List<String>,
+    ): TeamClashes? {
+        val key = listOf(team, listed, users, records, waiting, today, nonWorking)
+        teamClashesCache?.takeIf { it.first == key }?.let { return it.second }
+        val soon = engine.teamLeaveSoon(records, team.withLeaveIds(engine, listed) ?: return null, today, session.timeZone, nonWorking, users) ?: return null
+        val alsoOff = if (waiting.isEmpty()) emptyList() else {
+            val everyone = team.withLeaveIds(engine, team.roster + team.cataloguePeople) ?: return null
+            engine.leaveAlsoOff(waiting, records, everyone, users, session.timeZone, nonWorking) ?: return null
+        }
+        return TeamClashes(soon, waiting.zip(alsoOff) { record, off -> record.text("id").orEmpty() to off.text }.toMap())
+            .also { teamClashesCache = key to it }
     }
 
     /**

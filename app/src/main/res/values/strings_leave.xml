@@ -6,8 +6,12 @@
     <string name="leave_cancellation_tag">Cancellation</string>
     <string name="person_leave_not_on_team">This person isn\'t on your annual leave team, so their leave isn\'t shown.</string>
     <string name="person_leave_calendar_title">Calendar</string>
-    <!-- Android only (known issue #310, web P411): removing an approved day is not on Android yet. -->
-    <string name="person_leave_records_title">Annual leave</string>
+    <!-- iOS `pendingLeaveCard`; the list under the calendar is iOS's "Upcoming booked annual leave" (known issue #483). -->
+    <string name="person_leave_pending_title">Pending requests</string>
+    <string name="person_leave_pending_empty">No pending requests.</string>
+    <string name="person_leave_upcoming_empty">No upcoming leave for this person.</string>
+    <!-- Android only: every record, whatever its status (known issue #483). -->
+    <string name="person_leave_records_title">All annual leave</string>
     <string name="person_leave_records_empty">No annual leave booked or requested.</string>
     <string name="person_leave_report">Annual leave report</string>
     <!-- A Team person's balance (iOS OperativeAnnualLeaveCalendarView: AnnualLeaveBalanceHero, pendingCaption "Awaiting approval"). -->
@@ -26,8 +30,6 @@
     <string name="leave_report_empty">No approved annual leave for %1$s.</string>
     <string name="leave_report_this_year">this year</string>
     <string name="leave_report_not_on_team">This person isn\'t on your annual leave team, so their report isn\'t shown.</string>
-    <string name="leave_report_day">%1$s day</string>
-    <string name="leave_report_days">%1$s days</string>
 
     <!-- Book time off on My leave (iOS HolidayView :637–651, submitButton, dayCell, the tooltip sheet and toast). -->
     <string name="leave_book_title">Book time off</string>
@@ -53,6 +55,7 @@
     <string name="leave_book_selected_day">%1$s, selected, %2$s</string>
     <string name="leave_book_slot_full_day">Full day</string>
     <!-- TalkBack for a day not picked, as iOS `dayAccessibilityLabel` (HolidayView.swift:1713-1733). -->
+    <string name="leave_day_selected">%1$s, selected</string>
     <string name="leave_day_weekend">%1$s, weekend, not bookable</string>
     <string name="leave_day_bank_holiday">%1$s, %2$s, bank holiday, not bookable</string>
     <string name="leave_day_approved_full">%1$s, approved full day</string>

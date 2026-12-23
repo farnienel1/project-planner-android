@@ -1,5 +1,8 @@
 # Web prompts: what has been sent and what web has shipped (updated 22 Dec 2026)
 
+**23 Dec: history.** Rulebooks 1.139.0 to 1.149.0 have shipped most of this. What is still coming is in `WEB_NEXT.md`; each
+waiting row in `docs/ANDROID_KNOWN_ISSUES.md` names its proposal.
+
 Checked against the rulebook mirror on Android `main` (1.133.0). Method: the proposal numbers that
 `docs/RULEBOOK.md` cites, plus whether the export names each prompt asks for are in `canonical-manifest.json`.
 A prompt can be done under other export names, so every "done" below is [Likely], not [Certain].

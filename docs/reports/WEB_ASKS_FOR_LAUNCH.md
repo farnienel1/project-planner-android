@@ -62,6 +62,7 @@ work or a later P-number listed below, not a web ask.
 | 15 | P431 | My Schedule calendar export, part 2. | A27 (#270, #331) | `docs/reports/WEB_PROMPT_P430_P431.md` | — |
 | 16 | P217 | The booking toast after someone books you (which notice to show, once). | — (#145) | none: write it from the known issue | — |
 | 17 | P310 | Warnings settings: the detection period and excludable-users list as the rulebook reads them. | — (#210) | none: write it from the known issue | — |
+| 17b | P544 | Warnings' clash cards: one rulebook builder for a clash's entries (`clashCardEntry`), so the clash card's words and its Dismiss come from `warningCard` / `warningDismissRequest`. | A34 (#466) | `docs/reports/WEB_PROMPT_P544.md` (branch warnings-dismiss-149) | The hours text differs between web and iOS ("7.25h"): which one? |
 
 ### Release 2 — Timesheets and pay (core flows, pay correctness)
 
