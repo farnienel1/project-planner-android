@@ -9,7 +9,13 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 | `TIDY_FOLLOWUPS.md` | Low findings from reviews still open (docs items are done in the batch docs PR, code items in tidy PRs). |
 | `../rows/` and `scripts/apply-doc-rows.py` | Since 22 Dec, builders put checklist and known-issue rows in `docs/rows/<branch>.md` instead of editing the two tables. The coordinator applies them in one batch docs PR with `python3 scripts/apply-doc-rows.py --apply` and reads every OLD / NEW pair it prints (`docs/rows/README.md`). |
 | `WEB_PROMPTS_STATUS.md` | Which web prompts were sent, pasted and shipped. |
-| `autoland.sh N REVIEWED_SHA [extra checks]` | Merges only while PR N's head is the reviewed commit (or a main merge it pushed on it); a new commit stops it for a re-review. Waits until every check on the head has completed; build-and-test, release-build and the extra checks must pass, and any conclusion but success / skipped / neutral stops it. If main has moved and a conflict appears, it runs `mergemain.sh` and waits again. Then it marks the PR ready and squash-merges it. It stops on any failed check. Run it only for a PR that has been reviewed. |
+| `autoland.sh N REVIEWED_SHA [extra checks]` | Merges only while PR N's head is the reviewed commit (or a main merge it pushed on it); a new commit stops it for a re-review. Waits until every check on the head has completed, then merges with a **merge commit**, so every PR a combined PR contains is marked merged too. Start it about 20 seconds after a push: before that GitHub still names the old head and the script stops. |
+| `land-after.sh FIRST N SHA [checks]` | Starts `autoland.sh` for N once PR FIRST has merged. |
+| `ci-build.sh ["title" body-file]` | Run in a committed worktree, in the background. Pushes the branch, opens a draft PR if there is none, waits for GitHub's Build and prints PASSED or the errors. It stops that PR's own App UI and Firebase runs: they run once, in the combined PR. |
+| `refresh-pr.sh N SHA` | Merges main into a reviewed PR with a normal push. |
+| `wait-merge.sh N...` | Ends when one of them merges, closes, or loses its merge script. |
+| `refresh-asks.py` | Moves the web requests shipped in 1.144.0-1.147.0 out of `docs/reports/WEB_ASKS_FOR_LAUNCH.md`. Not run yet: run it with the batch docs PR, and add what 1.148.0 and 1.149.0 shipped. |
+| `WEB_NEXT.md` | What the web chat is building and where Android uses it. |
 | `mergemain.sh N [BASE_SHA]` | Merges main into PR N's branch (onto BASE_SHA when given, and pushes only if the branch is still at it; the push is a fast-forward). It resolves duplicate checklist / known-issue rows with `dedup.py`. On any conflict it stops and says so. |
 | `dedup.py` | Keeps one copy of each checklist or known-issue row after a merge (still needed for PRs opened before `docs/rows/`). |
 
@@ -17,11 +23,22 @@ The chat that took over on 20 Dec 2026 works as a coordinator. It sends builders
 
 ```bash
 export COORD_TMP=<your scratchpad folder>
-export COMMIT_TRAILERS="Co-Authored-By: ... (this chat's trailer lines)"
-cp docs/coordinator/*.sh docs/coordinator/dedup.py "$COORD_TMP"/
+export COMMIT_TRAILERS="Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: <the web address of this chat>"   # never a model name
+mkdir -p "$COORD_TMP" && cp docs/coordinator/*.sh docs/coordinator/*.py "$COORD_TMP"/
 ```
 
 Then queue each reviewed PR with `nohup "$COORD_TMP"/autoland.sh N <reviewed sha> rulebook-parity app-ui-tests > "$COORD_TMP"/land-N.log 2>&1 &`. Docs-only PRs need no extra checks. Watch the logs with a Monitor that greps `merged|FAILED|timed out|needs a person|gave up|refused`.
+
+## Combined runs (since 23 Dec)
+
+One PR's full run is 17 jobs and GitHub runs about 20 at once, so finished branches are tested together:
+
+1. Each builder's branch passes `ci-build.sh` and an independent review.
+2. Make one branch from `origin/main`, merge the reviewed branches into it one by one, and run `python3 scripts/apply-doc-rows.py --check`.
+   Where two branches changed the same thing, say in the PR how it was joined, and have the joins reviewed.
+3. Open "Ready changes tested together: #a, #b, ..." and queue it with `autoland.sh N SHA rulebook-parity app-ui-tests mirror-intact firebase-rules-tests`.
+4. A failure is fixed in the branch it belongs to and merged across, or in the combined branch when it is small.
 
 ## Lessons from 20 Dec
 
