@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -54,6 +56,14 @@ class UserEditorTradeTest {
 
     private class NoListener : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
+    }
+
+    /** The jobs are never read from the server: the deactivation's jobs step fails (`JOBS_UNREAD`). */
+    private class JobsNeverRead : PlannedListener {
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = flow { awaitCancellation() }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenDocument(path: String): Flow<PlannedRows> = emptyFlow()
@@ -117,7 +127,11 @@ class UserEditorTradeTest {
         permissionLevel = "admin", user = admin, userDocument = admin,
     )
 
-    private fun loaded(linkedRow: LinkedRowInputs? = LinkedRowInputs(person, listOf(person), listOf(row), privatePay = true), trade: Boolean = true) =
+    private fun loaded(
+        linkedRow: LinkedRowInputs? = LinkedRowInputs(person, listOf(person), listOf(row), privatePay = true),
+        trade: Boolean = true,
+        person: JsonObject = this.person,
+    ) =
         EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "Electrician", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
             stored = stored, person = person, roster = listOf(person), storedRoster = listOf(stored), members = null,
@@ -139,10 +153,10 @@ class UserEditorTradeTest {
     private val reads = FakeReads(StoredRowRead.Found(row))
     private val engine = RecordingEngine(answers)
 
-    private fun editor(copier: Boolean = true): UserEditor {
+    private fun editor(copier: Boolean = true, engine: RecordingEngine = this.engine, listener: PlannedListener = NoListener()): UserEditor {
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         return UserEditor(
-            engine, writer, NoListener(), MutableStateFlow(true), readWaitMillis = 1_000,
+            engine, writer, listener, MutableStateFlow(true), readWaitMillis = 1_000,
             rowCopier = if (copier) LinkedRowCopier(engine, writer, reads) else null,
         )
     }
@@ -268,6 +282,37 @@ class UserEditorTradeTest {
         assertTrue(!engine.called("editUserTradeError"))
         // RULEBOOK §11: every profile save, not only a trade change.
         assertTrue(engine.called("linkedRosterRowFor"))
+    }
+
+    @Test fun aDeactivationWhoseJobsStepFailsStillTakesTheRowOffActive() = runTest {
+        // Second review of #372 (Medium): the jobs step ran inside Active and returned before the row copy, so the
+        // person's Operatives entry stayed active.
+        val leavesJobs = RecordingEngine(answers + ("changeRemovesJobManager" to { _ -> JsonPrimitive(true) }))
+        val out = editor(engine = leavesJobs, listener = JobsNeverRead()).save(session, UserEdit(loaded(), active = false))
+        assertTrue("$out", out is UserEditSave.Failed && out.partly && !out.rowNotUpdated)
+        assertEquals(JsonPrimitive(false), leavesJobs.args("linkedRosterRowProfileFields")[0].jsonObject["user"]!!.jsonObject["isActive"])
+        assertEquals(listOf("users/U1", "organizations/org1/operatives/op1"), sink.written.map { it.first })
+    }
+
+    @Test fun aRefusedVatSaveAfterAFailedCopySaysTheRowWasLeft() = runTest {
+        reads.row = StoredRowRead.Failed("Missing or insufficient permissions.")
+        val refuses = RecordingEngine(answers + ("sensitiveProfileWriteFields" to { _ -> json("""{"ok":false,"error":"Enter a valid UTR."}""") }))
+        val out = editor(engine = refuses).save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator"), sensitive = "GB123" to "x"))
+        assertEquals(UserEditSave.Failed("Enter a valid UTR.", partly = true, rowNotUpdated = true), out)
+    }
+
+    @Test fun someoneWithNoRosterRowIsNeverToldItWasNotUpdated() = runTest {
+        // Second review of #372 (Low 2): not in operative mode, so there is no row to copy, read or not.
+        val manager = JsonObject(person + ("permissions" to json("""{"operativeMode":false,"manager":true}""")))
+        assertEquals(UserEditSave.Saved(), editor().save(session, UserEdit(loaded(linkedRow = null, person = manager), annualLeaveEnabled = false)))
+        assertTrue(!engine.called("linkedRosterRowFor"))
+    }
+
+    @Test fun aRowCopyTheServerHasNotConfirmedIsNotDone() = runTest {
+        // Second review of #372 (Low 3): as every other write of this editor, unconfirmed is not saved.
+        sink.onUpdate = { path -> if ("/operatives/" in path) sink.answerAtOnce = null }
+        val out = editor().save(session, UserEdit(loaded(), trade = TradePick("Other", "Estimator")))
+        assertEquals(UserEditSave.SavedRowNotUpdated(UserEditor.NOT_CONFIRMED), out)
     }
 
     @Test fun aCachedOrFailedReadOfTheRowsIsNotLoaded() {

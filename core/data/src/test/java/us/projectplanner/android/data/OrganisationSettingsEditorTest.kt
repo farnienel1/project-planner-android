@@ -120,13 +120,15 @@ class OrganisationSettingsEditorTest {
                 "saved" to JsonObject(switched + ("timesheetSubmission" to JsonArray(List(if (recurring) 1 else 2) { reminder }))),
             ))
         },
-        // As the rulebook's `activePaymentRunSummary` labels (§4.5): no runs is `notConfigured`.
+        // As the rulebook's `activePaymentRunSummary` answers on 1 Jan 1970 (§4.5): `notConfigured` only for settings
+        // that are not an object; no date ranges are read as the default two (`parsePaymentRunDateRanges`), so the run
+        // is still 1–15 January.
         "activePaymentRunSummary" to { a ->
-            val settings = a[0].jsonObject
-            when ((settings["paymentRunMode"] as JsonPrimitive).content) {
+            val settings = a[0] as? JsonObject
+            when ((settings?.get("paymentRunMode") as? JsonPrimitive)?.content) {
+                null -> json("""{"notConfigured":true}""")
                 "recurring_timeframe" -> json("""{"notConfigured":false,"label":"Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"}""")
-                else -> if ((settings["paymentRunDateRanges"] as JsonArray).isEmpty()) json("""{"notConfigured":true}""")
-                else json("""{"notConfigured":false,"label":"Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"}""")
+                else -> json("""{"notConfigured":false,"label":"Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"}""")
             }
         },
         "lineManagerReminderDaysValidationError" to { a ->
@@ -453,7 +455,8 @@ class OrganisationSettingsEditorTest {
         assertEquals(JsonPrimitive("Europe/London"), zone)
         val recurring = payRuns.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date")
         assertEquals(Answered("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"), editor().payRunCurrent(recurring, "Europe/London"))
-        assertEquals(Answered<String>(null), editor().payRunCurrent(payRuns.copy(ranges = emptyList()), "Europe/London"))
+        // No date ranges typed: the rule reads its default two, so there is still a current run.
+        assertEquals(Answered("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), editor().payRunCurrent(payRuns.copy(ranges = emptyList()), "Europe/London"))
         assertNull(editor(engine(silent = setOf("activePaymentRunSummary"))).payRunCurrent(payRuns, "Europe/London"))
     }
 

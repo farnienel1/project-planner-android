@@ -175,9 +175,7 @@ class LinkedRowCopier(
         signedIn: String?,
         trigger: String,
     ): LinkedRowCopyResult {
-        // Web and iOS: `user.permissions.operativeMode` (here `parseUserDocument`'s permissions, a rulebook answer).
-        val operativeMode = (profileData[PERMISSIONS] as? JsonObject)?.flag(OPERATIVE_MODE) == true
-        if (!operativeMode) return LinkedRowCopyResult.NotOperative
+        if (!copiesARow(profileData)) return LinkedRowCopyResult.NotOperative
         val organizationId = session.organizationId
         val uid = session.uid
 
@@ -255,6 +253,13 @@ class LinkedRowCopier(
         private const val NOT_SENT = "This change couldn't be sent."
 
         private fun document(id: String, data: JsonObject) = JsonObject(mapOf(ID to JsonPrimitive(id), "data" to data))
+
+        /**
+         * Whether a save of [profileData] has a roster row to copy at all. Web and iOS:
+         * `user.permissions.operativeMode` (here `parseUserDocument`'s permissions, a rulebook answer).
+         */
+        fun copiesARow(profileData: JsonObject): Boolean =
+            (profileData[PERMISSIONS] as? JsonObject)?.flag(OPERATIVE_MODE) == true
 
         /**
          * iOS `LinkedRosterRowContext.claimEmails` (web `linkedRowEmailClaims`'s keys): trimmed, lower case, no blanks, no

@@ -157,9 +157,14 @@ data class EditUserUi(
     val saving: Boolean,
     /** Red above Save: a refused save's message, else `lineManagerRequiredError` for the draft. */
     val blockingMessage: String?,
-    /** A grey line under Account actions ("User reactivated." / the type change's note). */
     /** The person was saved, their own roster row not ([EditUserDraft.rowLeft]): shown, and Save stays on to retry. */
     val rowNotice: String? = null,
+    /**
+     * Whether [blockingMessage] turns Save off: always for `lineManagerRequiredError`; a refused save's message only
+     * while no roster row copy is left to retry ([rowNotice]), so Save can always copy it again.
+     */
+    val saveBlocked: Boolean = blockingMessage != null,
+    /** A grey line under Account actions ("User reactivated." / the type change's note). */
     val note: String?,
     val typeSheet: TypeSheet?,
     val confirmDeactivate: Boolean,
@@ -183,7 +188,7 @@ data class EditUserUi(
     val showsDelete: Boolean get() = loaded.canDelete
 
     /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, or offline. */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && blockingMessage == null
+    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked
 }
 
 /** What Edit user's buttons, switches and sheets do ([EditUserController]; a no-op set in tests). */
@@ -309,6 +314,7 @@ class EditUserController(
             saving = c.saving,
             blockingMessage = c.refusal ?: required.value,
             rowNotice = d.rowLeft,
+            saveBlocked = required.value != null || (c.refusal != null && d.rowLeft == null),
             note = c.note,
             typeSheet = c.sheet,
             confirmDeactivate = c.confirm,
@@ -398,11 +404,13 @@ class EditUserController(
         scope.launch {
             val result = editing.save(session, edit)
             saving.value = false
-            // Only a save that left the roster row behind keeps the retry (and says so); any other answer settles it.
-            val rowLeft = when {
-                result is UserEditSave.SavedRowNotUpdated -> rowNotUpdated(result.reason)
-                result is UserEditSave.Failed && result.rowNotUpdated -> rowNotUpdated(null)
-                else -> null
+            // The roster row stays "not updated" until a save copies it: only a save that went through with the copy (or
+            // a failure after it) settles it; Offline, Refused and no rulebook answer copied nothing, so the line stays.
+            val rowLeft = when (result) {
+                is UserEditSave.SavedRowNotUpdated -> rowNotUpdated(result.reason)
+                is UserEditSave.Failed -> if (result.rowNotUpdated) draft.value.rowLeft ?: rowNotUpdated(null) else null
+                is UserEditSave.Saved, UserEditSave.NothingToSave, UserEditSave.PendingSync -> null
+                else -> draft.value.rowLeft
             }
             draft.update { it.copy(rowLeft = rowLeft) }
             when (result) {

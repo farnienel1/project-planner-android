@@ -69,11 +69,14 @@ class OrgSettingsEditControllerTest {
         override suspend fun reminderSummary(days: Int) = "$days days before"
         /** As `activePaymentRunSummary(...).label` for the draft; null: no answer. */
         var glanceAnswers = true
+        /** False: the rule's `notConfigured`. */
+        var glanceConfigured = true
         val glanceAsks = mutableListOf<Pair<PayRunsDraft, String>>()
         override suspend fun payRunCurrent(draft: PayRunsDraft, timeZone: String): Answered<String>? {
             glanceAsks += draft to timeZone
             if (!glanceAnswers) return null
-            return Answered(if (draft.runMode == "recurring_timeframe") "Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan" else if (draft.ranges.isEmpty()) null else "Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan")
+            if (!glanceConfigured) return Answered(null)
+            return Answered(if (draft.runMode == "recurring_timeframe") "Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan" else "Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan")
         }
         override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String) =
             draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved")
@@ -382,7 +385,9 @@ class OrgSettingsEditControllerTest {
         assertEquals(PayRunGlance.Current("Mon 29 Dec – Sun 4 Jan · paid Fri 9 Jan"), c.state.value.payRunGlance)
         assertEquals("recurring_timeframe" to session.timeZone, saves.glanceAsks.last().let { it.first.runMode to it.second })
         c.payRunMode("date_ranges")
-        c.payRuns(c.currentPayRuns()!!.copy(ranges = emptyList()))
+        assertEquals(PayRunGlance.Current("Thu 1 Jan – Thu 15 Jan · paid Tue 20 Jan"), c.state.value.payRunGlance)
+        saves.glanceConfigured = false
+        c.payRuns(c.currentPayRuns()!!.copy(note = "y"))
         assertEquals(PayRunGlance.NotConfigured, c.state.value.payRunGlance)
         saves.glanceAnswers = false
         c.payRuns(c.currentPayRuns()!!.copy(note = "x"))

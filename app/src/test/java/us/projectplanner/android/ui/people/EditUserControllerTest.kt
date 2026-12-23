@@ -408,6 +408,44 @@ class EditUserControllerTest {
         assertEquals("Server said no.", run.ui.blockingMessage)
         assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
         assertFalse(run.controller.closed.value)
+        // Second review of #372 (Medium): the refusal no longer turns Save off while the row is left to copy.
+        assertTrue(run.ui.canSave)
+    }
+
+    @Test
+    fun aRetryThatCopiesNothingKeepsTheLine() = runTest {
+        // Second review of #372 (Low 1): Offline, Refused and no rulebook answer copied nothing, so the row is still old.
+        val left = "Saved, but their entry in the Operatives list was not updated: Missing or insufficient permissions. Tap Save to try again."
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("Missing or insufficient permissions"))
+        val run = start(editing = editing)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        listOf(UserEditSave.RulesUnavailable, UserEditSave.Refused("Olly reports to them."), UserEditSave.Offline).forEach { answer ->
+            editing.answer = answer
+            run.controller.save()
+            runCurrent()
+            assertEquals("after $answer", left, run.ui.rowNotice)
+            assertTrue("after $answer", editing.saves.last().retryRow)
+            assertTrue("after $answer", run.ui.canSave)
+        }
+    }
+
+    @Test
+    fun theLineManagerRuleStillTurnsSaveOffWhileTheRowIsLeft() = runTest {
+        val rules = FakeRules()
+        val run = start(editing = FakeEditing(UserEditSave.SavedRowNotUpdated(null)), rules = rules)
+        run.controller.setToggle("siteAudit", true)
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        rules.required = Answered("Choose a line manager.")
+        run.controller.setLineManagers(emptyList(), none = false)
+        runCurrent()
+        assertEquals("Saved, but their entry in the Operatives list was not updated. Tap Save to try again.", run.ui.rowNotice)
+        assertFalse(run.ui.canSave)
     }
 
     private companion object {
