@@ -361,6 +361,8 @@ var ProjectPlannerCanonical = (() => {
     LEAVE_CANCELLATION_WAITING_TEXT: () => LEAVE_CANCELLATION_WAITING_TEXT,
     LEAVE_CLASH_WARNING_TITLE: () => LEAVE_CLASH_WARNING_TITLE,
     LEAVE_COVER_WARNING_TITLE: () => LEAVE_COVER_WARNING_TITLE,
+    LEAVE_DAYS_PER_YEAR_MAX: () => LEAVE_DAYS_PER_YEAR_MAX,
+    LEAVE_DAYS_PER_YEAR_MESSAGE: () => LEAVE_DAYS_PER_YEAR_MESSAGE,
     LEAVE_DECISION_NOTE_LABEL: () => LEAVE_DECISION_NOTE_LABEL,
     LEAVE_PHONE_LIST_COPY: () => LEAVE_PHONE_LIST_COPY,
     LEAVE_PHONE_STATUS_LABELS: () => LEAVE_PHONE_STATUS_LABELS,
@@ -504,9 +506,11 @@ var ProjectPlannerCanonical = (() => {
     OFFLINE_PENDING_BOOKING_OPERATIONS: () => OFFLINE_PENDING_BOOKING_OPERATIONS,
     OFFLINE_PENDING_SYNC_LABEL: () => OFFLINE_PENDING_SYNC_LABEL,
     OFFLINE_REPLACE_CHANGED_MESSAGE: () => OFFLINE_REPLACE_CHANGED_MESSAGE,
+    OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE: () => OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE,
     OFFLINE_REPLACE_REFUSED_MESSAGE: () => OFFLINE_REPLACE_REFUSED_MESSAGE,
     OFFLINE_REPLACE_REPLAY_DECISIONS: () => OFFLINE_REPLACE_REPLAY_DECISIONS,
     OFFLINE_REPLACE_TARGET_OUTCOMES: () => OFFLINE_REPLACE_TARGET_OUTCOMES,
+    OFFLINE_REPLACE_WHILE_SENDING_MESSAGE: () => OFFLINE_REPLACE_WHILE_SENDING_MESSAGE,
     OFFLINE_RETRY_DELAYS_SECONDS: () => OFFLINE_RETRY_DELAYS_SECONDS,
     OFFLINE_SYNC_RESULT_BANNER: () => OFFLINE_SYNC_RESULT_BANNER,
     OFFLINE_SYNC_RESULT_DETAIL_CHANGED: () => OFFLINE_SYNC_RESULT_DETAIL_CHANGED,
@@ -1269,6 +1273,7 @@ var ProjectPlannerCanonical = (() => {
     annualLeaveBalance: () => annualLeaveBalance,
     annualLeaveBalanceNotes: () => annualLeaveBalanceNotes,
     annualLeaveBankHolidayRange: () => annualLeaveBankHolidayRange,
+    annualLeaveDaysPerYearCheck: () => annualLeaveDaysPerYearCheck,
     annualLeaveDefaultsWriteFields: () => annualLeaveDefaultsWriteFields,
     annualLeaveEmploymentInput: () => annualLeaveEmploymentInput,
     annualLeavePendingOmitFields: () => annualLeavePendingOmitFields,
@@ -1905,6 +1910,7 @@ var ProjectPlannerCanonical = (() => {
     jobTileBadges: () => jobTileBadges,
     jobTypeDisplay: () => jobTypeDisplay,
     jobTypeDisplayName: () => jobTypeDisplayName,
+    jobTypeNameRefusal: () => jobTypeNameRefusal,
     jobTypeStoredFields: () => jobTypeStoredFields,
     jobTypeSwatch: () => jobTypeSwatch,
     jobTypesChangeWriteFields: () => jobTypesChangeWriteFields,
@@ -2356,6 +2362,7 @@ var ProjectPlannerCanonical = (() => {
     overtimeMultiplierValidationError: () => overtimeMultiplierValidationError,
     overtimeMultiplierWriteFields: () => overtimeMultiplierWriteFields,
     overtimeNotificationRange: () => overtimeNotificationRange,
+    overtimePendingRequests: () => overtimePendingRequests,
     overtimePersonIds: () => overtimePersonIds,
     overtimeRateControl: () => overtimeRateControl,
     overtimeRateCreateControl: () => overtimeRateCreateControl,
@@ -5734,6 +5741,14 @@ var ProjectPlannerCanonical = (() => {
     const month = (n) => Number.isInteger(n) && n >= 1 && n <= 12;
     if (!month(start) || !month(end)) return "Choose the months the leave year starts and ends.";
     return end === leaveYearEndMonth(start) ? null : LEAVE_YEAR_MONTHS_MESSAGE;
+  }
+  var LEAVE_DAYS_PER_YEAR_MAX = 365;
+  var LEAVE_DAYS_PER_YEAR_MESSAGE = "Enter a valid annual leave allowance (a positive number of days, up to 365).";
+  function annualLeaveDaysPerYearCheck(typed) {
+    const raw = typeof typed === "number" || typeof typed === "string" ? String(typed).replace(/,/g, ".").trim() : "";
+    const days = raw === "" ? NaN : Number(raw);
+    if (!Number.isFinite(days) || days <= 0 || days > LEAVE_DAYS_PER_YEAR_MAX) return { days: null, message: LEAVE_DAYS_PER_YEAR_MESSAGE };
+    return { days, message: null };
   }
   function validateAnnualLeaveDefaults(defaults) {
     return validateLeaveYearMonths(defaults?.startMonth, defaults?.endMonth);
@@ -14075,6 +14090,11 @@ var ProjectPlannerCanonical = (() => {
     const added = (change?.add || []).map((name) => canonicalJobTypeName(String(name ?? ""))).filter(Boolean);
     return jobTypesWriteFields(stored, [...kept, ...added], { removed: change?.remove ?? [] });
   }
+  function jobTypeNameRefusal(typed, shown) {
+    const name = String(typed ?? "").trim();
+    if (!name) return "Job type name cannot be empty";
+    return (shown || []).includes(name) ? "This job type already exists" : null;
+  }
   var TRADE_TYPE_INVENTORY_DOCUMENT_ID = "tradeTypeInventory";
   function parseTradeTypeInventory(data) {
     const seen = /* @__PURE__ */ new Set();
@@ -18218,6 +18238,9 @@ var ProjectPlannerCanonical = (() => {
     }
     return null;
   }
+  function overtimePendingRequests(requests, range) {
+    return (requests || []).filter((row4) => row4.status === "pending" && (!range || row4.rangeStart <= range.end && row4.rangeEnd >= range.start)).sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+  }
   function parseOvertimeRequestDocument(docId, data) {
     const row4 = data && typeof data === "object" ? data : {};
     const status = text20(row4.status).toLowerCase();
@@ -21286,8 +21309,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.174.0" : "",
-      sha256: true ? "c604143560c1ec1790ac985b8409d2a4c6a62cdd1ac76b73966a1e4330785217" : ""
+      version: true ? "1.175.0" : "",
+      sha256: true ? "719346e69358d8d0ff65336133992affca8885febc164bb74542faf154b1bef4" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -41307,6 +41330,8 @@ var ProjectPlannerCanonical = (() => {
   var OFFLINE_REPLACE_TARGET_OUTCOMES = ["delete", "dropLocal", "alreadyGone", "refuseChanged", "refusePermission"];
   var OFFLINE_REPLACE_CHANGED_MESSAGE = "Changed on another device \u2014 not replaced";
   var OFFLINE_REPLACE_REFUSED_MESSAGE = "Not replaced \u2014 you can no longer remove the existing booking, so both bookings are as they were";
+  var OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE = "That booking is still waiting to sync from an earlier Replace. Connect to the internet, or undo the earlier Replace, then try again.";
+  var OFFLINE_REPLACE_WHILE_SENDING_MESSAGE = "That booking is being sent right now. Try Replace again in a moment.";
   function text69(value) {
     return typeof value === "string" ? value.trim() : "";
   }

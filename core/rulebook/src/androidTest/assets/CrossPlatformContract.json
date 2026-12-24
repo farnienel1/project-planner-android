@@ -147237,6 +147237,610 @@
       "expected": "Tue 4 Nov · FULL DAY · day 07:30–16:00"
     },
     {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"25\"",
+      "input": "25",
+      "expected": {
+        "days": 25,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \" 27.5 \"",
+      "input": " 27.5 ",
+      "expected": {
+        "days": 27.5,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"27,5\"",
+      "input": "27,5",
+      "expected": {
+        "days": 27.5,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"0.5\"",
+      "input": "0.5",
+      "expected": {
+        "days": 0.5,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"365\"",
+      "input": "365",
+      "expected": {
+        "days": 365,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed 28",
+      "input": 28,
+      "expected": {
+        "days": 28,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"\"",
+      "input": "",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"   \"",
+      "input": "   ",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed null",
+      "input": null,
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"0\"",
+      "input": "0",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed 0",
+      "input": 0,
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"-3\"",
+      "input": "-3",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"365.5\"",
+      "input": "365.5",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"366\"",
+      "input": "366",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"400\"",
+      "input": "400",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"twenty\"",
+      "input": "twenty",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"1,234\"",
+      "input": "1,234",
+      "expected": {
+        "days": 1.234,
+        "message": null
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"1,2,3\"",
+      "input": "1,2,3",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"25 days\"",
+      "input": "25 days",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"Infinity\"",
+      "input": "Infinity",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed \"NaN\"",
+      "input": "NaN",
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "annualLeaveDaysPerYearCheck",
+      "name": "typed true",
+      "input": true,
+      "expected": {
+        "days": null,
+        "message": "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+      }
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed \"Heritage\"",
+      "input": null,
+      "args": [
+        "Heritage",
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": "This job type already exists"
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed \"  CAT A \"",
+      "input": null,
+      "args": [
+        "  CAT A ",
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": "This job type already exists"
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed \"cat a\"",
+      "input": null,
+      "args": [
+        "cat a",
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed \"Fit out\"",
+      "input": null,
+      "args": [
+        "Fit out",
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": null
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed \"\"",
+      "input": null,
+      "args": [
+        "",
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": "Job type name cannot be empty"
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed \"   \"",
+      "input": null,
+      "args": [
+        "   ",
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": "Job type name cannot be empty"
+    },
+    {
+      "function": "jobTypeNameRefusal",
+      "name": "typed null",
+      "input": null,
+      "args": [
+        null,
+        [
+          "CAT A",
+          "CAT B",
+          "Heritage",
+          "Maintenance"
+        ]
+      ],
+      "expected": "Job type name cannot be empty"
+    },
+    {
+      "function": "overtimePendingRequests",
+      "name": "every range",
+      "input": [
+        {
+          "id": "old",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-11-01",
+          "rangeEnd": "2026-11-15",
+          "createdAtMs": 1000
+        },
+        {
+          "id": "touches the first day",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-11-16",
+          "rangeEnd": "2026-12-01",
+          "createdAtMs": 2000
+        },
+        {
+          "id": "inside",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-05",
+          "rangeEnd": "2026-12-06",
+          "createdAtMs": 5000
+        },
+        {
+          "id": "no time stored",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-10",
+          "rangeEnd": "2026-12-31",
+          "createdAtMs": null
+        },
+        {
+          "id": "approved",
+          "userId": "u-1",
+          "status": "approved",
+          "rangeStart": "2026-12-01",
+          "rangeEnd": "2026-12-15",
+          "createdAtMs": 9000
+        },
+        {
+          "id": "withdrawn",
+          "userId": "u-1",
+          "status": "withdrawn",
+          "rangeStart": "2026-12-01",
+          "rangeEnd": "2026-12-15",
+          "createdAtMs": 9500
+        },
+        {
+          "id": "no days stored",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "",
+          "rangeEnd": "",
+          "createdAtMs": 4000
+        },
+        {
+          "id": "starts the day after",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-16",
+          "rangeEnd": "2026-12-31",
+          "createdAtMs": 6000
+        }
+      ],
+      "expected": [
+        {
+          "id": "starts the day after",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-16",
+          "rangeEnd": "2026-12-31",
+          "createdAtMs": 6000
+        },
+        {
+          "id": "inside",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-05",
+          "rangeEnd": "2026-12-06",
+          "createdAtMs": 5000
+        },
+        {
+          "id": "no days stored",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "",
+          "rangeEnd": "",
+          "createdAtMs": 4000
+        },
+        {
+          "id": "touches the first day",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-11-16",
+          "rangeEnd": "2026-12-01",
+          "createdAtMs": 2000
+        },
+        {
+          "id": "old",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-11-01",
+          "rangeEnd": "2026-11-15",
+          "createdAtMs": 1000
+        },
+        {
+          "id": "no time stored",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-10",
+          "rangeEnd": "2026-12-31",
+          "createdAtMs": null
+        }
+      ]
+    },
+    {
+      "function": "overtimePendingRequests",
+      "name": "2026-12-01 to 2026-12-15",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "old",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-11-01",
+            "rangeEnd": "2026-11-15",
+            "createdAtMs": 1000
+          },
+          {
+            "id": "touches the first day",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-11-16",
+            "rangeEnd": "2026-12-01",
+            "createdAtMs": 2000
+          },
+          {
+            "id": "inside",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-12-05",
+            "rangeEnd": "2026-12-06",
+            "createdAtMs": 5000
+          },
+          {
+            "id": "no time stored",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-12-10",
+            "rangeEnd": "2026-12-31",
+            "createdAtMs": null
+          },
+          {
+            "id": "approved",
+            "userId": "u-1",
+            "status": "approved",
+            "rangeStart": "2026-12-01",
+            "rangeEnd": "2026-12-15",
+            "createdAtMs": 9000
+          },
+          {
+            "id": "withdrawn",
+            "userId": "u-1",
+            "status": "withdrawn",
+            "rangeStart": "2026-12-01",
+            "rangeEnd": "2026-12-15",
+            "createdAtMs": 9500
+          },
+          {
+            "id": "no days stored",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "",
+            "rangeEnd": "",
+            "createdAtMs": 4000
+          },
+          {
+            "id": "starts the day after",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-12-16",
+            "rangeEnd": "2026-12-31",
+            "createdAtMs": 6000
+          }
+        ],
+        {
+          "start": "2026-12-01",
+          "end": "2026-12-15"
+        }
+      ],
+      "expected": [
+        {
+          "id": "inside",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-05",
+          "rangeEnd": "2026-12-06",
+          "createdAtMs": 5000
+        },
+        {
+          "id": "touches the first day",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-11-16",
+          "rangeEnd": "2026-12-01",
+          "createdAtMs": 2000
+        },
+        {
+          "id": "no time stored",
+          "userId": "u-1",
+          "status": "pending",
+          "rangeStart": "2026-12-10",
+          "rangeEnd": "2026-12-31",
+          "createdAtMs": null
+        }
+      ]
+    },
+    {
+      "function": "overtimePendingRequests",
+      "name": "2027-01-01 to 2027-01-15",
+      "input": null,
+      "args": [
+        [
+          {
+            "id": "old",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-11-01",
+            "rangeEnd": "2026-11-15",
+            "createdAtMs": 1000
+          },
+          {
+            "id": "touches the first day",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-11-16",
+            "rangeEnd": "2026-12-01",
+            "createdAtMs": 2000
+          },
+          {
+            "id": "inside",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-12-05",
+            "rangeEnd": "2026-12-06",
+            "createdAtMs": 5000
+          },
+          {
+            "id": "no time stored",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-12-10",
+            "rangeEnd": "2026-12-31",
+            "createdAtMs": null
+          },
+          {
+            "id": "approved",
+            "userId": "u-1",
+            "status": "approved",
+            "rangeStart": "2026-12-01",
+            "rangeEnd": "2026-12-15",
+            "createdAtMs": 9000
+          },
+          {
+            "id": "withdrawn",
+            "userId": "u-1",
+            "status": "withdrawn",
+            "rangeStart": "2026-12-01",
+            "rangeEnd": "2026-12-15",
+            "createdAtMs": 9500
+          },
+          {
+            "id": "no days stored",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "",
+            "rangeEnd": "",
+            "createdAtMs": 4000
+          },
+          {
+            "id": "starts the day after",
+            "userId": "u-1",
+            "status": "pending",
+            "rangeStart": "2026-12-16",
+            "rangeEnd": "2026-12-31",
+            "createdAtMs": 6000
+          }
+        ],
+        {
+          "start": "2027-01-01",
+          "end": "2027-01-15"
+        }
+      ],
+      "expected": []
+    },
+    {
       "function": "overtimeReopenedNotifications",
       "name": "with a change id: each row carries its id",
       "input": {
