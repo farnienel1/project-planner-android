@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -50,6 +51,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.gates.AccountDeactivatedGate
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.tabs.MainTab
 
 /**
  * What a person sees when their account changes on the server while a page is open: the app's own watch, count, scope
@@ -88,9 +90,11 @@ class SessionAccessScreensTest {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
-            val role = (args[0] as JsonObject).getValue("role")
+            val person = args[0] as JsonObject
+            val role = person.getValue("role")
             return when (function) {
-                "taskViewerRole", "effectivePermissions" -> RuleAnswer.Value(JsonObject(mapOf("role" to role)))
+                "taskViewerRole" -> RuleAnswer.Value(JsonObject(mapOf("role" to role)))
+                "effectivePermissions" -> RuleAnswer.Value(JsonObject(mapOf("materials" to (person["materials"] ?: JsonPrimitive(false)))))
                 "navigationPages" -> RuleAnswer.Value(JsonArray(listOf(role)))
                 else -> RuleAnswer.NoAnswer("not here")
             }
@@ -121,22 +125,35 @@ class SessionAccessScreensTest {
         }
     }
 
+    /** As `AppRoot`'s `MainNavigation`: the place stands outside the scope. */
     @Composable
-    private fun App(session: Session, access: Int) = SessionViewModelScope(key = sessionScopeKey(session, access)) {
-        PageHost(
-            selectTab = {},
-            tabs = {
-                val nav = LocalNavigator.current
-                Column {
-                    Text(session.permissionLevel, Modifier.testTag("home"))
-                    Button(onClick = { nav.open("managersPage") }, modifier = Modifier.testTag("openPage")) { Text("Open") }
-                }
-            },
-            page = {
-                var typed by rememberSaveable { mutableStateOf("") }
-                OutlinedTextField(typed, onValueChange = { typed = it }, modifier = Modifier.testTag("page.notes"))
-            },
-        )
+    private fun App(session: Session, access: Int) {
+        val place = rememberOpenPlace(session)
+        SessionViewModelScope(key = sessionScopeKey(session, access)) {
+            PageHost(
+                selectTab = {},
+                tabs = {
+                    val nav = LocalNavigator.current
+                    Column {
+                        Text(session.permissionLevel, Modifier.testTag("home"))
+                        Text(place.tab.name, Modifier.testTag("tab"))
+                        Button(onClick = { place.tab = MainTab.Projects }, modifier = Modifier.testTag("projects")) { Text("Projects") }
+                        Button(onClick = { nav.open("managersPage") }, modifier = Modifier.testTag("openPage")) { Text("Open") }
+                    }
+                },
+                page = { page ->
+                    val nav = LocalNavigator.current
+                    var typed by rememberSaveable { mutableStateOf("") }
+                    Column {
+                        Text(page.route, Modifier.testTag("page.route"))
+                        Button(onClick = { nav.open("secondPage") }, modifier = Modifier.testTag("page.next")) { Text("Next") }
+                        OutlinedTextField(typed, onValueChange = { typed = it }, modifier = Modifier.testTag("page.notes"))
+                    }
+                },
+                onPages = { place.at(session, it) },
+                always = { ReopenPages(place, session, Rules) },
+            )
+        }
     }
 
     private fun openAPageAndType() {
@@ -172,6 +189,32 @@ class SessionAccessScreensTest {
         // And back again, without a restart.
         serverSays(person("manager"))
         rule.onNodeWithTag("home").assertTextContains("manager")
+    }
+
+    /** Known issue #713 (1): the app used to start again at Home whatever changed. */
+    @Test fun aPersonGivenMoreStaysOnTheirTabAndPages() {
+        show()
+        rule.onNodeWithTag("projects").performClick()
+        rule.onNodeWithTag("openPage").performClick()
+        rule.onNodeWithTag("page.next").performClick()
+        serverSays(person("manager", "materials" to JsonPrimitive(true)))
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("page.route").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("page.route").assertTextContains("secondPage")
+        // Back goes through the same pages, to the same tab.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithTag("page.route").assertTextContains("managersPage")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithTag("tab").assertTextContains("Projects")
+    }
+
+    @Test fun aPersonWithSomethingTakenAwayKeepsTheTabAndLeavesThePage() {
+        account.value = person("manager", "materials" to JsonPrimitive(true))
+        show()
+        rule.onNodeWithTag("projects").performClick()
+        rule.onNodeWithTag("openPage").performClick()
+        serverSays(person("manager"))
+        rule.onNodeWithTag("page.route").assertDoesNotExist()
+        rule.onNodeWithTag("tab").assertTextContains("Projects")
     }
 
     @Test fun aHeartbeatKeepsThePageAndWhatWasTyped() {
