@@ -1,5 +1,5 @@
 {
- "_about": "The packed canonical-business.js 1.163.0 asked with node for these stored lists (Europe/London, 24 Dec 2026 09:00), read by DeadlineEditorTest.kt.",
+ "_about": "The packed canonical-business.js 1.164.0 asked with node for these stored lists (Europe/London, 24 Dec 2026 09:00), read by DeadlineEditorTest.kt.",
  "nowMs": 1798102800000,
  "me": {
   "id": "u-mia",
@@ -5737,6 +5737,632 @@
       }
      }
     }
+   }
+  },
+  {
+   "function": "deadlineRescheduled",
+   "args": [
+    {
+     "id": "D-2",
+     "title": "Undated",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": null,
+     "startMs": null,
+     "startDayKey": null,
+     "dueMs": null,
+     "dueDayKey": null,
+     "completedAtMs": null,
+     "assignees": [],
+     "assigneeUserIds": [],
+     "company": null,
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": null,
+     "reminderDaysBefore": 2,
+     "originalDueMs": null,
+     "history": [
+      {
+       "id": "P-9",
+       "atMs": 1796198400987,
+       "author": "Pat Lee",
+       "type": "note",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": "Added",
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      }
+     ],
+     "contextKind": "Project",
+     "projectId": "JOB-1",
+     "createdByUserId": "u-mia",
+     "fileURL": null,
+     "fileName": null,
+     "siteAuditId": null,
+     "siteAuditTitle": null
+    },
+    {
+     "dueDayKey": "2027-01-15",
+     "reason": "Weather",
+     "note": ""
+    },
+    {
+     "author": "Mia Manager",
+     "atMs": 1798102800000,
+     "newIds": [
+      "N-1",
+      "N-2",
+      "N-3"
+     ]
+    },
+    "Europe/London"
+   ],
+   "answer": {
+    "ok": true,
+    "item": {
+     "id": "D-2",
+     "title": "Undated",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": null,
+     "startMs": null,
+     "startDayKey": null,
+     "dueMs": 1799971200000,
+     "dueDayKey": "2027-01-15",
+     "completedAtMs": null,
+     "assignees": [],
+     "assigneeUserIds": [],
+     "company": null,
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": null,
+     "reminderDaysBefore": 2,
+     "originalDueMs": null,
+     "history": [
+      {
+       "id": "N-1",
+       "atMs": 1798102800000,
+       "author": "Mia Manager",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": 1799971200000,
+       "reason": "Weather",
+       "progress": null,
+       "status": null,
+       "note": null,
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null,
+       "type": "rescheduled"
+      },
+      {
+       "id": "P-9",
+       "atMs": 1796198400987,
+       "author": "Pat Lee",
+       "type": "note",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": "Added",
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      }
+     ],
+     "contextKind": "Project",
+     "projectId": "JOB-1",
+     "createdByUserId": "u-mia",
+     "fileURL": null,
+     "fileName": null,
+     "siteAuditId": null,
+     "siteAuditTitle": null
+    },
+    "message": null
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": null,
+       "startDayKey": null,
+       "dueMs": null,
+       "dueDayKey": null,
+       "completedAtMs": null,
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-9",
+         "atMs": 1796198400987,
+         "author": "Pat Lee",
+         "type": "note",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": "Added",
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "next": [
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": null,
+       "startDayKey": null,
+       "dueMs": 1799971200000,
+       "dueDayKey": "2027-01-15",
+       "completedAtMs": null,
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "N-1",
+         "atMs": 1798102800000,
+         "author": "Mia Manager",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": 1799971200000,
+         "reason": "Weather",
+         "progress": null,
+         "status": null,
+         "note": null,
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null,
+         "type": "rescheduled"
+        },
+        {
+         "id": "P-9",
+         "atMs": 1796198400987,
+         "author": "Pat Lee",
+         "type": "note",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": "Added",
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "loaded": [
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": true,
+    "rows": [
+     {
+      "source": "stored",
+      "index": 0
+     },
+     {
+      "source": "next",
+      "id": "D-2",
+      "item": {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": null,
+       "due": 1799971200000,
+       "completedAt": null,
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "N-1",
+         "at": 1798102800000,
+         "author": "Mia Manager",
+         "type": "rescheduled",
+         "from": null,
+         "to": 1799971200000,
+         "reason": "Weather"
+        },
+        {
+         "id": "P-9",
+         "at": 1796198400987,
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      },
+      "timestampFields": [
+       "due",
+       "history.0.at",
+       "history.0.to",
+       "history.1.at"
+      ]
+     }
+    ],
+    "notApplied": [],
+    "message": null,
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-2",
+     "title": "Undated",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "start": null,
+     "due": 1799971200000,
+     "completedAt": null,
+     "assignees": [],
+     "assigneeUserIds": [],
+     "company": "",
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": null,
+     "contextKind": "Project",
+     "projectId": "JOB-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "",
+     "siteAuditTitle": "",
+     "history": [
+      {
+       "id": "N-1",
+       "at": 1798102800000,
+       "author": "Mia Manager",
+       "type": "rescheduled",
+       "from": null,
+       "to": 1799971200000,
+       "reason": "Weather"
+      },
+      {
+       "id": "P-9",
+       "at": 1796198400987,
+       "author": "Pat Lee",
+       "type": "note",
+       "note": "Added"
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-2",
+    "title": "Undated",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": null,
+    "startDayKey": null,
+    "dueMs": 1799971200000,
+    "dueDayKey": "2027-01-15",
+    "completedAtMs": null,
+    "assignees": [],
+    "assigneeUserIds": [],
+    "company": null,
+    "status": "notStarted",
+    "progress": 0,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "N-1",
+      "atMs": 1798102800000,
+      "author": "Mia Manager",
+      "type": "rescheduled",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": 1799971200000,
+      "reason": "Weather",
+      "progress": null,
+      "status": null,
+      "note": null,
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     },
+     {
+      "id": "P-9",
+      "atMs": 1796198400987,
+      "author": "Pat Lee",
+      "type": "note",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": "Added",
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "JOB-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": null,
+    "siteAuditTitle": null
    }
   },
   {

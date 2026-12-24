@@ -176,7 +176,10 @@ class DeadlineRulesEmulatorTest {
         assertEquals("inProgress", mine.read().single().item.text("status"))
     }
 
-    /** An older row with no due date is read, changed and written back without one. */
+    /**
+     * An older row with no due date is read, changed and written back without one. Edit asks for a day; Reschedule sets the
+     * first one, and its history line and "original" date stay empty rather than naming a day it never had.
+     */
     @Test fun aDeadlineWithNoDueDateKeepsNone() = runBlocking {
         rig()
         val site = site(manager)
@@ -185,7 +188,16 @@ class DeadlineRulesEmulatorTest {
         val undated = site.read().single()
         assertEquals(JsonNull, undated.item["dueMs"])
         assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.progress(site.session, site.job, undated, 25))
-        assertEquals(JsonNull, site.read().single().item["dueMs"])
+        val still = site.read().single()
+        assertEquals(JsonNull, still.item["dueMs"])
+        assertEquals(DeadlineSave.Refused("Choose a due date."), site.editor.edit(site.session, site.job, still, draft("Undated").copy(dueDayKey = null, people = emptyList())))
+        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, still, "2027-01-15", "Weather", ""))
+        val moved = site.read().single()
+        assertEquals("2027-01-15", moved.item.text("dueDayKey"))
+        val stored = moved.raw as JsonObject
+        assertEquals(JsonNull, stored["originalDue"])
+        val line = (stored["history"] as JsonArray).map { it as JsonObject }.first { it.text("type") == "rescheduled" }
+        assertEquals(JsonNull, line["from"])
     }
 
     /**

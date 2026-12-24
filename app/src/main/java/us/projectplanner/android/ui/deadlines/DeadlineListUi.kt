@@ -9,7 +9,7 @@ import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.DeadlineListWords
 import us.projectplanner.android.rulebook.text
 
-// `deadlineList`'s answer (RULEBOOK §23, 1.163.0) as the Deadlines page draws it. Copied field by field, nothing worked
+// `deadlineList`'s answer (RULEBOOK §23, 1.164.0) as the Deadlines page draws it. Copied field by field, nothing worked
 // out: a field that should be there and is not makes the whole answer null, and the page says the rules did not load.
 
 /** One card of a section. Tones are the rulebook's names ("red", "amber", "green", "primary", "neutral"). */

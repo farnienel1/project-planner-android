@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 /*
- * A job's deadline list as every app draws it (RULEBOOK §23, 1.163.0: the tabs, summary, filters, sections, order, cards,
+ * A job's deadline list as every app draws it (RULEBOOK §23, 1.164.0: the tabs, summary, filters, sections, order, cards,
  * timeline and empty words; web lib/canonical/deadlineList.ts). The iPhone still works these out in Swift at iOS main
  * cd9b924 (`DLStore`, `DLDeadlinesScreen`, `DLDeadlineCard`). Kotlin passes inputs and draws the answer.
  */
@@ -38,8 +38,8 @@ data class DeadlineListWords(
 
 /**
  * `deadlineList(input)`: `{ tabs, summary, tradeOptions, locationOptions, responsibleOptions, responsibleValue,
- * filtersActive, groups, timeline, empty }`. [items] are the deadlines this person sees (`scopedDeadlines`) in the order
- * they are stored, never sorted here. [canManage]: whether they may add and change them. Null: no answer.
+ * filtersActive, groups, timeline, empty }`. [items] are the deadlines this person sees (`scopedDeadlines`) in any
+ * order, never sorted here: the list puts them in its own. [canManage]: whether they may add and change them. Null: no answer.
  */
 suspend fun RulebookEngine.deadlineList(
     items: List<JsonObject>,

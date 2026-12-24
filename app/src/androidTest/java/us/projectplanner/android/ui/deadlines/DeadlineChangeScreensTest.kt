@@ -313,7 +313,7 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix")
         rule.onNodeWithTag("deadlineForm.save.refresh").assertTextEquals("Refresh").performClick()
         // Our own save may have gone in first: never "not saved".
-        form = form!!.copy(overtaken = DeadlineSave.Unconfirmed(DeadlineSample.copy))
+        form = form!!.copy(overtaken = DeadlineSave.Unconfirmed(DeadlineSample.form(edit = true).opened))
         rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals("Not confirmed — reload and check.")
         // An ordinary refusal has nothing to refresh.
         form = DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date."))

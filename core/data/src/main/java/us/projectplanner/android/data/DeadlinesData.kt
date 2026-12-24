@@ -88,7 +88,7 @@ data class DeadlineFormChoices(val trades: List<String>, val people: List<Deadli
 /**
  * A job's Deadlines (RULEBOOK §23). iOS: `ProjectDeadlinesView` / `DLDeadlinesScreen`. The document is the one the
  * rulebook names (`deadlinesDocumentId` under `settings`, the listen register's `deadlines` entry). Each row of its `items`
- * is read by `parseDeadlineItem` in stored order and never sorted here; [list] is `deadlineList` (1.163.0): the tabs,
+ * is read by `parseDeadlineItem` in stored order and never sorted here; [list] is `deadlineList` (1.164.0): the tabs,
  * summary, filters, sections, order, cards, timeline and empty words. A deadline with no due date stays without one.
  *
  * Who sees which deadline is `scopedDeadlines` (1.148.0, P21, known issue #17; iOS `DLStore.scopedItems`): an operative

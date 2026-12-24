@@ -159,6 +159,30 @@ class DeadlineWriteRulesTest {
         }
     }
 
+    /**
+     * 1.164.0 (owner, 24 Dec): a deadline stored with no due date has none: "No due date", last under Later, not on the
+     * timeline. Two due the same day go A to Z, whatever hour or order they are stored with, and a job with no deadlines
+     * says so with a filter on.
+     */
+    @Test fun aDeadlineWithNoDueDateReadsAsHavingNone() = runTest {
+        fun row(id: String, title: String, due: Long?) = JsonObject(listOfNotNull("id" to JsonPrimitive(id), "title" to JsonPrimitive(title), due?.let { "due" to JsonPrimitive(it) }).toMap())
+        val read = engine.parseDeadlineItems(listOf(row("U", "Undated", null), row("B", "Second", 1799366400000), row("A", "First", 1799420400000)), "job-1", "Europe/London")!!
+        assertEquals(listOf(JsonNull, JsonNull), listOf("dueMs", "dueDayKey").map { read[0].item[it] ?: JsonNull })
+        val choices = engine.deadlineListWords()!!.noFilters.copy(tab = "all", grouping = "date", sort = "due")
+        suspend fun list(items: List<JsonObject>, choices: DeadlineListChoices) =
+            engine.deadlineList(items, choices, canManage = true, contextKind = "Project", roster = emptyList(), nowMs = 1798102800000, timeZone = "Europe/London")!!
+        val answer = list(read.map { it.item }, choices)
+        val later = answer.getValue("groups").jsonArray.single().jsonObject
+        assertEquals("later", later["id"].textOrNull())
+        assertEquals(
+            listOf("A" to "Due in 15 days", "B" to "Due in 15 days", "U" to "No due date"),
+            later.getValue("rows").jsonArray.map { it.jsonObject }.map { it["id"].textOrNull() to it.getValue("view").jsonObject["dueText"].textOrNull() },
+        )
+        assertEquals(listOf("A", "B"), answer.getValue("timeline").jsonObject.getValue("rows").jsonArray.map { it.jsonObject["id"].textOrNull() })
+        val empty = list(emptyList(), choices.copy(criticalOnly = true)).getValue("empty").jsonObject
+        assertTrue("$empty", "No deadlines yet" in empty.toString())
+    }
+
     @Test fun theListsWordsAndChoicesAnswer() = runTest {
         val words = engine.deadlineListWords()!!
         assertEquals(listOf("due", "critical", "leastProgress", "trade", "responsible"), words.sorts.map { it.first })
