@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.SyncWriteTrigger
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.HealthSafetySignatureRemoval
@@ -16,6 +17,7 @@ import us.projectplanner.android.rulebook.healthSafetyIssueStatuses
 import us.projectplanner.android.rulebook.healthSafetySignatureRemovalWrites
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxScheduledTalks
 
 /**
@@ -28,8 +30,9 @@ import us.projectplanner.android.rulebook.toolboxScheduledTalks
  * (`healthSafetySignatureRemovalWrites` with their id, RULEBOOK 1.9.0), with `writeMetadataFields(uid, 'android')`. Ids
  * are matched with `normalizeDocumentId`, as those rules do. No notice is sent, as iOS. Runs to the end once started.
  *
- * A talk that has gone out since the page was drawn (`toolboxScheduledTalks` on what is stored) is left as it is: a
- * person may have signed it, and iOS offers this on a scheduled talk only.
+ * A talk that has gone out since the page was drawn (`toolboxScheduledTalks` on what is stored) is left as it is, as iOS
+ * offers this on a scheduled talk only; so is a person who has signed it (`healthSafetyIssueStatus` of the talk with
+ * them alone on it is `complete`), whose signature would go with them.
  */
 class ToolboxRecipientRemover(
     private val engine: RulebookEngine,
@@ -42,17 +45,17 @@ class ToolboxRecipientRemover(
         if ('/' in documentId) return@withContext IssueRemoveOutcome.NothingToRemove
         val path = siteDocumentPath(session.organizationId, "settings", documentId)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path) ?: return@transaction false
+            val stored = read(path) ?: return@transaction IssueRemoveOutcome.NothingToRemove
             val rows = storedHsRows(stored, ISSUES)
-            val issue = rows.getOrNull(hsRowIndex(engine, rows, issueId)) ?: return@transaction false
+            val issue = rows.getOrNull(hsRowIndex(engine, rows, issueId)) ?: return@transaction IssueRemoveOutcome.NothingToRemove
             val people = (issue[RECIPIENTS] as? JsonArray).orEmpty()
             val keys = engine.normalizeDocumentIds(people.map { (it as? JsonPrimitive)?.content.orEmpty() } + userId) ?: noAnswer()
             val kept = people.filterIndexed { index, _ -> keys[index] != keys.last() }
             // Already taken off (another phone, or this save's first run): nothing to write.
-            if (kept.size == people.size) return@transaction false
+            if (kept.size == people.size) return@transaction IssueRemoveOutcome.NothingToRemove
             val now = engine.parseHealthSafetyDocument(JsonObject(stored + (ISSUES to JsonArray(listOf(issue)))), jobId, session.timeZone) ?: noAnswer()
             val scheduled = engine.toolboxScheduledTalks(now.siteRows(ISSUES), emptyList(), emptyList(), nowMs(), session.timeZone) ?: noAnswer()
-            if (scheduled.rows.isEmpty()) return@transaction false
+            if (scheduled.rows.isEmpty() || hasSigned(now.siteRows(ISSUES), now.siteRows(SIGNATURES), userId)) return@transaction IssueRemoveOutcome.TooLate
             val removal = engine.healthSafetySignatureRemovalWrites(stored, listOf(issueId to userId)) ?: noAnswer()
             val without = JsonObject(issue + (RECIPIENTS to JsonArray(kept)))
             val after = withoutSignatures(stored, removal)
@@ -69,15 +72,23 @@ class ToolboxRecipientRemover(
                 remove = removal.removeFieldPaths.map { it.joinToString(".") },
             )
             update(path, ready.write, withMetadata = true, tokens = ready.tokens)
-            true
+            IssueRemoveOutcome.Saved
         }
         when (result) {
-            is TransactionResult.Committed -> if (result.value) IssueRemoveOutcome.Saved else IssueRemoveOutcome.NothingToRemove
+            is TransactionResult.Committed -> result.value
             TransactionResult.RulesUnavailable -> IssueRemoveOutcome.RulesUnavailable
             // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
             TransactionResult.NotAllowed -> IssueRemoveOutcome.Failed("")
             is TransactionResult.Failed -> IssueRemoveOutcome.Failed(result.message)
         }
+    }
+
+    /** `healthSafetyIssueStatus` of the one issue as if only [userId] were on it: complete when they have signed. */
+    private suspend fun TransactionWriter.hasSigned(issue: List<JsonObject>, signatures: List<JsonObject>, userId: String): Boolean {
+        val keys = engine.normalizeDocumentIds(signatures.map { it.text("userId").orEmpty() } + userId) ?: noAnswer()
+        val theirs = signatures.filterIndexed { index, _ -> keys[index] == keys.last() }
+        val alone = issue.map { JsonObject(it + (RECIPIENTS to JsonArray(listOf(JsonPrimitive(userId))))) }
+        return (engine.healthSafetyIssueStatuses(alone, theirs) ?: noAnswer()).singleOrNull() == "complete"
     }
 
     /** [stored] as it will read once [removal] is written. */

@@ -153,7 +153,7 @@ object FeedbackOutcomes {
     fun issueRemove(result: IssueRemoveOutcome): SaveFeedback? = when (result) {
         IssueRemoveOutcome.Saved -> saved
         IssueRemoveOutcome.NothingToRemove -> null
-        IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
+        IssueRemoveOutcome.TooLate, IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
     }
 
     /** A new RAMS, H&S document or company talk (parity A54): iOS `Feedback.saved(saved)` after `addRams` and the others. */

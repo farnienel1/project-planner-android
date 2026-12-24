@@ -25,8 +25,8 @@ CONTEXT
 - Bump the rulebook's minor version, changelog in docs/RULEBOOK.md, own branch, independent review, build:canonical,
   manifest, contract fixtures, tests in canonical.test.ts.
 - Today: web lib/healthSafety/hsTalks.ts nextRamsVersion, healthSafetySave.ts withRamsDocument / withOtherDocument, and
-  the serializers; iOS ProjectHealthSafetyView.swift addRams (version 1, status "live"), addOtherDocument,
-  createCustomTalk (its own reference). Neither is packed.
+  the serializers; iOS ProjectHealthSafetyView.swift addRams (version 1, status "live"), addOtherDoc,
+  addUploadedTalk (its own reference). Neither is packed.
 
 ASK
 P709 — three pure builders in lib/canonical, each given the stored H&S document, what the person typed, the caller's row

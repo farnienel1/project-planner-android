@@ -43,7 +43,11 @@ class ToolboxRecipientRemoverTest {
             }
             json("""{"title":"Scheduled","emptyText":"None","rows":[${rows.joinToString(",")}]}""")
         },
-        "healthSafetyIssueStatus" to { a -> asked += a; JsonPrimitive(status) },
+        "healthSafetyIssueStatus" to { a ->
+            val signed = a[1].jsonArray.isNotEmpty() && a[1].jsonArray.all { it.jsonObject["status"]!!.jsonPrimitive.content == "signed" }
+            asked += a
+            JsonPrimitive(if (signed) "complete" else status)
+        },
         "healthSafetyDocumentWriteFields" to { a -> JsonObject(mapOf("set" to a[1], "remove" to JsonArray(emptyList()))) },
         "healthSafetySignatureRemovalWrites" to { a ->
             val wanted = a[1].jsonArray.single().jsonObject
@@ -103,16 +107,16 @@ class ToolboxRecipientRemoverTest {
         )
         assertEquals("android", fields["updatedFrom"])
         // The status is asked of the issue as it will be, with the signatures that are left.
-        val (issue, signatures) = asked.single()
+        val (issue, signatures) = asked.last()
         assertEquals(listOf("Vic"), issue.jsonObject["recipientUserIds"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals(listOf("S0", "S2"), signatures.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content })
     }
 
     @Test fun theStatusIsTheRulebooks() = runTest {
-        status = "complete"
+        status = "awaiting"
         sink.docs[path] = stored
         remover().remove(session, "p1", false, "I1", "Uma")
-        assertEquals("complete", rows(sink.committedUpdates.single().second, "issues")[1]["status"])
+        assertEquals("awaiting", rows(sink.committedUpdates.single().second, "issues")[1]["status"])
     }
 
     @Test fun someoneNotOnTheTalkOrATalkThatIsGoneWritesNothing() = runTest {
@@ -126,8 +130,18 @@ class ToolboxRecipientRemoverTest {
 
     @Test fun aTalkThatHasGoneOutKeepsItsPeople() = runTest {
         sink.docs[path] = stored
-        assertEquals(IssueRemoveOutcome.NothingToRemove, remover().remove(session, "p1", false, "I0", "Uma"))
+        assertEquals(IssueRemoveOutcome.TooLate, remover().remove(session, "p1", false, "I0", "Uma"))
         assertTrue(sink.committedUpdates.isEmpty())
+    }
+
+    @Test fun somebodyWhoHasSignedStaysOnTheTalk() = runTest {
+        val signatures = stored["signatures"]!!.jsonArray.map { row ->
+            if (row.jsonObject["id"]!!.key() == "s1") JsonObject(row.jsonObject + ("status" to JsonPrimitive("signed"))) else row
+        }
+        sink.docs[path] = JsonObject(stored + ("signatures" to JsonArray(signatures)))
+        assertEquals(IssueRemoveOutcome.TooLate, remover().remove(session, "p1", false, "I1", "uma"))
+        assertTrue(sink.committedUpdates.isEmpty())
+        assertEquals("the others can still be taken off", IssueRemoveOutcome.Saved, remover().remove(session, "p1", false, "I1", "Vic"))
     }
 
     @Test fun noRulesNoWriteAndARefusalSaysWhy() = runTest {

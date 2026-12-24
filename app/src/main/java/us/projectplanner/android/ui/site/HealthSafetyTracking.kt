@@ -211,6 +211,7 @@ internal fun RemoveOutcomeAlert(outcome: IssueRemoveOutcome, onClose: () -> Unit
         is IssueRemoveOutcome.Failed -> outcome.message.trim().takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
             ?: stringResource(R.string.hs_change_not_saved)
         IssueRemoveOutcome.NothingToRemove -> stringResource(R.string.hs_change_not_saved)
+        IssueRemoveOutcome.TooLate -> stringResource(R.string.hsu_too_late)
         IssueRemoveOutcome.Saved -> return
     }
     AlertDialog(

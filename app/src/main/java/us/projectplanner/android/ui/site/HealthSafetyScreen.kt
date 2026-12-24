@@ -300,18 +300,18 @@ class HealthSafetyViewModel @Inject constructor(
      */
     fun uploadPicked(uri: Uri) {
         val page = _uploading.value ?: return
-        page.pickStarted()
+        val form = page.pickStarted() ?: return
         viewModelScope.launch {
             val facts = pickedFacts(context, uri)
             val name = facts?.name.orEmpty()
             when (val early = facts?.size?.let { uploads.checkBeforeCopy(name, facts.type, it) }) {
-                is UploadCheckResult.Refused -> return@launch page.pickFailed(HsPickProblem.Refused(early.message))
-                UploadCheckResult.RulesUnavailable -> return@launch page.pickFailed(HsPickProblem.RulesUnavailable)
+                is UploadCheckResult.Refused -> return@launch page.pickFailed(form, HsPickProblem.Refused(early.message))
+                UploadCheckResult.RulesUnavailable -> return@launch page.pickFailed(form, HsPickProblem.RulesUnavailable)
                 null, is UploadCheckResult.Allowed -> Unit
             }
             val copy = copyPicked(context, uri, { pickFolder().apply { mkdirs() } }, "hs", name)
-                ?: return@launch page.pickFailed(HsPickProblem.Unreadable)
-            page.picked(UploadSource(copy, name, facts?.type, photo = false))
+                ?: return@launch page.pickFailed(form, HsPickProblem.Unreadable)
+            page.picked(form, UploadSource(copy, name, facts?.type, photo = false))
         }
     }
 

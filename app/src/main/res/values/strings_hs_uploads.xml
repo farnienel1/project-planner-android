@@ -70,6 +70,13 @@
     <string name="hsu_already_saved">This was saved the first time you pressed, so it was not added again.</string>
     <string name="hsu_unconfirmed">The connection dropped before the save was confirmed. Press save again: it is never added twice.</string>
 
+    <!-- Android: Cancel pressed when the save could no longer be stopped. -->
+    <string name="hsu_saved_after_cancel">This was already being saved when you cancelled, so it has been added.</string>
+    <string name="hsu_unconfirmed_after_cancel">The connection dropped, so this may have been saved before you cancelled. Look for it in the list.</string>
+
+    <!-- Android: iOS has no words for this and saves it; "Your change was not saved." is its own. -->
+    <string name="hsu_too_late">Your change was not saved. This talk has already gone out, or this person has signed it.</string>
+
     <!-- Android: iOS's red cross has no words. -->
     <string name="hsu_take_off">Take %1$s off this talk</string>
 

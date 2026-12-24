@@ -74,6 +74,9 @@ data class HsUploadForm(
     val complete: Boolean get() = title.isNotBlank() && !reading && (kind != HsUploadKind.Talk || (file != null && purpose.isNotBlank()))
 }
 
+/** How a save ended. [closed]: the page had been cancelled by then, so a save past stopping is told as one. */
+data class HsUploadEnd(val kind: HsUploadKind, val outcome: HsUploadOutcome, val closed: Boolean = false)
+
 /** The page's rulebook answers. */
 data class HsUploadPage(
     /** `uploadAllowedHint('health_safety')`: what may be picked. */
@@ -120,10 +123,10 @@ class HealthSafetyUploadController(
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving
 
-    private val _outcome = MutableStateFlow<Pair<HsUploadKind, HsUploadOutcome>?>(null)
+    private val _outcome = MutableStateFlow<HsUploadEnd?>(null)
 
     /** The last save the page still has to word (an alert); null when there is nothing to say. */
-    val outcome: StateFlow<Pair<HsUploadKind, HsUploadOutcome>?> = _outcome
+    val outcome: StateFlow<HsUploadEnd?> = _outcome
 
     private var saveJob: Job? = null
 
@@ -154,23 +157,31 @@ class HealthSafetyUploadController(
 
     private suspend fun today(): String? = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), timeZone)
 
+    /** Not while a cancelled page's save is still ending: its end belongs to that page only. */
     fun open(kind: HsUploadKind) {
-        if (_form.value == null) _form.value = HsUploadForm(kind, newId())
+        if (_form.value == null && !_saving.value) _form.value = HsUploadForm(kind, newId())
     }
 
     fun edit(change: (HsUploadForm) -> HsUploadForm) {
         if (!_saving.value) _form.update { it?.let(change) }
     }
 
-    /** A file was chosen and is being copied; the one before stays until the new one is taken. */
-    fun pickStarted() = edit { it.copy(reading = true, problem = null) }
+    /**
+     * A file was chosen and is being copied; the one before stays until the new one is taken. Answers the page's own id,
+     * for [pickFailed] and [picked], so a file never lands on a page opened since. Null: no page takes it.
+     */
+    fun pickStarted(): String? {
+        edit { it.copy(reading = true, problem = null) }
+        return _form.value?.takeIf { it.reading }?.id
+    }
 
-    /** The picked file could not be taken, before its copy was made. */
-    fun pickFailed(problem: HsPickProblem) = edit { it.copy(reading = false, problem = problem) }
+    /** The file picked for page [formId] could not be taken, before its copy was made. */
+    fun pickFailed(formId: String, problem: HsPickProblem) =
+        edit { if (it.id == formId) it.copy(reading = false, problem = problem) else it }
 
-    /** The picked file's copy: checked (`uploadAllowed`), a talk's for being a PDF, and a photo's location removed. */
-    suspend fun picked(source: UploadSource) {
-        val open = _form.value
+    /** The copy picked for page [formId]: checked (`uploadAllowed`), a talk's for being a PDF, and a photo's location removed. */
+    suspend fun picked(formId: String, source: UploadSource) {
+        val open = _form.value?.takeIf { it.id == formId }
         val problem = try {
             open?.let { problemWith(source, it.kind) }
         } catch (e: CancellationException) {
@@ -179,9 +190,9 @@ class HealthSafetyUploadController(
         }
         var replaced: UploadSource? = source
         _form.update { form ->
-            // The page was closed, or opened again, while the file was read.
+            // The page was closed, or another opened, while the file was copied and read.
             replaced = source
-            if (form == null || form.id != open?.id) return@update form
+            if (form == null || form.id != formId) return@update form
             if (problem != null) return@update form.copy(reading = false, problem = problem)
             replaced = form.file
             form.copy(file = source, reading = false, problem = null)
@@ -211,12 +222,14 @@ class HealthSafetyUploadController(
         saveJob = scope.launch {
             try {
                 val outcome = uploads.save(document(form, page), form.file)
+                val stored = outcome == HsUploadOutcome.Saved || outcome == HsUploadOutcome.AlreadySaved
+                // Cancelled too late to stop the save: only what may be stored is told, never "not saved".
+                val closed = _form.value?.id != form.id
+                if (stored) _form.update { open -> open?.takeIf { it.id != form.id } }
+                if (stored || closed) form.file?.let(discard)
+                if (closed && !stored && outcome != HsUploadOutcome.Unconfirmed) return@launch
                 onOutcome(outcome)
-                if (outcome == HsUploadOutcome.Saved || outcome == HsUploadOutcome.AlreadySaved) {
-                    _form.value = null
-                    form.file?.let(discard)
-                }
-                if (outcome != HsUploadOutcome.Saved) _outcome.value = form.kind to outcome
+                if (closed || outcome != HsUploadOutcome.Saved) _outcome.value = HsUploadEnd(form.kind, outcome, closed)
             } catch (e: CancellationException) {
                 form.file?.let(discard)
                 throw e
@@ -241,7 +254,10 @@ class HealthSafetyUploadController(
         }
     }
 
-    /** Back or Cancel: nothing is saved, and an upload that is still going is stopped and its file deleted again. */
+    /**
+     * Back or Cancel: an upload that is still going is stopped and its file deleted again. Once the row is on its way to
+     * the server it can't be, and [outcome] says that it was saved.
+     */
     fun close() {
         val form = _form.value ?: return
         _form.value = null

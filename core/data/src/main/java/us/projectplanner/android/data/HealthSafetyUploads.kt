@@ -2,7 +2,10 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -92,7 +95,7 @@ sealed interface HsUploadOutcome {
 
 /**
  * Puts a new RAMS, H&S document or the company's own toolbox talk on a job (parity A54). iOS:
- * `ProjectHealthSafetyViewModel.addRams` / `addOtherDocument` / `createCustomTalk` → `FirebaseBackend.uploadHealthSafetyFile`
+ * `ProjectHealthSafetyViewModel.addRams` / `addOtherDoc` / `addUploadedTalk` → `FirebaseBackend.uploadHealthSafetyFile`
  * and `saveHealthSafetyData`.
  *
  * 1. `offlineAvailability` ([HEALTH_SAFETY_UPLOAD_ACTION]): online only.
@@ -128,7 +131,10 @@ class HealthSafetyUploads(
     /** Whether [contentType] (what [check] answered) is the PDF a toolbox talk needs. Null without an answer. */
     suspend fun isPdf(contentType: String): Boolean? = engine.uploadPdfContentType()?.let { it == contentType }
 
-    /** Saves [document] with its [file] on job [jobId]. Once the file is in Storage the rest finishes even if cancelled. */
+    /**
+     * Saves [document] with its [file] on job [jobId]. Cancelling stops it, its file deleted again, until the row is
+     * handed over; from there it runs to its end and answers what became of it, cancelled or not.
+     */
     suspend fun save(session: Session, jobId: String, isSmallWorks: Boolean, document: HsNewDocument, file: UploadSource?): HsUploadOutcome {
         when (val g = gate.gate(HEALTH_SAFETY_UPLOAD_ACTION, online.value)) {
             ActionGate.Enabled -> Unit
@@ -147,6 +153,7 @@ class HealthSafetyUploads(
         // The path is noted before its bytes are sent: an upload that lands as Cancel is pressed, or whose answer is lost,
         // is in Storage all the same, so it is deleted again.
         var started: String? = null
+        val caller = currentCoroutineContext()
         val uploaded = try {
             uploader.upload(HEALTH_SAFETY_UPLOAD_KIND, file, onStarting = { started = it }) {
                 engine.healthSafetyJobFilePath(session.organizationId, jobId, document.folder, session.uid, file.fileName, ms)
@@ -164,8 +171,9 @@ class HealthSafetyUploads(
             }
             is UploadOutcome.Uploaded -> withContext(NonCancellable) {
                 val url = link(uploaded.path)
-                if (url == null) {
+                if (url == null || !caller.isActive) {
                     discard(session, uploaded.path, ms)
+                    caller.ensureActive()
                     HsUploadOutcome.LinkFailed
                 } else {
                     val withFile = JsonObject(row + ("fileURL" to JsonPrimitive(url)) + document.fileName(file.fileName))
@@ -256,25 +264,29 @@ class HealthSafetyUploads(
             TransactionResult.NotAllowed -> notSaved(session, uploaded, ms, HsUploadOutcome.Failed(null))
             is TransactionResult.Failed ->
                 if (result.code in REFUSED) notSaved(session, uploaded, ms, HsUploadOutcome.Failed(result.message))
-                else when (storedRow(path, document)) {
+                else when (storedRow(path, document, row.text("fileURL").takeIf { uploaded != null })) {
                     StoredRow.There -> HsUploadOutcome.Saved
+                    // An earlier press saved it with its own file: this one's is the extra.
+                    StoredRow.OtherFile -> notSaved(session, uploaded, ms, HsUploadOutcome.AlreadySaved)
                     StoredRow.NotThere -> notSaved(session, uploaded, ms, HsUploadOutcome.Failed(result.message))
                     StoredRow.Unknown -> HsUploadOutcome.Unconfirmed
                 }
         }
     }
 
-    private enum class StoredRow { There, NotThere, Unknown }
+    private enum class StoredRow { There, OtherFile, NotThere, Unknown }
 
-    /** Whether the server's copy holds this form's row, after a save whose answer never came. */
-    private suspend fun storedRow(path: String, document: HsNewDocument): StoredRow = when (val read = reader.serverOnly(path)) {
+    /** Whether the server's copy holds this form's row, with [fileUrl] when this save sent a file, after an answer that never came. */
+    private suspend fun storedRow(path: String, document: HsNewDocument, fileUrl: String?): StoredRow = when (val read = reader.serverOnly(path)) {
         is DocumentRead.Found -> {
             val rows = storedHsRows(FirestoreJson.document(read.data), document.field)
             val keys = engine.normalizeDocumentIds(rows.map { it.text("id").orEmpty() } + document.id)
+            val at = keys?.dropLast(1)?.indexOf(keys.last())
             when {
-                keys == null -> StoredRow.Unknown
-                keys.last() in keys.dropLast(1) -> StoredRow.There
-                else -> StoredRow.NotThere
+                at == null -> StoredRow.Unknown
+                at < 0 -> StoredRow.NotThere
+                fileUrl == null || rows[at].text("fileURL") == fileUrl -> StoredRow.There
+                else -> StoredRow.OtherFile
             }
         }
         DocumentRead.Missing -> StoredRow.NotThere

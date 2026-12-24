@@ -190,6 +190,11 @@ class HealthSafetyUploadContentTest {
         assertEquals(listOf("ok"), pressed)
     }
 
+    @Test fun aSaveThatCancelCouldNotStopSaysItWasAdded() {
+        rule.setContent { HsUploadOutcomeAlert(HsUploadKind.Rams, HsUploadOutcome.Saved, onClose = {}, closed = true) }
+        rule.onNodeWithTag("hsUpload.outcome").assertTextEquals("This was already being saved when you cancelled, so it has been added.")
+    }
+
     private val talk = HsIssueView(
         "I1", "Ladders", "TBT-GEN-001", "General", rams = false, weekDayKey = "2026-12-21", sentAtMs = null, weekText = "21 Dec 2026", sentText = null,
         status = "scheduled", recipients = 2, purpose = "Use ladders safely on every site.", keyPoints = listOf("Three points of contact", "One rung in four"),

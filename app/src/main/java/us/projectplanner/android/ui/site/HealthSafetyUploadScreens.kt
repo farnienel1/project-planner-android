@@ -153,7 +153,7 @@ internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, onPi
         }
     }
     val outcome by uploading.outcome.collectAsStateWithLifecycle()
-    outcome?.let { (kind, result) -> HsUploadOutcomeAlert(kind, result, onClose = uploading::dismissOutcome) }
+    outcome?.let { HsUploadOutcomeAlert(it.kind, it.outcome, onClose = uploading::dismissOutcome, closed = it.closed) }
 }
 
 /** The page for one form (tests drive this). */
@@ -379,11 +379,14 @@ private fun HsPickProblem.words(): String = when (this) {
     HsPickProblem.PdfNeeded -> stringResource(R.string.hsu_talk_pdf_only)
 }
 
-/** iOS's "Health & Safety" alert for a save that did not go through; the page behind it stays as it was typed. */
+/**
+ * iOS's "Health & Safety" alert for a save that did not go through; the page behind it stays as it was typed. [closed]:
+ * the page was cancelled when the save could no longer be stopped.
+ */
 @Composable
-internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, onClose: () -> Unit) {
+internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, onClose: () -> Unit, closed: Boolean = false) {
     val message = when (outcome) {
-        HsUploadOutcome.Saved -> return
+        HsUploadOutcome.Saved -> if (closed) stringResource(R.string.hsu_saved_after_cancel) else return
         HsUploadOutcome.AlreadySaved -> stringResource(R.string.hsu_already_saved)
         is HsUploadOutcome.Offline -> outcome.message
         HsUploadOutcome.RulesUnavailable -> stringResource(R.string.engine_failed)
@@ -397,7 +400,7 @@ internal fun HsUploadOutcomeAlert(kind: HsUploadKind, outcome: HsUploadOutcome, 
         HsUploadOutcome.LinkFailed -> stringResource(R.string.hsu_link_failed)
         is HsUploadOutcome.Failed -> outcome.message?.trim()?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.hs_change_failed, it) }
             ?: stringResource(R.string.hs_change_not_saved)
-        HsUploadOutcome.Unconfirmed -> stringResource(R.string.hsu_unconfirmed)
+        HsUploadOutcome.Unconfirmed -> stringResource(if (closed) R.string.hsu_unconfirmed_after_cancel else R.string.hsu_unconfirmed)
     }
     AlertDialog(
         onDismissRequest = onClose,

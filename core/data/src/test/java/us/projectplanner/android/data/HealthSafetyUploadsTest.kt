@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -235,6 +237,15 @@ class HealthSafetyUploadsTest {
         assertEquals(listOf(ramsFile) to 0, store.deletes to sink.transactionRuns)
     }
 
+    @Test fun cancellingBeforeTheRowIsSentStillStopsIt() = runTest {
+        lateinit var job: Job
+        links = { job.cancel(); link }
+        job = launch(start = CoroutineStart.LAZY) { save() }
+        job.start()
+        job.join()
+        assertEquals(listOf(ramsFile) to 0, store.deletes to sink.transactionRuns)
+    }
+
     @Test fun aRefusedRowDeletesItsFileAndSaysWhy() = runTest {
         sink.transactionErrors += Refusal("permission-denied")
         assertEquals(HsUploadOutcome.Failed("refused: permission-denied"), save())
@@ -268,9 +279,14 @@ class HealthSafetyUploadsTest {
     @Test fun whenNoAnswerCameTheStoredListIsRead() = runTest {
         fun timeOut() { sink.transactionErrors += Refusal("deadline-exceeded") }
         timeOut()
-        reader.answer = DocumentRead.Found(mapOf("ramsDocuments" to listOf(mapOf("id" to "new"))), fromCache = false)
+        reader.answer = DocumentRead.Found(mapOf("ramsDocuments" to listOf(mapOf("id" to "new", "fileURL" to link))), fromCache = false)
         assertEquals("it is there", HsUploadOutcome.Saved, save())
         assertTrue(store.deletes.isEmpty())
+        timeOut()
+        reader.answer = DocumentRead.Found(mapOf("ramsDocuments" to listOf(mapOf("id" to "new", "fileURL" to "https://files.example.test/first"))), fromCache = false)
+        assertEquals("an earlier press's file is on it", HsUploadOutcome.AlreadySaved, save())
+        assertEquals("only the file this press sent goes", listOf(ramsFile), store.deletes)
+        store.deletes.clear()
         timeOut()
         reader.answer = DocumentRead.Failed(IOException("no signal"))
         assertEquals("nobody knows: the file is kept", HsUploadOutcome.Unconfirmed, save())
