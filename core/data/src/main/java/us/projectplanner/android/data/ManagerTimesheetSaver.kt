@@ -319,8 +319,8 @@ class ManagerTimesheetSaver(
     }
 
     /**
-     * This press's own signature, saved by an earlier run whose answer was lost: its moment to the millisecond (read from the
-     * stored Timestamp itself: the rulebook's readers keep whole seconds, known issue #577), and its drawing.
+     * This press's own signature, saved by an earlier run whose answer was lost: its moment to the millisecond, as this app
+     * wrote it, and its drawing.
      */
     private fun isOurs(stored: JsonObject, action: ManagerAction.SignOff, at: Long): Boolean {
         val time = stored["managerSignedAt"] as? JsonObject ?: return false
