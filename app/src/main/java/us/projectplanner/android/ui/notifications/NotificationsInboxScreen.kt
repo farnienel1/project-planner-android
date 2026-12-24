@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -314,12 +315,12 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            Text(row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = if (expanded) Int.MAX_VALUE else 6)
+            Text(row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
             row.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) }
             if (long) {
                 Text(
                     stringResource(if (expanded) R.string.inbox_show_less else R.string.inbox_show_more),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = PPColor.Brand,
                     modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("notificationRow.showLess"),

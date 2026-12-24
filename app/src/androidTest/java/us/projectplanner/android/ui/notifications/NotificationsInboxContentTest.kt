@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.notifications
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
 import us.projectplanner.android.ui.assertNoUnnamedToggles
@@ -20,8 +21,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.textOf
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +39,7 @@ import us.projectplanner.android.ui.feedback.FeedbackSettingsUi
 import java.time.Instant
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
@@ -54,6 +60,25 @@ class NotificationsInboxContentTest {
         rule.onNodeWithText("Booked onto a job").assertIsDisplayed()
         rule.onNodeWithTag("notifications.row.n1").performClick()
         assertEquals(listOf("n1"), opened)
+    }
+
+    /** A long message stops at six lines with "…", and "Show more" (iOS footnote, 13) opens it whole. */
+    @Test fun aLongMessageIsCutWithAnEllipsisUntilShowMore() {
+        val long = row.copy(message = (1..60).joinToString(" ") { "Bring your harness on day $it." })
+        rule.setContent { ProjectPlannerTheme { NotificationsInboxContent(AccountLoad.Ready(listOf(long)), "Europe/London", onBack = {}, onOpen = {}) } }
+        val cut = layoutOf(long.message)
+        assertEquals(6, cut.lineCount)
+        assertTrue("the sixth line ends in an ellipsis", cut.isLineEllipsized(5))
+        assertEquals(13.sp, layoutOf("Show more").layoutInput.style.fontSize)
+        rule.onNodeWithTag("notificationRow.showLess", useUnmergedTree = true).performClick()
+        assertFalse(layoutOf(long.message).let { it.isLineEllipsized(it.lineCount - 1) })
+        assertEquals(13.sp, layoutOf("Show less").layoutInput.style.fontSize)
+    }
+
+    private fun layoutOf(text: String): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.single()
     }
 
     /**
