@@ -50,9 +50,8 @@ class OpenPlaceTest {
     /** On the Operatives tab with a page open, as a manager with the materials toggle. */
     private fun onOperatives() = OpenPlace().apply {
         enter(0)
-        at(session("materials"), 0, emptyList())
+        at(session("materials"), 0) { listOf(page) }
         tab = MainTab.Operatives
-        at(session("materials"), 0, listOf(page))
     }
 
     @Test fun anotherAccessStartsAtHomeUntilTheRulebookAnswers() = runTest {
@@ -61,7 +60,7 @@ class OpenPlaceTest {
         val go = CompletableDeferred<Boolean>()
         place.enter(1)
         assertEquals("before anything of the new access is drawn", MainTab.Home, place.tab)
-        place.at(now, 1, emptyList())
+        place.at(now, 1) { emptyList() }
         val back = async { place.back(now, Rules(go)) }
         runCurrent()
         assertEquals("still asking", MainTab.Home, place.tab)
@@ -71,11 +70,27 @@ class OpenPlaceTest {
         assertNull("once", place.back(now, Rules()))
     }
 
+    /** The tap and the change reach the app in one frame, so the page opened (or closed) was never drawn that way. */
+    @Test fun aPageOpenedOrClosedJustBeforeTheChangeCounts() = runTest {
+        val now = session("materials", "projects")
+        val next = Page("task", mapOf("id" to "t1"))
+        suspend fun after(tap: MutableList<Page>.() -> Unit): List<Page> {
+            val stack = mutableListOf(page)
+            val place = OpenPlace().apply { at(session("materials"), 0) { stack.toList() } }
+            stack.tap()
+            place.enter(1)
+            place.at(now, 1) { emptyList() }
+            return place.back(now, Rules())!!.pages
+        }
+        assertEquals(listOf(page, next), after { add(next) })
+        assertEquals(emptyList<Page>(), after { clear() })
+    }
+
     @Test fun somethingTakenAwayOrNoAnswerStaysAtHome() = runTest {
         for ((now, rules) in listOf(session("projects") to Rules(), session("materials", "projects") to Rules(CompletableDeferred(false)))) {
             val place = onOperatives()
             place.enter(1)
-            place.at(now, 1, emptyList())
+            place.at(now, 1) { emptyList() }
             assertNull(place.back(now, rules))
             assertEquals(MainTab.Home, place.tab)
         }
@@ -85,17 +100,17 @@ class OpenPlaceTest {
     @Test fun aSecondChangeBeforeTheAnswerIsJudgedFromTheFirstPlace() = runTest {
         val place = onOperatives()
         place.enter(1)
-        place.at(session("materials", "projects"), 1, emptyList())
+        place.at(session("materials", "projects"), 1) { emptyList() }
         place.enter(2)
         val more = session("materials", "projects", "wholesalers")
-        place.at(more, 2, emptyList())
+        place.at(more, 2) { emptyList() }
         assertEquals(MainTab.Operatives, place.back(more, Rules())!!.tab)
 
         val less = onOperatives()
         less.enter(1)
-        less.at(session("materials", "projects"), 1, emptyList())
+        less.at(session("materials", "projects"), 1) { emptyList() }
         less.enter(2)
-        less.at(session("projects"), 2, emptyList())
+        less.at(session("projects"), 2) { emptyList() }
         assertNull("the second one took something away", less.back(session("projects"), Rules()))
     }
 
@@ -103,7 +118,7 @@ class OpenPlaceTest {
         val place = onOperatives()
         val now = session("materials", "projects")
         place.enter(1)
-        place.at(now, 1, emptyList())
+        place.at(now, 1) { emptyList() }
         place.tab = MainTab.Settings
         assertNull(place.back(now, Rules()))
         assertEquals(MainTab.Settings, place.tab)
