@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -51,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -124,13 +127,17 @@ private enum class PickingDay { Start, Due }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit) {
+internal fun DeadlineFormContent(
+    ui: DeadlineFormUi, onClose: () -> Unit, onChange: (DeadlineFormFields) -> Unit, onStart: (Boolean) -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
+    /** Null: a file, or a site audit, can't be attached here. */
+    onFile: (() -> Unit)? = null, onAudit: (() -> Unit)? = null,
+) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     DeadlinePage(
         title = stringResource(if (ui.opened == null) R.string.deadline_form_new else R.string.deadline_form_edit),
-        subtitle = ui.job.name, tag = "deadlineForm", busy = ui.busy, onClose = onClose,
+        subtitle = ui.job.name, tag = "deadlineForm", busy = ui.busy && !ui.uploading, onClose = onClose,
         bar = { SaveButton(stringResource(if (ui.opened == null) R.string.deadline_form_add else R.string.deadline_form_save), ui.hold, ui.overtaken, ui.busy, "deadlineForm.save", onRefresh, onSave) },
     ) {
         item { GroupTitle(stringResource(R.string.deadline_form_what)) }
@@ -192,6 +199,16 @@ internal fun DeadlineFormContent(ui: DeadlineFormUi, onClose: () -> Unit, onChan
             }
         }
         item { PPCard { TradeLine(f.trade.orEmpty(), ui.trades) { onChange(f.copy(trade = it)) } } }
+        if (onFile != null || onAudit != null) {
+            item { GroupTitle(stringResource(R.string.deadline_form_attach)) }
+            item {
+                PPCard {
+                    onFile?.let { AttachLine(Icons.Rounded.AttachFile, stringResource(R.string.deadline_file), ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", !ui.busy, it) }
+                    if (onFile != null && onAudit != null) RowDivider(start = 44.dp)
+                    onAudit?.let { AttachLine(Icons.AutoMirrored.Rounded.Assignment, stringResource(R.string.deadline_site_audit), ui.siteAudit?.title ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", !ui.busy, it) }
+                }
+            }
+        }
         item { GroupTitle(stringResource(R.string.deadline_form_flags)) }
         item {
             PPCard {
@@ -223,6 +240,19 @@ private fun DayLine(label: String, day: String, tag: String, onClick: () -> Unit
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
             Text(day.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (day.isEmpty()) PPInk.Ink2 else PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
+        }
+    }
+}
+
+/** "File" and "Site audit", with what is attached (iOS `DLFieldRow`). */
+@Composable
+private fun AttachLine(icon: ImageVector, label: String, value: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.value"))
         }
     }
 }
@@ -347,6 +377,7 @@ internal fun DeadlineAlertDialog(alert: DeadlineAlert, onDismiss: () -> Unit, on
         is DeadlineAlert.Words -> alert.message
         DeadlineAlert.NotAllowed -> stringResource(R.string.deadline_not_allowed)
         DeadlineAlert.NotSaved -> stringResource(R.string.deadline_not_saved)
+        DeadlineAlert.FileNotAttached -> stringResource(R.string.deadline_file_not_attached)
         DeadlineAlert.NotConfirmed -> stringResource(R.string.deadline_not_confirmed)
         DeadlineAlert.Overtaken -> stringResource(R.string.server_wait_not_confirmed)
         is DeadlineAlert.RulesUnavailable -> stringResource(R.string.engine_failed)

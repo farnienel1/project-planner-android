@@ -216,17 +216,18 @@ class BookLabourContentTest {
         assertEquals(listOf(15 * 60 + 45), moved)
     }
 
-    /** 24:00 is on the End wheel only while it is the finish; a minute from there is in the day's last hour. */
+    /** 24:00 is on the End wheel only when the rulebook offers it (`midnightFinish`), on the hour only. */
     @Test fun midnightIsOfferedOnlyWhenItIsTheFinish() {
         var end by mutableStateOf(24 * 60)
         val moved = mutableListOf<Int>()
         rule.setContent {
-            BookLabourContent(clockReady(clock(openField = TimeField.END).copy(end = "24:00", endMinutes = end)), BookLabourActions(onClockEnd = { moved += it }))
+            BookLabourContent(clockReady(clock(openField = TimeField.END).copy(end = "24:00", endMinutes = end, midnightFinish = end == 24 * 60)), BookLabourActions(onClockEnd = { moved += it }))
         }
         on("bookingEditor.clockEnd.hour.24").assertIsSelected()
         on("bookingEditor.clockEnd.minute.0").assertIsSelected()
-        on("bookingEditor.clockEnd.minute.45").performClick()
-        assertEquals(listOf(23 * 60 + 45), moved)
+        rule.onNodeWithTag("bookingEditor.clockEnd.minute.45").assertDoesNotExist()
+        on("bookingEditor.clockEnd.hour.23").performClick()
+        assertEquals(listOf(23 * 60), moved)
         end = 23 * 60 + 45
         rule.waitForIdle()
         on("bookingEditor.clockEnd.hour.23").assertIsSelected()

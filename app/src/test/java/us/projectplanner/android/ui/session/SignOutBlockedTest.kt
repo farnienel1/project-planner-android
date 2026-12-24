@@ -1,0 +1,69 @@
+package us.projectplanner.android.ui.session
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import us.projectplanner.android.data.SessionGate
+import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.data.offline.OutboxFile
+import us.projectplanner.android.data.offline.OutboxReplayer
+import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.TransactionScope
+import us.projectplanner.android.data.write.WriteSink
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.auth.SignedOutNotice
+
+/** The sign-out the app makes by itself for a locked company or a second trial ([signOutBlocked], RULEBOOK §29). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SignOutBlockedTest {
+    private object Silent : RulebookEngine {
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.NoAnswer("silent")
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { RuleAnswer.NoAnswer("silent") }
+    }
+
+    private object NoSink : WriteSink {
+        override val serverTimestamp: Any = "SERVER_TIME"
+        override val deleteField: Any = "DELETE"
+        override fun timestamp(epochMs: Long): Any = epochMs
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = error("nothing is written")
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = error("nothing is written")
+        override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = error("nothing is written")
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = error("nothing is written")
+        override fun errorCode(error: Throwable): String? = null
+    }
+
+    private object NoFile : OutboxFile {
+        override fun read(): String? = null
+        override fun write(text: String) = Unit
+        override fun keepAside(text: String) = Unit
+    }
+
+    private val done = mutableListOf<String>()
+
+    private fun TestScope.control(): OfflineSyncControl {
+        val store = OutboxStore(Silent, NoFile, Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(store, FirestoreWriter(Silent, NoSink, PendingWrites()), Silent, backgroundScope)
+        return OfflineSyncControl(store, replayer, MutableStateFlow(true), backgroundScope, alsoClear = { done += "drafts deleted" })
+    }
+
+    @Test fun theSiteAuditDraftsStayAndTheSignInPageSaysWhy() = runTest {
+        val notice = SignedOutNotice()
+        signOutBlocked(SessionGate.TrialBlocked("One free trial"), notice, control()) { done += "signed out" }
+        assertEquals("One free trial", notice.message.value)
+        assertEquals("no draft is deleted: nobody chose this", listOf("signed out"), done)
+    }
+}

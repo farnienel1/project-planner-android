@@ -79,8 +79,6 @@ class BookLabourModelTest {
         var timesError: String? = null
         var timesErrorFor: (String, String) -> String? = { _, _ -> timesError }
         var breakWarning: String? = null
-        /** `bookingWheelTimes`' finish when it is not the time itself (it stops at 23:45). */
-        var latestWheel: String? = null
         val breakAsked = mutableListOf<JsonObject>()
         val promptInputs = mutableListOf<JsonObject>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -117,10 +115,15 @@ class BookLabourModelTest {
                 RuleAnswer.Value(breakWarning?.let(::JsonPrimitive) ?: JsonNull)
             }
             "bookingHoursBreakdownDays" -> RuleAnswer.Value(JsonNull)
-            // The wheels stand where the times are (nothing between quarter hours here).
-            "bookingWheelTimes" -> RuleAnswer.Value(JsonObject(mapOf(
-                "start" to args[0], "end" to (latestWheel?.let(::JsonPrimitive) ?: args[1]), "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(false),
-            )))
+            // The wheels stand where the times are (nothing between quarter hours here), but 24:00 is 23:45 and
+            // `midnightFinish` (1.166.0; core:rulebook BookingWizardHoursRulesTest asks the real engine).
+            "bookingWheelTimes" -> {
+                val midnight = args[1] == JsonPrimitive("24:00")
+                RuleAnswer.Value(JsonObject(mapOf(
+                    "start" to args[0], "end" to if (midnight) JsonPrimitive("23:45") else args[1],
+                    "startMoved" to JsonPrimitive(false), "endMoved" to JsonPrimitive(midnight), "midnightFinish" to JsonPrimitive(midnight),
+                )))
+            }
             else -> values[function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(function)
         }
         override suspend fun batch(calls: List<RuleCall>) = calls.map { c -> values[c.function]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(c.function) }
@@ -167,6 +170,8 @@ class BookLabourModelTest {
         /** What the clock page asked `bookLabourOperativeDraft` for (person, hours set); [draftAnswers] false: no answer. */
         val draftAsks = mutableListOf<Pair<String, BookLabourDraftSet?>>()
         var draftAnswers = true
+        /** The hours the rulebook opens the clock page on. */
+        var opens = BookLabourDraftSet("07:30", "16:00", breakRemoved = false)
         /** How long the rulebook takes to answer the draft (virtual time): a slow phone. */
         var draftDelayMs = 0L
         override fun state(): Flow<BookLabourState> = state
@@ -174,7 +179,7 @@ class BookLabourModelTest {
             draftAsks += person.userId to set
             if (draftDelayMs > 0) delay(draftDelayMs)
             if (!draftAnswers) return null
-            return Drafts.draft(set ?: BookLabourDraftSet("07:30", "16:00", breakRemoved = false))
+            return Drafts.draft(set ?: opens)
         }
         override suspend fun otherAllowed(snapshot: BookLabourSnapshot, userIds: List<String>) = other
         override suspend fun slots(snapshot: BookLabourSnapshot) = offered
@@ -822,22 +827,41 @@ class BookLabourModelTest {
         assertNull(clock.shortfall)
     }
 
-    /** A finish the rulebook gives as 24:00 stays 24:00 on the wheel, though `bookingWheelTimes` stops at 23:45. */
+    /** 24:00 is offered only while it is the finish (1.166.0, owner 24 Dec): a new booking's wheel ends at 23:45. */
     @Test
-    fun aFinishAtMidnightStaysOnTheWheel() = runTest(UnconfinedTestDispatcher()) {
+    fun theEndWheelOffersMidnightOnlyWhenItIsTheFinish() = runTest(UnconfinedTestDispatcher()) {
         val source = Source(snapshot())
-        val engine = Canned().apply { latestWheel = "23:45" }
-        val model = BookLabourModel(engine, source, noClash(), session, MutableStateFlow(true), backgroundScope) {}
-        model.start()
-        val h = Harness(model, mutableListOf())
-        annOnTheJob(h)
-        model.clockEnd(24 * 60)
+        val h = backgroundScope.harness(source, noClash())
+        assertFalse(annOnTheJob(h).clock!!.midnightFinish)
+        h.model.clockEnd(23 * 60 + 45)
         advanceUntilIdle()
-        assertEquals("24:00" to 24 * 60, model.ready().clock!!.let { it.end to it.endMinutes })
-        assertEquals("24:00", source.draftAsks.last().second?.end)
-        model.clockEnd(23 * 60 + 45)
+        assertFalse(h.model.ready().clock!!.midnightFinish)
+        h.model.clockEnd(24 * 60)
         advanceUntilIdle()
-        assertEquals("23:45" to 23 * 60 + 45, model.ready().clock!!.let { it.end to it.endMinutes })
+        val clock = h.model.ready().clock!!
+        assertEquals(Triple("24:00", 24 * 60, true), Triple(clock.end, clock.endMinutes, clock.midnightFinish))
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertEquals("24:00", source.inputs.single().second.end)
+    }
+
+    /** A page that opened on 24:00 keeps offering it after another finish is picked, also when it is opened again. */
+    @Test
+    fun aPageThatOpenedOnMidnightKeepsOfferingIt() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source(snapshot()).apply { opens = BookLabourDraftSet("16:00", "24:00", breakRemoved = false) }
+        val h = backgroundScope.harness(source, noClash())
+        assertEquals(24 * 60, annOnTheJob(h).clock!!.endMinutes)
+        h.model.clockEnd(23 * 60)
+        advanceUntilIdle()
+        assertEquals(23 * 60 to true, h.model.ready().clock!!.let { it.endMinutes to it.midnightFinish })
+        h.model.back()
+        advanceUntilIdle()
+        h.model.pickJob("job-1")
+        advanceUntilIdle()
+        assertEquals(23 * 60 to true, h.model.ready().clock!!.let { it.endMinutes to it.midnightFinish })
+        h.model.clockEnd(24 * 60)
+        advanceUntilIdle()
+        assertEquals("24:00", h.model.ready().clock!!.end)
     }
 
     @Test

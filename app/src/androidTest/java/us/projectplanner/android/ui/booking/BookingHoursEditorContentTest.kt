@@ -3,6 +3,9 @@ package us.projectplanner.android.ui.booking
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
 import us.projectplanner.android.rulebook.EditSlotChip
@@ -174,6 +177,27 @@ class BookingHoursEditorContentTest {
             listOf("cancel", "delete", "slot:FULL DAY", "field:START", "end:1125", "break:false", "rate:2.0", "rate:null", "moreRates"),
             presses,
         )
+    }
+
+    /** A 24:00 finish (`midnightFinish`): the finish wheel has 24 after 23 and stands on it, on the hour only; Start has none. */
+    @Test fun midnightIsTheLastChoiceOfAMidnightFinishOnly() {
+        val midnight = ready.copy(endText = "24:00", endMinutes = 24 * 60, midnightFinish = true)
+        var ui by mutableStateOf(midnight.copy(openField = TimeField.END))
+        rule.setContent { BookingHoursEditorContent(ui, actions) }
+        rule.onNodeWithTag("bookingEditor.hour.24").performScrollTo().assertTextEquals("24").assertIsSelected().performClick()
+        rule.onNodeWithTag("bookingEditor.minute.0").assertIsSelected()
+        rule.onNodeWithTag("bookingEditor.minute.15").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.hour.23").performScrollTo().performClick()
+        assertEquals(listOf("end:1440", "end:1380"), presses)
+        // Another finish picked: 24 is still there to go back to.
+        ui = ui.copy(endText = "23:45", endMinutes = 23 * 60 + 45)
+        rule.onNodeWithTag("bookingEditor.hour.24").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("bookingEditor.minute.45").assertIsSelected()
+        ui = midnight.copy(openField = TimeField.START)
+        rule.onNodeWithTag("bookingEditor.hour.23").assertExists()
+        rule.onNodeWithTag("bookingEditor.hour.24").assertDoesNotExist()
+        ui = ready.copy(openField = TimeField.END)
+        rule.onNodeWithTag("bookingEditor.hour.24").assertDoesNotExist()
     }
 
     /** The slot chips say the rulebook's words, one is chosen, and a tap hands back the rulebook's own value. */

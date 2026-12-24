@@ -80,6 +80,7 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.site.PersonalSiteAuditCreateDialog
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.nav.Page
+import us.projectplanner.android.ui.pay.claims.Approver
 import us.projectplanner.android.ui.pay.claims.ClaimFormActions
 import us.projectplanner.android.ui.pay.claims.ClaimFormController
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
@@ -298,12 +299,12 @@ private fun ClaimRowCard(row: ClaimRow, review: Boolean, decision: String?, outc
 }
 
 @Composable
-private fun ClaimNote(text: String, tag: String, colour: androidx.compose.ui.graphics.Color = PPInk.Ink2) {
+internal fun ClaimNote(text: String, tag: String, colour: androidx.compose.ui.graphics.Color = PPInk.Ink2) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.textFor(colour), modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag(tag))
 }
 
 @Composable
-private fun RulesUnavailableRow(tag: String, onRetry: (() -> Unit)?) {
+internal fun RulesUnavailableRow(tag: String, onRetry: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text(stringResource(R.string.engine_failed), color = PPInk.Ink2, modifier = Modifier.testTag("$tag.rulesUnavailable"))
         // No Try again while it can't be used (a claim's evidence while the save is under way or waiting).
@@ -425,7 +426,11 @@ private fun EvidenceLine(name: String, tag: String, trailing: String? = null, on
 // MARK: - Add / Edit
 
 @Composable
-private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: String, words: ClaimWords, onClose: () -> Unit) {
+internal fun ClaimFormRoute(
+    vm: PayViewModel, form: ClaimFormController, kind: String, words: ClaimWords, onClose: () -> Unit,
+    /** Set for a timesheet's price work or expense; null for a PAYE claim. */
+    timesheet: OwnEntryFormLook? = null,
+) {
     val ui by form.ui.collectAsStateWithLifecycle()
     val current = ui ?: return
     LaunchedEffect(current.done) { if (current.done) onClose() }
@@ -433,7 +438,7 @@ private fun ClaimFormRoute(vm: PayViewModel, form: ClaimFormController, kind: St
     var viewing by remember { mutableStateOf<FileViewerRequest?>(null) }
     val scope = rememberCoroutineScope()
     val copyFailed = stringResource(R.string.pay_claims_audit_copy_failed)
-    ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it })
+    ClaimFormDialog(current, kind, words, form, vm::claimFolder, onClose, onPickAudit = { pickingAudit = true }, onOpen = { viewing = it }, timesheet = timesheet)
     if (pickingAudit) {
         AuditPickerDialog(vm, words, onClose = { pickingAudit = false }) { audit ->
             pickingAudit = false
@@ -480,6 +485,7 @@ internal fun ClaimFormDialog(
     onClose: () -> Unit,
     onPickAudit: () -> Unit,
     onOpen: (FileViewerRequest) -> Unit,
+    timesheet: OwnEntryFormLook? = null,
 ) {
     val priceWork = kind == "priceWork"
     val context = LocalContext.current
@@ -543,53 +549,22 @@ internal fun ClaimFormDialog(
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adopt(it, photo = false) }
 
     val title = when {
+        timesheet != null -> timesheet.title
         ui.editing != null -> stringResource(if (priceWork) R.string.pay_claims_edit_price_work else R.string.pay_claims_edit_expense)
         else -> words.addLabel
     }
-    // Back and Cancel always close the form; during a save that cancels the upload (the editor deletes what it uploaded).
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Back and Cancel close the form; during a PAYE claim's save that cancels the upload (the editor deletes what it uploaded).
+    // A timesheet entry's save, once sent, goes on without the form and may take the signature off, so there is no way out
+    // while it runs (iOS `TimesheetMoneyEntrySheet`: no back button, Cancel `.disabled(saving != nil)`).
+    val mayLeave = timesheet == null || ui.saving == null
+    Dialog(onDismissRequest = { if (mayLeave) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize()) {
-            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose) {
+            PPPage(plainBar = true, title = title, tag = "pay.claims.form", onBack = onClose.takeIf { mayLeave }) {
                 if (ui.approvers == null || ui.evidenceMax == null) {
                     item { RulesUnavailableRow("pay.claims.form", onClose) }
                     return@PPPage
                 }
-                item { FormCardTitle(stringResource(R.string.pay_claims_details)) }
-                item {
-                    FormField(stringResource(if (priceWork) R.string.pay_claims_price_work_name else R.string.pay_claims_expense_name), ui.fields.title, "pay.claims.form.title") { v -> form.edit { it.copy(title = v) } }
-                    FormField(stringResource(R.string.pay_claims_description), ui.fields.details, "pay.claims.form.details", singleLine = false) { v -> form.edit { it.copy(details = v) } }
-                    FormField(words.jobNumberLabel, ui.fields.jobNumber, "pay.claims.form.jobNumber") { v -> form.edit { it.copy(jobNumber = v) } }
-                }
-                item { FormCardTitle(stringResource(if (priceWork) R.string.pay_claims_dates else R.string.pay_claims_date)) }
-                item {
-                    DayField(if (priceWork) stringResource(R.string.pay_claims_from) else stringResource(R.string.pay_claims_date), ui.fields.from, ui.fromText, "pay.claims.form.from") { day ->
-                        form.edit { if (priceWork) it.copy(from = day, to = if (it.to < day) day else it.to) else it.copy(from = day, to = day) }
-                    }
-                    // iOS `DatePicker("To", selection: $to, in: from...)` (PayeClaimsViews.swift:1041): only days from "From" on.
-                    if (priceWork) {
-                        DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to", firstKey = ui.fields.from.takeIf { OrganizationCalendar.yearMonthOf(it) != null }) { day ->
-                            form.edit { it.copy(to = day) }
-                        }
-                    }
-                }
-                if (priceWork) {
-                    item { FormCardTitle(stringResource(R.string.pay_claims_approved_by)) }
-                    item { ClaimNote(words.approverNote, "pay.claims.form.approverNote", PPInk.Ink2) }
-                    if (ui.approvers.isEmpty()) item { ClaimNote(stringResource(R.string.pay_claims_choose_approver), "pay.claims.form.noApprovers", PPInk.Ink2) }
-                    ui.approvers.forEach { approver ->
-                        item {
-                            ClaimApproverRow(
-                                stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level),
-                                selected = ui.fields.approver == approver.id,
-                                // Usable while saving or waiting for the server, as iOS's approver `Picker`, which is never
-                                // disabled (`PayeClaimsViews.swift:1061–1070`; owner decision 14 Dec, match the iPhone).
-                                tag = "pay.claims.form.approver.${approver.id}",
-                            ) { form.edit { it.copy(approver = approver.id) } }
-                        }
-                    }
-                }
-                item { FormCardTitle(words.amountLabel) }
-                item { FormField(words.amountLabel, ui.fields.amount, "pay.claims.form.amount", number = true) { v -> form.edit { it.copy(amount = v) } } }
+                if (timesheet != null) ownEntryFields(ui, priceWork, words, form) else claimFields(ui, ui.approvers, priceWork, words, form)
                 // The heading is CLAIM_EVIDENCE_HEADING alone (P92 interim: no "(at least one)" / "(optional)").
                 item { FormCardTitle(words.evidenceHeading) }
                 item { ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink2) }
@@ -639,20 +614,22 @@ internal fun ClaimFormDialog(
                         }
                     }
                 }
+                if (timesheet != null) item { FieldError(ui.check.errors.evidence?.takeIf { ui.started }, "pay.claims.form.evidence.missing") }
                 ui.evidenceError?.let { item { ClaimNote(it, "pay.claims.form.evidenceError", PPInk.Red) } }
                 // An evidence check with no rulebook answer stays on the Evidence card, never the form's notice (#179 review);
                 // Try again works while saving or waiting too, as Add evidence (iOS never turns it off).
                 ui.evidenceRetry?.let { retry ->
                     item { RulesUnavailableRow("pay.claims.form.evidence", retry) }
                 }
-                if (ui.editing != null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink2) }
-                ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }
+                if (ui.editing != null && timesheet == null) item { ClaimNote(words.editReviewNote, "pay.claims.form.editNote", PPInk.Ink2) }
+                // A timesheet's entry says what is missing under each field instead.
+                if (timesheet == null) ui.shownError?.let { item { ClaimNote(it, "pay.claims.form.error", PPInk.Red) } }
                 if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check") { form.edit { it } } }
                 ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink2) } }
                 ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 item {
                     Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
+                        OutlinedButton(onClick = onClose, enabled = mayLeave, modifier = Modifier.weight(1f).testTag("pay.claims.form.cancel")) {
                             Text(stringResource(R.string.pay_claims_cancel))
                         }
                         Button(onClick = form::save, enabled = ui.canSave, modifier = Modifier.weight(1f).testTag("pay.claims.form.save")) {
@@ -660,8 +637,9 @@ internal fun ClaimFormDialog(
                             Text(
                                 when {
                                     saving != null && saving.first < saving.second -> stringResource(R.string.pay_claims_uploading, saving.first + 1, saving.second)
-                                    saving != null -> stringResource(if (ui.editing != null) R.string.pay_claims_saving else R.string.pay_claims_adding)
-                                    ui.editing != null -> words.saveChangesLabel
+                                    saving != null -> stringResource(if (ui.editing != null || timesheet != null) R.string.pay_claims_saving else R.string.pay_claims_adding)
+                                    ui.editing != null -> timesheet?.saveChanges ?: words.saveChangesLabel
+                                    timesheet != null -> stringResource(if (priceWork) R.string.pay_entry_save_price_work else R.string.pay_entry_save_expense)
                                     else -> stringResource(R.string.pay_claims_add)
                                 },
                             )
@@ -673,13 +651,53 @@ internal fun ClaimFormDialog(
     }
 }
 
+/** A PAYE claim's own fields (iOS `AddPayeClaimSheet`): details, days, the approver and the amount. */
+private fun LazyListScope.claimFields(ui: ClaimFormUi, approvers: List<Approver>, priceWork: Boolean, words: ClaimWords, form: ClaimFormActions) {
+    item { FormCardTitle(stringResource(R.string.pay_claims_details)) }
+    item {
+        FormField(stringResource(if (priceWork) R.string.pay_claims_price_work_name else R.string.pay_claims_expense_name), ui.fields.title, "pay.claims.form.title") { v -> form.edit { it.copy(title = v) } }
+        FormField(stringResource(R.string.pay_claims_description), ui.fields.details, "pay.claims.form.details", singleLine = false) { v -> form.edit { it.copy(details = v) } }
+        FormField(words.jobNumberLabel, ui.fields.jobNumber, "pay.claims.form.jobNumber") { v -> form.edit { it.copy(jobNumber = v) } }
+    }
+    item { FormCardTitle(stringResource(if (priceWork) R.string.pay_claims_dates else R.string.pay_claims_date)) }
+    item {
+        DayField(if (priceWork) stringResource(R.string.pay_claims_from) else stringResource(R.string.pay_claims_date), ui.fields.from, ui.fromText, "pay.claims.form.from") { day ->
+            form.edit { if (priceWork) it.copy(from = day, to = if (it.to < day) day else it.to) else it.copy(from = day, to = day) }
+        }
+        // iOS `DatePicker("To", selection: $to, in: from...)` (PayeClaimsViews.swift:1041): only days from "From" on.
+        if (priceWork) {
+            DayField(stringResource(R.string.pay_claims_to), ui.fields.to, ui.toText, "pay.claims.form.to", firstKey = ui.fields.from.takeIf { OrganizationCalendar.yearMonthOf(it) != null }) { day ->
+                form.edit { it.copy(to = day) }
+            }
+        }
+    }
+    if (priceWork) {
+        item { FormCardTitle(stringResource(R.string.pay_claims_approved_by)) }
+        item { ClaimNote(words.approverNote, "pay.claims.form.approverNote", PPInk.Ink2) }
+        if (approvers.isEmpty()) item { ClaimNote(stringResource(R.string.pay_claims_choose_approver), "pay.claims.form.noApprovers", PPInk.Ink2) }
+        approvers.forEach { approver ->
+            item {
+                ClaimApproverRow(
+                    stringResource(R.string.pay_claims_approver_row, approver.name, words.levelLabels[approver.level] ?: approver.level),
+                    selected = ui.fields.approver == approver.id,
+                    // Usable while saving or waiting for the server, as iOS's approver `Picker`, which is never
+                    // disabled (`PayeClaimsViews.swift:1061–1070`; owner decision 14 Dec, match the iPhone).
+                    tag = "pay.claims.form.approver.${approver.id}",
+                ) { form.edit { it.copy(approver = approver.id) } }
+            }
+        }
+    }
+    item { FormCardTitle(words.amountLabel) }
+    item { FormField(words.amountLabel, ui.fields.amount, "pay.claims.form.amount", number = true) { v -> form.edit { it.copy(amount = v) } } }
+}
+
 @Composable
-private fun FormCardTitle(text: String) {
+internal fun FormCardTitle(text: String) {
     Text(text, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp))
 }
 
 @Composable
-private fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, onChange: (String) -> Unit) {
+internal fun FormField(label: String, value: String, tag: String, singleLine: Boolean = true, number: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -692,7 +710,7 @@ private fun FormField(label: String, value: String, tag: String, singleLine: Boo
 
 /** A day (`YYYY-MM-DD`) picked on the calendar; UTC midnights only, never the phone's zone (as `WeeklyReportScreen`). */
 @Composable
-private fun DayField(label: String, dayKey: String, shown: String, tag: String, firstKey: String? = null, onPicked: (String) -> Unit) {
+internal fun DayField(label: String, dayKey: String, shown: String, tag: String, firstKey: String? = null, onPicked: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     // iOS `DatePicker(label, selection:)`: one control, the whole row, that TalkBack reads with its label and day
     // ("From, Tue 1 Dec, Button") and that opens the calendar. Before, the row was a tap target with no role.

@@ -236,7 +236,7 @@ private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, ac
             when (form.kind) {
                 HsUploadKind.Rams -> {
                     Text(stringResource(R.string.hsu_details).uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
-                    Field(form.title, R.string.hsu_document_title, R.string.hsu_rams_example, "hsUpload.title", enabled) { text -> actions.edit { it.copy(title = text) } }
+                    Field(form.title, R.string.hsu_document_title, R.string.hsu_rams_example, "hsUpload.name", enabled) { text -> actions.edit { it.copy(title = text) } }
                     val none = StaffTradeType("", stringResource(R.string.hsu_unassigned))
                     Choice(
                         stringResource(R.string.hsu_trade_area),
@@ -246,7 +246,7 @@ private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, ac
                     ReviewDate(page, enabled) { day -> actions.edit { it.copy(reviewDay = day) } }
                 }
                 HsUploadKind.Other -> {
-                    Field(form.title, R.string.hsu_document_title, R.string.hsu_other_example, "hsUpload.title", enabled) { text -> actions.edit { it.copy(title = text) } }
+                    Field(form.title, R.string.hsu_document_title, R.string.hsu_other_example, "hsUpload.name", enabled) { text -> actions.edit { it.copy(title = text) } }
                     Field(form.trade.orEmpty(), R.string.hsu_trade, R.string.hsu_optional, "hsUpload.trade", enabled) { text -> actions.edit { it.copy(trade = text) } }
                     Choice(
                         stringResource(R.string.hsu_category), categoryText(form.category),
@@ -265,7 +265,7 @@ private fun Details(form: HsUploadForm, page: HsUploadPage, enabled: Boolean, ac
                 }
                 HsUploadKind.Talk -> {
                     Text(stringResource(R.string.hsu_talk_fill), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-                    Field(form.title, R.string.hsu_talk_name, R.string.hsu_talk_name_example, "hsUpload.title", enabled) { text -> actions.edit { it.copy(title = text) } }
+                    Field(form.title, R.string.hsu_talk_name, R.string.hsu_talk_name_example, "hsUpload.name", enabled) { text -> actions.edit { it.copy(title = text) } }
                     Choice(
                         stringResource(R.string.hsu_trade), form.trade ?: page.trades.firstOrNull()?.label.orEmpty(), page.trades, "hsUpload.trade", enabled,
                     ) { trade -> actions.edit { it.copy(trade = trade) } }

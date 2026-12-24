@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookingDaysMixWeekdayAndWeekend
 import us.projectplanner.android.rulebook.scheduleQuickSelectDays
 import us.projectplanner.android.rulebook.scheduleQuickSelectOptions
+import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.weekendWeekdayMixMessage
@@ -207,15 +208,10 @@ class ScheduleSubcontractorModel(
         }
         val gateAnswer = gate.gate(SubcontractorBookingSaver.CREATE_ACTION, on)
         if (gateAnswer == ActionGate.RulesUnavailable) return unavailable
-        val firms = snap.firms.map(::firmOf)
-        val trades = firms.map { it.trade }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
-        val picked = firms.firstOrNull { it.id == d.firmId }
-        val query = d.search.trim()
-        val shown = firms
-            .filter { d.trade == null || it.trade == d.trade }
-            .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) || it.trade.contains(query, ignoreCase = true) }
-            .sortedBy { it.name }
-            .map { it.copy(selected = it.id == d.firmId) }
+        // The trade chips, the search and the order are the rulebook's, as the Sub contractors page (RULEBOOK §30).
+        val list = engine.subcontractorFirmsPage(snap.firms, d.trade, d.search) ?: return unavailable
+        val picked = snap.firm(d.firmId)?.let(::firmOf)
+        val shown = list.firms.map(::firmOf).map { it.copy(selected = it.id == d.firmId) }
         val slots = d.days.values.toSet()
         val job = snap.job
         return ScheduleSubcontractorUi.Ready(
@@ -225,9 +221,9 @@ class ScheduleSubcontractorModel(
             address = job.text("siteAddress")?.ifBlank { null },
             smallWorks = snap.jobCollection == SMALL_WORKS,
             search = d.search,
-            trades = trades,
+            trades = list.trades,
             trade = d.trade,
-            noFirms = firms.isEmpty(),
+            noFirms = snap.firms.isEmpty(),
             firms = shown,
             firmName = picked?.name,
             general = d.general,

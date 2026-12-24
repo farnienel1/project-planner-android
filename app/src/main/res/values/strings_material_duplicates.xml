@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "Duplicate material" and the category suggestions of the catalogue editor and Add material (parity A48, A50; words as iOS). -->
+    <string name="material_duplicate_title">Duplicate material</string>
+    <string name="material_duplicate_add_anyway">Add anyway</string>
+    <string name="material_category_suggestions">Category suggestions</string>
+</resources>

@@ -86,4 +86,22 @@
     <string name="line_managers_required_title">Line manager required</string>
     <string name="line_managers_required_either">Either No line manager must be selected, or select a line manager/s from the list below.</string>
     <string name="line_managers_required_select">Select a line manager/s from the list below.</string>
+
+    <!-- The leave entitlement editor (parity A64), iOS AnnualLeaveEntitlementEditor and EditUserView.annualLeaveEntitlementSection. -->
+    <string name="edit_user_leave_section">Annual leave</string>
+    <string name="edit_user_leave_days">Days per year</string>
+    <string name="edit_user_leave_days_hint">e.g. 25</string>
+    <string name="edit_user_leave_year">Company leave year</string>
+    <string name="edit_user_leave_year_note">Runs from the first day of the start month through the last day of the end month (e.g. April → March).</string>
+    <string name="edit_user_leave_from">From month</string>
+    <string name="edit_user_leave_to">To month</string>
+    <string name="edit_user_leave_carry">Carry unused days into next leave year</string>
+    <string name="edit_user_leave_carry_note">Unused allowance from the previous leave year is added to this year’s balance (after booked and pending time in that year).</string>
+    <string name="edit_user_leave_remaining">Remaining this leave year</string>
+    <string name="edit_user_leave_counting">Counting leave…</string>
+    <string name="edit_user_leave_remaining_note">To add or take off days, open this person on Annual leave → Team and choose Adjust leave. Each change needs a reason and is kept as history.</string>
+    <string name="edit_user_start_date">Start date</string>
+    <string name="edit_user_start_date_set">Set start date</string>
+    <string name="edit_user_start_date_clear">Clear</string>
+    <string name="edit_user_start_date_note">The day this person started. Their allowance for that leave year is pro rata from it. Leave blank for a full allowance.</string>
 </resources>

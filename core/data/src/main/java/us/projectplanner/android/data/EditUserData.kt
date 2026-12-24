@@ -170,17 +170,11 @@ sealed interface EditUserState {
          * answer: a save then says the row was not updated.
          */
         val linkedRow: LinkedRowInputs? = null,
+        /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
+        val entitlement: LeaveEntitlement? = null,
     ) : EditUserState
 }
 
-/**
- * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
- * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226; whether the
- * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
- * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
- * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
- * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
- */
 /**
  * Edit user's state while the organisation document (the creator, for `editUserAccess`) has not been read. Only the
  * phone's cache answered and the server may still: [EditUserState.Loading]. A read failed, or the wait for the server
@@ -213,6 +207,14 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
     }
 }
 
+/**
+ * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
+ * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226; whether the
+ * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
+ * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
+ * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `canViewSensitiveProfile`, `resolveSensitiveProfile`,
+ * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`. Kotlin decides nothing of its own.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditUserData(
     private val engine: RulebookEngine,
@@ -388,6 +390,7 @@ class EditUserData(
             tradeCustom = person.text("tradeTypeCustom").orEmpty(),
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
+            entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
         )
     }
 

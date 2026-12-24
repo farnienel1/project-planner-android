@@ -77,6 +77,8 @@ import us.projectplanner.android.data.OrganisationSettingsEditor
 import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.HealthSafetyUploads
 import us.projectplanner.android.data.HttpDownloader
+import us.projectplanner.android.data.SiteAuditDraftStore
+import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.StorageFileLinks
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.FirestoreDocumentReader
@@ -137,10 +139,12 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnTimesheetSaver
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.AttachmentUploader
 import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.QualificationsEditor
@@ -592,16 +596,40 @@ object DataModule {
             AndroidReminderPoster(context, iconNumber),
         )
 
-    /** What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. */
+    /**
+     * What the sync list and sign-out do with the queue; passes run on the app's scope, never a screen's. A sign-out also
+     * deletes that person's site audit drafts (RULEBOOK §29).
+     */
     @Provides @Singleton
     fun provideOfflineSyncControl(
         store: OutboxStore,
         replayer: OutboxReplayer,
         connectivity: Connectivity,
         results: OfflineSyncResultStore,
+        siteAudits: SiteAuditSender,
     ): OfflineSyncControl = OfflineSyncControl(
         store, replayer, connectivity.isOnline, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
+        alsoClear = siteAudits::clearOnSignOut,
+    )
+
+    /** New site audits on jobs (parity A53): drafts under `files/site-audit-drafts`, sent on the app's scope. */
+    @Provides @Singleton
+    fun provideSiteAuditSender(
+        @ApplicationContext context: Context,
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        reader: DocumentReader,
+        uploader: StorageUploader,
+        links: FileLinks,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        auth: AuthRepository,
+    ): SiteAuditSender = SiteAuditSender(
+        engine, writer, reader, uploader, links, gate, connectivity.isOnline,
+        store = SiteAuditDraftStore({ File(context.filesDir, "site-audit-drafts") }),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        signedIn = { auth.currentUid },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
@@ -1136,6 +1164,14 @@ object DataModule {
     @Provides @Singleton
     fun provideStorageUploader(engine: RulebookEngine): StorageUploader = StorageUploader(engine, FirebaseObjectStore())
 
+    /**
+     * Files and photos put on a deadline or a task (parity A42, A43): the shared upload helper, then the file's download
+     * link. A file nothing uses is taken back from the app's scope, only while the person who sent it is signed in.
+     */
+    @Provides @Singleton
+    fun provideAttachmentUploader(engine: RulebookEngine, uploader: StorageUploader, links: FileLinks, auth: AuthRepository): AttachmentUploader =
+        AttachmentUploader(engine, uploader, links, afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "An unused upload was not taken back", it) }, { auth.currentUid })
+
     /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
     @Provides @Singleton
     fun providePayeClaimEditor(
@@ -1190,6 +1226,25 @@ object DataModule {
         val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
         return OwnTimesheetSaver(engine, writer, gate, connectivity.isOnline, scope, TimesheetSubmittedNotifier(engine, rosters, notices, scope))
     }
+
+    /**
+     * The price work, expenses and late extras of your own timesheet (parity A65; iOS `MyTimesheetView.applyEntryChangeSaving`):
+     * `timesheetOwnerEntriesNext` then `timesheetSavePlan` in one transaction, online only (`timesheets.save`), evidence through
+     * the shared upload helper. A save under way finishes in the app's scope; a clean-up that throws is logged, never a crash.
+     */
+    @Provides @Singleton
+    fun provideOwnTimesheetEntriesSaver(
+        engine: RulebookEngine,
+        writer: FirestoreWriter,
+        uploader: StorageUploader,
+        gate: OfflineGate,
+        connectivity: Connectivity,
+        auth: AuthRepository,
+    ): OwnTimesheetEntriesSaver = OwnTimesheetEntriesSaver(
+        engine, writer, uploader, gate, connectivity.isOnline,
+        scope = afterwardsScope { Log.w(AFTERWARDS_LOG_TAG, "A clean-up after a timesheet entry save failed", it) },
+        signedInUid = { auth.currentUid },
+    )
 
     /**
      * Create Personal Site Audit (wave 7 slice 1, A53; iOS `PersonalSiteAuditViews.swift`, `FirebaseBackend+PayeClaims.swift`):

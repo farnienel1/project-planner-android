@@ -225,4 +225,49 @@ class PlannedSourceStatesTest {
         s.snapshot(0, docs("a", "b"), fromCache = true, pendingWrites = true)
         assertTrue("written with no signal", s.rows().signalLost)
     }
+
+    /** One chunk of three ids: "a", "gone" and "b", as [plannedSources] gives it with its single-value reads. */
+    private fun chunk() = PlannedSlots(listOf(listOf("a", "gone", "b")), { ids -> ids.map { listOf(it) } }, { ids -> ids.singleOrNull() })
+
+    /** Web `queryIdsSkippingRefused`: one refused id never takes the others asked with it off the list. */
+    @Test
+    fun aRefusedGroupIsAskedOneByOneAndOnlyTheRefusedIdIsLeftOut() {
+        val slots = chunk()
+        assertEquals(1, slots.first)
+        slots.states.attached(0)
+        assertTrue("nothing has answered yet", slots.states.rows().fromCache)
+        assertEquals(listOf(1, 2, 3), slots.refused(0))
+        assertEquals(listOf(listOf("a"), listOf("gone"), listOf("b")), (1..3).map { slots.all[it] })
+        slots.states.snapshot(1, docs("sheet-a"), fromCache = false, pendingWrites = false)
+        assertEquals("left out for good: nothing more to ask", emptyList<Int>(), slots.refused(2))
+        assertTrue("b has not answered, so the list is not whole", slots.states.rows().fromCache)
+        slots.states.snapshot(3, docs("sheet-b"), fromCache = false, pendingWrites = false)
+        val rows = slots.states.rows()
+        assertEquals(listOf("sheet-a", "sheet-b"), rows.documents.map { it.id })
+        assertFalse(rows.fromCache)
+        assertEquals("a refusal that was skipped is not a failure", 0, rows.failedSources)
+        assertEquals("but it is named", listOf("gone"), rows.skipped)
+        assertTrue(rows.serverAnswered)
+    }
+
+    @Test
+    fun aSkippedIdThatAnswersLaterIsNoLongerNamed() {
+        val slots = chunk()
+        slots.refused(0); slots.refused(2)
+        slots.states.attached(2)
+        assertEquals(listOf("gone"), slots.states.rows().skipped)
+        slots.states.snapshot(2, docs("sheet-gone"), fromCache = false, pendingWrites = false)
+        assertEquals(emptyList<String>(), slots.states.rows().skipped)
+    }
+
+    /** What is signed or paid from asks without `skipRefused`: a refusal there stays a failed read. */
+    @Test
+    fun aReadThatMayNotBeSkippedStaysAFailure() {
+        val slots = PlannedSlots(listOf(listOf("a", "gone")), { emptyList() }, { null })
+        slots.states.attached(0)
+        assertEquals(null, slots.refused(0))
+        slots.states.failed(0)
+        assertEquals(1, slots.states.rows().failedSources)
+        assertTrue(slots.states.rows().fromCache)
+    }
 }

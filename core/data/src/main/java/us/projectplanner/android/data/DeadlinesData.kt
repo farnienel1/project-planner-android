@@ -77,6 +77,8 @@ sealed interface DeadlinesState {
         val words: DeadlineListWords,
         /** `DEADLINE_REOPEN_LABEL`. */
         val reopenLabel: String,
+        /** `canManageDeadlines`: this person may add and change deadlines. */
+        val canManage: Boolean,
         val fromCache: Boolean,
         val failedSources: Int,
     ) : DeadlinesState
@@ -147,6 +149,7 @@ class DeadlinesData(
         val moved = engine.deadlineMovedNotes(items, zone) ?: return no
         val words = engine.deadlineListWords() ?: return no
         val reopen = engine.deadlineReopenLabel() ?: return no
+        val canManage = mayManageDeadlines(engine, session) ?: return no
         // The attached files (iOS `DLDeadlineDetailScreen.attachmentCard`), checked as H&S documents are (RULEBOOK §24).
         val fileRefs = items.map { it.text("fileURL") }
         val safe = engine.safeExternalUrlsOfPresent(fileRefs) ?: return no
@@ -165,6 +168,7 @@ class DeadlinesData(
             nowMs = now,
             words = words,
             reopenLabel = reopen,
+            canManage = canManage,
             fromCache = rows.fromCache || jobs.fromCache || users.fromCache,
             failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
         )
@@ -173,7 +177,7 @@ class DeadlinesData(
     suspend fun list(state: DeadlinesState.Ready, choices: DeadlineListChoices): JsonObject? = engine.deadlineList(
         items = state.rows.map { it.item },
         choices = choices,
-        canManage = mayManageDeadlines(session),
+        canManage = state.canManage,
         contextKind = deadlineContextKind(collection == "smallWorks"),
         roster = state.roster,
         nowMs = state.nowMs,

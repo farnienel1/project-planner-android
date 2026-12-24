@@ -1,6 +1,12 @@
 package us.projectplanner.android.data
 
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,6 +20,12 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.canManageMaterialLines
+import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.materialCatalogueDuplicate
+import us.projectplanner.android.rulebook.materialCatalogueDuplicateMessage
+import us.projectplanner.android.rulebook.materialCatalogueItemFromLine
+import us.projectplanner.android.rulebook.materialCatalogueItemWriteFields
 import us.projectplanner.android.rulebook.materialContentError
 import us.projectplanner.android.rulebook.materialLineFields
 import us.projectplanner.android.rulebook.materialLineWriteFields
@@ -21,8 +33,9 @@ import us.projectplanner.android.rulebook.materialQuantityError
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.rosterPersonName
+import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
-import java.util.UUID
 
 /**
  * A material line as Add material / Edit material holds it when Save is tapped (iOS `MaterialsAddWithCatalogueSheet`'s
@@ -122,7 +135,13 @@ sealed interface MaterialLineSave {
     /** The rulebook refused what was typed ([message]: `materialQuantityError` / `materialContentError`). Nothing written. */
     data class Invalid(val message: String) : MaterialLineSave
 
-    /** `syncWriteAllowed` said no. Nothing was written. */
+    /**
+     * The catalogue already has this typed material (`materialCatalogueDuplicate`). [message] is
+     * `materialCatalogueDuplicateMessage`, the question to ask before the line is saved. Nothing was written.
+     */
+    data class Duplicate(val message: String) : MaterialLineSave
+
+    /** `canManageMaterialLine` or `syncWriteAllowed` said no. Nothing was written. */
     data object NotAllowed : MaterialLineSave
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
@@ -147,7 +166,15 @@ interface MaterialLineEditing {
     suspend fun blocked(): MaterialLineSave?
     suspend fun create(session: Session, jobId: String, input: MaterialLineInput): MaterialLineSave
 
-    /** [opened] is the line as the sheet opened it; [openedEditor] its stored `editedBy` / `editedByUserId`. */
+    /**
+     * [create] with the catalogue beside it: a typed material the catalogue already has asks first
+     * ([MaterialLineSave.Duplicate]) unless [addAnyway], and one it does not have joins it once the line is saved.
+     * [catalogue] is the catalogue as the server holds it ([fromServer]), or null when it did not load: the line is
+     * saved, nothing is asked and nothing is added to the catalogue.
+     */
+    suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean = false): MaterialLineSave
+
+    /** [opened] is the line as the sheet opened it; [openedEditor] its stored `editedBy` / `editedByUserId`; [catalogue] as [add]. */
     suspend fun update(
         session: Session,
         jobId: String,
@@ -155,6 +182,7 @@ interface MaterialLineEditing {
         input: MaterialLineInput,
         opened: MaterialLineInput,
         openedEditor: Pair<String?, String?>,
+        catalogue: List<JsonObject>? = null,
     ): MaterialLineSave
     suspend fun delete(session: Session, id: String): MaterialLineSave
 }
@@ -180,8 +208,13 @@ interface MaterialLineEditing {
  *   `editedByUserId` and the server time as `editedAt`.
  * - **Delete**: one delete in a transaction holding only it (iOS `DocumentReference.delete()`).
  * - **Notice** ([MaterialNotices]): the job's managers are told of a new line once the server has it, never of an edit.
- * - Not here (known issue #240): who may edit or delete a line in operative mode (P340), adding a custom line to the
- *   catalogue and the duplicate warning (P342, P68), and the legacy owner claim before an edit.
+ * - **Who** may edit a line: `canManageMaterialLine` (RULEBOOK §28, P340; iOS `materialCanBeManagedByCurrentUser`, in
+ *   Swift) over the stored line. An operative editing an older line without `addedByUserId` claims it first: an update
+ *   of that one field to their own id with no write metadata, waited for, then the edit. A delete needs no claim.
+ * - **The catalogue** (RULEBOOK §28, P342): [add] asks before a typed material the catalogue already has
+ *   (`materialCatalogueDuplicate`), and a saved line's typed material joins it (`materialCatalogueItemFromLine`; iOS
+ *   `upsertMaterialCatalogueFromMaterial`) with its own order unit, for someone who keeps the catalogue, and only when
+ *   the catalogue as the server holds it was there to check against.
  *
  * @param online the phone's connection ([us.projectplanner.android.data.offline.Connectivity.isOnline]).
  */
@@ -192,6 +225,8 @@ class MaterialLineEditor(
     private val online: StateFlow<Boolean>,
     private val notices: MaterialNotices = MaterialNotices.None,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : MaterialLineEditing {
     override val connection: StateFlow<Boolean> get() = online
 
@@ -234,6 +269,13 @@ class MaterialLineEditor(
         return outcome(result, late, isCreate = true)
     }
 
+    /** [create], asking about a duplicate first and adding a typed material to the catalogue after (iOS `save(force:)`). */
+    override suspend fun add(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?, addAnyway: Boolean): MaterialLineSave {
+        blocked(SAVE_ACTION)?.let { return it }
+        if (!addAnyway) duplicate(input, catalogue)?.let { return it }
+        return create(session, jobId, input).whenSaved { joinCatalogue(session, jobId, input, catalogue) }
+    }
+
     /** Edit material (iOS `saveMaterialItem(_:organizationId:opened:)` for a stored line). */
     override suspend fun update(
         session: Session,
@@ -242,18 +284,24 @@ class MaterialLineEditor(
         input: MaterialLineInput,
         opened: MaterialLineInput,
         openedEditor: Pair<String?, String?>,
+        catalogue: List<JsonObject>?,
     ): MaterialLineSave {
         blocked(SAVE_ACTION)?.let { return it }
         invalid(input, opened)?.let { return it }
         val path = path(session, id)
         // iOS reads the server copy first: a line deleted on another device is refused, never re-created.
-        when (val read = reader.serverOnly(path)) {
-            is DocumentRead.Found -> if (read.fromCache) return MaterialLineSave.Failed(RETRY_MESSAGE)
+        val stored = when (val read = reader.serverOnly(path)) {
+            is DocumentRead.Found -> if (read.fromCache) return MaterialLineSave.Failed(RETRY_MESSAGE) else FirestoreJson.document(read.data)
             DocumentRead.Missing -> {
                 val message = engine.textConstant(MISSING_MESSAGE) ?: return MaterialLineSave.RulesUnavailable
                 return MaterialLineSave.Failed(message)
             }
             is DocumentRead.Failed -> return MaterialLineSave.Failed(read.error.localizedMessage?.ifBlank { null } ?: RETRY_MESSAGE)
+        }
+        when (engine.canManageMaterialLines(session.uid, session.userDocument, session.email, listOf(stored))?.single()) {
+            null -> return MaterialLineSave.RulesUnavailable
+            false -> return MaterialLineSave.NotAllowed
+            true -> Unit
         }
         val editor = adderName(session) ?: return MaterialLineSave.RulesUnavailable
         val before = engine.materialLineFields(
@@ -266,6 +314,7 @@ class MaterialLineEditor(
         ) ?: return MaterialLineSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(engine.materialLineWriteFields(before, next)) ?: return MaterialLineSave.RulesUnavailable
         val (set, tokens) = timestamps(write.set) ?: return MaterialLineSave.RulesUnavailable
+        if (!write.isEmpty) claim(session, path, stored)?.let { return it }
         val late = LateServerAnswer()
         return outcome(
             // iOS awaits `updateData`: the server's answer, at most 15 s here (#128). `editedAt` only with a change.
@@ -275,14 +324,89 @@ class MaterialLineEditor(
                 onSettledAfterTimeout = late.onSettled,
             ),
             late, isCreate = false,
-        )
+        ).whenSaved { joinCatalogue(session, jobId, input, catalogue) }
     }
 
-    /** A line's Delete (iOS `deleteMaterialItem`). */
+    /** Runs [work] once the server has the line: now, or when its late answer says so. */
+    private fun MaterialLineSave.whenSaved(work: () -> Unit): MaterialLineSave = when (this) {
+        MaterialLineSave.Saved -> also { work() }
+        is MaterialLineSave.WaitingForServer ->
+            MaterialLineSave.WaitingForServer(ServerConfirmation { confirmation.outcome().also { if (it == MaterialLineSave.Saved) work() } })
+        else -> this
+    }
+
+    /**
+     * An operative claims an older line before they edit it (RULEBOOK §28; iOS `saveMaterialItem`): one update of
+     * `addedByUserId` to their own id, no other field and no write metadata, which the security rules accept only when
+     * `addedBy` names them. Until it is stored the rules refuse the edit, so the edit waits for it. Null: nothing to
+     * claim, or claimed; otherwise why the edit cannot be made.
+     */
+    private suspend fun claim(session: Session, path: String, stored: JsonObject): MaterialLineSave? {
+        if (!stored.text(ADDED_BY_USER_ID).isNullOrBlank()) return null
+        val role = engine.taskViewerRole(session.userDocument) ?: return MaterialLineSave.RulesUnavailable
+        if (role.flag("isOperativeMode") != true) return null
+        val own = RulebookWrite(JsonObject(mapOf(ADDED_BY_USER_ID to JsonPrimitive(session.uid))), emptyList())
+        return when (val result = writer.update(path, own, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, wait = null)) {
+            WriteResult.Saved, WriteResult.NothingToWrite -> null
+            WriteResult.PendingSync -> MaterialLineSave.Failed(RETRY_MESSAGE)
+            else -> outcome(result)
+        }
+    }
+
+    /** The question before a typed line whose material the catalogue already has is added; none for a catalogue that did not load. */
+    private suspend fun duplicate(input: MaterialLineInput, catalogue: List<JsonObject>?): MaterialLineSave? {
+        if (catalogue == null || !input.catalogueItemId.isNullOrBlank()) return null
+        val code = input.productCode.orEmpty()
+        val duplicate = engine.materialCatalogueDuplicate(input.name, code, catalogue) ?: return MaterialLineSave.RulesUnavailable
+        if (duplicate.value == null) return null
+        return MaterialLineSave.Duplicate(engine.materialCatalogueDuplicateMessage(input.name, code) ?: return MaterialLineSave.RulesUnavailable)
+    }
+
+    /**
+     * A typed line's material joins the catalogue when `materialCatalogueItemFromLine` says so. It is given
+     * `materialLineFields`' answer for the line, so the order unit and what is in one are the line's own. Nothing without
+     * the catalogue as the server holds it: the item could be there already. From [scope], so a closing page never cuts
+     * it; best effort, as iOS: the line is saved either way.
+     */
+    private fun joinCatalogue(session: Session, jobId: String, input: MaterialLineInput, catalogue: List<JsonObject>?) {
+        if (catalogue == null || !input.catalogueItemId.isNullOrBlank()) return
+        scope.launch {
+            try {
+                val by = adderName(session) ?: return@launch
+                val role = engine.taskViewerRole(session.userDocument) ?: return@launch
+                val id = newId()
+                val line = engine.materialLineFields(input.json(id, jobId, emptyMap()), session.timeZone) ?: return@launch
+                val item = engine.materialCatalogueItemFromLine(line, catalogue, role, id, nowMs(), session.uid, by)?.value ?: return@launch
+                val fields = JsonObject(item.set.filterKeys { it !in item.timestampFields })
+                val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(null, fields)) ?: return@launch
+                writer.create(
+                    path = MaterialCatalogueEditor.path(session, item.documentId), fields = write.set, uid = session.uid,
+                    trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, serverTimeFields = item.timestampFields,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The line is saved; its material can be added to the catalogue by hand.
+            }
+        }
+    }
+
+    /**
+     * A line's Delete (iOS `deleteMaterialItem`), asked of `canManageMaterialLine` on the line as stored, as an edit is.
+     * A line somebody else already deleted is gone, which is what was asked for.
+     */
     override suspend fun delete(session: Session, id: String): MaterialLineSave {
         blocked(DELETE_ACTION)?.let { return it }
         val path = path(session, id)
-        return when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
+        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val stored = read(path) ?: return@transaction
+            when (engine.canManageMaterialLines(session.uid, session.userDocument, session.email, listOf(stored))?.single()) {
+                null -> noAnswer()
+                false -> notAllowed()
+                true -> delete(path)
+            }
+        }
+        return when (result) {
             is TransactionResult.Committed -> MaterialLineSave.Saved
             TransactionResult.RulesUnavailable -> MaterialLineSave.RulesUnavailable
             TransactionResult.NotAllowed -> MaterialLineSave.NotAllowed

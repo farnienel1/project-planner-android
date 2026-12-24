@@ -52,8 +52,22 @@ class ScheduleSubcontractorModelTest {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         private fun answer(key: String): RuleAnswer = parsed[key]?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer(key)
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
-        override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
+
+        /** The firms list is asked with the firms themselves: its answer is by the chip and the search ([FIRM_LISTS]). */
+        private fun answer(function: String, args: JsonArray): RuleAnswer {
+            val firms = (args.firstOrNull() as? JsonArray)?.map { it as JsonObject }
+            return when (function) {
+                "subcontractorTrades" -> RuleAnswer.Value(JsonArray(if (firms!!.isEmpty()) emptyList() else TRADES.map(::JsonPrimitive)))
+                "subcontractorFirmList" -> {
+                    val filter = args[1].toString()
+                    val ids = FIRM_LISTS[filter] ?: return RuleAnswer.NoAnswer("$function $filter")
+                    RuleAnswer.Value(JsonArray(ids.mapNotNull { id -> firms!!.firstOrNull { it["id"] == JsonPrimitive(id) } }))
+                }
+                else -> answer("$function $args")
+            }
+        }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer(function, args)
+        override suspend fun batch(calls: List<RuleCall>) = calls.map { if (it.constant) answer("#${it.function} ${it.args}") else answer(it.function, it.args) }
     }
 
     private fun engine(): RulebookEngine = Canned(SCHEDULE_WIZARD_ANSWERS + SUB_ANSWERS)
@@ -161,6 +175,10 @@ class ScheduleSubcontractorModelTest {
         assertEquals(listOf("F1"), h.model.ready().firms.map { it.id })
         h.model.trade(null)
         assertEquals(2, h.model.ready().firms.size)
+        // The chip and the search go to the rulebook as typed; with no answer the page says so and guesses nothing.
+        h.model.search("no answer")
+        advanceUntilIdle()
+        assertEquals(ScheduleSubcontractorUi.RulesUnavailable, h.model.ui.value)
     }
 
     // MARK: - Firm and days
@@ -448,7 +466,19 @@ class ScheduleSubcontractorModelTest {
          */
         val SUB_ANSWERS: Map<String, String> = mapOf(
             """offlineAvailability ["booking.create_subcontractor"]""" to """"onlineOnly"""",
+            """#SUBCONTRACTOR_ALL_TRADES []""" to """"All"""",
             """#OFFLINE_ONLINE_ONLY_MESSAGE []""" to """"Connect to the internet to change this"""",
+        )
+
+        /**
+         * `subcontractorTrades` and `subcontractorFirmList` for the two test firms, by the filter asked; the wrapper
+         * is checked against the real engine in core:rulebook SubcontractorFormRulesTest.
+         */
+        val TRADES = listOf("Electrician", "Roofer")
+        val FIRM_LISTS = mapOf(
+            """{"trade":null,"query":""}""" to listOf("F1", "F2"),
+            """{"trade":null,"query":"volt"}""" to listOf("F2"),
+            """{"trade":"Roofer","query":""}""" to listOf("F1"),
         )
 
         /** `bookingSaveOutcome`'s answer (1.125.0 pack) as the saver hands it on. */

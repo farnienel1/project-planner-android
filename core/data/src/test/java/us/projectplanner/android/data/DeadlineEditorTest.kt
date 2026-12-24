@@ -43,8 +43,12 @@ class DeadlineEditorTest {
     private val recorded: Map<Pair<String, JsonArray>, JsonElement> = canned.getValue("calls").jsonArray.map { it.jsonObject }
         .associate { (it.getValue("function").jsonPrimitive.content to it.getValue("args").jsonArray) to it.getValue("answer") }
     private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + recorded.keys.map { it.first }.distinct().associateWith { name ->
-        { args -> recorded[name to args] ?: error("$name was not recorded for $args") }
-    }
+        { args: JsonArray -> recorded[name to args] ?: error("$name was not recorded for $args") }
+    } + ("canManageDeadlines" to { args: JsonArray ->
+        // The signed-in person's own document, with their id. The answer is the contract's for that level.
+        assertEquals(JsonPrimitive("u-mia"), args.single().jsonObject["id"])
+        JsonPrimitive(args.single().jsonObject["role"] != JsonPrimitive("operative"))
+    })
     private fun said(name: String) = canned.getValue("said").jsonObject.getValue(name).jsonPrimitive.content
     private fun list(name: String) = canned.getValue("stored").jsonObject.getValue(name).jsonArray
 
@@ -67,7 +71,7 @@ class DeadlineEditorTest {
     )
     private fun session(level: String = "manager") = Session(
         uid = "u-mia", email = null, organizationId = "org1", organizationName = "Test", timeZone = "Europe/London", permissionLevel = level,
-        user = JsonObject(emptyMap()), userDocument = canned.getValue("me").jsonObject,
+        user = JsonObject(emptyMap()), userDocument = JsonObject(canned.getValue("me").jsonObject + ("role" to JsonPrimitive(level))),
     )
 
     /** The job's list as stored now; the people on its deadlines too, unless this is their first. */
@@ -147,6 +151,30 @@ class DeadlineEditorTest {
         assertEquals(setOf("projects.JOB-1", "updatedAt", "updatedBy", "updatedFrom"), fields.keys)
         assertEquals(listOf("u-max", "u-olly"), (fields["projects.JOB-1"] as List<*>).map { it.toString() }.sorted())
         assertEquals(listOf("D-1" to listOf("u-olly")), told)
+    }
+
+    /** The file is up already: its name and link are saved with a history line, and the same file is not attached twice. */
+    @Test fun anAttachedFileIsSavedWithItsHistoryLine() = runTest {
+        store("two")
+        val file = DeadlineFile("Riser plan.pdf", "https://files.test/plan.pdf?token=t")
+        assertEquals(DeadlineSave.Saved("D-1"), editor().edit(session(), job, opened(), edit.copy(file = file)))
+        val first = writtenItems()[0]
+        assertEquals("Riser plan.pdf" to "https://files.test/plan.pdf?token=t", first["fileName"] to first["fileURL"])
+        val lines = (first["history"] as List<*>).map { it as Map<*, *> }
+        assertEquals(listOf("fileAttached", "assigned", "progress", "created"), lines.map { it["type"] })
+        assertEquals(listOf("N-4", "Riser plan.pdf", "Mia Manager"), listOf("id", "name", "author").map { lines[0][it] })
+        // Without the rulebook's answer for the file nothing at all is saved.
+        made = 0
+        store("two")
+        val before = sink.committedMerges.size
+        assertEquals(DeadlineSave.RulesUnavailable, editor(engine(without = setOf("deadlineFileAttached"))).edit(session(), job, opened(), edit.copy(file = file)))
+        assertEquals(before, sink.committedMerges.size)
+    }
+
+    @Test fun aSiteAuditIsPutOnANewDeadline() = runTest {
+        store("two")
+        assertEquals(DeadlineSave.Saved("NEW-1"), editor().create(session(), job, "NEW-1", draft.copy(siteAudit = DeadlineAudit("A-7", "Riser cupboard"))))
+        assertEquals("A-7" to "Riser cupboard", writtenItems()[2].let { it["siteAuditId"] to it["siteAuditTitle"] })
     }
 
     @Test fun aNewDayIsSavedWithItsReason() = runTest {
@@ -296,7 +324,7 @@ class DeadlineEditorTest {
     /** Whichever answer is missing, nothing is written and the page says the rules did not load. */
     @Test fun withoutTheRulebooksAnswerNothingIsSaved() = runTest {
         store("two")
-        for (missing in listOf("offlineAvailability", "deadlinesDocumentId", "personSignatureName", "deadlineCompleted", "deadlineListSavePlan", "syncWriteAllowed", "writeMetadataFields")) {
+        for (missing in listOf("canManageDeadlines", "offlineAvailability", "deadlinesDocumentId", "personSignatureName", "deadlineCompleted", "deadlineListSavePlan", "syncWriteAllowed", "writeMetadataFields")) {
             made = 0
             assertEquals(missing, DeadlineSave.RulesUnavailable, editor(engine(without = setOf(missing))).complete(session(), job, opened()))
         }

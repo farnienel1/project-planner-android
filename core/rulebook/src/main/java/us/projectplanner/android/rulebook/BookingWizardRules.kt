@@ -293,9 +293,16 @@ suspend fun RulebookEngine.bookingOnSiteHours(start: String?, end: String?, allo
 /**
  * `bookingWheelTimes`' answer: what the quarter-hour wheels open on ("HH:mm"), and whether each is moved off the time
  * given ([startMoved], [endMoved]: that time is not on a quarter hour). A wheel that opened moved and is not touched
- * keeps the time given when saved.
+ * keeps the time given when saved. [midnightFinish] (1.166.0, owner 24 Dec): the finish given is exactly 24:00, so the
+ * finish wheel has 24:00 as one more choice at its end and opens on it. No other booking is offered midnight.
  */
-data class BookingWheelTimes(val start: String, val end: String, val startMoved: Boolean, val endMoved: Boolean)
+data class BookingWheelTimes(
+    val start: String,
+    val end: String,
+    val startMoved: Boolean,
+    val endMoved: Boolean,
+    val midnightFinish: Boolean,
+)
 
 internal fun readBookingWheelTimes(answer: JsonElement?): BookingWheelTimes? {
     val o = answer as? JsonObject ?: return null
@@ -304,13 +311,14 @@ internal fun readBookingWheelTimes(answer: JsonElement?): BookingWheelTimes? {
         end = o["end"].str() ?: return null,
         startMoved = o["startMoved"].bool() ?: return null,
         endMoved = o["endMoved"].bool() ?: return null,
+        midnightFinish = o["midnightFinish"].bool() ?: return null,
     )
 }
 
 /**
  * `bookingWheelTimes(start, end)` (1.127.0, P212): the quarter-hour wheels open on the nearest quarter hour to each time
- * (07:20 → 07:15; never past 23:45), and on `BOOKING_WHEEL_FALLBACK` (08:00 / 16:30) only for a missing or unreadable
- * time. Null without an answer. iOS: `BookingHMTimePickerSupport.clampToQuarterHour` and its callers in
+ * (07:20 → 07:15; never past 23:45, but see [BookingWheelTimes.midnightFinish]), and on `BOOKING_WHEEL_FALLBACK`
+ * (08:00 / 16:30) only for a missing or unreadable time. Null without an answer. iOS: `BookingHMTimePickerSupport.clampToQuarterHour` and its callers in
  * `BookingHoursEditSheet.swift` until it syncs 1.127.0.
  */
 suspend fun RulebookEngine.bookingWheelTimes(start: String?, end: String?): BookingWheelTimes? =

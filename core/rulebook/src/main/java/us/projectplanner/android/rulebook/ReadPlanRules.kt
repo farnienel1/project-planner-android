@@ -93,13 +93,22 @@ sealed interface PlannedQuery {
     /** Single documents by id (an operative's jobs). */
     data class Documents(override val collection: String, val ids: List<String>) : PlannedQuery
 
-    /** `field in values` (or `==` when [op] is "=="), all of them or only the [newest]. */
+    /**
+     * `field in values` (or `==` when [op] is "=="; `field != null` when it is "!=", with no [values]), all of them or only
+     * the [newest].
+     *
+     * [skipRefused]: a list read under many ids where the security rules may refuse some (an old login whose people
+     * record is gone). When they refuse the whole read, each value is asked on its own and only the refused ones are left
+     * out, named in `PlannedRows.skipped` (web `queryIdsSkippingRefused`). Never set where the answer is signed or paid
+     * from: a refused read there must stay a failed one. Not used together with [newest].
+     */
     data class Where(
         override val collection: String,
         val field: String,
         val op: String,
         val values: List<String>,
         val newest: Newest? = null,
+        val skipRefused: Boolean = false,
     ) : PlannedQuery
 
     /** Only the [limit] newest rows by the stored moment [field], newest first (the inbox: RULEBOOK §1 "newest 150 rows"). */

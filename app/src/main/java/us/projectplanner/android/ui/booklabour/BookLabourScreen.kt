@@ -921,6 +921,7 @@ private fun ClockCard(r: BookLabourUi.Ready, clock: BookLabourClockUi, actions: 
                     minutes = if (start) clock.startMinutes else clock.endMinutes,
                     onChange = if (start) actions.onClockStart else actions.onClockEnd,
                     tagPrefix = if (start) "clockStart" else "clockEnd",
+                    offersMidnight = !start && clock.midnightFinish,
                 )
             }
             if (clock.showBreakToggle) {
