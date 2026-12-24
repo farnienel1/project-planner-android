@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
-import us.projectplanner.android.ui.booking.PendingSyncBadge
+import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.theme.PPColor
@@ -338,7 +338,7 @@ private fun PersonLine(
         Column(Modifier.weight(1f)) {
             Text(row.name, fontSize = nameSize, fontWeight = FontWeight.Medium, color = PPInk.Ink)
             if (row.subtitle.isNotBlank()) Text(row.subtitle, fontSize = lineSize, color = if (amber) RevampColors.UpcomingAmber else line)
-            pendingLabel(view, row)?.let { PendingSyncBadge(it, tag = "$tag.pendingSync") }
+            pendingLabel(view, row)?.let { PendingSyncMark(it, view.pendingChanges[row.id], tag = "$tag.pendingSync") }
         }
         Spacer(Modifier.width(6.dp))
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {

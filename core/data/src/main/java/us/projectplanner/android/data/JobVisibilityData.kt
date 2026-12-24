@@ -131,8 +131,9 @@ class JobVisibilityData(
 
 /**
  * The organisation's claimed emails (`organizations/{org}/userEmails` document ids), as iOS
- * `UserStore.organizationUserEmailClaims`. Null when the read failed: `listedRosterUsers` then keeps an emailed invite.
+ * `UserStore.organizationUserEmailClaims`. Null when the read failed, or while only the phone's saved
+ * copy is in, which can be empty or part of the list: `listedRosterUsers` then keeps an emailed invite.
  */
 fun claimedEmailsOf(listener: PlannedListener, organizationId: String): Flow<List<String>?> =
     listener.listen(organizationId, listOf(PlannedQuery.All("userEmails")))
-        .map { rows -> if (rows.failedSources > 0) null else rows.documents.map { it.id }.sorted() }
+        .map { rows -> if (rows.failedSources > 0 || !rows.serverAnswered) null else rows.documents.map { it.id }.sorted() }

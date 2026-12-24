@@ -50,6 +50,10 @@ class OwnAccountRulesTest {
         )
     }
 
+    @Test fun theFieldsKeptOnlyInThePrivateDocumentAreVatAndUtr() = runTest {
+        assertEquals(setOf("utrNumber", "vatNumber"), engine.sensitiveProfileFields()?.toSet())
+    }
+
     @Test fun aValueOverTheMaximumIsRefused() = runTest {
         val max = engine.sensitiveValueMax()
         assertEquals(20, max)

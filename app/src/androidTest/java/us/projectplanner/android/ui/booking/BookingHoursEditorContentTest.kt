@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assert
 import us.projectplanner.android.rulebook.EditSlotChip
@@ -156,6 +159,10 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.cancel").performClick()
         rule.onNodeWithTag("bookingEditor.delete").performClick()
         rule.onNodeWithTag("bookingEditor.slot.FULL_DAY").performScrollTo().performClick()
+        // What TalkBack says a tap does (iOS `accessibilityHint`).
+        for ((tag, hint) in listOf("startTile" to "Opens the start time picker", "endTile" to "Opens the end time picker")) {
+            rule.onNodeWithTag("bookingEditor.$tag").assert(SemanticsMatcher("says \"$hint\"") { it.config.getOrNull(SemanticsActions.OnClick)?.label == hint })
+        }
         rule.onNodeWithTag("bookingEditor.startTile").performScrollTo().performClick()
         rule.onNodeWithTag("bookingEditor.minute.45").performScrollTo().performClick()
         rule.onNodeWithTag("bookingEditor.breakSwitch").performScrollTo().performClick()

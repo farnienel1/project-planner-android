@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.session.ForcedUpdateViewModel
 import us.projectplanner.android.ui.session.SessionUi
 import us.projectplanner.android.ui.session.ClearSessionViewModels
 import us.projectplanner.android.ui.session.SessionViewModelScope
+import us.projectplanner.android.ui.session.sessionScopeKey
 import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.GateDeleteMyAccountScreen
 import us.projectplanner.android.ui.settings.SettingsScreen
@@ -72,6 +73,7 @@ import us.projectplanner.android.ui.push.AppIconNumberHost
 import us.projectplanner.android.ui.push.DropPushTaps
 import us.projectplanner.android.ui.push.NotificationPermissionPrompt
 import us.projectplanner.android.ui.push.PushTapRouting
+import us.projectplanner.android.ui.reminders.LocalRemindersHost
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import us.projectplanner.android.ui.offline.OfflineSyncViewModel
 import us.projectplanner.android.ui.offline.OfflineFrame
@@ -99,8 +101,8 @@ import us.projectplanner.android.ui.works.WorksListScreen
  *
  * Each gate's Switch organisation opens the switcher (parity A8); a switch reopens the session, so every gate runs again.
  *
- * Not here yet (docs/HANDOVER.md): iOS's second-trial block (`rejectTrialBlockedOrganizationIfNeeded`), which is
- * Swift-only and needs a rulebook export first (proposal P13).
+ * A locked company, or the person's second trial (`trialLoginBlockMessage`, P13), comes before them all: it signs the
+ * person out and the sign-in page says why, as iOS `rejectTrialBlockedOrganizationIfNeeded`.
  */
 @Composable
 fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
@@ -187,6 +189,8 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
             is SessionGate.SubscriptionLapsed -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, delete ->
                 SubscriptionLapsedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
             }
+            // The session signs this person out and says why on the sign-in page (`SessionViewModel`); never drawn.
+            is SessionGate.TrialBlocked -> OpeningScreen()
             SessionGate.OrganizationNotFound ->
                 GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", viewModel::signOut, onRetry = viewModel::retry)
             SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
@@ -202,7 +206,7 @@ private fun SessionScreens(ui: SessionUi, viewModel: SessionViewModel, sync: Off
                     onSwitchOrganisation = switch,
                 )
             }
-            is SessionGate.Open -> MainNavigation(gate.session, sync, onSignOut = viewModel::signOut)
+            is SessionGate.Open -> MainNavigation(gate.session, s.access, sync, onSignOut = viewModel::signOut)
         }
     }
 }
@@ -303,13 +307,13 @@ private fun SignedOutFlow(viewModel: SignInViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignOut: () -> Unit) {
+private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewModel, onSignOut: () -> Unit) {
     // Every day picker under here draws the organisation's calendar in its zone (known issue #135), never the phone's.
     val context = LocalContext.current
     val orgCalendar = remember(session.timeZone) { organizationCalendar(context, session.timeZone) }
     CompositionLocalProvider(LocalOrganizationCalendar provides orgCalendar) {
         // Tab view models belong to this person in this organisation and are cleared when the session ends.
-        SessionViewModelScope(key = "${session.uid}/${session.organizationId}") {
+        SessionViewModelScope(key = sessionScopeKey(session, access)) {
             var tab by rememberSaveable { mutableStateOf(MainTab.Home) }
             val menuModel: MenuViewModel = hiltViewModel(key = "menu")
             LaunchedEffect(session) { menuModel.open(session) }
@@ -405,6 +409,7 @@ private fun MainNavigation(session: Session, sync: OfflineSyncViewModel, onSignO
                         DataCheckHost(session)
                         PushTapRouting(session)
                         AppIconNumberHost(session)
+                        LocalRemindersHost(session)
                         NotSyncedHost(sync)
                     },
                 )

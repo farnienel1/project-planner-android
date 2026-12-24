@@ -536,10 +536,10 @@ private fun SlotChips(ui: BookingEditorUi, actions: BookingEditorActions) {
 private fun HoursCard(ui: BookingEditorUi, actions: BookingEditorActions) {
     EditorCard(Modifier.testTag("bookingEditor.hoursCard")) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TimeTile(stringResource(R.string.booking_edit_start), ui.startText, ui.openField == TimeField.START, "bookingEditor.startTile", Modifier.weight(1f)) {
+            TimeTile(stringResource(R.string.booking_edit_start), ui.startText, ui.openField == TimeField.START, "bookingEditor.startTile", Modifier.weight(1f), stringResource(R.string.booking_edit_start_hint)) {
                 actions.onToggleField(TimeField.START)
             }
-            TimeTile(stringResource(R.string.booking_edit_end), ui.endText, ui.openField == TimeField.END, "bookingEditor.endTile", Modifier.weight(1f)) {
+            TimeTile(stringResource(R.string.booking_edit_end), ui.endText, ui.openField == TimeField.END, "bookingEditor.endTile", Modifier.weight(1f), stringResource(R.string.booking_edit_end_hint)) {
                 actions.onToggleField(TimeField.END)
             }
         }
@@ -576,13 +576,13 @@ private fun InlineWheel(label: String, value: String, minutes: Int, onChange: (I
 }
 
 @Composable
-internal fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun TimeTile(title: String, value: String, active: Boolean, tag: String, modifier: Modifier, hint: String? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier
             .clip(shape)
             .background(if (active) PPColor.Brand.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(onClickLabel = hint, role = Role.Button, onClick = onClick)
             .padding(12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -716,7 +716,7 @@ private fun RateCardView(card: RateCard, actions: BookingEditorActions) {
                 stringResource(R.string.booking_edit_more_rates),
                 color = PPColor.Brand,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
+                modifier = Modifier.minimumInteractiveComponentSize().clickable(onClickLabel = stringResource(R.string.booking_edit_more_rates_hint), role = Role.Button, onClick = actions.onMoreRates).padding(4.dp).testTag("bookingEditor.moreRates"),
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

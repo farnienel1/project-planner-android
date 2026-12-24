@@ -63,6 +63,7 @@ import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.ui.booking.BookingDeleteWarning
@@ -81,6 +82,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
+import us.projectplanner.android.ui.booking.pendingChange
 
 /** One tile, as `scheduleDayCell` / `subcontractorScheduleCell` / `jobScheduleLeaveMarks` word it. */
 data class GridTileUi(
@@ -251,9 +253,10 @@ class JobSchedulingViewModel @Inject constructor(
 
     /**
      * Opens [jobId]'s grid for the page visit [visit] (a token the page keeps with `rememberSaveable`). The same visit
-     * again (rotation, back from a page above) keeps the week shown; a new visit or another job starts on this week.
+     * again (rotation, back from a page above) keeps the week shown; a new visit or another job starts on this week,
+     * or on [startDay]'s (a booking notice's day; iOS `applyCatalogueDeepLinkFocus`).
      */
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String) {
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String, startDay: String? = null) {
         val started = visits.start(visit) {
             gate.value = Gate.Asking
             data.value = null
@@ -285,7 +288,7 @@ class JobSchedulingViewModel @Inject constructor(
             )
             need = { days -> shared.need("jobScheduling", days) }
             askUntilAnswered({ gate.value = Gate.Unanswered }) {
-                engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { show(it); true }
+                (engine.pageDayKey(startDay) ?: engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone))?.let { show(it); true }
             }
             gate.value = Gate.Open
         }
@@ -324,7 +327,7 @@ class JobSchedulingViewModel @Inject constructor(
             // Firestore still holds. No organisation yet: no mark.
             val days = JobDayList.days(state.dayList, state.people + state.subcontractors, editable) { collection, id ->
                 organizationId != null && marks.isPending(organizationId, collection, id)
-            }
+            }.map { day -> day.copy(rows = day.rows.map { row -> if (row.pending) row.copy(change = engine.pendingChange(marks.change(row.key.substringAfterLast('/')))) else row }) }
             val anyPending = days.any { d -> d.rows.any { it.pending } }
             val mayBookLabour = mayBook(state, BookingCollection.LABOUR)
             // The rows whose empty tiles open Quick Add: `scheduleQuickAddTarget`'s collection, written only where
@@ -642,7 +645,7 @@ class JobSchedulingViewModel @Inject constructor(
         val place = listOf(state.job.text("jobNumber").orEmpty(), state.job.text("siteName").orEmpty()).filter(String::isNotBlank).joinToString(" ")
         val subcontractor = collection == BookingCollection.SUBCONTRACTOR
         val target = BookingEditTarget(
-            booking = picked.booking,
+            booking = bookingEditor.withUnsentEdits(session, picked.booking),
             access = access,
             dayKey = dayKey,
             personName = row.name,

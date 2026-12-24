@@ -143,9 +143,9 @@ class OvertimeWork(
     // MARK: - The page
 
     /**
-     * One person's overtime in a range, live: their labour bookings (`operativeId ==`) and manager site bookings
-     * (`userId ==`) under every `overtimePersonIds` id, their requests and reviews (as [PayData.overtimeLines]), and
-     * their saved reports (`userId ==` the person, iOS `loadOvertimeReports`).
+     * One person's overtime in a range, live: their labour bookings ([PayData.labourBookings]) and manager site bookings
+     * ([PayData.siteBookings]) under every `overtimePersonIds` id, and their requests, reviews (as
+     * [PayData.overtimeLines]) and saved reports (iOS `loadOvertimeReports`), `userId ==` the person.
      */
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
         base.then { b ->
@@ -161,12 +161,14 @@ class OvertimeWork(
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
         val empty = engine.textConstant("OVERTIME_NO_LINES_MESSAGE")
-        if (ids == null || totalLabel == null || empty == null) return flowOf(PayLoad.RulesUnavailable)
+        val labourRows = labourBookings(b, hidden.personId, ids.orEmpty())
+        val siteRows = siteBookings(b, ids.orEmpty())
+        if (ids == null || totalLabel == null || empty == null || labourRows == null || siteRows == null) return flowOf(PayLoad.RulesUnavailable)
         val rows = combine(
-            listener.listen(orgId, live("bookings", "operativeId", ids)),
-            listener.listen(orgId, live("managerSiteBookings", "userId", ids)),
-            listener.listen(orgId, live("overtimeRequests", "userId", ids)),
-            listener.listen(orgId, live("overtimeReviews", "userId", ids)),
+            labourRows,
+            siteRows,
+            listener.listen(orgId, live("overtimeRequests", "userId", listOf(hidden.personId))),
+            listener.listen(orgId, live("overtimeReviews", "userId", listOf(hidden.personId))),
             listener.listen(orgId, live("overtimeReports", "userId", listOf(hidden.personId))),
         ) { a, s, r, v, p -> listOf(a, s, r, v, p) }
         val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }

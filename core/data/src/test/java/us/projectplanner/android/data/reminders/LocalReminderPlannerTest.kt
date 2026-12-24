@@ -1,0 +1,237 @@
+package us.projectplanner.android.data.reminders
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.PlannedListener
+import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.ReadViewer
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.ViewerState
+import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.text
+import java.time.Instant
+import java.time.LocalDate
+
+/**
+ * What the phone's reminders are made from (A77). The answers are the contract's own samples for the three plans
+ * (`CrossPlatformContract.json`: "a manager, Saturday on", "an operative…", "two days before…"); the real engine is checked
+ * on the emulator (`LocalReminderRulesTest`).
+ */
+class LocalReminderPlannerTest {
+    private fun json(text: String): JsonElement = Json.parseToJsonElement(text)
+    private fun obj(text: String) = json(text).jsonObject
+    private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
+
+    private val now = ms("2026-03-25T12:00:00Z") // A Wednesday; the clocks go forward on the 29th.
+    private val asked = mutableListOf<Pair<String, JsonArray>>()
+
+    private val answers: Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
+        "parseUserNotificationPreferences" to { it[0].let { raw -> if (raw is JsonNull) JsonObject(emptyMap()) else raw } },
+        // The test's toggles are filed by type; which toggle a type follows is the rulebook's.
+        "notificationPreferenceAllowsDelivery" to { JsonPrimitive(it[0].jsonObject[it[1].jsonPrimitive.content]?.jsonPrimitive?.booleanOrNull ?: true) },
+        "notificationDeliversDevicePush" to { JsonPrimitive(false) },
+        "materialCutOffReminderPlan" to { args ->
+            val input = args[0].jsonObject
+            if (input["user"]?.jsonObject?.text("role") == "operative" || input["materialCutOff"] is JsonNull) JsonNull
+            else obj("""{"title":"Material order cut off","body":"Material order cut off","hour":15,"minute":30,"isoWeekdays":[1,2,3,4,5,6]}""")
+        },
+        "dayKeyInOrganizationZone" to { JsonPrimitive(it[0].jsonPrimitive.content.take(10)) },
+        "organizationDayStartMs" to { JsonPrimitive(ms("${it[0].jsonPrimitive.content}T00:00:00Z")) },
+        "organizationWeekDayKeys" to { obj("""{"startDayKey":"2026-03-23","endDayKey":"2026-03-29","dayKeys":[]}""") },
+        "addCalendarDayKeys" to { JsonPrimitive(LocalDate.parse(it[0].jsonPrimitive.content).plusDays(it[1].jsonPrimitive.int.toLong()).toString()) },
+        "materialDeliveryInstant" to {
+            val day = it[0].jsonPrimitive.content
+            assertEquals("the plan's clock time", 15 * 60 + 30, it[1].jsonPrimitive.int)
+            JsonPrimitive(if (day < "2026-03-29") "${day}T15:30:00.000Z" else "${day}T14:30:00.000Z")
+        },
+        "qualificationExpiryReminders" to {
+            json("""[{"key":"r-op-q1-3m-op","audience":"own","title":"Qualification expiring in 3 months","body":"IPAF expires on 31 May 2026.","fireAtMs":${ms("2026-03-26T09:00:00Z")}}]""")
+        },
+        "DEADLINE_ASSIGNMENTS_DOCUMENT_ID" to { JsonPrimitive("deadlineAssignments") },
+        "deadlineAssignedProjectIds" to { args -> if (args[0].jsonObject.isEmpty()) JsonArray(emptyList()) else JsonArray(args[2].jsonArray.filter { it.jsonPrimitive.content != "j-other" }) },
+        "deadlinesDocumentId" to { JsonPrimitive("deadlines_${if (it[1].jsonPrimitive.content == "true") "smallWorks" else "projects"}_${it[0].jsonPrimitive.content}") },
+        "parseDeadlineItem" to { it[0] },
+        "filterDeadlines" to { args ->
+            assertEquals(obj("""{"responsible":"id:u-pat"}"""), args[1])
+            JsonArray(args[0].jsonArray.filter { (it.jsonObject["assigneeUserIds"] as JsonArray).contains(JsonPrimitive("u-pat")) })
+        },
+        "deadlineReminderNotices" to { args ->
+            val input = args[0].jsonObject
+            val place = "${input.text("jobName")}: ${input.getValue("deadline").jsonObject.text("title")}"
+            json("""[{"type":"deadline_reminder","title":"Deadline reminder","message":"$place is due 30 Mar","fireAtMs":${ms("2026-03-28T08:00:00Z")}},
+                {"type":"deadline_due","title":"Deadline due today","message":"$place","fireAtMs":${ms("2026-03-30T07:00:00Z")}}]""")
+        },
+    ).mapValues { (name, answer) -> { args: JsonArray -> asked += name to args; answer(args) } }
+
+    private val document = "organizations/org1/settings/"
+    private val stored = MutableStateFlow(mapOf(
+        document + "deadlineAssignments" to rows(StoredDocument("deadlineAssignments", obj("""{"projects":{"J-1":["u-pat"]}}"""))),
+        document + "deadlines_projects_j-1" to rows(StoredDocument("d", obj(
+            """{"items":[{"id":"D1","title":"First fix","assigneeUserIds":["u-pat"]},{"id":"D2","title":"Second fix","assigneeUserIds":["u-mia"]}]}""",
+        ))),
+    ))
+
+    private fun rows(vararg docs: StoredDocument, server: Boolean = true) = PlannedRows(docs.toList(), fromCache = !server, failedSources = 0)
+
+    private inner class Listener : PlannedListener {
+        val heard = mutableMapOf<String, MutableStateFlow<PlannedRows>>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = error("no list of its own")
+        override fun listenUsers(organizationId: String): Flow<PlannedRows> = error("the session's people")
+        override fun listenOrganization(organizationId: String): Flow<PlannedRows> = error("the session's organisation")
+        override fun listenDocument(path: String): Flow<PlannedRows> = heard.getOrPut(path) { MutableStateFlow(stored.value[path] ?: error("$path is not one of the person's")) }
+    }
+
+    private val listener = Listener()
+    private val user = MutableStateFlow(obj("""{"role":"manager","email":"pat"}"""))
+    private val organization = MutableStateFlow<Live>(live("""{"settings":{"materialCutOff":{"materialCutOffOnSaturday":true}}}"""))
+    private val users = MutableStateFlow<Live>(live("""{"id":"u-pat"}"""))
+    private val operatives = MutableStateFlow<Live>(live("""{"id":"R-OP"}"""))
+    private val jobs = MutableStateFlow<Live?>(live("""{"id":"j-1","collection":"projects","siteName":"Lancelot Place"}""", """{"id":"j-other","collection":"smallWorks"}"""))
+    private val viewer = MutableStateFlow<ViewerState>(ViewerState.Ready(ReadViewer(obj("""{"ids":["u-pat","old-pat"]}"""), emptyList(), null, enforcedReads = false, operativeOwnLeave = false)))
+
+    private fun live(vararg items: String, server: Boolean = true) = Live.Rows(items.map(::obj), fromCache = !server, failedSources = 0)
+
+    private val session = Session("u-pat", null, "org1", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
+
+    private fun TestScope.plan(engine: CannedEngine = CannedEngine(answers), scope: CoroutineScope = backgroundScope): Map<ReminderKind, List<LocalReminder>> {
+        val plans = mutableMapOf<ReminderKind, List<LocalReminder>>()
+        val sources = ReminderSources(user, organization, users, operatives, jobs, viewer)
+        val planner = LocalReminderPlanner(engine, listener, session, sources, { it.text("siteName").orEmpty() }, { now })
+        scope.launch { planner.plans.collect { plans[it.kind] = it.reminders } }
+        settle()
+        return plans
+    }
+
+    private fun TestScope.settle() {
+        runCurrent()
+        advanceTimeBy(5_000)
+        runCurrent()
+    }
+
+    @Test fun theCutOffIsEachOfThePlansDaysAtItsClockTimeInTheCompanysZone() = runTest {
+        val cutOff = plan().getValue(ReminderKind.MATERIAL_CUT_OFF)
+        assertEquals(6 * LocalReminderPlanner.WEEKS_AHEAD, cutOff.size)
+        assertEquals(setOf("Material order cut off"), cutOff.map { it.title }.toSet())
+        val moments = cutOff.map { it.fireAtMs }
+        assertTrue(ms("2026-03-28T15:30:00Z") in moments) // Saturday, before the clocks change
+        assertFalse(ms("2026-03-29T14:30:00Z") in moments) // Sunday is not one of the plan's days
+        assertTrue(ms("2026-03-30T14:30:00Z") in moments) // Monday, 15:30 by the new clock
+        assertEquals("each until its own day ends", moments.map { ms(Instant.ofEpochMilli(it).toString().take(10) + "T00:00:00Z") + 86_400_000 }, cutOff.map { it.endsAtMs })
+        assertEquals("a tap only opens the app, as on the iPhone", setOf(emptyMap<String, String>()), cutOff.map { it.tap }.toSet())
+    }
+
+    @Test fun aCompanyWithNoStoredCutOffAsksWithAnEmptyMapAndOneNotLoadedIsNotAskedAbout() = runTest {
+        organization.value = live("""{"name":"Acme"}""")
+        plan()
+        assertEquals(JsonObject(emptyMap()), asked.last { it.first == "materialCutOffReminderPlan" }.second[0].jsonObject["materialCutOff"])
+        asked.clear()
+        organization.value = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        assertNull(plan()[ReminderKind.MATERIAL_CUT_OFF])
+        // Nor is one only this phone's saved copy knows: the cut-off may have changed since.
+        organization.value = live("""{"settings":{}}""", server = false)
+        assertNull(plan()[ReminderKind.MATERIAL_CUT_OFF])
+        assertFalse(asked.any { it.first == "materialCutOffReminderPlan" })
+    }
+
+    @Test fun anOperativeGetsNoCutOff() = runTest {
+        user.value = obj("""{"role":"operative"}""")
+        assertEquals(emptyList<LocalReminder>(), plan()[ReminderKind.MATERIAL_CUT_OFF])
+    }
+
+    @Test fun qualificationsGoToTheRulebookWithThePersonThePeopleAndTheirRows() = runTest {
+        val got = plan().getValue(ReminderKind.QUALIFICATION).single()
+        assertEquals("Qualification expiring in 3 months", got.title)
+        assertEquals("IPAF expires on 31 May 2026.", got.body)
+        assertEquals(ms("2026-03-26T09:00:00Z"), got.fireAtMs)
+        val input = asked.last { it.first == "qualificationExpiryReminders" }.second[0].jsonObject
+        assertEquals("u-pat", input.getValue("viewer").jsonObject.text("id"))
+        assertEquals("manager", input.getValue("viewer").jsonObject.text("role"))
+        assertEquals("R-OP", input.getValue("operatives").jsonArray.single().jsonObject.text("id"))
+        assertEquals("Europe/London", input.text("timeZone"))
+        assertEquals(JsonPrimitive(now), input["nowMs"])
+    }
+
+    @Test fun deadlinesAreThePersonsOwnOnTheJobsThatNameThem() = runTest {
+        val got = plan().getValue(ReminderKind.DEADLINE)
+        assertEquals(listOf("deadline_reminder/D1", "deadline_due/D1"), got.map { it.key })
+        assertEquals(listOf("Lancelot Place: First fix is due 30 Mar", "Lancelot Place: First fix"), got.map { it.body })
+        assertEquals(listOf(ms("2026-03-28T08:00:00Z"), ms("2026-03-30T07:00:00Z")), got.map { it.fireAtMs })
+        assertEquals(mapOf("type" to "deadline_due", "relatedId" to "D1", "userId" to "u-pat", "organizationId" to "org1"), got.last().tap)
+        assertEquals("due today is true until midnight; the one that names the day stays true", listOf(null, ms("2026-03-31T00:00:00Z")), got.map { it.endsAtMs })
+        assertFalse("a job that does not name them is not read", listener.heard.keys.any { "j-other" in it })
+        // Every id the person goes by.
+        assertEquals(json("""["u-pat","old-pat"]"""), asked.last { it.first == "deadlineAssignedProjectIds" }.second[1])
+    }
+
+    @Test fun aChangedDeadlineIsPlannedAgain() = runTest {
+        val plans = plan()
+        listener.heard.getValue(document + "deadlines_projects_j-1").value = rows(StoredDocument("d", obj("""{"items":[]}""")))
+        settle()
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.DEADLINE])
+    }
+
+    @Test fun aToggleOffTakesItsRemindersAwayAndLeavesTheOthers() = runTest {
+        val plans = plan()
+        user.value = obj("""{"role":"manager","notificationPreferences":{"material_order_cut_off":false,"qualification_expiry":false,"deadline_reminder":false}}""")
+        settle()
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.MATERIAL_CUT_OFF])
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.QUALIFICATION])
+        assertEquals(listOf("deadline_due/D1"), plans.getValue(ReminderKind.DEADLINE).map { it.key })
+    }
+
+    /** Should the server ever push one of these types, this phone stops setting its own. */
+    @Test fun aTypeTheServerPushesIsNotSetHereToo() = runTest {
+        val plans = plan(CannedEngine(answers + ("notificationDeliversDevicePush" to { args: JsonArray -> JsonPrimitive(args[0].jsonPrimitive.content != "deadline_reminder") })))
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.MATERIAL_CUT_OFF])
+        assertEquals(emptyList<LocalReminder>(), plans[ReminderKind.QUALIFICATION])
+        assertEquals(listOf("deadline_reminder/D1"), plans.getValue(ReminderKind.DEADLINE).map { it.key })
+    }
+
+    /** Offline or while the lists load, nothing is planned, so what the phone already holds stays. */
+    @Test fun rowsTheServerHasNotAnsweredForChangeNothing() = runTest {
+        users.value = live("""{"id":"u-pat"}""", server = false)
+        assertEquals(setOf(ReminderKind.MATERIAL_CUT_OFF), plan().keys)
+        users.value = live("""{"id":"u-pat"}""")
+        stored.value += document + "deadlineAssignments" to rows(server = false)
+        listener.heard.clear()
+        assertEquals(setOf(ReminderKind.MATERIAL_CUT_OFF, ReminderKind.QUALIFICATION), plan().keys)
+    }
+
+    /** No answer from the rulebook: never a guess, and the reminders already set stay. */
+    @Test fun withoutARulebookAnswerNothingIsPlanned() = runTest {
+        for (name in listOf("notificationPreferenceAllowsDelivery", "parseUserNotificationPreferences", "notificationDeliversDevicePush")) assertEquals(name, emptySet<ReminderKind>(), plan(CannedEngine(answers - name)).keys)
+        val each = mapOf(
+            "materialCutOffReminderPlan" to ReminderKind.MATERIAL_CUT_OFF, "materialDeliveryInstant" to ReminderKind.MATERIAL_CUT_OFF,
+            "qualificationExpiryReminders" to ReminderKind.QUALIFICATION,
+            "deadlineAssignedProjectIds" to ReminderKind.DEADLINE, "filterDeadlines" to ReminderKind.DEADLINE, "deadlineReminderNotices" to ReminderKind.DEADLINE,
+        )
+        for ((name, kind) in each) assertEquals(name, ReminderKind.entries.toSet() - kind, plan(CannedEngine(answers - name)).keys)
+        // Without the day's end, neither of the two that are only true for a day.
+        assertEquals(setOf(ReminderKind.QUALIFICATION), plan(CannedEngine(answers - "organizationDayStartMs")).keys)
+    }
+}

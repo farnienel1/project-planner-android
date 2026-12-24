@@ -89,10 +89,10 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.home.CalendarStub
 import us.projectplanner.android.ui.booking.BookingEditNotice
-import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.dates.ChooseDayDialog
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
@@ -704,7 +704,7 @@ internal fun BookingRow(b: ScheduleBookingUi, onMarker: (ClashMarkerUi) -> Unit,
             ) {
                 Text(b.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (b.start != null && b.end != null) stringResource(R.string.schedule_booking_subtitle, b.start, b.end, b.hoursLabel) else b.hoursLabel, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("schedule.booking.${b.id}.subtitle"))
-                if (b.pendingSync && pendingLabel != null) PendingSyncBadge(pendingLabel, tag = "schedule.booking.${b.id}.pendingSync")
+                if (b.pendingSync && pendingLabel != null) PendingSyncMark(pendingLabel, b.pendingChange, tag = "schedule.booking.${b.id}.pendingSync")
                 b.overtime?.let {
                     Text(
                         stringResource(R.string.schedule_ot_chip, it),

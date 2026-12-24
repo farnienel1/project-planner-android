@@ -1,0 +1,200 @@
+package us.projectplanner.android.ui.clients
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.ClientEditing
+import us.projectplanner.android.data.ClientInput
+import us.projectplanner.android.data.ClientSave
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+
+/** New Client ([opened] null) or Edit Client while it is open. */
+data class ClientEditorUi(
+    val id: String,
+    /** The client's row the boxes were filled from: what the save compares with. */
+    val opened: JsonObject?,
+    val input: ClientInput,
+    val busy: Boolean = false,
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while offline; the save and Delete are greyed out. */
+    val blocked: String? = null,
+    val rulesUnavailable: Boolean = false,
+    val serverWait: ServerWaitState? = null,
+) {
+    /** Nothing on its way and nothing in the way. */
+    val free: Boolean get() = !busy && blocked == null && !rulesUnavailable && serverWait == null
+
+    /** iOS `isFormValid`: a name; `clientCreateDocument` refuses a client without one too. */
+    val saveEnabled: Boolean get() = free && input.name.isNotBlank()
+}
+
+/** What the client forms tell the person after a write. */
+sealed interface ClientAlert {
+    /** iOS "Client Created"; its OK closes the form. */
+    data class Created(val name: String) : ClientAlert
+    data class NotSaved(val message: String) : ClientAlert
+    data class NotDeleted(val message: String) : ClientAlert
+
+    /** "Couldn't load the rules — try again"; [retry] null when the form that asked has closed. */
+    data class RulesUnavailable(val retry: (() -> Unit)?) : ClientAlert
+}
+
+/**
+ * New Client, Edit Client and Delete Client (iOS `CreateClientView`, `EditClientView`): keeps what is typed and hands it
+ * to [ClientEditing]. Unlike the iPhone, which closes and says nothing when a save fails, the form stays with the reason.
+ *
+ * @param user the signed-in person as `canOpenClients` takes them, asked at each save; null without a rulebook answer.
+ * @param onCreated the new client's id, once saved while its form is still open (iOS `CreateClientView.onCreated`).
+ */
+class ClientEditorController(
+    private val editing: ClientEditing,
+    private val scope: CoroutineScope,
+    private val session: Session,
+    private val user: suspend () -> JsonObject?,
+    private val onCreated: (String) -> Unit = {},
+) {
+    private val _editor = MutableStateFlow<ClientEditorUi?>(null)
+    val editor: StateFlow<ClientEditorUi?> = _editor
+
+    private val _alert = MutableStateFlow<ClientAlert?>(null)
+    val alert: StateFlow<ClientAlert?> = _alert
+
+    private val _confirmDelete = MutableStateFlow(false)
+    val confirmDelete: StateFlow<Boolean> = _confirmDelete
+
+    private val _deleted = MutableStateFlow(false)
+    /** The client was deleted: their page closes. */
+    val deleted: StateFlow<Boolean> = _deleted
+
+    /** Counts forms opened and closed, so a late server answer is shown only on the form that saved. */
+    private var form = 0
+    private var watching: Job? = null
+
+    fun openNew() = open(ClientEditorUi(editing.newClientId(), null, ClientInput()))
+
+    /** [row]: the client as `parseClientDocument` gave it. */
+    fun openEdit(row: JsonObject) {
+        val id = row.text("id") ?: return
+        open(ClientEditorUi(id, row, ClientInput(
+            name = row.text("name").orEmpty(), email = row.text("email").orEmpty(),
+            phone = row.text("phone").orEmpty(), address = row.text("address").orEmpty(),
+        )))
+    }
+
+    private fun open(ui: ClientEditorUi) {
+        form++
+        _editor.value = ui
+        watching?.cancel()
+        watching = scope.launch { editing.connection.collectLatest { refreshBlocked() } }
+    }
+
+    private suspend fun refreshBlocked() {
+        val blocked = editing.blocked()
+        _editor.update { it?.copy(blocked = (blocked as? ClientSave.OnlineOnly)?.message, rulesUnavailable = blocked == ClientSave.RulesUnavailable) }
+    }
+
+    fun retryBlocked() {
+        scope.launch { refreshBlocked() }
+    }
+
+    fun change(input: ClientInput) = _editor.update { it?.copy(input = input) }
+
+    fun cancel() {
+        if (_editor.value?.busy != true) close()
+    }
+
+    private fun close() {
+        form++
+        watching?.cancel()
+        _editor.value = null
+        _confirmDelete.value = false
+    }
+
+    fun save() {
+        val ui = _editor.value ?: return
+        if (!ui.saveEnabled) return
+        run(::save, failed = ClientAlert::NotSaved) { person ->
+            if (ui.opened == null) editing.create(session, person, ui.id, ui.input) else editing.edit(session, person, ui.opened, ui.input)
+        }
+    }
+
+    fun askDelete() {
+        val ui = _editor.value ?: return
+        if (ui.opened != null && ui.free) _confirmDelete.value = true
+    }
+
+    fun cancelDelete() {
+        _confirmDelete.value = false
+    }
+
+    fun delete() {
+        _confirmDelete.value = false
+        val ui = _editor.value ?: return
+        if (ui.opened == null || !ui.free) return
+        run(::delete, failed = ClientAlert::NotDeleted, deleting = true) { person -> editing.delete(session, person, ui.id) }
+    }
+
+    /** One write from the open form. [again] repeats it from "Couldn't load the rules — try again". */
+    private fun run(again: () -> Unit, failed: (String) -> ClientAlert, deleting: Boolean = false, write: suspend (JsonObject) -> ClientSave) {
+        val mine = form
+        _editor.update { it?.copy(busy = true) }
+        scope.launch {
+            val first = user()?.let { write(it) } ?: ClientSave.RulesUnavailable
+            Feedback.saved(FeedbackOutcomes.client(first))
+            if (form == mine) _editor.update { it?.copy(busy = false) }
+            var result = first
+            if (first is ClientSave.WaitingForServer) {
+                // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s.
+                if (form == mine) _editor.update { it?.copy(serverWait = ServerWaitState.WAITING) }
+                result = followServerAnswer(first.confirmation) {
+                    if (form == mine) _editor.update { it?.copy(serverWait = ServerWaitState.NOT_CONFIRMED) }
+                }
+                if (form == mine) _editor.update { it?.copy(serverWait = null) }
+                Feedback.saved(FeedbackOutcomes.client(result))
+            }
+            show(result, form == mine, again, failed, deleting)
+        }
+    }
+
+    private fun show(result: ClientSave, open: Boolean, again: () -> Unit, failed: (String) -> ClientAlert, deleting: Boolean) {
+        when (result) {
+            is ClientSave.Saved -> if (deleting) {
+                if (open) close()
+                _deleted.value = true
+            } else if (open) {
+                val ui = _editor.value
+                if (ui?.opened == null) {
+                    onCreated(result.id)
+                    _alert.value = ClientAlert.Created(ui?.input?.name.orEmpty().trim())
+                } else close()
+            }
+            ClientSave.NothingToSave -> if (open) close()
+            // A refusal for a form closed meanwhile still says so.
+            is ClientSave.OnlineOnly -> _alert.value = failed(result.message)
+            is ClientSave.Failed -> _alert.value = failed(result.message)
+            ClientSave.RulesUnavailable -> _alert.value = ClientAlert.RulesUnavailable(again.takeIf { open })
+            is ClientSave.WaitingForServer -> Unit // followed already
+        }
+    }
+
+    fun dismissAlert() {
+        val created = _alert.value is ClientAlert.Created
+        _alert.value = null
+        if (created) close()
+    }
+
+    fun retryAlert() {
+        val retry = (_alert.value as? ClientAlert.RulesUnavailable)?.retry
+        _alert.value = null
+        retry?.invoke()
+    }
+}

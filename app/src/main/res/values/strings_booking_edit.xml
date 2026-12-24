@@ -26,6 +26,10 @@
     <string name="booking_edit_hours">Hours</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>
+    <!-- What TalkBack says a tap does (iOS accessibilityHint). -->
+    <string name="booking_edit_start_hint">Opens the start time picker</string>
+    <string name="booking_edit_end_hint">Opens the end time picker</string>
+    <string name="booking_edit_more_rates_hint">Shows every overtime rate for this booking</string>
     <string name="booking_edit_unpaid_break">Unpaid break</string>
     <string name="booking_edit_no_break_taken">No unpaid break taken off</string>
     <string name="booking_edit_break_removed">Removed · full hours in total</string>
@@ -76,6 +80,11 @@
          grid's save alerts (iOS ScheduleBookingSaveAlert), the "Booking not deleted" and "Booking deleted" alerts. -->
     <string name="booking_saved">Booking saved</string>
     <string name="booking_pending_sync">Saved on this phone. Pending sync — it will sync when the connection recovers.</string>
+    <!-- Under a row's "Pending sync" (known issue #53): what the change waiting on this phone will do. The booking's own words
+         are the rulebook's (offlineSyncBookingText). Android's lead-in words; the iPhone redraws the row instead. -->
+    <string name="booking_pending_edit">Changes to: %1$s</string>
+    <string name="booking_pending_replace">Replaced by: %1$s</string>
+    <string name="booking_pending_delete">Will be deleted</string>
     <string name="booking_deleted">Booking deleted</string>
     <string name="booking_not_deleted">Booking not deleted</string>
     <string name="booking_not_deleted_fallback">This booking could not be deleted.</string>

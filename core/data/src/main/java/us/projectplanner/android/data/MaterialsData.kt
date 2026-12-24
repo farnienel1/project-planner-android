@@ -75,17 +75,22 @@ internal fun PlannedListener.readRows(
 
 private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources)
 
+/** `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`), as [untilAnswered]. */
+internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
+    engine.jobIdQueryValues(listOf(jobId))?.let { listOf(PlannedQuery.Where(collection, "projectId", "in", it)) }
+}
+
 /**
- * `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`). While the engine has no
- * answer the plan is null ("Couldn't load the rules — try again") and it asks again after 1 s, 2 s … up to 30 s, as
- * `DailyOverviewViewModel.open` does, so a restarting engine never leaves the page stuck.
+ * The rulebook's answer once. While the engine has none it is null ("Couldn't load the rules — try again") and [ask] is
+ * asked again after 1 s, 2 s … up to 30 s, as `DailyOverviewViewModel.open` does, so a restarting engine never leaves the
+ * page stuck.
  */
-internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = flow {
+internal fun <T : Any> untilAnswered(ask: suspend () -> T?): Flow<T?> = flow {
     var wait = 1_000L
     while (true) {
-        val values = engine.jobIdQueryValues(listOf(jobId))
-        if (values != null) {
-            emit(listOf<PlannedQuery>(PlannedQuery.Where(collection, "projectId", "in", values)))
+        val answer = ask()
+        if (answer != null) {
+            emit(answer)
             return@flow
         }
         emit(null)

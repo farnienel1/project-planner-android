@@ -66,6 +66,9 @@ class TaskEditorTest {
         override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
     }
 
+    /** Who hears what: the notice and the task it was given. */
+    private val told = mutableListOf<Pair<String, JsonObject>>()
+
     private fun engine() = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject })
 
     /** A constant's canned answer (its text). */
@@ -116,6 +119,14 @@ class TaskEditorTest {
         FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
         reader,
         MutableStateFlow(online),
+        notices = object : TaskNotices {
+            override fun created(session: Session, task: JsonObject) = tell("created", task)
+            override fun completed(session: Session, task: JsonObject) = tell("completed", task)
+            private fun tell(what: String, task: JsonObject) {
+                assertTrue("told only once the write was handed over", sink.written.isNotEmpty())
+                told += what to task
+            }
+        },
         newId = { "T1" },
         nowMs = { nowMs },
     )
@@ -159,6 +170,29 @@ class TaskEditorTest {
         assertEquals("the organisation's day start (organizationDayStartMs)", Timestamp(1_797_033_600L, 0), fields["dueDate"])
         assertEquals("Site Lead", fields["createdBy"])
         assertEquals("u1", fields["createdByUserId"])
+        val (what, task) = told.single()
+        assertEquals("created", what)
+        assertEquals(
+            listOf("T1", "Fix gate", "Site Lead", "u1"),
+            listOf("id", "title", "createdBy", "createdByUserId").map { task[it]!!.jsonPrimitive.content },
+        )
+        assertEquals(JsonArray(listOf(JsonPrimitive("op1"))), task["assignedOperativeIds"])
+    }
+
+    /** The server took longer than the wait: its people are told when it has the task, and nobody when it refuses it. */
+    @Test fun aTaskConfirmedLateIsToldThen() = runTest {
+        for (refusal in listOf(null, Refusal("permission-denied"))) {
+            val sink = FakeSink().apply { answerAtOnce = null }
+            assertEquals(TaskSave.PendingSync, editor(engine(), sink).create(session(), newTask))
+            assertTrue("not before the server has it", told.isEmpty())
+            sink.finish!!(refusal)
+            assertEquals(if (refusal == null) listOf("created") else emptyList(), told.map { it.first })
+            told.clear()
+        }
+        val refused = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
+        val answer = editor(engine(), refused).create(session(), newTask)
+        assertTrue("got $answer", answer != TaskSave.Saved && answer != TaskSave.PendingSync)
+        assertTrue(told.isEmpty())
     }
 
     @Test fun aFormTheRulebookRefusesIsNotSaved() = runTest {
@@ -211,6 +245,7 @@ class TaskEditorTest {
         val result = editor(engine(), sink).complete(session(), "T1", listOf("i1"), "", isAssignee = false)
         assertEquals(TaskSave.NotReady(hint), result)
         assertTrue(sink.written.isEmpty())
+        assertTrue(told.isEmpty())
     }
 
     @Test fun completeWritesTheTicksNotesAndCompletion() = runTest {
@@ -222,6 +257,35 @@ class TaskEditorTest {
         assertEquals(expectedUpdate("completed"), fields)
         assertEquals(now, fields["completedAt"])
         assertEquals("Site Lead", fields["completedBy"])
+        val (what, task) = told.single()
+        assertEquals("completed", what)
+        assertEquals(
+            listOf("T1", "Fix gate", "Site Lead", "u1", "Site Lead"),
+            listOf("id", "title", "createdBy", "createdByUserId", "completedBy").map { task[it]!!.jsonPrimitive.content },
+        )
+    }
+
+    /** Somebody else completed it since the page opened: the ticks and notes are saved, and its creator is not told twice. */
+    @Test fun aTaskAlreadyCompletedTellsNobodyAgain() = runTest {
+        val canned = engine()
+        val engine = object : RulebookEngine by canned {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
+                "taskFields" -> RuleAnswer.Value(args[0])
+                "taskWriteFields" -> RuleAnswer.Value(Json.parseToJsonElement("""{"set":{"completionNotes":"Again"},"remove":[]}"""))
+                else -> canned.call(function, args, memo)
+            }
+        }
+        val sink = FakeSink()
+        val editor = TaskEditor(
+            engine, FirestoreWriter(canned, sink, PendingWrites(), waitMillis = 1_000), readerOf(completedDoc), MutableStateFlow(true),
+            notices = object : TaskNotices {
+                override fun created(session: Session, task: JsonObject) = error("not a new task")
+                override fun completed(session: Session, task: JsonObject) = error("told already")
+            },
+            newId = { "T1" }, nowMs = { nowMs },
+        )
+        assertEquals(canned.missed.toString(), TaskSave.Saved, editor.complete(session(), "T1", listOf("i1", "i2"), "Again", isAssignee = false))
+        assertEquals("Again", sink.written.single().second["completionNotes"])
     }
 
     @Test fun anAdminDeletesTheTaskInATransaction() = runTest {
@@ -292,6 +356,7 @@ class TaskEditorTest {
         val sink = FakeSink()
         val result = editor(engine, sink).saveProgress(session(), "T1", listOf("i1", "i2"), " Half way ", isAssignee = false)
         assertEquals(engine.missed.toString(), TaskSave.Saved, result)
+        assertTrue("only a completed task is told", told.isEmpty())
         val fields = sink.written.single().second
         assertEquals(expectedUpdate("progress"), fields)
         assertFalse("the status is never written by Save progress", "status" in fields)

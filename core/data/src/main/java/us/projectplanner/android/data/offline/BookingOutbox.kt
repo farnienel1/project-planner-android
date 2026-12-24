@@ -1,6 +1,7 @@
 package us.projectplanner.android.data.offline
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -42,6 +43,27 @@ data class SyncSummaryBooking(
 /** [stored] as a partial update leaves it: the [remove] fields gone, the [set] fields as given. No rule is applied. */
 internal fun storedAfter(stored: JsonObject, set: JsonObject, remove: List<String>): JsonObject =
     JsonObject(stored.filterKeys { it !in remove } + set)
+
+private val queueJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * [stored] with this account's unsent edits of the booking in it, oldest first: the booking as the person last saved it
+ * on this phone, for Edit booking to open on and to compare with (iOS opens the sheet from its store, which holds the
+ * edit). Each edit is applied as it will be written ([storedAfter]); no rule is applied and nothing is worked out from
+ * it. [stored] unchanged when none is queued.
+ */
+fun List<OutboxEntry>.withUnsentEdits(
+    organizationId: String,
+    userId: String,
+    collection: String,
+    documentId: String,
+    stored: JsonObject,
+): JsonObject = fold(stored) { booking, entry ->
+    if (entry.operation != OutboxOperation.BOOKING_SAVE || entry.organizationId != organizationId || entry.userId != userId) return@fold booking
+    val edit = runCatching { queueJson.decodeFromJsonElement(BookingSavePayload.serializer(), entry.payload) }.getOrNull()
+    if (edit == null || edit.isCreate || edit.collection != collection || !edit.documentId.equals(documentId, ignoreCase = true)) booking
+    else storedAfter(booking, edit.set, edit.remove)
+}
 
 /**
  * A queued booking create or edit ([OutboxOperation.BOOKING_SAVE]).

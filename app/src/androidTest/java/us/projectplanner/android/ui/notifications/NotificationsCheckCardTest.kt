@@ -2,10 +2,13 @@ package us.projectplanner.android.ui.notifications
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,6 +29,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.push.PushTestResult
 import us.projectplanner.android.ui.SmallPhoneLargeFont
+import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
  * My notifications › Notifications check (iOS `NotificationsCheckCard`) on its own: the permission row in each of its
@@ -159,5 +166,26 @@ class NotificationsCheckCardTest {
         assertTrue("\"Permission\" ($label) runs into its value ($value)", label.right <= value.left)
         rule.onNodeWithTag("notificationsCheck.openSettings").assertIsDisplayed().performClick()
         assertEquals(1, opened)
+    }
+
+    @Test fun lastSavedShowsItsWordsAndEachConditionStaysUsable() {
+        var push by mutableStateOf(PushCheckUi(tokenSuffix = "…abc123", savedOnAccount = true))
+        val value = "notificationsCheck.lastSaved.value"
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                NotificationsCheckCard(NotificationsCheckUi(NotificationPermission.TurnedOff, push = push))
+            }
+        }) { condition ->
+            push = push.copy(lastSaved = null, testResult = PushTestResult.Sent)
+            rule.onNodeWithTag(value).assertUsable().assertTextEquals("Not this session").also { if (condition.dark) it.assertStandsOutInDark() }
+            push = push.copy(lastSaved = LastSavedText.At("24 Dec 2026, 09:05"))
+            rule.onNodeWithTag(value).assertUsable().assertTextEquals("24 Dec 2026, 09:05").assertTextNotCut()
+            push = push.copy(lastSaved = LastSavedText.RulesUnavailable)
+            rule.onNodeWithTag(value).assertTextEquals("Couldn't load the rules — try again").assertTextNotCut()
+            for (tag in listOf("notificationsCheck.token.value", "notificationsCheck.saved.value", "notificationsCheck.sendTest",
+                "notificationsCheck.refresh", "notificationsCheck.result", "notificationsCheck.openSettings")) {
+                rule.onNodeWithTag(tag).assertUsable()
+            }
+        }
     }
 }

@@ -22,6 +22,8 @@ internal class PlannedSourceStates(private val size: Int) {
     private val failed = BooleanArray(size)
     private val pending = BooleanArray(size)
     private val server = BooleanArray(size)
+    private val denied = BooleanArray(size)
+    private val saved = BooleanArray(size)
 
     /** A listener is (re)registered for [index]: it has not answered from the server since. */
     fun attached(index: Int) {
@@ -35,24 +37,44 @@ internal class PlannedSourceStates(private val size: Int) {
      */
     fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
         failed[index] = false
+        denied[index] = false
         val held = latest[index].orEmpty()
         latest[index] = if (liveMerge) LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held else documents
         cached[index] = fromCache || pendingWrites
         pending[index] = pendingWrites
+        saved[index] = fromCache
         server[index] = server[index] || !fromCache
     }
 
-    /** [index] failed and will be attached again: keep its last rows. */
-    fun failed(index: Int) {
+    /** [index] failed and will be attached again: keep its last rows. [denied]: the server's rules refused it. */
+    fun failed(index: Int, denied: Boolean = false) {
+        this.denied[index] = denied
         latest[index] = latest[index] ?: emptyList()
         cached[index] = true
         failed[index] = true
     }
 
-    /** A single job document was refused or is gone: answered, simply not listed, never retried. */
+    /**
+     * The query [index] stopped with an error; true: attach it again later. [refused]: the security rules said no, which
+     * is an answer with no rows where the page works without this source ([refusalAnswers],
+     * [PlannedListener.listenUnlessRefused]).
+     */
+    fun queryStopped(index: Int, refused: Boolean, refusalAnswers: Boolean): Boolean {
+        val answered = refused && refusalAnswers
+        if (answered) refused(index) else failed(index)
+        return !answered
+    }
+
+    /**
+     * Refused, or a single job document (or one kept under an old login) that is refused or gone: answered, simply not
+     * listed, never retried.
+     */
     fun refused(index: Int) {
+        failed[index] = false
         latest[index] = emptyList()
+        pending[index] = false
         cached[index] = false
+        saved[index] = false
         server[index] = true
     }
 
@@ -68,6 +90,8 @@ internal class PlannedSourceStates(private val size: Int) {
             failedSources = failed.count { it },
             pendingWrites = pending.any { it },
             serverAnswered = answered,
+            refused = denied.any { it },
+            signalLost = (0 until size).any { server[it] && saved[it] && !failed[it] },
         )
     }
 }

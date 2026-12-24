@@ -34,7 +34,8 @@ internal sealed interface StoredPay {
 /**
  * [person]'s [StoredPay] (a users row): `securitySwitchOn(config, org, "privatePay")`, then their pay profile
  * (`payProfilePath`, their own id, else a former id), each read once. The first that cannot be read ends it: an older
- * profile under a former id never stands in for one this phone could not read. Read only.
+ * profile under a former id never stands in for one this phone could not read. A former id the server refuses has none
+ * ([PlannedListener.listenOldLoginDocument]); their own id refused is unreadable. Read only.
  */
 internal suspend fun storedPay(engine: RulebookEngine, reader: DocumentReader, organizationId: String, person: JsonObject): StoredPay {
     val config = when (val read = reader.serverThenCache("platformConfig/app")) {
@@ -45,13 +46,14 @@ internal suspend fun storedPay(engine: RulebookEngine, reader: DocumentReader, o
     }
     if (!(engine.securitySwitchOn(config, organizationId, "privatePay") ?: return StoredPay.NoAnswer)) return StoredPay.OnTheirRow
     val former = (person["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
-    for (subject in listOfNotNull(person.text("id")) + former) {
+    val current = person.text("id")
+    for (subject in listOfNotNull(current) + former) {
         val path = engine.payProfilePath(organizationId, subject) ?: return StoredPay.NoAnswer
         when (val read = reader.serverThenCache(path)) {
             is DocumentRead.Found ->
                 return StoredPay.Profile(engine.parsePayProfileDocument(subject, FirestoreJson.document(read.data)) ?: return StoredPay.NoAnswer)
             DocumentRead.Missing -> Unit
-            is DocumentRead.Failed -> return StoredPay.Unreadable
+            is DocumentRead.Failed -> if (subject == current || !read.refused) return StoredPay.Unreadable
         }
     }
     return StoredPay.OnTheirRow

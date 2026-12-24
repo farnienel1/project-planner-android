@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.tasks.TaskDetailScreen
 import us.projectplanner.android.ui.tasks.TasksHubScreen
 import us.projectplanner.android.ui.overview.DailyOverviewViewModel
 import us.projectplanner.android.ui.people.AddUserScreen
+import us.projectplanner.android.ui.notifications.NoticeJobPage
 import us.projectplanner.android.ui.people.AddUserViewModel
 import us.projectplanner.android.ui.people.EditUserScreen
 import us.projectplanner.android.ui.people.EditUserViewModel
@@ -67,6 +68,9 @@ import us.projectplanner.android.ui.people.PersonScreen
 import us.projectplanner.android.ui.people.PersonViewModel
 import us.projectplanner.android.ui.people.RosterScreen
 import us.projectplanner.android.ui.people.RosterViewModel
+import us.projectplanner.android.ui.clients.ClientDetailScreen
+import us.projectplanner.android.ui.clients.ClientsScreen
+import us.projectplanner.android.ui.clients.JobTypesScreen
 import us.projectplanner.android.ui.subcontractors.FirmScreen
 import us.projectplanner.android.ui.subcontractors.SubcontractorsScreen
 import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
@@ -79,6 +83,7 @@ import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
 import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
+import us.projectplanner.android.ui.qualifications.PersonQualificationsScreen
 import us.projectplanner.android.ui.qualifications.QualificationLibraryScreen
 import us.projectplanner.android.ui.report.PayrunSnapshotScreen
 import us.projectplanner.android.ui.report.WeeklyReportScreen
@@ -164,11 +169,24 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         // On since rulebook 1.128.0 (web P226, `editUserAccess`); `PeopleFeatures.editUser`, known issue #150.
         Routes.EDIT_USER -> if (!PeopleFeatures.editUser) NotBuiltYet(page) else {
             val vm: EditUserViewModel = hiltViewModel(key = page.encode())
-            EditUserScreen(session, shared, vm, page.arg("id").orEmpty(), onBack = nav::back)
+            val id = page.arg("id").orEmpty()
+            EditUserScreen(session, shared, vm, id, onBack = nav::back, onQualifications = { nav.open(Routes.PERSON_QUALIFICATIONS, "id" to id) })
         }
-        // Clients, a client and Job types stay "not built yet". Who may open them is the rulebook's now
-        // (`canOpenClients`, `canOpenJobTypes`, 1.141.0; ClientsScreens.kt asks before it reads anything), but each page
-        // still needs decisions web and iOS make in their own code (P561–P568, known issue #560), so nothing opens them.
+        Routes.PERSON_QUALIFICATIONS -> PersonQualificationsScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
+        // Who may open these three is the rulebook's (`canOpenClients`, `canOpenJobTypes`): ClientsScreens.kt asks before it
+        // reads anything, and closes a page it refuses.
+        Routes.CLIENTS -> ClientsScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back,
+            onClient = { nav.open(Routes.CLIENT, "id" to it) },
+        )
+        Routes.CLIENT -> ClientDetailScreen(
+            session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back,
+            onJob = { nav.open(Routes.JOB, "id" to it.row.id, "kind" to it.kind.key) },
+        )
+        // "from" = "jobForm": "Manage job types…" on a job form, which is not behind the page's own gate (RULEBOOK §35).
+        Routes.JOB_TYPES -> JobTypesScreen(
+            session, shared, hiltViewModel(key = page.encode()), onBack = nav::back, fromJobForm = page.arg("from") == "jobForm",
+        )
         Routes.SUBCONTRACTORS -> {
             val vm: SubcontractorsViewModel = hiltViewModel(key = page.encode())
             SubcontractorsScreen(session, shared, vm, onBack = nav::back, onFirm = { nav.open(Routes.SUBCONTRACTOR, "id" to it) })
@@ -265,7 +283,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             // One view model per job, so a job's grid never shows another's; each visit starts afresh (`PageVisit`).
             val jobId = page.arg("id").orEmpty()
             JobSchedulingScreen(
-                session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), onClose = nav::back,
+                session, shared, hiltViewModel(key = "jobScheduling:$jobId:${page.arg("kind")}"), jobId = jobId, kind = page.arg("kind"), startDay = page.arg("dayKey"), onClose = nav::back,
                 onBookPeople = { nav.open(Routes.SCHEDULE_BOOKING, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
                 onBookSub = { nav.open(Routes.SCHEDULE_SUBCONTRACTOR, "id" to jobId, "kind" to page.arg("kind").orEmpty()) },
             )
@@ -353,7 +371,8 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                 onBack = nav::back,
                 onOpenTile = { tile ->
                     when (tile) {
-                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind)
+                        // A booking notice's day (iOS `WorkCatalogueDeepLink.pendingDayKey`).
+                        JobTile.Scheduling -> nav.open(Routes.JOB_SCHEDULING, "id" to id, "kind" to kind, "dayKey" to page.arg("dayKey"))
                         JobTile.Tasks -> nav.open(Routes.JOB_TASKS, "id" to id, "kind" to kind)
                         JobTile.Deadlines -> nav.open(Routes.DEADLINES, "id" to id, "kind" to kind)
                         JobTile.Variations -> nav.open(Routes.JOB_VARIATIONS, "id" to id, "kind" to kind)
@@ -365,17 +384,19 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
                         else -> nav.open(Routes.JOB_SECTION, "id" to id, "kind" to kind, "section" to tile.name)
                     }
                 },
+                startTile = JobTile.entries.firstOrNull { it.name == page.arg("section") },
                 onOpenLocation = { nav.open(Routes.JOB_LOCATION, "id" to id, "kind" to kind) },
                 onEdit = { nav.open(Routes.JOB_EDIT, "id" to id, "kind" to kind) },
             )
         }
+        Routes.NOTICE_JOB -> NoticeJobPage(page, session, shared, hiltViewModel(key = page.encode()))
         Routes.JOB_CREATE -> JobFormScreen(
             session, shared, hiltViewModel(key = page.encode()), jobId = null, kind = page.arg("kind").orEmpty(),
-            onClose = nav::back,
+            onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") },
         )
         Routes.JOB_EDIT -> JobFormScreen(
             session, shared, hiltViewModel(key = page.encode()), jobId = page.arg("id").orEmpty(), kind = page.arg("kind").orEmpty(),
-            onClose = nav::back,
+            onClose = nav::back, onManageJobTypes = { nav.open(Routes.JOB_TYPES, "from" to "jobForm") },
         )
         Routes.JOB_LOCATION -> JobLocationScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), page.arg("kind").orEmpty(), onBack = nav::back)
         Routes.JOB_SECTION -> JobSectionNotBuilt(JobTile.entries.firstOrNull { it.name == page.arg("section") }, onBack = nav::back)

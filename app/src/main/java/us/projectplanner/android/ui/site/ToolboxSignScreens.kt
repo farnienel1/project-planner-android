@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +74,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.HsIssueView
+import us.projectplanner.android.data.HsTalkWeek
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -109,9 +113,8 @@ internal fun ToSignBanner(count: Int) {
 }
 
 /**
- * iOS `HSTalkCard` for a talk issued to this person: the title, "W/C …" (or "Sent …" for RAMS), Signed / Awaiting, the
- * reference and trade, and the sign button. The whole card opens the same page (iOS `onOpen`). No "Overdue" (known
- * issue #260).
+ * iOS `HSTalkCard` for a talk issued to this person: the title, "W/C …" (or "Sent …" for RAMS), Signed / Overdue /
+ * Awaiting, the reference and trade, and the sign button. The whole card opens the same page (iOS `onOpen`).
  *
  * The operative Toolbox tab (iOS `operativeToolboxList`) uses the defaults: "Open to sign" / "View signed". The manager
  * tabs (iOS `assignedTalkCard`, Hub "My toolbox talks" and Tracking "Assigned to me") pass [signLabel] "Sign now",
@@ -130,23 +133,23 @@ internal fun MyTalkCard(
     val signed = issue.mine?.signed == true
     val open = if (signed) onViewSigned else onSign
     val tag = "$tagPrefix.${issue.id}"
+    val overdue = issue.mine?.overdueText
+    val (icon, tone, tile) = when {
+        signed -> Triple(Icons.Rounded.Verified, HS.Green, HS.GreenBg)
+        overdue != null -> Triple(Icons.Rounded.Warning, PPInk.Red, PPInk.RedTint)
+        else -> Triple(Icons.Rounded.Description, HS.Amber, HS.AmberBg)
+    }
     PPCard(tag = tag, onClick = open) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                IconTile(
-                    if (signed) Icons.Rounded.Verified else Icons.Rounded.Description,
-                    if (signed) HS.Green else HS.Amber,
-                    if (signed) HS.GreenBg else HS.AmberBg,
-                    size = 40.dp,
-                )
+                IconTile(icon, tone, tile, size = 40.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(issue.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
                     issueDateLine(issue)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, maxLines = 1) }
                 }
                 Spacer(Modifier.width(6.dp))
-                if (signed) StatusPill(stringResource(R.string.hs_status_signed), HS.Green, HS.GreenBg, Modifier.testTag("$tag.status"))
-                else StatusPill(stringResource(R.string.hs_status_awaiting), HS.Amber, HS.AmberBg, Modifier.testTag("$tag.status"))
+                StatusPill(overdue ?: stringResource(if (signed) R.string.hs_status_signed else R.string.hs_status_awaiting), tone, tile, Modifier.testTag("$tag.status"))
             }
             val reference = issue.reference?.takeIf { it.isNotEmpty() }
             val trade = issue.trade?.takeIf { it.isNotEmpty() }
@@ -170,6 +173,17 @@ internal fun MyTalkCard(
                 )
             }
         }
+    }
+}
+
+/** iOS `operativeToolboxList`'s chips: the weeks the person has a talk in, newest first ([shown] is the chosen one). */
+@Composable
+internal fun WeekChips(weeks: List<HsTalkWeek>, shown: String?, onWeek: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("healthSafety.weeks"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        weeks.forEach { week -> PickChip(week.label, week.dayKey == shown, "healthSafety.week.${week.dayKey}") { onWeek(week.dayKey) } }
     }
 }
 
@@ -197,7 +211,7 @@ private fun issueDateLine(issue: HsIssueView): String? =
  * iOS `HSSignTalkView`: the talk (title, date, "Custom uploaded talk"), its purpose and key control points, Preview, the
  * declaration, the signature pad and Submit (on only with the declaration ticked and a signature drawn). Submit hands
  * the drawing (base64 PNG) to [onSubmit]; the caller closes the page, as iOS dismisses on Submit. A library talk has no
- * stored file, so its Preview (iOS draws the talk as a PDF in Swift) is not offered (known issue #260).
+ * stored file: its Preview opens the talk as a page ([PreviewTalkButton]; iOS draws it as a PDF, known issue #260).
  */
 @Composable
 internal fun SignTalkDialog(
@@ -242,13 +256,7 @@ internal fun SignTalkDialog(
                     PPCard(tag = "hsSignTalk.keyPoints") {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SmallHeading(stringResource(R.string.hs_key_points))
-                            issue.keyPoints.forEachIndexed { index, point ->
-                                Row {
-                                    Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(point, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
-                                }
-                            }
+                            KeyPoints(issue.keyPoints)
                         }
                     }
                 }
@@ -256,6 +264,7 @@ internal fun SignTalkDialog(
             issue.fileUrl?.let { url ->
                 item { PreviewButton(issue, url, onOpenFile, onReportFile) }
             }
+            if (hasTalkPage(issue)) item { PreviewTalkButton(issue) }
             item {
                 PPCard(tag = "hsSignTalk.declaration") {
                     Row(
@@ -321,34 +330,57 @@ internal fun SignTalkDialog(
  * file in the app's viewer. A long press offers "Report a problem with this file" (iOS `contextMenu`).
  */
 @Composable
-private fun PreviewButton(issue: HsIssueView, url: String, onOpenFile: (FileViewerRequest) -> Unit, onReportFile: (FileReportTarget) -> Unit) {
-    val noun = stringResource(if (issue.rams) R.string.viewer_noun_rams else R.string.viewer_noun_toolbox_talk)
-    val report = issue.fileParentId?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, it, url, issue.fileName.orEmpty()) }
+private fun PreviewButton(issue: HsIssueView, url: String, onOpenFile: (FileViewerRequest) -> Unit, onReportFile: (FileReportTarget) -> Unit) = PreviewButton(
+    stringResource(if (issue.rams) R.string.hs_preview_rams else R.string.hs_preview_original),
+    FileViewerRequest(url, issue.title, stringResource(if (issue.rams) R.string.viewer_noun_rams else R.string.viewer_noun_toolbox_talk)),
+    issue.fileParentId?.let { FileReportTarget(HEALTH_SAFETY_REPORT_SURFACE, it, url, issue.fileName.orEmpty()) },
+    "hsSignTalk.preview", onOpenFile, onReportFile,
+)
+
+@Composable
+internal fun PreviewButton(
+    label: String,
+    file: FileViewerRequest,
+    report: FileReportTarget?,
+    tag: String,
+    onOpenFile: (FileViewerRequest) -> Unit,
+    onReportFile: (FileReportTarget) -> Unit,
+) {
     val menu = rememberFileReportMenu(report)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(HS.BlueBg)
-                .reportableClickable(menu) { onOpenFile(FileViewerRequest(url, issue.title, noun)) }
-                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag("hsSignTalk.preview"),
+                .reportableClickable(menu) { onOpenFile(file) }
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Visibility, contentDescription = null, tint = HS.Blue)
             Spacer(Modifier.width(8.dp))
             Text(
-                stringResource(if (issue.rams) R.string.hs_preview_rams else R.string.hs_preview_original),
+                label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = PPInk.textFor(HS.Blue),
             )
         }
-        FileReportMenu(menu, "hsSignTalk.preview", onReportFile)
+        FileReportMenu(menu, tag, onReportFile)
+    }
+}
+
+/** A talk's key points, numbered, as iOS lists them. */
+@Composable
+internal fun KeyPoints(points: List<String>, number: Color = PPInk.Ink) = points.forEachIndexed { index, point ->
+    Row {
+        Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = number)
+        Spacer(Modifier.width(8.dp))
+        Text(point, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink)
     }
 }
 
 @Composable
-private fun SmallHeading(text: String) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
+internal fun SmallHeading(text: String, caps: Boolean = true) {
+    Text(if (caps) text.uppercase() else text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
 }
 
 /** The strokes drawn on the pad, in pixels of the pad. */
@@ -584,4 +616,4 @@ internal fun SignOutcomeAlert(outcome: ToolboxSignOutcome, onClose: () -> Unit) 
 }
 
 /** iOS `FileReportTarget(surface: "health_safety", …)` (`HSSignTalkView.reportTarget`). */
-private const val HEALTH_SAFETY_REPORT_SURFACE = "health_safety"
+internal const val HEALTH_SAFETY_REPORT_SURFACE = "health_safety"

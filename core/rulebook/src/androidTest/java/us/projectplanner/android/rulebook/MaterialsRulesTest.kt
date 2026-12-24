@@ -2,11 +2,14 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -232,5 +235,21 @@ class MaterialsRulesTest {
         assertEquals(listOf(0, 1, 2), engine.rankMaterialRecords("", records))
         assertEquals(emptyList<Int>(), engine.rankMaterialRecords("zzzz", records))
         assertEquals(emptyList<JsonElement>(), engine.catalogueSearchRecords(emptyList()))
+    }
+
+    /** Every contract case of `materialAddedNotices` (P341): the job's managers, never the adder or an inactive one. */
+    @Test fun whoIsToldOfANewMaterialIsTheContracts() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == "materialAddedNotices" }
+        assertEquals(2, calls.size)
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            fun text(name: String) = input.getValue(name).jsonPrimitive.content
+            fun list(name: String) = input.getValue(name).jsonArray.map { it.jsonObject }
+            val rows = engine.materialAddedNotices(
+                text("organizationId"), input.getValue("job").jsonObject, text("materialName"), text("addedByName"), text("adder"), list("managers"), list("roster"),
+            )
+            assertEquals(c.getValue("name").jsonPrimitive.content, c["expected"], JsonArray(rows!!))
+        }
     }
 }

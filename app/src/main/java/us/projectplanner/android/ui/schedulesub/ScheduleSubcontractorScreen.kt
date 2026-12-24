@@ -28,7 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -279,7 +279,7 @@ private fun FirmRow(firm: SubFirmUi, onClick: () -> Unit) {
         Chip(pluralStringResource(R.plurals.schedule_sub_ops, firm.people, firm.people), PPInk.Ink2)
         Spacer(Modifier.width(8.dp))
         Icon(
-            if (firm.selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            if (firm.selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
             null,
             tint = if (firm.selected) PPInk.Blue else PPInk.Ink2,
         )

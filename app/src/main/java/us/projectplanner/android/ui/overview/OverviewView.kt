@@ -10,6 +10,7 @@ import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.rulebook.OverviewDayWords
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.booking.PendingChangeUi
 
 /**
  * `dailyOverviewDay`'s answer as the screen reads it. Shape only: every number and text is copied from the rulebook's
@@ -61,6 +62,8 @@ data class OverviewView(
      */
     val pendingRowIds: Set<String> = emptySet(),
     val pendingLabel: String? = null,
+    /** What the queued change of each of [pendingRowIds] will do, by row `id` (known issue #53); a row without one shows the mark alone. */
+    val pendingChanges: Map<String, PendingChangeUi> = emptyMap(),
     /**
      * The By project cards' jobs that are loaded, by `jobId`, with the collection their reader gives
      * (`parseJobDocument`'s `collection`: "projects" or "smallWorks"): their card shows "Open project →" / "Open small

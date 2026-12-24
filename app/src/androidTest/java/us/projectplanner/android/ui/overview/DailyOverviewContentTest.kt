@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.overview
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.QueuedBookingChange
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.showUnderEachCondition
@@ -27,6 +29,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.booking.PendingChangeUi
 
 @RunWith(AndroidJUnit4::class)
 class DailyOverviewContentTest {
@@ -233,6 +236,37 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.row.b1").performScrollTo()
         rule.onNodeWithTag("dailyOverview.row.b1.pendingSync", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Pending sync", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Known issue #53: under the mark, that the booking will be deleted; no words of a change, no line. */
+    @Test fun aRowWithAQueuedDeleteSaysItWillBeDeleted() {
+        val ui = OverviewUi.Ready(view().copy(pendingRowIds = setOf("b1"), pendingLabel = "Pending sync", pendingChanges = mapOf("b1" to PendingChangeUi(QueuedBookingChange.Kind.DELETE))))
+        rule.showUnderEachCondition(content = {
+            DailyOverviewContent(ui, onClose = {}, onToday = {}, onBack = {}, onNext = {})
+        }) { condition ->
+            rule.onNodeWithTag("dailyOverview.row.b1").performScrollTo()
+            val words = rule.onNodeWithTag("dailyOverview.row.b1.pendingSync.change", useUnmergedTree = true)
+            words.assertTextEquals("Will be deleted").assertTextNotCut()
+            if (condition.dark) words.assertStandsOutInDark()
+        }
+    }
+
+    /** The same on every card a person is on: a manager's row in Other and in Site survey, and a job's. */
+    @Test fun aQueuedChangeShowsOnEveryCard() {
+        fun manager(id: String, name: String) = PersonRow(id, name, "MM", "07:30–16:00", "8h", "manager", personKey = id, tone = "standard")
+        val change = PendingChangeUi(QueuedBookingChange.Kind.EDIT, "Tue 8 Dec · 09:00–17:00")
+        show(OverviewUi.Ready(view().copy(
+            otherGroups = listOf(PlaceGroup("office", "Office", listOf(manager("m1", "Mia Man")))),
+            siteSurvey = listOf(manager("m2", "Max Mo")),
+            pendingRowIds = setOf("m1", "m2", "b1"), pendingLabel = "Pending sync",
+            pendingChanges = mapOf("m1" to change, "m2" to change, "b1" to change),
+        )))
+        for (row in listOf("m1", "m2", "b1")) {
+            rule.onNodeWithTag("dailyOverview.row.$row").performScrollTo()
+            rule.onNodeWithTag("dailyOverview.row.$row.pendingSync", useUnmergedTree = true).assertIsDisplayed()
+            rule.onNodeWithTag("dailyOverview.row.$row.pendingSync.change", useUnmergedTree = true)
+                .assertTextContains("Tue 8 Dec · 09:00–17:00", substring = true)
+        }
     }
 
     @Test fun noQueuedChangeOrNoLabelShowsNoMark() {

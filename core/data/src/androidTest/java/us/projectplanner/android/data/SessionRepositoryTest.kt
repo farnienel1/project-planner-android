@@ -3,6 +3,12 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.Timestamp
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -12,7 +18,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.FirestoreValues
+import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SandboxRulebookEngine
 import us.projectplanner.android.rulebook.constant
 import kotlin.time.Duration.Companion.seconds
@@ -31,7 +40,21 @@ class SessionRepositoryTest {
         override suspend fun serverOnly(path: String) = docs[path] ?: DocumentRead.Missing
     }
     private val now = 1_796_000_000_000L // 1 Dec 2026
-    private val repo by lazy { SessionRepository(engine, reader, store, legalPackVersion = "1.1") { now } }
+    private val repo by lazy { SessionRepository(engine, reader, store, legalPackVersion = "1.1", companies = { uid, id -> memberships.load(uid, id, null) }) { now } }
+
+    /** The person's companies for the one-trial rule: what the `members` query finds. */
+    private var listed: QueryRead = QueryRead.Failed(IllegalStateException("not asked for in this test"))
+    private val memberships by lazy {
+        OrganizationMemberships(
+            engine, reader,
+            object : MembershipQueries {
+                override suspend fun listedIn(uid: String) = listed
+                override suspend fun createdBy(uid: String) = QueryRead.Found(emptyList())
+                override suspend fun memberships(uid: String) = QueryRead.Found(emptyList())
+            },
+            store::rememberedOrganizationId,
+        ) { now }
+    }
     private val alice = SignedInUser("alice-uid", "alice@example.test", emailVerified = true)
 
     private fun found(vararg pairs: Pair<String, Any?>) = DocumentRead.Found(mapOf(*pairs), fromCache = false)
@@ -42,6 +65,7 @@ class SessionRepositoryTest {
 
     @Before fun reset() = runBlocking {
         docs.clear()
+        live.clear()
         store.forgetOrganization()
         store.setOwner("")
     }
@@ -77,6 +101,37 @@ class SessionRepositoryTest {
         val gate = repo.open(alice) as SessionGate.OrganizationDeleted
         assertEquals("Acme Build", gate.organizationName)
         assertEquals("This organisation has been deleted and will be erased on 1 January 2027.", gate.message)
+    }
+
+    @Test fun aLockedCompanySignsThePersonOutWithItsOwnWordsBeforeAnyOtherGate() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
+        org("orgA", "Acme Build", "trialAccessBlocked" to true, "trialAccessBlockedMessage" to "Call the office.", "billing" to mapOf("status" to "canceled"))
+        assertEquals(SessionGate.TrialBlocked("Call the office."), repo.open(alice))
+        assertEquals(SessionRepository.SwitchCheck.Refused("Call the office."), repo.switchCheck("alice-uid", "orgA"))
+    }
+
+    @Test fun onlyThePersonsFirstTrialOpens() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgB", *accepted)
+        org("orgA", "First Trial", "isTrial" to true, "createdAt" to Timestamp(1_700_000_000L, 0))
+        org("orgB", "Second Trial", "isTrial" to true, "createdAt" to Timestamp(1_750_000_000L, 0))
+        listed = QueryRead.Found(listOf("orgA", "orgB").map { it to (docs.getValue("organizations/$it") as DocumentRead.Found).data })
+        val blocked = "Email info@projectplanner.us to unlock this organisation."
+        assertEquals(SessionGate.TrialBlocked(blocked), repo.open(alice))
+        assertEquals(SessionRepository.SwitchCheck.Refused(blocked), repo.switchCheck("alice-uid", "orgB"))
+        assertEquals(SessionRepository.SwitchCheck.Allowed("orgA"), repo.switchCheck("alice-uid", "orgA"))
+    }
+
+    @Test fun aTrialOpensWhenTheOtherCompaniesCantBeRead() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgB", *accepted)
+        org("orgB", "Second Trial", "isTrial" to true, "createdAt" to Timestamp(1_750_000_000L, 0))
+        assertTrue(repo.open(alice) is SessionGate.Open)
+    }
+
+    @Test fun aSwitchToALapsedCompanyIsRefusedWithTheRulebooksWords() = runTest(timeout = 60.seconds) {
+        docs["users/alice-uid"] = found("organizationId" to "orgA")
+        org("orgA", "Acme Build", "billing" to mapOf("status" to "canceled"))
+        val lapsed = (engine.constant("SUBSCRIPTION_LAPSED_MESSAGE") as RuleAnswer.Value).json as JsonPrimitive
+        assertEquals(SessionRepository.SwitchCheck.Refused(lapsed.content), repo.switchCheck("alice-uid", "orgA"))
     }
 
     @Test fun aLapsedSubscriptionBlocksAdminsToo() = runTest(timeout = 60.seconds) {
@@ -280,6 +335,91 @@ class SessionRepositoryTest {
         val session = (repo.open(alice) as SessionGate.Open).session
         assertEquals("orgB", session.organizationId)
         assertEquals("admin", session.permissionLevel)
+    }
+
+    // Asked again while the app is open (SessionAccessWatch).
+
+    /** The documents the open session is asked about, apart from the ones a fresh open would read. */
+    private val live = mutableMapOf<String, DocumentRead>()
+    private val liveDocuments = object : DocumentReader {
+        override suspend fun serverThenCache(path: String) = live[path] ?: DocumentRead.Missing
+        override suspend fun serverOnly(path: String) = live[path] ?: DocumentRead.Missing
+    }
+
+    @Test fun theOpenCompanyIsAskedAboutAgainAndNothingIsRemembered() = runTest(timeout = 60.seconds) {
+        store.setOwner("someone-else")
+        store.rememberOrganization("orgC")
+        val acme = found("name" to "Acme Build", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "manager"))
+        live["organizations/orgA"] = acme
+        live["users/alice-uid"] = found("organizationId" to "orgA", "role" to "manager", *accepted)
+        assertEquals("manager", (repo.reopen(alice, "orgA", liveDocuments) as SessionGate.Open).session.permissionLevel)
+        live["users/alice-uid"] = found("organizationId" to "orgA", "role" to "manager", "isActive" to false, *accepted)
+        assertEquals(SessionGate.Deactivated("orgA"), repo.reopen(alice, "orgA", liveDocuments))
+
+        // Her account moved to another company (a switch on another device): the open one stays open.
+        live["users/alice-uid"] = found("organizationId" to "orgB", "role" to "operative", *accepted)
+        val visiting = repo.reopen(alice, "orgA", liveDocuments) as SessionGate.Open
+        assertEquals("orgA", visiting.session.organizationId)
+        assertEquals("this company's rights, not the other's", "manager", visiting.session.permissionLevel)
+
+        assertEquals("what this phone remembers is not touched", "orgC", store.rememberedOrganizationId())
+        assertEquals("someone-else", store.ownerUserId())
+    }
+
+    /** The rules refuse the company to somebody taken off it: the copy they had still lists them ([SessionAccessWatch]). */
+    @Test fun aPersonTakenOffTheOpenCompanyGoesToTheirOwn() = runTest(timeout = 60.seconds) {
+        val person = found("organizationId" to "orgB", "role" to "operative", *accepted)
+        docs["users/alice-uid"] = person
+        docs["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "manager"))
+        live["organizations/orgB"] = found("name" to "Bob's Co", "countryCode" to "NZ", "members" to mapOf("alice-uid" to "operative"))
+        fun rows(path: String, refused: Boolean = false) = PlannedRows(
+            listOfNotNull((docs[path] as? DocumentRead.Found)?.let { StoredDocument(path.substringAfterLast('/'), FirestoreJson.document(it.data)) }),
+            fromCache = refused, failedSources = if (refused) 1 else 0, refused = refused,
+        )
+        val listener = object : PlannedListener {
+            override fun listenDocument(path: String): Flow<PlannedRows> = flow {
+                emit(rows(path))
+                if (path == "organizations/orgA") emit(rows(path, refused = true))
+                awaitCancellation()
+            }
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
+            override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
+        }
+        val watch = SessionAccessWatch(engine, listener, liveDocuments, repo::reopen)
+        val moved = watch.gates(alice) { repo.open(alice, explicitOrganizationId = "orgA") }.take(2).toList().map { (it as SessionGate.Open).session }
+        assertEquals(listOf("orgA" to "manager", "orgB" to "operative"), moved.map { it.organizationId to it.permissionLevel })
+    }
+
+    @Test fun aPersonWithNoCompanyStaysThereUntilTheirAccountHasOne() = runTest(timeout = 60.seconds) {
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgC")
+        live["users/alice-uid"] = found("displayName" to "Alice", *accepted)
+        assertEquals(SessionGate.NoOrganization, repo.reopen(alice, null, liveDocuments))
+        live["users/alice-uid"] = found("organizationId" to "orgA", "role" to "operative", *accepted)
+        live["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ")
+        assertEquals("orgA", (repo.reopen(alice, null, liveDocuments) as SessionGate.Open).session.organizationId)
+    }
+
+    /** Copies that arrive through a live listener are JSON (`{seconds, nanoseconds}` for a time): the same answers. */
+    @Test fun aLiveCopyGivesTheSameAnswersAsARead() = runTest(timeout = 60.seconds) {
+        fun asListened(read: DocumentRead.Found) = DocumentRead.Found(
+            FirestoreJson.document(read.data).mapValues { (_, v) -> FirestoreValues.convert(v) }, fromCache = false,
+        )
+        val twoDaysAgo = Timestamp((now / 1000) - 2 * 86_400, 0)
+        val longAgo = Timestamp((now / 1000) - 90 * 86_400, 0)
+        val person = found("organizationId" to "orgA", "role" to "manager", "createdAt" to longAgo, *accepted)
+        for (extra in listOf(
+            "billing" to mapOf("status" to "past_due", "lastPaymentFailedAt" to twoDaysAgo),
+            "billing" to mapOf("status" to "past_due", "lastPaymentFailedAt" to longAgo),
+            "deletion" to mapOf("status" to "scheduled", "eraseAfter" to Timestamp(1_798_761_600L, 0)),
+        )) {
+            docs["users/alice-uid"] = person
+            docs["organizations/orgA"] = found("name" to "Acme Build", "countryCode" to "NZ", extra)
+            live["users/alice-uid"] = asListened(person)
+            live["organizations/orgA"] = asListened(docs["organizations/orgA"] as DocumentRead.Found)
+            assertEquals("$extra", repo.open(alice), repo.reopen(alice, "orgA", liveDocuments))
+        }
     }
 
     private val engine get() = TestEngine.engine

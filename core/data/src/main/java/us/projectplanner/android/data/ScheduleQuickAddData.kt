@@ -90,14 +90,7 @@ class ScheduleQuickAddData(
 
     override suspend fun collections(snapshot: ScheduleBookingSnapshot, rows: Map<String, List<String>>): Map<String, String>? {
         val keys = rows.keys.toList()
-        val people = JsonArray(snapshot.people.map { p ->
-            JsonObject(mapOf(
-                "id" to JsonPrimitive(p.personId),
-                "kind" to JsonPrimitive(p.kind),
-                "name" to JsonPrimitive(p.name),
-                "bookingIds" to JsonArray(p.personIds.map(::JsonPrimitive)),
-            ))
-        })
+        val people = JsonArray(snapshot.people.map(SchedulablePerson::targetEntry))
         val targets = engine.scheduleQuickAddTargets(keys.map { key ->
             JsonObject(mapOf(
                 "personIds" to JsonArray(rows.getValue(key).map(::JsonPrimitive)),

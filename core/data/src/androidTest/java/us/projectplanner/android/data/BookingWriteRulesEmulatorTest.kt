@@ -50,6 +50,7 @@ import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
 import us.projectplanner.android.rulebook.bookingUpdateWriteFields
+import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.valueOrNull
 import java.util.UUID
@@ -374,6 +375,48 @@ class BookingWriteRulesEmulatorTest {
         assertTrue(found.documents.any { it.id == newId })
     }
 
+    /** A queued create of [newId], as [us.projectplanner.android.data.BookingSaver] queues it. */
+    private suspend fun queuedCreate(newId: String) = OutboxEntry(
+        UUID.randomUUID().toString(), "booking.create", OutboxOperation.BOOKING_SAVE, rig().org, manager.uid, newId,
+        json.encodeToJsonElement(checkNotNull(BookingSavePayload.create(rig().org, BookingCollection.LABOUR, createDocumentFor(manager, newId), zone))) as JsonObject,
+        System.currentTimeMillis(),
+    )
+
+    /**
+     * A queued create whose reply was lost: the server stored it, an admin changed it, and the app sends its queue again.
+     * The real rules let this manager read the booking and its missing tombstone, `offlineReplaceReplayDecision` answers
+     * `alreadyApplied`, and the admin's change stays.
+     */
+    @Test fun aQueuedCreateSentTwiceNeverWritesOverAChangeMadeSince() = runBlocking<Unit> {
+        val newId = UUID.randomUUID().toString().uppercase()
+        val entry = queuedCreate(newId)
+        val outbox = store()
+        assertEquals(BookingEnqueueResult.Queued, outbox.enqueueBookingSave(entry))
+        assertEquals(1, replayer(manager, outbox, null).replay(manager.uid).synced)
+        admin.db.document(path(newId)).update("notes", "Changed by the office").await()
+        // The same item again, as it stands in the file of an app closed before the reply came.
+        assertEquals(BookingEnqueueResult.Queued, outbox.enqueueBookingSave(entry))
+        val report = replayer(manager, outbox, null).replay(manager.uid)
+        assertEquals("$report", 1, report.synced)
+        assertTrue(outbox.entries.value.isEmpty())
+        assertEquals("Changed by the office", admin.db.document(path(newId)).get().await().getString("notes"))
+    }
+
+    /** The same, but the booking was deleted meanwhile: it is not brought back and nobody is told it was refused. */
+    @Test fun aQueuedCreateSentAgainAfterItsBookingWasDeletedDoesNotBringItBack() = runBlocking<Unit> {
+        val newId = UUID.randomUUID().toString().uppercase()
+        val entry = queuedCreate(newId)
+        val outbox = store()
+        outbox.enqueueBookingSave(entry)
+        assertEquals(1, replayer(manager, outbox, null).replay(manager.uid).synced)
+        assertEquals(BookingEditResult.Confirmed, editor(admin).delete(rig().session(admin), access(admin), editable(admin, newId)))
+        outbox.enqueueBookingSave(entry)
+        val report = replayer(manager, outbox, null).replay(manager.uid)
+        assertEquals("$report", 1, report.synced)
+        assertEquals("$report", 0, report.refused)
+        assertFalse(admin.db.document(path(newId)).get().await().exists())
+    }
+
     /** The operative may not create a booking: the same rulebook document is refused by the rules. */
     @Test fun theOperativeCannotCreateABooking() = runBlocking<Unit> {
         val r = rig()
@@ -381,6 +424,51 @@ class BookingWriteRulesEmulatorTest {
         val sent = r.writer(operative.db).createDocument(path(newId), createDocumentFor(operative, newId), operative.uid, SyncWriteTrigger.USER_ACTION)
         assertEquals("permission-denied", (sent as WriteResult.Failed).code)
         assertFalse(admin.db.document(path(newId)).get().await().exists())
+    }
+
+    /**
+     * Book people's booking of a manager or admin on a job: `managerSiteBookingCreateDocument` in `managerSiteBookings`,
+     * made for somebody else. The rules accept it from an admin and the job's manager, as they do a labour booking there,
+     * and refuse it from the operative and a manager not on the job.
+     */
+    @Test fun aManagersJobBookingIsAcceptedFromWhoeverMayBookOnTheJob() = runBlocking<Unit> {
+        val r = rig()
+        for ((who, accepted) in listOf(admin to true, manager to true, operative to false, otherManager to false)) {
+            val newId = UUID.randomUUID().toString().uppercase()
+            val document = (engine.managerSiteBookingCreateDocument(rigObj(
+                "id" to newId, "organizationId" to r.org, "userId" to otherManager.uid, "locationType" to "project", "locationId" to job,
+                "jobCollection" to "projects", "timeSlot" to "FULL DAY", "dateMs" to daySeconds * 1000,
+                "createdAtMs" to System.currentTimeMillis(),
+            )) as CreateDocumentAnswer.Ok).document
+            val at = "organizations/${r.org}/managerSiteBookings/$newId"
+            val sent = r.writer(who.db).createDocument(at, document, who.uid, SyncWriteTrigger.USER_ACTION)
+            val stored = admin.db.document(at).get().await()
+            if (accepted) {
+                assertEquals(who.key, WriteResult.Saved, sent)
+                assertEquals(otherManager.uid, stored.getString("userId"))
+                assertEquals("project", stored.getString("locationType"))
+                assertEquals(job, stored.getString("locationId"))
+                assertEquals("android", stored.getString("updatedFrom"))
+            } else {
+                assertEquals("${who.key}: $sent", "permission-denied", (sent as WriteResult.Failed).code)
+                assertFalse(stored.exists())
+            }
+        }
+    }
+
+    /**
+     * An online Replace whose booking is already gone writes nothing, but still reads that booking, its tombstone, the
+     * new booking and the new booking's tombstone (`BookingSaver.replaceOnline`): the job's manager may read all four.
+     */
+    @Test fun theJobsManagerMayReadWhatARefusedReplaceReads() = runBlocking<Unit> {
+        val r = rig()
+        val old = booking()
+        assertEquals(BookingEditResult.Confirmed, editor(admin).delete(r.session(admin), access(admin), editable(admin, old)))
+        val newId = UUID.randomUUID().toString().uppercase()
+        val read = r.writer(manager.db).transaction(manager.uid, SyncWriteTrigger.USER_ACTION) {
+            listOf(path(old), tombstone(old), path(newId), tombstone(newId)).map { read(it) != null }
+        }
+        assertEquals(TransactionResult.Committed(listOf(false, true, false, false)), read)
     }
 
     /**

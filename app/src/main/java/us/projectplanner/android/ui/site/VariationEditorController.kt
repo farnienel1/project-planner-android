@@ -248,7 +248,7 @@ class VariationEditorController(
         }
     }
 
-    /** "Add variation" ([OFFER_ADD_VARIATION]). Does nothing without the rulebook's name for the job ([canAdd]). */
+    /** "Add variation". Does nothing without the rulebook's name for the job ([canAdd]). */
     fun openNew() {
         val page = page ?: return
         val jobName = page.jobStoredName
@@ -769,10 +769,9 @@ class VariationEditorController(
         const val TOAST_MS = 5_000L
 
         /**
-         * A new variation is saved with its job's name, the rulebook's ([VariationsPage.jobStoredName]). With neither a job
-         * number nor a site name the iPhone stores a blank name and the web "Job": the owner decides which (P591, known issue
-         * #516), so Add stays off for a blank one.
+         * A new variation is saved with its job's name, whatever the rulebook answers ([VariationsPage.jobStoredName]).
+         * Without an answer to store (the job's own row is not loaded) Add stays off.
          */
-        fun canAdd(page: VariationsPage): Boolean = page.allowed && !page.jobStoredName.isNullOrBlank()
+        fun canAdd(page: VariationsPage): Boolean = page.allowed && page.jobStoredName != null
     }
 }

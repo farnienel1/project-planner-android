@@ -117,6 +117,19 @@ class BookingOfflineRulesTest {
         assertEquals(OfflineReplaceDecision.DROP_LOCAL, decide(null, deleted = true).decision)
     }
 
+    /**
+     * A queued create sent again (the first reply was lost) asks the same rule with nothing to replace: the booking or its
+     * tombstone is there, so it was applied already; neither is, so it is made.
+     */
+    @Test fun aQueuedCreateSentAgainAsksTheReplaceRuleWithNothingToReplace() = runTest {
+        suspend fun decide(exists: Boolean, tombstoned: Boolean) = engine.offlineReplaceReplayDecision(
+            BookingRef("bookings", "new1"), emptyList(), false, exists, tombstoned, emptyList(), null, zone,
+        )!!.decision
+        assertEquals(OfflineReplaceDecision.CREATE_ONLY, decide(exists = false, tombstoned = false))
+        assertEquals(OfflineReplaceDecision.ALREADY_APPLIED, decide(exists = true, tombstoned = false))
+        assertEquals(OfflineReplaceDecision.ALREADY_APPLIED, decide(exists = false, tombstoned = true))
+    }
+
     @Test fun replaceOrganisationRead() = runTest {
         assertEquals(OfflineOrganizationReadDecision.REFUSE_PERMISSION, engine.offlineReplaceOrganizationReadDecision("permission-denied", null))
         assertEquals(OfflineOrganizationReadDecision.WAIT, engine.offlineReplaceOrganizationReadDecision("unavailable", null))
