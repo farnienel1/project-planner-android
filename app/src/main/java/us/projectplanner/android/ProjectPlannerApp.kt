@@ -1,7 +1,9 @@
 package us.projectplanner.android
 
 import android.app.Application
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import us.projectplanner.android.crash.CrashReportScrub
 import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.CacheClearAtStart
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.LastSeenHeartbeat
@@ -44,6 +47,16 @@ class ProjectPlannerApp : Application() {
         // First of all: crash reports carry no error messages, which can hold names, ids or amounts (owner's request of
         // 23 Dec 2026). Crashlytics installs its crash handler as it starts, so it is asked for first; release only.
         CrashReportScrub.install(FirebaseCrashlytics.getInstance())
+        // Before anything uses Firestore (Hilt builds the app's objects in super.onCreate): a sign-out asked for this
+        // phone's saved copies to go (owner's request of 23 Dec 2026). Nothing waiting to upload is kept in the cache
+        // folder (the offline queue is in filesDir). A cache that could not be cleared is tried next start.
+        CacheClearAtStart.runIfRequested(
+            SharedPreferencesCacheClearMarker(this),
+            signedInUid = { FirebaseAuth.getInstance().currentUser?.uid },
+            signOut = { FirebaseAuth.getInstance().signOut() },
+            clearFiles = { cacheDir.listFiles()?.forEach { it.deleteRecursively() } },
+            clearFirestore = CacheClearAtStart.firestoreClear { FirebaseFirestore.getInstance() },
+        )
         super.onCreate()
         // Firebase itself starts from google-services.json before this runs; App Check goes in before any read.
         installAppCheck()
