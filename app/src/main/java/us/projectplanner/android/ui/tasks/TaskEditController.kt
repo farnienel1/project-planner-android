@@ -136,6 +136,15 @@ data class TaskActionsUi(
     val blocked: String?,
 )
 
+/**
+ * The button on a task's card on the Tasks hub (iOS `MyTasksRedesignTaskCard.primaryAction`): `taskActions(status).primary`
+ * and its `TASK_ACTION_LABELS` word. [isAssignee] goes with the write, as on the task's own page.
+ */
+data class TaskCardAction(val action: String, val label: String, val isAssignee: Boolean)
+
+/** What the hub's cards show of a Start or Reopen, by task id: on its way (iOS `actionBusy`), and why it was refused (`actionError`). */
+data class TaskCardWrites(val saving: Set<String> = emptySet(), val refused: Map<String, String> = emptyMap())
+
 /** What a task write tells the person when it did not go through. */
 sealed interface TaskAlert {
     data class Failed(val message: String) : TaskAlert
@@ -202,6 +211,10 @@ class TaskEditController(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
 
+    private val _cardWrites = MutableStateFlow(TaskCardWrites())
+    /** The Start / Reopen taps of the hub's cards ([actOnCard]). */
+    val cardWrites: StateFlow<TaskCardWrites> = _cardWrites
+
     // MARK: - When Android closes the app
 
     /** The open form or complete step as the person left it, with its files. */
@@ -212,12 +225,12 @@ class TaskEditController(
     private data class FilledTask(val editingId: String?, val draft: TaskDraft, val opened: TaskDraft)
 
     @Serializable
-    private data class FilledStep(val ticks: List<String>, val notes: String)
+    private data class FilledStep(val ticks: List<String>, val notes: String, val taskId: String? = null)
 
     /** What the page keeps for when Android closes the app; null while neither is open, or it is being saved. */
     fun filled(): String? {
         val form = _form.value?.takeIf { !it.busy }?.let { FilledTask(it.editingId, it.draft, it.opened) }
-        val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes) }
+        val step = _complete.value?.takeIf { !it.busy }?.let { FilledStep(it.ticks, it.notes, it.taskId) }
         return if (form == null && step == null) null else Filled(form, step, files?.filled()).asFilled()
     }
 
@@ -362,10 +375,11 @@ class TaskEditController(
     }
 
     /**
-     * The page has closed: what is open on it goes, as the iPhone's sheets do. A form or a "Complete task" being sent stays
-     * until its answer has come.
+     * The page has closed: what is open on it goes, as the iPhone's sheets do, and what a card said (its `actionError`). A form
+     * or a "Complete task" being sent stays until its answer has come.
      */
     fun pageClosed() {
+        _cardWrites.update { it.copy(refused = emptyMap()) }
         val sending = files?.uploading == true
         if (_form.value?.busy == false && !sending) discard()
         if (_complete.value?.busy == false && !sending) closeComplete()
@@ -447,6 +461,32 @@ class TaskEditController(
                 TaskSave.Saved, TaskSave.PendingSync -> toast(if (action == "reopen") "reopened" else "started")
                 TaskSave.NothingToSave -> Unit
                 else -> show(result) { act(taskId, action, isAssignee) }
+            }
+        }
+    }
+
+    /**
+     * The button on [task]'s card (iOS `runPrimaryAction`): Complete opens [openComplete]; Start and Reopen are the same
+     * write as [act], with "Saving…" on that card only and a refusal under its button. With no rulebook answer, the alert
+     * with Try again.
+     */
+    fun actOnCard(task: JsonObject, offered: TaskCardAction) {
+        val taskId = task.text("id") ?: return
+        val (action, _, isAssignee) = offered
+        if (action == "complete") return openComplete(task, isAssignee)
+        if (taskId in _cardWrites.value.saving) return
+        _cardWrites.update { TaskCardWrites(it.saving + taskId, it.refused - taskId) }
+        scope.launch {
+            val result = editing.act(session, taskId, action, isAssignee)
+            _cardWrites.update { it.copy(saving = it.saving - taskId) }
+            Feedback.saved(FeedbackOutcomes.task(result))
+            when (result) {
+                TaskSave.Saved, TaskSave.PendingSync -> toast(if (action == "reopen") "reopened" else "started")
+                TaskSave.NothingToSave -> Unit
+                else -> when (val said = alertFor(result) { actOnCard(task, offered) }) {
+                    is TaskAlert.Failed -> _cardWrites.update { it.copy(refused = it.refused + (taskId to said.message)) }
+                    else -> _alert.value = said
+                }
             }
         }
     }
@@ -583,16 +623,18 @@ class TaskEditController(
     }
 
     private suspend fun show(result: TaskSave, retry: () -> Unit) {
-        _alert.value = when (result) {
-            is TaskSave.Failed -> TaskAlert.Failed(result.message)
-            is TaskSave.OnlineOnly -> TaskAlert.Failed(result.message)
-            is TaskSave.NotReady -> result.hint?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
-            // RULEBOOK §34: a refused person reads `TASK_COPY.errors.noAccess`.
-            TaskSave.NotAllowed -> engine.taskCopy("errors", "noAccess")?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
-            TaskSave.RulesUnavailable -> TaskAlert.RulesUnavailable(retry)
-            is TaskSave.Invalid -> TaskAlert.Failed(result.errors.values.joinToString("\n"))
-            TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> null
-        }
+        _alert.value = alertFor(result, retry)
+    }
+
+    private suspend fun alertFor(result: TaskSave, retry: () -> Unit): TaskAlert? = when (result) {
+        is TaskSave.Failed -> TaskAlert.Failed(result.message)
+        is TaskSave.OnlineOnly -> TaskAlert.Failed(result.message)
+        is TaskSave.NotReady -> result.hint?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
+        // RULEBOOK §34: a refused person reads `TASK_COPY.errors.noAccess`.
+        TaskSave.NotAllowed -> engine.taskCopy("errors", "noAccess")?.let { TaskAlert.Failed(it) } ?: TaskAlert.RulesUnavailable(retry)
+        TaskSave.RulesUnavailable -> TaskAlert.RulesUnavailable(retry)
+        is TaskSave.Invalid -> TaskAlert.Failed(result.errors.values.joinToString("\n"))
+        TaskSave.Saved, TaskSave.PendingSync, TaskSave.NothingToSave -> null
     }
 
     private fun rulesUnavailable(retry: () -> Unit) {
@@ -645,6 +687,31 @@ class TaskEditController(
 
         internal fun jobLine(job: JsonObject?): String? =
             job?.let { listOfNotNull(it.text("jobNumber"), it.text("siteName")).filter(String::isNotBlank).joinToString(" · ") }?.ifBlank { null }
+
+        /** The id of the task whose form or complete step [filled] holds; null for New task, or when it cannot be read. */
+        fun taskIdIn(filled: String): String? = readFilled<Filled>(filled)?.let { it.form?.editingId ?: it.step?.taskId }
+
+        /**
+         * The button on each of [tasks]' cards, by task id: `taskActions(status).primary` with its `TASK_ACTION_LABELS` word,
+         * where `taskAccess(role, { isAssignee }).canAct` (iOS `MyTasksRedesignTaskCard.canAct` and `primaryAction`); a task
+         * the person may not act on is left out. Null: no rulebook answer.
+         */
+        suspend fun cardActionsFor(engine: RulebookEngine, board: TaskBoardState.Ready, tasks: List<JsonObject>): Map<String, TaskCardAction>? {
+            if (tasks.isEmpty()) return emptyMap()
+            val labels = engine.taskActionLabels() ?: return null
+            val mayAct = mutableMapOf<Boolean, Boolean>()
+            val primary = mutableMapOf<String, String>()
+            val offered = mutableMapOf<String, TaskCardAction>()
+            for (task in tasks) {
+                val id = task.text("id") ?: continue
+                val isAssignee = id in board.mineIds
+                val may = mayAct.getOrPut(isAssignee) { (engine.taskAccess(board.role, isAssignee) ?: return null)["canAct"] == true }
+                if (!may) continue
+                val action = primary.getOrPut(task.text("status").orEmpty()) { (engine.taskActions(task.text("status").orEmpty()) ?: return null).primary }
+                offered[id] = TaskCardAction(action, labels[action] ?: return null, isAssignee)
+            }
+            return offered
+        }
 
         /**
          * The task page's buttons for [task]: `taskActions(status)` limited by `taskAccess(role, { isAssignee })`, with

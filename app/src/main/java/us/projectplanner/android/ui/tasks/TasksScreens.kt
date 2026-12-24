@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,8 +32,10 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +103,12 @@ import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.statTint
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.leave.LeaveApprovalsUi
+import us.projectplanner.android.ui.leave.LeaveDecisionDialogs
+import us.projectplanner.android.ui.leave.LeaveDecisionsBinding
+import us.projectplanner.android.ui.leave.LeaveDecisionsViewModel
+import us.projectplanner.android.ui.leave.leaveApprovals
+import us.projectplanner.android.ui.leave.leaveDecisionsBinding
 import us.projectplanner.android.ui.materials.RulesRetry
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.filereport.FileReportDialog
@@ -197,9 +210,15 @@ private fun PeopleLine(icon: ImageVector, names: List<String>) {
     }
 }
 
-/** A task card (iOS `MyTasksRedesignTaskCard` / `ProjectTaskRow`), without its action buttons (writes come later). */
+/** The button on a hub card's checklist line: "Start", "Complete" or "Reopen", and what its last tap came to ([refused]). */
+internal data class TaskCardButton(val label: String, val saving: Boolean, val refused: String?, val onTap: () -> Unit)
+
+/**
+ * A task card (iOS `MyTasksRedesignTaskCard` / `ProjectTaskRow`). [button]: the hub's Start / Complete / Reopen (the job's
+ * row has none on the iPhone); [onEdit]: the job row's pencil, null for whoever may not edit.
+ */
 @Composable
-internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: () -> Unit) {
+internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, button: TaskCardButton? = null, onEdit: (() -> Unit)? = null, onOpen: () -> Unit) {
     val stripe = if (task.overdue) PPInk.Red else toneColour(task.statusTone).first
     StripeCard(stripe, tag = "$tag.${task.id}", onClick = onOpen) {
         // iOS `MyTasksRedesignTaskCard` (TasksDetailView.swift:665–733), rows 8 apart (`VStack(spacing: 8)`, :672, :674):
@@ -208,12 +227,20 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         // line (no limit, :683–690); the due date on its own line on the right, after a calendar symbol (:692–703); the
         // checklist line (:711, :805–836); the progress bar once an item is ticked (:713–724); and last the priority
         // pill on its own row, on the right (:726–730). Both capsules are a fixed 9 pt (:936–960).
-        Row(verticalAlignment = Alignment.Top) {
+        // The job's row (iOS `ProjectTaskRow`, ProjectDetailView.swift:3522–3543) centres its title line on the pencil.
+        Row(verticalAlignment = if (onEdit == null) Alignment.Top else Alignment.CenterVertically) {
             Text(
                 task.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
                 fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(16.dp))
+            if (onEdit == null) Spacer(Modifier.width(16.dp)) else {
+                Spacer(Modifier.width(8.dp))
+                // iOS: the `pencil` symbol in blue at `.caption`, on a 44 pt square; 48 is Android's smallest.
+                IconButton(onClick = onEdit, modifier = Modifier.size(48.dp).testTag("$tag.${task.id}.edit")) {
+                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.task_card_edit), tint = PPInk.Blue, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             CardCapsule(task.statusLabel, task.statusTone, "$tag.${task.id}.status", statusSymbol = true)
         }
         if (showJob) task.jobLine?.let { line ->
@@ -242,9 +269,9 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
         }
         // iOS `checklistRow` (:791–822): `HStack(spacing: 5)` of the `checklist` symbol (a fixed 12 pt) and the count at a
         // fixed 11 pt (`.system(size: 11)`), in the muted grey. Here the symbol is Slate and the words Ink2, the
-        // nearest tokens that read at 4.5:1 (known issue #23). iOS's Start / Complete / Reopen button on the right
-        // needs task writes, which Android does not have yet (owner question in the PR).
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        // nearest tokens that read at 4.5:1 (known issue #23). On the right the button (:798–817): `.footnote` semibold and
+        // a small chevron in blue, "Saving…" while it is written, and a refusal under the line (:819–823).
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Checklist, contentDescription = null, tint = PPInk.Slate, modifier = Modifier.size(12.dp))
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
@@ -253,6 +280,26 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, onOpen: (
                     fontSize = 11.sp, lineHeight = 13.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${task.id}.checklist"),
                 )
             }
+            button?.let {
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !it.saving, role = Role.Button, onClick = it.onTap)
+                        .testTag("$tag.${task.id}.action").padding(start = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (it.saving) stringResource(R.string.task_edit_saving) else it.label,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp), fontWeight = FontWeight.SemiBold, color = PPInk.BlueText,
+                    )
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        button?.refused?.let {
+            Text(
+                it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp), color = PPInk.RedText,
+                modifier = Modifier.padding(top = 4.dp).testTag("$tag.${task.id}.refused"),
+            )
         }
         // iOS progress bar (:713–724): once an item is ticked, a 4 pt capsule in the border colour with the ticked share
         // in blue, red when overdue (`progressBarFill`, :886–890). The share is the rulebook's done of total
@@ -373,17 +420,50 @@ fun TasksHubScreen(
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "tasks.refresh"),
+    decisionsViewModel: LeaveDecisionsViewModel = hiltViewModel(key = "tasks.leaveDecisions"),
 ) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
+    LaunchedEffect(session) { decisionsViewModel.open(session, shared) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val cardActions by viewModel.cardActions.collectAsStateWithLifecycle()
+    val approvals by viewModel.approvals.collectAsStateWithLifecycle()
+    val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
+    val waiting = (approvals as? LeaveApprovalsUi.Shown)?.records
+    LaunchedEffect(decisions, waiting) { if (decisions != null && waiting != null) decisions.check(waiting) }
+    val c = viewModel.controller.collectAsStateWithLifecycle().value
+    val completing = c?.complete?.collectAsStateWithLifecycle()?.value
+    val writes = c?.cardWrites?.collectAsStateWithLifecycle()?.value ?: TaskCardWrites()
+    // As [TaskDetailScreen]: the complete step that was open when Android closed the app.
+    val filled = rememberFilledForm { viewModel.filled() }
+    LaunchedEffect(ui is TasksHubUi.Ready) { if (ui is TasksHubUi.Ready) filled.take()?.let(viewModel::reopen) }
+    // The list keeps its place while the complete step covers it, as under the iPhone's sheet.
+    val list = rememberSaveableStateHolder()
     // iOS `TasksDetailView` `.refreshable` (`taskStore.loadData()`, `holidayStore.loadData()`) and Retry
     // (`TaskStoreAnswers.retry`): the live reads that failed are asked for again and what is waiting is sent (online only).
     // The ones that work are kept (known issue #85), so the list stays.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    TasksHubContent(
-        ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
-        refresh = PageRefresh(refreshing) { refresher.refresh() },
-    )
+    c?.let { TaskAlertHost(it) }
+    if (c != null && completing != null) {
+        BackHandler(onBack = c::closeComplete)
+        TaskCompleteHost(c, completing, hero = (ui as? TasksHubUi.Ready)?.tasks?.firstOrNull { it.id == completing.taskId }?.let { it.title to it.jobLine })
+        return
+    }
+    list.SaveableStateProvider("tasks") {
+        TaskToastHost(c) {
+            TasksHubContent(
+                ui, onBack, viewModel::chooseScope, viewModel::chooseTab, onOpenTask, viewModel::setFilters, viewModel::chooseSort,
+                refresh = PageRefresh(refreshing) { refresher.refresh() },
+                cardActions = cardActions,
+                writes = writes,
+                onAction = viewModel::act,
+                onRetryActions = viewModel::retryActions,
+                approvals = approvals,
+                // iOS `HolidayApprovalTaskCard` declines at once: no reason is asked here, as in a Team person's calendar.
+                decisions = decisions?.let { leaveDecisionsBinding(it) }?.let { it.copy(actions = it.actions.copy(onDecline = { id, _, _ -> it.actions.onDeclineNow(id) })) },
+            )
+        }
+    }
+    decisions?.let { LeaveDecisionDialogs(it) }
 }
 
 @Composable
@@ -396,6 +476,13 @@ internal fun TasksHubContent(
     onFilters: (TaskFilterSet) -> Unit = {},
     onSort: (String) -> Unit = {},
     refresh: PageRefresh? = null,
+    cardActions: TaskCardActionsState = TaskCardActionsState.Loading,
+    writes: TaskCardWrites = TaskCardWrites(),
+    /** A card's Start / Complete / Reopen, by task id. */
+    onAction: (String) -> Unit = {},
+    onRetryActions: () -> Unit = {},
+    approvals: LeaveApprovalsUi = LeaveApprovalsUi.None,
+    decisions: LeaveDecisionsBinding? = null,
 ) {
     val ready = ui as? TasksHubUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -422,6 +509,8 @@ internal fun TasksHubContent(
             }
         },
     ) {
+        // iOS `holidayBannersSection`, above the filters whatever the tasks are doing. Without any rules the page says so once.
+        if (!(ui == TasksHubUi.RulesUnavailable && approvals == LeaveApprovalsUi.RulesUnavailable)) leaveApprovals(approvals, decisions, onRetry = { refresh?.onRefresh?.invoke() })
         stateItems(ui.pageState(), "tasks") { hub ->
             // RULEBOOK 1.91.0 §34 (decision B): Filters (n), the sort and the chips (iOS `TasksDetailView.filterBar`).
             hub.filter?.let { filter -> item { TaskFilterSortBar(filter, "tasks", { showingFilters = true }, onSort, onFilters) } }
@@ -441,7 +530,12 @@ internal fun TasksHubContent(
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
-                items(hub.tasks, key = { it.id }) { task -> TaskCard(task, "tasks.row", showJob = true) { onOpenTask(task.id) } }
+                if (cardActions == TaskCardActionsState.RulesUnavailable) item { RulesRetry("tasks.actions", onRetryActions) }
+                val offered = (cardActions as? TaskCardActionsState.Ready)?.byTask.orEmpty()
+                items(hub.tasks, key = { it.id }) { task ->
+                    val button = offered[task.id]?.let { TaskCardButton(it.label, task.id in writes.saving, writes.refused[task.id]) { onAction(task.id) } }
+                    TaskCard(task, "tasks.row", showJob = true, button = button) { onOpenTask(task.id) }
+                }
             }
         }
     }
@@ -477,15 +571,20 @@ fun JobTasksScreen(
     LaunchedEffect(ui is JobTasksUi.Ready) { if (ui is JobTasksUi.Ready) filled.take()?.let(viewModel::reopen) }
     val c = controller
     val form = c?.form?.collectAsStateWithLifecycle()?.value
+    // As the hub: the list keeps its place while the form covers it.
+    val list = rememberSaveableStateHolder()
     if (c != null && form != null) {
         BackHandler(onBack = c::cancelForm)
         TaskFormHost(c, form)
     } else {
-        TaskToastHost(c) {
-            JobTasksContent(
-                ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask,
-                refresh = PageRefresh(refreshing) { refresher.refresh() },
-            )
+        list.SaveableStateProvider("jobTasks") {
+            TaskToastHost(c) {
+                JobTasksContent(
+                    ui, onBack, viewModel::choose, onOpenTask, viewModel::setFilters, viewModel::chooseSort, onNewTask = viewModel::newTask,
+                    refresh = PageRefresh(refreshing) { refresher.refresh() },
+                    onEditTask = viewModel::edit,
+                )
+            }
         }
     }
     c?.let { TaskAlertHost(it) }
@@ -502,6 +601,8 @@ internal fun JobTasksContent(
     onNewTask: () -> Unit = {},
     /** Retry when the tasks could not be read. Not a pull: iOS's job page has no `.refreshable`. */
     refresh: PageRefresh? = null,
+    /** The pencil on a card, by task id. */
+    onEditTask: (String) -> Unit = {},
 ) {
     val ready = ui as? JobTasksUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -554,7 +655,9 @@ internal fun JobTasksContent(
                 }
             } else {
                 item { Spacer(Modifier.height(12.dp)) }
-                items(job.tasks, key = { it.id }) { task -> TaskCard(task, "jobTasks.row", showJob = false) { onOpenTask(task.id) } }
+                items(job.tasks, key = { it.id }) { task ->
+                    TaskCard(task, "jobTasks.row", showJob = false, onEdit = if (job.canEdit) ({ onEditTask(task.id) }) else null) { onOpenTask(task.id) }
+                }
             }
         }
     }
