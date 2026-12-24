@@ -228,7 +228,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The sign-off Make changes was pressed on: a new one ends it.
             var makingOn by rememberSaveable(doc) { mutableStateOf<String?>(null) }
             var editing by rememberSaveable(doc) { mutableStateOf<String?>(null) }
-            var signOpen by rememberSaveable(doc) { mutableStateOf(false) }
+            var signOpen by rememberSignPageOpen(doc, signing.forSheet(doc))
             var managerSignOpen by rememberSaveable(doc) { mutableStateOf(false) }
             val changing by vm.ownEntries.collectAsStateWithLifecycle()
             val state = remember(read, makingOn) { read.making(makingOn) }
@@ -252,7 +252,7 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
                     onOpen = { if (it) vm.signOpened(doc); signOpen = it },
                     // Their own price work, expense or note save is answered first, so they sign the sheet with it on.
                     waiting = changing.forSheet(doc).busy || note.unsaved,
-                    onSign = { signPage, drawing -> vm.sign(signPage, drawing) { signOpen = false } },
+                    onSign = vm::sign,
                 ),
                 entries = OwnEntriesActions(
                     ui = changing.forSheet(doc),

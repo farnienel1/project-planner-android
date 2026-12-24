@@ -548,12 +548,12 @@ class PayViewModel @Inject constructor(
 
     /**
      * The person signs the sheet [page] showed them, with [drawing] (base64 PNG): [OwnTimesheetSaver], online only, one
-     * press at a time; the save and its notice finish in the app's scope when the page goes. [onDone] closes the Sign
-     * Timesheet page: once the server has the signature, or when what they sign for changed since they opened it
+     * press at a time; the save and its notice finish in the app's scope when the page goes. The answer closes the Sign
+     * Timesheet page ([SheetSignUi.closesPage]) once the server has the signature, or when what they sign for changed since they opened it
      * ([SignOutcome.Changed]), so the drawing goes and the next one is made under the figures the sheet shows now. Any
      * other refusal keeps the page and its drawing; its words stay until the page is opened again.
      */
-    fun sign(page: SignPage, drawing: String, onDone: () -> Unit) {
+    fun sign(page: SignPage, drawing: String) {
         val session = session ?: return
         if (signState.value.saving) return
         val sheetId = page.request.documentId
@@ -563,7 +563,6 @@ class PayViewModel @Inject constructor(
             val answer = SignAnswer.of(sheetId, outcome, context::getString)
             Feedback.play(FeedbackOutcomes.timesheetSign(outcome))
             signState.value = answer.ui
-            if (answer.closesPage) onDone()
         }
     }
 
