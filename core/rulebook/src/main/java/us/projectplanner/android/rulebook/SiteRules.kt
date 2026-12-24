@@ -23,7 +23,7 @@ private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitiv
 
 /** `parseSiteAuditDocument(id, data, { timeZone })` over many documents. iOS: `parseSiteAuditDocument`. */
 suspend fun RulebookEngine.parseSiteAudits(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseSiteAuditDocument", documents, listOf(zone(timeZone)))
+    readEach("parseSiteAuditDocument", documents, listOf(zone(timeZone)), leaveOutOdd = true)
 
 /**
  * `siteAuditsVisibleToViewer(audits, { operativeMode, viewerIds })` (RULEBOOK §29) over the reader's rows: an operative sees
@@ -49,7 +49,7 @@ suspend fun RulebookEngine.personalSiteAuditSectionLabel(): String? =
 
 /** `parsePersonalSiteAuditDocument(id, data, { timeZone })` over many documents. iOS: same name. */
 suspend fun RulebookEngine.parsePersonalSiteAudits(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parsePersonalSiteAuditDocument", documents, listOf(zone(timeZone)))
+    readEach("parsePersonalSiteAuditDocument", documents, listOf(zone(timeZone)), leaveOutOdd = true)
 
 /** `personalSiteAuditsFor(audits, viewerUserId)`: the owner's own audits, newest first. iOS: same name. */
 suspend fun RulebookEngine.personalSiteAuditsFor(audits: List<JsonObject>, viewerUserId: String): List<JsonObject>? =

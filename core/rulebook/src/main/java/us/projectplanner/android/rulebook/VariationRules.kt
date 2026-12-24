@@ -39,7 +39,11 @@ suspend fun RulebookEngine.variationParentIdForms(jobId: String): List<String>? 
     (call("variationParentIdForms", args(JsonPrimitive(jobId)), memo = true).valueOrNull() as? JsonArray)
         ?.map { it.textOrNull() ?: return null }?.takeIf { it.isNotEmpty() }
 
-/** `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`. */
+/**
+ * `parseVariationDocument(id, data)` over many documents (a rejected one is left out). iOS: `parseVariationDocument`.
+ * Null when it fails on one ([readEach]): the list's totals (hours, cost), the Excel file and a new number are made from
+ * every variation stored.
+ */
 suspend fun RulebookEngine.parseVariationDocuments(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseVariationDocument", documents)
 

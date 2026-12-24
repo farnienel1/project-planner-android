@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import android.util.Log
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -259,15 +260,48 @@ fun tripSizeCarrying(sharedChars: Int): Int =
 fun tripSizeCarrying(vararg shared: JsonElement): Int = tripSizeCarrying(shared.sumOf { it.toString().length })
 
 /**
- * Asks [calls] in trips of at most [perTrip] (default [READ_EACH_PER_TRIP]): the one way a list wrapper sends many calls,
- * so no list goes to the engine in one unbounded trip. Each call is sent exactly as given, shared arguments included, and
+ * The most JSON one trip carries when it holds more than one call, counted in characters: a page of old records can carry
+ * a signature or a long note in each, and 250 of those in one trip can pass the engine's time limit or heap, which loses the
+ * whole list. Above [SHARED_ARGUMENT_CHARS_PER_TRIP], which already sizes the trips of a shared argument. Plumbing, not a rule.
+ */
+const val CHARS_PER_TRIP = 2_000_000
+
+/** About how many characters of JSON [this] is, without writing it out. */
+private fun JsonElement.chars(): Int = when (this) {
+    is JsonPrimitive -> content.length + 3
+    is JsonArray -> sumOf { it.chars() } + 2
+    is JsonObject -> entries.sumOf { (key, value) -> key.length + 4 + value.chars() } + 2
+}
+
+/** [calls] in order, in trips of at most [perTrip] calls and, with more than one call in it, [CHARS_PER_TRIP] characters. */
+private fun trips(calls: List<RuleCall>, perTrip: Int): List<List<RuleCall>> {
+    val trips = ArrayList<List<RuleCall>>()
+    var trip = ArrayList<RuleCall>()
+    var chars = 0L
+    for (call in calls) {
+        val size = call.args.chars()
+        if (trip.isNotEmpty() && (trip.size == perTrip || chars + size > CHARS_PER_TRIP)) {
+            trips += trip
+            trip = ArrayList()
+            chars = 0
+        }
+        trip += call
+        chars += size
+    }
+    if (trip.isNotEmpty()) trips += trip
+    return trips
+}
+
+/**
+ * Asks [calls] in trips of at most [perTrip] (default [READ_EACH_PER_TRIP]) and [CHARS_PER_TRIP]: the one way a list wrapper
+ * sends many calls, so no list goes to the engine in one unbounded trip. Each call is sent exactly as given, shared arguments included, and
  * the answers come back in the same order, one per call. A trip that gives back a different number of answers than it
  * was asked counts as no answer for each of its calls, so the wrapper's all-or-nothing check fails instead of reading an
  * answer against the wrong call. No calls, no trip.
  */
 suspend fun RulebookEngine.batchInTrips(calls: List<RuleCall>, perTrip: Int = READ_EACH_PER_TRIP): List<RuleAnswer> {
     require(perTrip > 0) { "perTrip must be at least 1" }
-    return calls.chunked(perTrip).flatMap { part ->
+    return trips(calls, perTrip).flatMap { part ->
         val answers = batch(part)
         if (answers.size == part.size) answers
         else part.map { RuleAnswer.NoAnswer("${it.function}: the engine gave ${answers.size} answers to ${part.size} calls") }
@@ -281,19 +315,40 @@ data class StoredDocument(val id: String, val data: JsonObject)
  * Runs one rulebook reader over many documents, in trips of [READ_EACH_PER_TRIP]: `reader(id, data, ...trailing)` per document.
  * Null when the engine had no answer for any of them (the list would be incomplete). A document the reader
  * rejects (returns null) is left out, as on iOS and web.
+ *
+ * A document the reader fails on ([RuleAnswer.NoAnswer.threw]: a stored date no calendar has, say) is no answer too, so
+ * the page says the rules could not be loaded: a pay, booking, leave or people list one record short gives a wrong
+ * figure or a wrong check that nobody sees. [leaveOutOdd] is only for a list that feeds neither (jobs, tasks, materials,
+ * site audits…): there that document is left out and the rest stay (known issue #824), and it is still no answer when
+ * nothing else was read ([restWasRead]).
  */
 suspend fun RulebookEngine.readEach(
     reader: String,
     documents: List<StoredDocument>,
     trailing: List<JsonElement> = emptyList(),
+    leaveOutOdd: Boolean = false,
 ): List<JsonObject>? {
     if (documents.isEmpty()) return emptyList()
     // In trips of READ_EACH_PER_TRIP, so one trip stays well inside the engine's per-call time limit.
     val answers = batchInTrips(documents.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data) + trailing)) })
+    if (leaveOutOdd && !answers.restWasRead(reader)) return null
     return answers.mapNotNull { answer ->
+        if (leaveOutOdd && answer.threw) return@mapNotNull null
         val value = (answer as? RuleAnswer.Value ?: return null).json
         value as? JsonObject
     }
+}
+
+/**
+ * For a list that leaves out what [reader] fails on: false when it failed on some and read none of the others, which is
+ * a list that could not be read, never an empty one. Logs how many were left out, and nothing about them.
+ */
+internal fun List<RuleAnswer>.restWasRead(reader: String): Boolean {
+    val odd = count { it.threw }
+    if (odd == 0) return true
+    // A JVM test has no Android log.
+    runCatching { Log.w("Rulebook", "$reader failed on $odd of $size records") }
+    return any { it.valueOrNull() is JsonObject }
 }
 
 private fun zone(timeZone: String) = JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))
@@ -320,12 +375,13 @@ suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocu
 suspend fun RulebookEngine.parseSubcontractors(documents: List<StoredDocument>): List<JsonObject>? =
     readEach("parseSubcontractorDocument", documents)
 
-/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. */
+/** `parseJobDocument(id, data, { kind, timeZone })`; [collection] is `projects` or `smallWorks`. An odd one is left out. */
 suspend fun RulebookEngine.parseJobs(documents: List<StoredDocument>, collection: String, timeZone: String): List<JsonObject>? =
     readEach(
         "parseJobDocument",
         documents,
         listOf(JsonObject(mapOf("kind" to JsonPrimitive(collection), "timeZone" to JsonPrimitive(timeZone)))),
+        leaveOutOdd = true,
     )
 
 /** `parseOperativeDocument(id, data, timeZone)`. */

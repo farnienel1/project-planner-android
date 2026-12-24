@@ -42,7 +42,7 @@ suspend fun RulebookEngine.liveCollection(id: String): JsonObject? =
  * iOS: `FirebaseBackend.projectTask(documentId:data:)`.
  */
 suspend fun RulebookEngine.parseTasks(documents: List<StoredDocument>, timeZone: String): List<JsonObject>? =
-    readEach("parseTaskDocument", documents, listOf(JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))))
+    readEach("parseTaskDocument", documents, listOf(JsonObject(mapOf("timeZone" to JsonPrimitive(timeZone)))), leaveOutOdd = true)
 
 /**
  * A read task (`parseTaskDocument`) in the shape the §34 rules read: the reader's `dueDateMs`, `completedAtMs` and

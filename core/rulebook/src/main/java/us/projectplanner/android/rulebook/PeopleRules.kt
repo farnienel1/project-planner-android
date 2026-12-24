@@ -154,7 +154,7 @@ suspend fun RulebookEngine.qualificationExpiryRows(input: JsonObject): List<Json
 
 /** `parseClientDocument(id, data)` for each `clients` document. iOS: `FirebaseBackend.clients(fromDocuments:)`. */
 suspend fun RulebookEngine.parseClients(documents: List<StoredDocument>): List<JsonObject>? =
-    readEach("parseClientDocument", documents)
+    readEach("parseClientDocument", documents, leaveOutOdd = true)
 
 /** `parseJobTypesDocument(data, organization).jobTypes`. iOS: `CanonicalBusinessEngine.parseJobTypesDocument`. */
 suspend fun RulebookEngine.parseJobTypesDocument(data: JsonObject?, organization: JsonObject?): List<String>? =
