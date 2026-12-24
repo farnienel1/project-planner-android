@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.EngineState
@@ -26,7 +27,8 @@ import us.projectplanner.android.rulebook.text
  * missing answer is never an empty list.
  */
 class LeaveApprovalsDataTest {
-    private class Rules(private val silent: String? = null) : RulebookEngine {
+    /** [hasTeam]: `annualLeaveTeamTabVisible`'s answer, null for none. */
+    private class Rules(private val silent: String? = null, private val hasTeam: Boolean? = true) : RulebookEngine {
         val calls = mutableListOf<Pair<String, JsonArray>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -52,6 +54,9 @@ class LeaveApprovalsDataTest {
                 JsonObject(mapOf("upcoming" to JsonArray(rows), "requests" to none, "declined" to none, "months" to none))
             }
             "leaveDaysText" -> JsonPrimitive("1 day")
+            "rosterPeople" -> JsonObject(mapOf("people" to args[0]))
+            "catalogueOperativePaySubjects", "annualLeaveTeamPeople" -> JsonArray(emptyList())
+            "annualLeaveTeamTabVisible" -> hasTeam?.let(::JsonPrimitive)
             else -> null
         }
 
@@ -69,6 +74,8 @@ class LeaveApprovalsDataTest {
     private val operatives = rows(obj("id" to "op-bob", "name" to "Bob Fox"))
     private val booked = rows(leave("own", "mia", "pending"), leave("second", "ollie", "pending"), leave("done", "ollie", "approved"), leave("first", "ollie", "pending"))
 
+    private fun notRead(vararg items: JsonObject) = Live.Rows(items.toList(), fromCache = true, failedSources = 1)
+
     private suspend fun build(rules: Rules, viewer: ViewerState = this.viewer, users: Live = this.users, leave: Live? = booked) =
         LeaveApprovalsData.build(rules, session, viewer, users, operatives, leave)
 
@@ -82,15 +89,39 @@ class LeaveApprovalsDataTest {
         assertEquals(JsonArray(users.items), asked[2])
         assertEquals(mapOf("second" to "span second", "first" to "span first"), ready.words.mapValues { it.value.spanText })
         assertEquals("Europe/London", rules.args("leaveRowsForPerson").single()[0].jsonObject.getValue("timeZone").jsonPrimitive.content)
-        assertEquals(users.items + operatives.items, ready.people)
+        assertEquals("the accounts last: under a shared id their name wins", operatives.items + users.items, ready.people)
+        assertFalse(ready.leaveFailed)
+        assertTrue("who has a Team is not asked while all is well", rules.args("annualLeaveTeamTabVisible").isEmpty())
     }
 
     @Test fun aMissingAnswerIsNeverNothingWaiting() = runTest {
         for (silent in listOf("leaveRecordsForAccount", "leaveDecisionQueue", "leaveRowsForPerson", "leaveDaysText")) {
-            assertEquals(silent, LeaveApprovalsState.RulesUnavailable, build(Rules(silent)))
+            assertEquals(silent, LeaveApprovalsState.RulesUnavailable(approver = true), build(Rules(silent)))
         }
-        assertEquals(LeaveApprovalsState.RulesUnavailable, build(Rules(), viewer = ViewerState.RulesUnavailable))
-        assertEquals(LeaveApprovalsState.RulesUnavailable, build(Rules(), leave = Live.RulesUnavailable))
+        assertEquals(LeaveApprovalsState.RulesUnavailable(approver = true), build(Rules(), leave = Live.RulesUnavailable))
+    }
+
+    /** As the Team page, which is there only for somebody the rulebook says has a Team. */
+    @Test fun onlySomebodyWithATeamIsToldTheRulesGaveNoAnswer() = runTest {
+        val stranger = LeaveApprovalsState.RulesUnavailable(approver = false)
+        for (hasTeam in listOf(false, null)) {
+            for (silent in listOf("leaveRecordsForAccount", "leaveDecisionQueue")) assertEquals("$silent $hasTeam", stranger, build(Rules(silent, hasTeam)))
+            assertEquals(stranger, build(Rules(hasTeam = hasTeam), leave = Live.RulesUnavailable))
+        }
+        assertEquals("not even who they are", stranger, build(Rules(), viewer = ViewerState.RulesUnavailable))
+        assertEquals("the queue did say something waits for them", LeaveApprovalsState.RulesUnavailable(approver = true), build(Rules("leaveRowsForPerson", hasTeam = false)))
+    }
+
+    /** What the phone holds is still listed; without any, only somebody with a Team is told. */
+    @Test fun aLeaveListThatCouldNotBeReadIsNeverNothingWaitingForAnApprover() = runTest {
+        suspend fun ready(rules: Rules, leave: Live) = build(rules, leave = leave) as LeaveApprovalsState.Ready
+        ready(Rules(), notRead()).let { assertTrue(it.leaveFailed); assertTrue(it.waiting.isEmpty()) }
+        assertFalse(ready(Rules(hasTeam = false), notRead()).leaveFailed)
+        assertFalse(ready(Rules(hasTeam = null), notRead()).leaveFailed)
+        ready(Rules(hasTeam = false), notRead(leave("h", "ollie", "pending"))).let {
+            assertTrue(it.leaveFailed)
+            assertEquals(listOf("h"), it.waiting.map { r -> r.text("id") })
+        }
     }
 
     @Test fun untilTheListsAreReadNothingIsAsked() = runTest {

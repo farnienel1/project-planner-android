@@ -35,20 +35,23 @@ import us.projectplanner.android.ui.theme.PPFont
 
 /** "Annual leave approvals" on the Tasks hub (iOS `TasksDetailView.holidayBannersSection`). Display only. */
 sealed interface LeaveApprovalsUi {
-    /** Nothing waits for this person, or it is still loading: no section, as iOS. */
+    /** Nothing waits for this person, it is still loading, or nobody knows them to approve leave: no section, as iOS. */
     data object None : LeaveApprovalsUi
 
     data object RulesUnavailable : LeaveApprovalsUi
 
-    /** [records] by id, for the decisions they offer ([LeaveDecisionsController.check]). */
-    data class Shown(val rows: List<LeaveRow>, val records: Map<String, JsonObject>) : LeaveApprovalsUi
+    /**
+     * [records] by id, for the decisions they offer ([LeaveDecisionsController.check]). [leaveFailed]: the leave could not
+     * be read, so [rows] (perhaps none) may not be all.
+     */
+    data class Shown(val rows: List<LeaveRow>, val records: Map<String, JsonObject>, val leaveFailed: Boolean = false) : LeaveApprovalsUi
 
     companion object {
         /** A name is iOS `requesterName`'s: the account of the request's `userId`, else the operative of its `operativeId`. */
         fun of(state: LeaveApprovalsState): LeaveApprovalsUi = when (state) {
             LeaveApprovalsState.Loading -> None
-            LeaveApprovalsState.RulesUnavailable -> RulesUnavailable
-            is LeaveApprovalsState.Ready -> if (state.waiting.isEmpty()) None else {
+            is LeaveApprovalsState.RulesUnavailable -> if (state.approver) RulesUnavailable else None
+            is LeaveApprovalsState.Ready -> if (state.waiting.isEmpty() && !state.leaveFailed) None else {
                 val names = state.people.associate { it.text("id").orEmpty() to leavePersonName(it) }
                 Shown(
                     rows = state.waiting.map { record ->
@@ -56,6 +59,7 @@ sealed interface LeaveApprovalsUi {
                         AnnualLeaveViewModel.row(record, name, state.words.getValue(record.text("id").orEmpty()), alsoOff = "", days = false)
                     },
                     records = state.waiting.associateBy { it.text("id").orEmpty() },
+                    leaveFailed = state.leaveFailed,
                 )
             }
         }
@@ -63,8 +67,17 @@ sealed interface LeaveApprovalsUi {
 }
 
 /**
+ * The hub's decisions: Annual leave's own [controller], whose Decline goes at once with no reason asked, as iOS
+ * `HolidayApprovalTaskCard` (and as in a Team person's calendar).
+ */
+internal class HubLeaveDecisions(val controller: LeaveDecisionsController) {
+    val actions = leaveDecisionActions(controller).copy(onDecline = { id, _, _ -> controller.declineNow(id) })
+}
+
+/**
  * The section on the Tasks hub: the Team page's card and buttons ([WaitingCard]) for each request, under iOS's title. Only
- * when something waits; "Couldn't load the rules — try again" under the title without an answer.
+ * when something waits, or when the leave or its rules could not be had: the Team page's "could not be synced" card
+ * ([LeaveNotRead]) or "Couldn't load the rules — try again", under the title.
  */
 internal fun LazyListScope.leaveApprovals(ui: LeaveApprovalsUi, decisions: LeaveDecisionsBinding?, onRetry: () -> Unit) {
     if (ui == LeaveApprovalsUi.None) return
@@ -79,7 +92,10 @@ internal fun LazyListScope.leaveApprovals(ui: LeaveApprovalsUi, decisions: Leave
     when (ui) {
         LeaveApprovalsUi.None -> Unit
         LeaveApprovalsUi.RulesUnavailable -> item(key = "leaveApprovals.rules") { RulesRetry("tasks.leave", onRetry) }
-        is LeaveApprovalsUi.Shown -> items(ui.rows, key = { "leaveApprovals." + it.id }) { WaitingCard(it, "tasks.leave.${it.id}", decisions, onHub = true) }
+        is LeaveApprovalsUi.Shown -> {
+            if (ui.leaveFailed) item(key = "leaveApprovals.failed") { LeaveNotRead(onRetry, tag = "tasks.leave") }
+            items(ui.rows, key = { "leaveApprovals." + it.id }) { WaitingCard(it, "tasks.leave.${it.id}", decisions, onHub = true) }
+        }
     }
 }
 
