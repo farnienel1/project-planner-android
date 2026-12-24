@@ -100,7 +100,7 @@ class JobDetailData(
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val state: Flow<JobDetailState> = combine(
-        listOf(org.viewer, org.jobs, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, org.subcontractorBookings, tasks.board, midnight),
+        listOf(org.viewer, org.jobs, org.users, org.operatives, org.managers, org.bookings, org.managerBookings, org.subcontractorBookings, tasks.board, midnight, org.formerPeople),
     ) { it.toList() }
         .mapLatest { build(it) }
         .distinctUntilChanged()
@@ -111,6 +111,8 @@ class JobDetailData(
         val lists = values.subList(1, 8).map { it as Live? }
         val board = values[8] as TaskBoardState
         val now = DailyOverviewInput.iso(values[9] as Long)
+        @Suppress("UNCHECKED_CAST")
+        val formerPeople = values[10] as List<JsonObject>? ?: return JobDetailState.RulesUnavailable
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || board is TaskBoardState.RulesUnavailable) {
             return JobDetailState.RulesUnavailable
         }
@@ -162,6 +164,8 @@ class JobDetailData(
             // RULEBOOK §34: the Tasks badge counts the tasks this viewer may see (`visibleTasksForViewer`).
             "tasks" to JsonArray(board.visible),
             "people" to JsonArray(users.items + operatives.items.map(::idEmail) + managers.items.map(::idEmail)),
+            // 1.160.0: one deleted person's ids count once, as on the job's Active users list.
+            "formerPeople" to JsonArray(formerPeople),
         ))) ?: return no
 
         // The same roster the job cards name managers from (`WorksListData`): the managers catalogue and every users row.

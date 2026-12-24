@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
@@ -65,6 +66,12 @@ interface PlannedListener {
     /** Live top-level `users` of the organisation. */
     fun listenUsers(organizationId: String): Flow<PlannedRows>
 
+    /**
+     * The `users/{id}` documents of [ids], live: the people the organisation lists whose document names another one
+     * ([listenRoster]). One that is refused or gone is simply not listed, and not retried.
+     */
+    fun listenPeople(ids: List<String>): Flow<PlannedRows> = flowOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))
+
     /** The live `organizations/{organizationId}` document itself (none listed when it is missing or refused). */
     fun listenOrganization(organizationId: String): Flow<PlannedRows>
 
@@ -90,10 +97,13 @@ class FirestorePlannedListener(
     /**
      * The organisation's people: top-level `users` where `organizationId ==` the id (iOS `userDocuments(whereOrganizationIdEquals:)`).
      * iOS also lists members whose document stores the organisation as a reference or path; that roster merge comes with
-     * the People screen.
+     * the People screen. Anchored people (RULEBOOK §1) are added by [listenRoster].
      */
     override fun listenUsers(organizationId: String): Flow<PlannedRows> =
         run(listOf(usersSource(db, organizationId)))
+
+    override fun listenPeople(ids: List<String>): Flow<PlannedRows> =
+        run(ids.filter { it.isNotEmpty() && !it.contains('/') }.map { PlannedSource.Doc(db.collection("users").document(it)) })
 
     override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
         run(listOf(PlannedSource.Doc(db.collection("organizations").document(organizationId), retry = true)))
