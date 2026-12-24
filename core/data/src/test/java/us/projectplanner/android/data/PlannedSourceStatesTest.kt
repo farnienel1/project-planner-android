@@ -157,4 +157,36 @@ class PlannedSourceStatesTest {
         s.snapshot(0, emptyList(), fromCache = true, pendingWrites = false, liveMerge = false)
         assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
     }
+
+    /** The signal went: a list the server had given is the phone's copy again. Not one still loading or being retried. */
+    @Test
+    fun theSignalIsLostOnlyOnceTheServerHadAnswered() {
+        val s = PlannedSourceStates(2)
+        s.attached(0); s.attached(1)
+        s.snapshot(0, docs("a"), fromCache = true, pendingWrites = false)
+        assertFalse("still loading", s.rows().signalLost)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("b"), fromCache = false, pendingWrites = false)
+        assertFalse(s.rows().signalLost)
+        s.snapshot(1, docs("b"), fromCache = true, pendingWrites = false)
+        assertTrue(s.rows().signalLost)
+        s.failed(1)
+        assertFalse("being retried", s.rows().signalLost)
+        s.attached(1)
+        s.snapshot(1, docs("b"), fromCache = true, pendingWrites = false)
+        assertFalse("attached again: loading", s.rows().signalLost)
+    }
+
+    /** This phone's own unsent booking is not a lost signal, though the list is not the server's until it is confirmed. */
+    @Test
+    fun anOwnUnsentWriteIsNotALostSignal() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.snapshot(0, docs("a", "b"), fromCache = false, pendingWrites = true)
+        assertTrue(s.rows().fromCache)
+        assertFalse(s.rows().signalLost)
+        s.snapshot(0, docs("a", "b"), fromCache = true, pendingWrites = true)
+        assertTrue("written with no signal", s.rows().signalLost)
+    }
 }

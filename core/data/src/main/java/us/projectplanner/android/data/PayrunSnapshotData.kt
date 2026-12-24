@@ -49,6 +49,7 @@ import java.time.Instant
  *
  * @param reads one-off reads from the server.
  * @param needDays asks the booking download to hold these organisation days (`SessionDataViewModel.need`).
+ * @param online the phone's connection: known at once when it goes, while a list says so only when its listener does.
  * @param platformConfig `platformConfig/app` with where it came from, for the `privatePay` switch (as [PeopleData]).
  * @param waitMs how long a cache-only answer waits for the server before it counts as offline.
  */
@@ -62,6 +63,7 @@ class PayrunSnapshotData(
     private val platformConfig: Flow<PlatformConfigSnapshot>,
     private val reads: UserDeleteReads,
     private val needDays: (List<String>) -> Unit = {},
+    private val online: Flow<Boolean> = flowOf(true),
     private val waitMs: Long = ComplianceData.OFFLINE_WAIT_MS,
 ) {
     private val zone = session.timeZone
@@ -138,7 +140,9 @@ class PayrunSnapshotData(
         val subjects = engine.userTimesheetSubjects(JsonObject(mapOf("viewer" to b.timesheetViewer, "members" to JsonArray(b.members)))) ?: return unavailable
         val people = builder.people(b.users, null, orgId, b.organization.text("creatorUserId"), organizationAnnualLeaveDefaultsMap(b.organization)) ?: return unavailable
         val owners = engine.payrunSnapshotPeople(people) ?: return unavailable
-        val lost = combine(org.bookings, org.managerBookings) { labour, site -> signalLost(labour) || signalLost(site) }.distinctUntilChanged()
+        val lost = combine(online, org.bookings, org.managerBookings) { on, labour, site ->
+            !on || listOf(labour, site).any { it is Live.Rows && it.signalLost }
+        }.distinctUntilChanged()
         val records = payrunRecordsWhileOpen(kept.value?.takeIf { it.people == owners }?.let { PayrunRecords.Read(it.records) }, lost) {
             kept.value = null
             readPayrunRecords(engine, reads, orgId, owners).also { if (it is PayrunRecords.Read) kept.value = Kept(owners, it.stored) }
@@ -187,7 +191,8 @@ class PayrunSnapshotData(
         // `reportReadsCheck` has no input for them before rulebook 1.166.0 (known issue #646).
         val cached = listOf(labour, site, jobs).any { it.fromCache || it.failedSources > 0 }
         return PayrunSnapshotLoad.Ready(
-            PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value, downloadUnanswered = values[5] as Boolean),
+            PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value,
+                downloadUnanswered = values[5] as Boolean, bookingsAnswered = labour.serverAnswered && site.serverAnswered),
             offline = b.offline || cached,
         )
     }
@@ -226,9 +231,6 @@ internal sealed interface PayrunRecords {
     data class Stopped(val message: String) : PayrunRecords
     data object RulesUnavailable : PayrunRecords
 }
-
-/** The server gave this list and has stopped answering since: what is held now is only the phone's copy. */
-internal fun signalLost(list: Live?): Boolean = list is Live.Rows && list.serverAnswered && list.fromCache && list.failedSources == 0
 
 /**
  * The records while the page is open: [held] ones as they are, else [read] (null while it runs). When the signal goes

@@ -137,6 +137,13 @@ internal fun PayrunSnapshotContent(
                 if (ui.hasPeriod) {
                     item { SectionTitle(ui.label, rounded = false) }
                     if (ui.waitsForBookings) item { LoadingRow("payrunSnapshot.rows") }
+                    else if (ui.rowsFailedMessage != null) item {
+                        Column(Modifier.padding(horizontal = 20.dp)) {
+                            Text(ui.rowsFailedMessage, color = PPInk.RedText, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("payrunSnapshot.rowsFailed"))
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = onRetry, modifier = Modifier.testTag("payrunSnapshot.rowsRetry")) { Text(stringResource(R.string.try_again)) }
+                        }
+                    }
                     else if (ui.rows.isEmpty()) item {
                         Text(ui.emptyMessage, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).testTag("payrunSnapshot.empty"))
                     }

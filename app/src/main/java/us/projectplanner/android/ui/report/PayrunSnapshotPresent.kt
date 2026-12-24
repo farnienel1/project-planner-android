@@ -8,6 +8,7 @@ import us.projectplanner.android.rulebook.PayrunPeriod
 import us.projectplanner.android.rulebook.PayrunPeriods
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.payrunSnapshotCustomPeriod
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.ui.nav.Routes
 
 /** One row of the period choice (iOS `PayrunSnapshotPeriodChooser.Option`). [detail] null on Custom: the screen's own words. */
@@ -35,6 +36,8 @@ data class PayrunSnapshotUi(
     val bookingsNeededFrom: String? = null,
     /** Those bookings are still coming: the rows wait, so a changed sheet never first says Signed. */
     val waitsForBookings: Boolean = false,
+    /** `PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE`: the period's rows could not be worked out; the periods stay to be chosen. */
+    val rowsFailedMessage: String? = null,
 )
 
 sealed interface PayrunSnapshotUiState {
@@ -91,9 +94,15 @@ internal object PayrunSnapshotPresent {
             chosen == "paymentRun" -> periods.paymentRunMessage.orEmpty()
             else -> texts.customInvalidMessage
         }
-        val neededFrom = if (period == null) null else builder.bookingsNeededFrom(snapshot.input, period) ?: return null
-        val waits = neededFrom != null && builder.waitsForBookings(snapshot, neededFrom)
-        val rows = if (period == null || waits) emptyList() else builder.rows(snapshot.input, period, snapshot.unreadPersonIds) ?: return null
+        val neededFrom = if (period == null) null else builder.bookingsNeededFrom(snapshot.input, period, snapshot.todayKey) ?: return null
+        val waits = when (neededFrom?.let { builder.bookings(snapshot, it) }) {
+            PayrunSnapshotBuilder.Bookings.RulesUnavailable -> return null
+            PayrunSnapshotBuilder.Bookings.Coming -> true
+            PayrunSnapshotBuilder.Bookings.Here, null -> false
+        }
+        val rows = if (period == null || waits) emptyList() else builder.rows(snapshot.input, period, snapshot.unreadPersonIds)
+        // RULEBOOK §7: "when the rows themselves fail the page says" this. A rulebook that cannot say it is not there at all.
+        val failed = if (rows == null) engine.textConstant("PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE") ?: return null else null
         fun title(id: String) = texts.periodLabels[id].orEmpty()
         return PayrunSnapshotUi(
             label = texts.label,
@@ -107,11 +116,12 @@ internal object PayrunSnapshotPresent {
             customEnd = end,
             note = note,
             hasPeriod = period != null,
-            rows = rows,
+            rows = rows.orEmpty(),
             emptyMessage = texts.emptyMessage,
             columns = texts.columns,
             bookingsNeededFrom = neededFrom,
             waitsForBookings = waits,
+            rowsFailedMessage = failed,
         )
     }
 
