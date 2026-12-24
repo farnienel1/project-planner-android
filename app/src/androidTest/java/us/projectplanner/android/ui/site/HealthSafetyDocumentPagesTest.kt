@@ -145,6 +145,7 @@ class HealthSafetyDocumentPagesTest {
         }
         reach("hsDocument.preview").assertUsable()
         reach("hsDocument.share").assertUsable()
-        rule.onNodeWithTag("hsDocument.more").assertUsable()
+        // The bar scrolls with the page, as on every page: back to the top for its "…".
+        reach("hsDocument.more").assertUsable()
     }
 }
