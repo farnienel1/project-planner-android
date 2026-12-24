@@ -67,7 +67,7 @@ sealed interface OwnSave {
     /**
      * Online, the save joined a change already in the phone's queue, and the queue then let it go unsent (the server
      * refused it for good, or it was discarded from the sync list). The queue's own refusal says why
-     * ([us.projectplanner.android.data.offline.OutboxReplayer.refused]); only My list can answer this.
+     * ([us.projectplanner.android.data.offline.OutboxReplayer.refused]).
      */
     data object NotSent : OwnSave
 }
