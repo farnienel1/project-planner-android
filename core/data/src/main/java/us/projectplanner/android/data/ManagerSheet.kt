@@ -58,7 +58,6 @@ import us.projectplanner.android.rulebook.timesheetRevisionDue
 import us.projectplanner.android.rulebook.timesheetRevisionIsDraft
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionReviewerMayEditBookings
-import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetTotals
 import us.projectplanner.android.rulebook.timesheetVersionsForPeriod
@@ -408,6 +407,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
             managerSigned = managerSigned || standing.canReview, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, decisions = applied,
+            documentId = null,
         ) ?: return null
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
@@ -588,18 +588,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, payroll: List<JsonObject>, standing: ReviewStanding,
         decided: Boolean, exportedAtStored: Boolean, shiftCount: Int,
     ): ManagerTotals? {
-        val copy = sheet["weeklyReportOverride"] as? JsonObject
-        val figures = when {
-            copy == null -> sheet
-            // Its bookings changed since it was signed: priced from the live bookings, never the old signed copy.
-            standing.bookingsReopened -> JsonObject(sheet - "weeklyReportOverride")
-            else -> {
-                val current = MONEY_LISTS.filter { copy[it] is JsonArray }.associateWith { name ->
-                    engine.timesheetSnapshotMoneyRowsCurrent(stored, copy.getValue(name) as JsonArray, request.documentId, exportedAtStored) ?: return null
-                }
-                JsonObject(sheet + ("weeklyReportOverride" to JsonObject(copy + current)))
-            }
-        }
+        val figures = engine.sheetForFigures(stored, sheet, request.documentId, exportedAtStored, standing.bookingsReopened) ?: return null
         val entries = ENTRY_LISTS.flatMap { (sheet[it] as? JsonArray).orEmpty() }.mapNotNull { it as? JsonObject }
         val fingerprints = engine.timesheetEntryFingerprintMap(entries) ?: return null
         val days = OwnTimesheetLabour(engine, timeZone).days(request.inputs, request.startDayKey, request.endDayKey) ?: return null
@@ -674,7 +663,6 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
             "exportedAtStored" to (loaded["exportedAtStored"] ?: JsonNull),
         ))
 
-        private val MONEY_LISTS = listOf("priceWork", "expenses")
         private val ENTRY_LISTS = listOf("priceWorkEntries", "expenseEntries")
         private val MONEY_FIGURES = listOf("standardLabour", "overtimeLabour", "labour", "priceWork", "expenses", "total")
     }

@@ -205,7 +205,8 @@ data class TimesheetDecisionsApply(val onLines: Boolean, val inTotals: Boolean)
 
 /**
  * `timesheetDecisionsApply(sheet)` (1.171.0, P764) of the stored sheet: they count as soon as they are made, but not on a
- * sheet exported with neither a line manager's signature nor a signed copy. iOS: `TimesheetDraftAdjustments.decisionsApply`.
+ * sheet exported with neither a line manager's signature nor a signed copy. iOS has no wrapper yet: its pages count them once
+ * the line manager signed (`MyTimesheetView`'s `managerHasSigned`) or while one reviews (`reviewTotals`).
  */
 suspend fun RulebookEngine.timesheetDecisionsApply(sheet: JsonObject): TimesheetDecisionsApply? {
     val apply = call("timesheetDecisionsApply", args(sheet)).valueOrNull() as? JsonObject ?: return null

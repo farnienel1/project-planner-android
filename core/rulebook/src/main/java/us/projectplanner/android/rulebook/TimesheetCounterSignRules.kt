@@ -118,10 +118,10 @@ suspend fun RulebookEngine.timesheetLateExtrasPending(sheet: JsonObject, documen
 
 /**
  * `timesheetSnapshotMoneyRowsCurrent(sheet, rows, { exportedAtStored, sheetDocId })`: the signed copy's money [rows] as they
- * count now (a late extra's row only while it is still approved at that amount). iOS: the same name
- * (`TimesheetLateExtrasSupport.draftWithCurrentLateRows`).
+ * count now (a late extra's row only while it is still approved at that amount). Without [exportedAtStored] the rule reads
+ * the sheet's own stored `exportedAt`. iOS: the same name (`TimesheetLateExtrasSupport.draftWithCurrentLateRows`).
  */
-suspend fun RulebookEngine.timesheetSnapshotMoneyRowsCurrent(sheet: JsonObject, rows: JsonArray, documentId: String, exportedAtStored: Boolean): JsonArray? =
+suspend fun RulebookEngine.timesheetSnapshotMoneyRowsCurrent(sheet: JsonObject, rows: JsonArray, documentId: String, exportedAtStored: Boolean?): JsonArray? =
     call(
         "timesheetSnapshotMoneyRowsCurrent",
         args(sheet, rows, options("exportedAtStored" to JsonPrimitive(exportedAtStored), "sheetDocId" to JsonPrimitive(documentId))),
