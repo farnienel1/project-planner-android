@@ -18,8 +18,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Edit booking's slot wrappers (BookingEditRules.kt) answer from the real packed rulebook (§4.3, 1.144.0, P74). Every
- * `editSlotChoices` and `editSlotSave` entry of CrossPlatformContract.json's `ruleCalls` goes through its wrapper and
+ * Edit booking's slot wrappers (BookingEditRules.kt) answer from the real packed rulebook (§4.3, 1.144.0, P74, and
+ * 1.160.0). Every `editSlotChoices`, `editSlotSave` and `editHoursOnlySave` entry of CrossPlatformContract.json's `ruleCalls` goes through its wrapper and
  * reads back as the contract's answer. iOS twins: none yet (iOS decides these in Swift: `slotOffered`,
  * `OperativeCustomHoursSheet.validateAndSave`).
  */
@@ -44,12 +44,17 @@ class BookingEditSlotRulesTest {
         "openedTimes" to times(c.openedStart, c.openedEnd),
     ))
 
-    private fun write(f: EditSlotFields) = JsonObject(mapOf(
-        "timeSlot" to json(f.timeSlot),
-        "workStartTime" to json(f.workStartTime),
-        "workEndTime" to json(f.workEndTime),
-        "isBreakRemoved" to JsonPrimitive(f.isBreakRemoved),
+    private fun write(s: EditSlotSave) = JsonObject(mapOf(
+        "timeSlot" to json(s.fields.timeSlot),
+        "workStartTime" to json(s.fields.workStartTime),
+        "workEndTime" to json(s.fields.workEndTime),
+        "isBreakRemoved" to JsonPrimitive(s.fields.isBreakRemoved),
+        "hoursChanged" to JsonPrimitive(s.hoursChanged),
     ))
+
+    private fun stored(input: JsonObject): EditSlotFields? = (input["stored"] as? JsonObject)?.let {
+        EditSlotFields(it.text("timeSlot"), it.text("workStartTime"), it.text("workEndTime"), it.flag("isBreakRemoved") ?: false)
+    }
 
     @Test fun everyContractSlotChoiceReadsThroughTheWrapper() = runTest {
         val entries = contract("editSlotChoices")
@@ -76,12 +81,7 @@ class BookingEditSlotRulesTest {
         for (e in entries) {
             val input = e.getValue("input").jsonObject
             val asked = input.getValue("times").jsonObject
-            // The contract gives the times the screen opened with; the wrapper takes the screen's own "did they move".
             val opened = input["openedTimes"] as? JsonObject
-            val moved = opened == null || opened.text("start") != asked.text("workStartTime") || opened.text("end") != asked.text("workEndTime")
-            val stored = (input["stored"] as? JsonObject)?.let {
-                EditSlotFields(it.text("timeSlot"), it.text("workStartTime"), it.text("workEndTime"), it.flag("isBreakRemoved")!!)
-            }
             val got = engine.editSlotSave(
                 chip = input.text("chip")!!,
                 collection = input.text("collection")!!,
@@ -89,9 +89,24 @@ class BookingEditSlotRulesTest {
                 end = asked.text("workEndTime")!!,
                 breakRemoved = asked.flag("isBreakRemoved")!!,
                 fullDayBreakRemoved = input.flag("fullDayBreakRemoved"),
-                timesChanged = moved,
-                stored = stored,
+                openedStart = opened?.text("start"),
+                openedEnd = opened?.text("end"),
+                stored = stored(input),
             )
+            val name = e.getValue("name").jsonPrimitive.content
+            assertNotNull(name, got)
+            assertEquals(name, CanonicalJson.write(e["expected"]), CanonicalJson.write(write(got!!)))
+        }
+    }
+
+    @Test fun everyContractHoursOnlySaveReadsThroughTheWrapper() = runTest {
+        val entries = contract("editHoursOnlySave")
+        assertTrue("editHoursOnlySave entries: ${entries.size}", entries.size >= 2)
+        for (e in entries) {
+            val input = e.getValue("input").jsonObject
+            val asked = input.getValue("times").jsonObject
+            val opened = input.getValue("openedTimes").jsonObject
+            val got = engine.editHoursOnlySave(asked.text("start")!!, asked.text("end")!!, opened.text("start")!!, opened.text("end")!!, stored(input)!!)
             val name = e.getValue("name").jsonPrimitive.content
             assertNotNull(name, got)
             assertEquals(name, CanonicalJson.write(e["expected"]), CanonicalJson.write(write(got!!)))

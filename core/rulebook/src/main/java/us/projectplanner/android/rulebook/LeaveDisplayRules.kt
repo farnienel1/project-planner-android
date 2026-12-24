@@ -92,7 +92,7 @@ data class LeaveMonth(val monthKey: String, val label: String, val days: Double,
 /**
  * The lists of a person's own leave page (`leaveRowsForPerson`), each in the rulebook's own order. One row per record.
  * - [upcoming]: not declined and not over before today, earliest first; [months] is the same rows by start month.
- * - [requests]: waiting for an answer (pending, or a cancellation asked for), whatever the dates, in the order given.
+ * - [requests]: waiting for an answer (pending, or a cancellation asked for), whatever the dates, the latest start first.
  * - [declined]: declined and not over before today, earliest first.
  */
 data class LeavePersonRows(

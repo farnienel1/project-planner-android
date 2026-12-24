@@ -288,12 +288,16 @@ suspend fun RulebookEngine.editSlotChoices(
 /** The slot group of a booking (`BOOKING_SLOT_WRITE_GROUP`): what is stored, or what `editSlotSave` says to store (a null time is a field to remove). */
 data class EditSlotFields(val timeSlot: String?, val workStartTime: String?, val workEndTime: String?, val isBreakRemoved: Boolean)
 
+/** An `editSlotSave` / `editHoursOnlySave` answer. [hoursChanged] false: nobody changed the hours, so none of [fields] is written. */
+data class EditSlotSave(val fields: EditSlotFields, val hoursChanged: Boolean)
+
 /**
- * `editSlotSave({ chip, collection, times, fullDayBreakRemoved, timesChanged, stored })` (1.144.0 §4.3, P74): the slot
- * fields a save writes for [chip] (an [EditSlotChip.value]) in [collection] (`bookings` or `managerSiteBookings`).
- * Custom writes [start], [end] and [breakRemoved]; AM / PM no times and the break kept on; a Full day no times and the
- * break choice only when the screen shows it ([fullDayBreakRemoved], null when it does not). A [stored] word that is no
- * chip is given back as stored while neither the slot nor the times changed ([timesChanged], the screen's own answer).
+ * `editSlotSave({ chip, collection, times, fullDayBreakRemoved, openedTimes, stored })` (1.144.0 §4.3, P74; 1.160.0): the
+ * slot fields a save writes for [chip] (an [EditSlotChip.value]) in [collection] (`bookings` or `managerSiteBookings`),
+ * and whether the person changed the hours at all. Custom writes [start], [end] and [breakRemoved]; AM / PM no times and
+ * the break kept on; a Full day no times and the break choice only when the screen shows it ([fullDayBreakRemoved], null
+ * when it does not). Hours nobody changed are given back exactly as [stored], whatever the word: the rule compares the
+ * chip, the times with those the screen opened on ([openedStart], [openedEnd]) and the break with the stored one.
  * The write itself stays [bookingUpdateWriteFields] / [managerSiteBookingUpdateWriteFields]. iOS twin: none yet; iOS
  * decides it in Swift (`OperativeCustomHoursSheet.validateAndSave`, `ScheduleBookingEditSave`).
  */
@@ -304,36 +308,56 @@ suspend fun RulebookEngine.editSlotSave(
     end: String,
     breakRemoved: Boolean,
     fullDayBreakRemoved: Boolean?,
-    timesChanged: Boolean,
+    openedStart: String?,
+    openedEnd: String?,
     stored: EditSlotFields?,
-): EditSlotFields? {
-    val v = answer("editSlotSave", JsonObject(mapOf(
-        "chip" to JsonPrimitive(chip),
-        "collection" to JsonPrimitive(collection),
-        "times" to JsonObject(mapOf(
-            "workStartTime" to JsonPrimitive(start),
-            "workEndTime" to JsonPrimitive(end),
-            "isBreakRemoved" to JsonPrimitive(breakRemoved),
-        )),
-        "fullDayBreakRemoved" to (fullDayBreakRemoved?.let(::JsonPrimitive) ?: JsonNull),
-        "timesChanged" to JsonPrimitive(timesChanged),
-        "stored" to (stored?.let {
-            JsonObject(mapOf(
-                "collection" to JsonPrimitive(collection),
-                "timeSlot" to str(it.timeSlot),
-                "workStartTime" to str(it.workStartTime),
-                "workEndTime" to str(it.workEndTime),
-                "isBreakRemoved" to JsonPrimitive(it.isBreakRemoved),
-            ))
-        } ?: JsonNull),
-    ))) as? JsonObject ?: return null
+): EditSlotSave? = answer("editSlotSave", JsonObject(mapOf(
+    "chip" to JsonPrimitive(chip),
+    "collection" to JsonPrimitive(collection),
+    "times" to JsonObject(mapOf(
+        "workStartTime" to JsonPrimitive(start),
+        "workEndTime" to JsonPrimitive(end),
+        "isBreakRemoved" to JsonPrimitive(breakRemoved),
+    )),
+    "fullDayBreakRemoved" to (fullDayBreakRemoved?.let(::JsonPrimitive) ?: JsonNull),
+    "openedTimes" to if (openedStart == null || openedEnd == null) JsonNull else startEnd(openedStart, openedEnd),
+    "stored" to (stored?.let { JsonObject(it.asInput() + ("collection" to JsonPrimitive(collection))) } ?: JsonNull),
+))).slotSave()
+
+/**
+ * `editHoursOnlySave({ times, openedTimes, stored })` (1.160.0 §4.3): the same for a screen with a start and a finish
+ * only: a subcontractor booking, which has no slot choice and no unpaid break. The times it opened on leave the hours
+ * exactly as [stored] (a Full day still a Full day); other times are custom hours. iOS twin: none yet
+ * (`SubcontractorBookingEditSheet.saveBooking` always writes custom hours).
+ */
+suspend fun RulebookEngine.editHoursOnlySave(start: String, end: String, openedStart: String, openedEnd: String, stored: EditSlotFields): EditSlotSave? =
+    answer("editHoursOnlySave", JsonObject(mapOf(
+        "times" to startEnd(start, end),
+        "openedTimes" to startEnd(openedStart, openedEnd),
+        "stored" to JsonObject(stored.asInput()),
+    ))).slotSave()
+
+private fun startEnd(start: String, end: String) = JsonObject(mapOf("start" to JsonPrimitive(start), "end" to JsonPrimitive(end)))
+
+private fun EditSlotFields.asInput(): Map<String, JsonElement> = mapOf(
+    "timeSlot" to str(timeSlot),
+    "workStartTime" to str(workStartTime),
+    "workEndTime" to str(workEndTime),
+    "isBreakRemoved" to JsonPrimitive(isBreakRemoved),
+)
+
+private fun JsonElement?.slotSave(): EditSlotSave? {
+    val v = this as? JsonObject ?: return null
     // Both time keys must be in the answer: null is a time to remove, a missing key is no answer.
     if ("workStartTime" !in v || "workEndTime" !in v) return null
-    return EditSlotFields(
-        timeSlot = v["timeSlot"].asText() ?: return null,
-        workStartTime = v["workStartTime"].asText(),
-        workEndTime = v["workEndTime"].asText(),
-        isBreakRemoved = v["isBreakRemoved"].asBool() ?: return null,
+    return EditSlotSave(
+        EditSlotFields(
+            timeSlot = v["timeSlot"].asText() ?: return null,
+            workStartTime = v["workStartTime"].asText(),
+            workEndTime = v["workEndTime"].asText(),
+            isBreakRemoved = v["isBreakRemoved"].asBool() ?: return null,
+        ),
+        hoursChanged = v["hoursChanged"].asBool() ?: return null,
     )
 }
 

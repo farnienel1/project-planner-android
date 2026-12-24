@@ -34,7 +34,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
  * "Operatives on site" on a firm's booking (iOS `SubcontractorBookingEditSheet`; rulebook 1.144.0 P75): who is ticked when
- * it opens, and the exact fields a save sends. The answers are the packed 1.145.0 rulebook's own
+ * it opens, and the exact fields a save sends. The answers are the packed 1.161.0 rulebook's own
  * (`booking-firm-people-canned.json`, node); a call it was not run for has no answer, so the test also checks what the
  * editor passes. The booking names `c1` (the firm stores that person as `C1`) and `gone`, whom the firm no longer lists.
  */
@@ -44,6 +44,7 @@ class BookingEditorFirmPeopleTest {
     private val base = load("/booking-editor-canned.json")
     private val canned = load("/booking-firm-people-canned.json")
     private val firm = canned["firm"]!!.jsonObject
+    private val storedPeople = canned["booking"]!!.jsonObject.let { b -> JsonObject(listOf("bookedContactIds", "bookedOperativeNames").associateWith { b.getValue(it) }) }
 
     private var peopleAnswer = true
     private var sameIdAnswer = true
@@ -61,10 +62,10 @@ class BookingEditorFirmPeopleTest {
             val value: JsonElement? = when (function) {
                 "parseSubcontractorBookingDocument" -> canned["booking"]
                 "normalizeDocumentId" -> if (sameIdAnswer) canned["same"]!!.jsonObject[text(args[0])] else null
-                "subcontractorBookingPeopleWriteFields" -> if (!peopleAnswer || args[1] != firm) null
+                "subcontractorBookingPeopleWriteFields" -> if (!peopleAnswer || args[1] != firm || args[2] != storedPeople) null
                 else canned["write"]!!.jsonObject[args[0].jsonArray.joinToString(",") { it.jsonPrimitive.content }]
                 "isWeekendDayKey" -> by("weekendDay", DAY)
-                "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)
+                "editSlotChoices", "editSlotSave", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)
                 "unpaidBreakAppliesOnDay" -> by("breakApplies", DAY)
                 "bookingBreakText" -> by("breakText", DAY)
                 "payrollBreakOnDay" -> by("dayBreak", DAY)

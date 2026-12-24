@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EditSlotFields
+import us.projectplanner.android.rulebook.EditSlotSave
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
@@ -39,6 +40,7 @@ import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
 import us.projectplanner.android.rulebook.editSlotChoices
+import us.projectplanner.android.rulebook.editHoursOnlySave
 import us.projectplanner.android.rulebook.editSlotSave
 import us.projectplanner.android.rulebook.isWeekendDayKey
 import us.projectplanner.android.rulebook.overtimeMultiplierMoveFields
@@ -706,34 +708,28 @@ class BookingEditorController(
         // `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off the stored time and was not touched keeps it.
         val start = if (!i.startTouched) f.openWheels.keepStart ?: clock(i.start) else clock(i.start)
         val end = if (!i.endTouched) f.openWheels.keepEnd ?: clock(i.end) else clock(i.end)
-        val timesChanged = start != f.opened.start || end != f.opened.end
-        val slotOrTimesChanged = i.slot != f.opened.slot || timesChanged
-        val breakChanged = !i.breakOn != f.opened.breakRemoved
         // A named slot saves as that slot, without the custom-hours check or break warning.
         if (i.slot != CUSTOM) {
             val rate = rateToSave(f, i) ?: return null
-            val saved = slotFields(f, i, start, end, timesChanged || breakChanged) ?: return fail(EditorMessage.RulesUnavailable)
-            return request(stored, BookingEditRouting.next(stored, saved, slotOrTimesChanged, breakChanged), rate)
+            val saved = slotFields(f, i, start, end) ?: return fail(EditorMessage.RulesUnavailable)
+            return request(stored, BookingEditRouting.next(stored, saved), rate)
         }
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): a time missing or a finish not after the start is refused
         // in the rulebook's words (`CUSTOM_HOURS_MISSING_MESSAGE`, `CUSTOM_HOURS_ORDER_MESSAGE`). The rate is not passed:
         // Edit booking keeps, sets or removes it with `overtimeMultiplierMoveFields` below.
-        val custom = when (val fields = engine.customHoursBookingFields(start, end, !i.breakOn, null, null)) {
+        when (val fields = engine.customHoursBookingFields(start, end, !i.breakOn, null, null)) {
             null -> return fail(EditorMessage.RulesUnavailable)
             is CustomHoursFields.Refused -> return fail(EditorMessage.Text(fields.message))
-            is CustomHoursFields.Ok -> fields
+            is CustomHoursFields.Ok -> Unit
         }
-        val saved = if (firm) {
-            // No break controls: the hidden switch is "removed", as iOS passes it with every save of the times.
-            EditSlotFields(custom.timeSlot, custom.workStartTime, custom.workEndTime, custom.isBreakRemoved)
-        } else {
-            slotFields(f, i, start, end, timesChanged || breakChanged) ?: return fail(EditorMessage.RulesUnavailable)
-        }
-        val next = BookingEditRouting.next(stored, saved, slotOrTimesChanged, breakChanged)
-        // A firm's people, only when the ticks changed (RULEBOOK §1 "Never re-save what you didn't change").
-        val people = f.people?.changed(engine, i.people)?.let { it.value ?: return fail(EditorMessage.RulesUnavailable) }
+        // A firm's booking is a start and a finish only: no slot choice and no break (1.160.0 §4.3).
+        val saved = (if (firm) engine.editHoursOnlySave(start, end, f.opened.start, f.opened.end, stored) else slotFields(f, i, start, end))
+            ?: return fail(EditorMessage.RulesUnavailable)
+        val next = BookingEditRouting.next(stored, saved)
+        // A firm's people: no fields when they are as stored.
+        val people = f.people?.let { it.write(engine, i.people) ?: return fail(EditorMessage.RulesUnavailable) }.orEmpty()
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
-        val untouched = next.isEmpty() && people == null && i.rate == f.rate
+        val untouched = next.isEmpty() && people.isEmpty() && i.rate == f.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
             val asked = JsonObject(mapOf(
@@ -752,11 +748,11 @@ class BookingEditorController(
             }
         }
         val rate = rateToSave(f, i) ?: return null
-        return request(stored, if (people == null) next else JsonObject(next + people), rate)
+        return request(stored, JsonObject(next + people), rate)
     }
 
-    /** What this save stores for the slot on screen: `editSlotSave` (1.144.0 §4.3, P74). */
-    private suspend fun slotFields(f: Fixed, i: Inputs, start: String, end: String, timesChanged: Boolean): EditSlotFields? =
+    /** What this save stores for the slot on screen, and whether that changes the hours: `editSlotSave` (§4.3, P74, 1.160.0). */
+    private suspend fun slotFields(f: Fixed, i: Inputs, start: String, end: String): EditSlotSave? =
         engine.editSlotSave(
             chip = i.slot,
             collection = target.booking.collection,
@@ -766,7 +762,8 @@ class BookingEditorController(
             // The "Unpaid break" switch is this screen's break choice, for a Full day too (iOS `validateAndSave`); a day
             // with no switch passes none.
             fullDayBreakRemoved = if (f.breakApplies) !i.breakOn else null,
-            timesChanged = timesChanged,
+            openedStart = f.opened.start,
+            openedEnd = f.opened.end,
             stored = f.stored,
         )
 

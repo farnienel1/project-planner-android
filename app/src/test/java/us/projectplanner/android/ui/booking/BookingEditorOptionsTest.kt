@@ -78,7 +78,7 @@ class BookingEditorOptionsTest {
                 "bookingWheelTimes" -> byKey(base, "wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey(base, "onSite", "${text(args[0])}|${text(args[1])}")
                 "BOOKING_PERSON_PAYE_NOTE" -> JsonPrimitive(PAYE_WORDS)
-                "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)!!
+                "editSlotChoices", "editSlotSave", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> base["result"]!!
                 "payrollMultipliedHours" -> base["multiplied"]!!
                 "bookingHoursCountText" -> base["count"]!!

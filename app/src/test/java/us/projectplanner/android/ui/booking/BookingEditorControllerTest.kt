@@ -84,7 +84,7 @@ class BookingEditorControllerTest {
                 // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
-                "editSlotChoices", "editSlotSave" -> EditSlotAnswers.answer(function, args)!!
+                "editSlotChoices", "editSlotSave", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> section("result")
                 "payrollMultipliedHours" -> section("multiplied")
                 "bookingHoursCountText" -> section("count")

@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -29,9 +30,13 @@ class SubcontractorPeopleRulesTest {
         assertTrue("entries: ${entries.size}", entries.size >= 3)
         for (e in entries) {
             val args = e.getValue("args").jsonArray
+            val stored = args.getOrNull(2) as? JsonObject
+            fun words(name: String) = stored?.let { s -> s.getValue(name).jsonArray.map { it.jsonPrimitive.content } }
             val got = engine.subcontractorBookingPeopleWriteFields(
                 args[0].jsonArray.map { it.jsonPrimitive.content },
                 args[1].takeUnless { it is JsonNull }?.jsonObject,
+                words("bookedContactIds"),
+                words("bookedOperativeNames"),
             )
             assertEquals(e["name"].toString(), e.getValue("expected"), got)
         }

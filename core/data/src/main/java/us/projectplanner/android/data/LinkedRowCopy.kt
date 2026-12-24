@@ -184,7 +184,8 @@ class LinkedRowCopier(
         val users = inputs.roster
             .filter { !(it.text(ID) ?: "").equals(personId, ignoreCase = true) }
             .map { document(it.text(ID).orEmpty(), it) } + profile
-        // The rows as iOS `catalogueOperativeRow` and web pass them: `{ id, data: { id, email, linkedUserId, isActive } }`.
+        // The rows as web passes them: whose each is, and what `preferredOperativeRow` picks between two of one person's by
+        // (1.161.0 §11: active, then the most qualifications, then the newest).
         val rows = inputs.rows.mapNotNull { row ->
             val id = row.text(ID)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             document(id, JsonObject(mapOf(
@@ -192,6 +193,10 @@ class LinkedRowCopier(
                 EMAIL to (row[EMAIL] ?: JsonNull),
                 LINKED_USER_ID to (row[LINKED_USER_ID] ?: JsonNull),
                 IS_ACTIVE to (row[IS_ACTIVE] ?: JsonNull),
+                "qualifications" to (row["qualifications"] ?: JsonNull),
+                "qualificationCertificateURLs" to (row["qualificationCertificateURLs"] ?: JsonNull),
+                "qualificationExpiryDates" to (row["qualificationExpiryDates"] ?: JsonNull),
+                "updatedAt" to (row["updatedAtMs"] ?: JsonNull),
             )))
         }
 

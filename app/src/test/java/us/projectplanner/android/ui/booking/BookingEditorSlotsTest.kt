@@ -261,11 +261,26 @@ class BookingEditorSlotsTest {
 
     /** No lunch question for a named slot; the slot and times nobody touched are not written (RULEBOOK §1). */
     @Test fun onlyTheBreakIsWrittenWhenOnlyTheBreakMoved() = runTest {
-        for (doc in listOf("fullDay", "fullDayTimes", "evening", "overtime")) {
+        for (doc in listOf("fullDay", "fullDayTimes", "overtime")) {
             requests.clear()
             val c = editor(doc)
             c.setBreak(false)
             assertEquals(doc, fields("isBreakRemoved" to true), saved(c))
+        }
+    }
+
+    /** An Evening with its own times is on screen as custom hours, so its break moved saves it as custom hours (1.160.0, as web). */
+    @Test fun anEveningWhoseBreakMovedBecomesCustomHours() = runTest {
+        val c = editor("evening")
+        c.setBreak(false)
+        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "isBreakRemoved" to true), saved(c))
+    }
+
+    /** Owner, 23 Dec (1.160.0): a booking opened and saved, nothing changed, keeps its slot, times and break, so its pay. */
+    @Test fun nothingIsWrittenForHoursNobodyChanged() = runTest {
+        for (doc in listOf("fullDay", "fullDayTimes", "evening", "overtime", "am", "custom")) {
+            requests.clear()
+            assertEquals(doc, fields(), saved(editor(doc)))
         }
     }
 
