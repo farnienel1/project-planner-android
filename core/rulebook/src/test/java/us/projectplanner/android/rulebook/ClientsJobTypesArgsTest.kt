@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -14,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
+ * What the Clients and Job types wrappers send the rulebook, and what they read as an answer.
+ *
  * `canOpenClients` and `canOpenJobTypes` (RULEBOOK §35, 1.141.0, P36) send the person and `{ profileLoading }` as the
  * web function takes them, and read only a true or false answer (the real answers are checked against the engine in
  * `ClientsJobTypesRulesTest`).
@@ -60,5 +63,68 @@ class ClientsJobTypesArgsTest {
         assertNull(Recording(JsonPrimitive("true")).canOpenClients(user))
         assertNull(Recording(JsonPrimitive(1)).canOpenJobTypes(user))
         assertNull(Recording(JsonArray(emptyList())).canOpenJobTypes(user))
+    }
+
+    private fun json(text: String) = Json.parseToJsonElement(text)
+    private fun obj(text: String) = json(text).jsonObject
+    private val acme = obj("""{"id":"c1","name":"Acme"}""")
+
+    /** Each function gets its arguments in the order and shape web's function takes them. */
+    @Test fun everyWrapperSendsWhatTheFunctionTakes() = runTest {
+        val engine = Recording(null)
+        engine.canDeleteClient(user)
+        engine.clientsListOrder(listOf(acme))
+        engine.clientJobs(acme, listOf(obj("""{"id":"p1"}""")), viewer = obj("""{"uid":"u1"}"""), context = obj("""{"tasks":[]}"""))
+        engine.clientCreateDocument(obj("""{"name":"Acme"}"""), id = "NEW", organizationId = "org1", createdAtMs = 1766482200000)
+        engine.clientEditFields(acme, obj("""{"name":"Acme Group"}"""))
+        engine.clientCreatedNotices("NEW", "Acme", "org1", actor = user, roster = listOf(user))
+        engine.jobTypesRecoveredFromJobs(listOf(StoredDocument("p1", obj("""{"worksType":"Snagging"}"""))))
+        engine.jobTypesChangeWriteFields(listOf("CAT A"), add = listOf("Roofing"))
+        engine.jobTypesChangeWriteFields(listOf("CAT A"), remove = listOf("CAT A"))
+        val person = user.toString()
+        assertEquals(
+            listOf(
+                "canDeleteClient" to "[$person]",
+                "clientsListOrder" to """[[{"id":"c1","name":"Acme"}]]""",
+                "clientJobs" to """[{"id":"c1","name":"Acme"},[{"id":"p1"}],{"uid":"u1"},{"tasks":[]}]""",
+                "clientCreateDocument" to """[{"name":"Acme"},{"id":"NEW","organizationId":"org1","createdAtMs":1766482200000}]""",
+                "clientEditFields" to """[{"id":"c1","name":"Acme"},{"name":"Acme Group"}]""",
+                "clientCreatedNotices" to """[{"id":"NEW","name":"Acme"},{"organizationId":"org1","actor":$person,"roster":[$person]}]""",
+                "jobTypesRecoveredFromJobs" to """[[{"id":"p1","data":{"worksType":"Snagging"}}]]""",
+                "jobTypesChangeWriteFields" to """[["CAT A"],{"add":["Roofing"],"remove":[]}]""",
+                "jobTypesChangeWriteFields" to """[["CAT A"],{"add":[],"remove":["CAT A"]}]""",
+            ).map { (function, args) -> Asked(function, json(args) as JsonArray) },
+            engine.asked,
+        )
+    }
+
+    @Test fun anEditAnswerIsReadWholeOrNotAtAll() = runTest {
+        val whole = obj("""{"set":{"phone":""},"remove":[],"serverTimeFields":["updatedAt"],"changed":true}""")
+        assertEquals(
+            ClientEditFields(obj("""{"phone":""}"""), emptyList(), listOf("updatedAt"), changed = true),
+            Recording(whole).clientEditFields(acme, acme),
+        )
+        for (field in whole.keys) assertNull(field, Recording(JsonObject(whole - field)).clientEditFields(acme, acme))
+        assertNull(Recording(null).clientEditFields(acme, acme))
+    }
+
+    /** null from the rulebook is "nothing to write"; no answer is no answer. */
+    @Test fun aJobTypesChangeIsNothingOrTheNewList() = runTest {
+        assertEquals(JobTypesWrite.Nothing, Recording(JsonNull).jobTypesChangeWriteFields(listOf("CAT A")))
+        assertEquals(
+            JobTypesWrite.Change(obj("""{"jobTypes":["CAT A"]}""")),
+            Recording(obj("""{"set":{"jobTypes":["CAT A"]}}""")).jobTypesChangeWriteFields(listOf("CAT A")),
+        )
+        assertNull(Recording(null).jobTypesChangeWriteFields(listOf("CAT A")))
+        assertNull(Recording(obj("{}")).jobTypesChangeWriteFields(listOf("CAT A")))
+    }
+
+    @Test fun aListWithSomethingElseInItIsNoAnswer() = runTest {
+        assertNull(Recording(json("""[{"id":"c1"},"c2"]""")).clientsListOrder(listOf(acme)))
+        assertNull(Recording(json("""["CAT A",1]""")).jobTypesRecoveredFromJobs(emptyList()))
+        assertNull(Recording(null).clientJobs(acme, emptyList(), user, user))
+        assertNull(Recording(null).clientCreatedNotices("NEW", "Acme", "org1", user, emptyList()))
+        assertNull(Recording(null).clientCreateDocument(acme, "NEW", "org1", 1))
+        assertNull(Recording(null).canDeleteClient(user))
     }
 }

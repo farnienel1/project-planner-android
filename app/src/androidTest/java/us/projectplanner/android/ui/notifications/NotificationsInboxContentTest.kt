@@ -45,16 +45,6 @@ class NotificationsInboxContentTest {
         detail = null, createdAtMs = Instant.parse("2026-12-08T09:00:00Z").toEpochMilli(), isRead = false, destination = null,
     )
 
-    /** Known issue #37: Android has no Clients page, so a "New client" notice says where to look instead of doing nothing. */
-    @Test fun aNewClientNoticeSaysWhereToLook() {
-        var closed = 0
-        rule.showUnderEachCondition(content = { ClientsElsewhereDialog { closed++ } }) {
-            rule.onNodeWithText("Clients aren't on Android yet. To see this client, use the iPhone or web app.").assertTextNotCut()
-            rule.onNodeWithTag("notifications.clientsElsewhere.ok").assertUsable().performClick()
-        }
-        assertEquals(PhoneCondition.entries.size, closed)
-    }
-
     @Test fun rowsShowAndOpen() {
         val opened = mutableListOf<String>()
         rule.setContent { NotificationsInboxContent(AccountLoad.Ready(listOf(row)), "Europe/London", onBack = {}, onOpen = { opened += it.id }) }

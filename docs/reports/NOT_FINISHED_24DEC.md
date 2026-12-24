@@ -6,7 +6,6 @@ it. The few that are none of these are in the section "Still visible but not wor
 The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Differences that are only about looks are left out.
 
 ## Home and the menus
-- The Clients and Job types pages, with their menu rows and Home tiles: use the iPhone or web app; a "New client" notice says so (37, 560).
 - Home's "Open full map" card: use the iPhone app; Android has a list of sites under Site map (25, 630).
 
 ## Schedule and bookings
@@ -62,7 +61,7 @@ The number in brackets is the known issue in `docs/ANDROID_KNOWN_ISSUES.md`. Dif
 - The small map on a job's Location page: use the Maps button there (171).
 
 ## Jobs and tasks
-- "Create client", "Manage job types" and "Create manager" inside the job form: use the iPhone or web app first (149).
+- "Create manager" inside the job form: use the iPhone or web app first (149).
 - Search on a job's View page, where you choose who sees it: scroll, or use the iPhone or web app (31).
 - Searching tasks: use the iPhone or web app (87).
 - Adding files or proof photos to a task: use the iPhone or web app; Android shows them (154).

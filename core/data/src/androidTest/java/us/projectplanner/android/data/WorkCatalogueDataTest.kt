@@ -75,11 +75,20 @@ class WorkCatalogueDataTest {
     }
 
     @Test fun eachClientHasTheirVisibleWorks() = runTest(timeout = 120.seconds) {
-        val clients = ready(data().clients.first { it !is CatalogueState.Loading })
-        assertEquals(listOf("Acme Homes", "Bolt Retail"), clients.map { it.client.text("name") }.sortedBy { it })
-        val acme = clients.first { it.client.text("id") == "c1" }
+        val data = data()
+        val clients = ready(data.clients.first { it !is CatalogueState.Loading })
+        assertEquals("in the rulebook's order", listOf("Acme Homes", "Bolt Retail"), clients.map { it.text("name") })
+        val acme = ready(data.client("c1").first { it !is CatalogueState.Loading })!!
         assertEquals(listOf("p1"), acme.jobs.map { it.text("id") })
         assertEquals("01234 567890", acme.client.text("phone"))
+        assertEquals("a client that is not there", null, ready(data.client("c9").first { it !is CatalogueState.Loading }))
+    }
+
+    /** Only a name that leaves the list when it is taken off it can be removed: not one on a job, nor a default (issue #633). */
+    @Test fun aNameOnAJobOrADefaultHasNoRemove() = runTest(timeout = 120.seconds) {
+        val list = ready(data().jobTypesList.first { it !is CatalogueState.Loading })
+        assertEquals(setOf("Loft conversion"), list.removable)
+        assertTrue("got ${list.names}", list.names.containsAll(listOf("Maintenance", "Fit out", "Shopfit")))
     }
 
     @Test fun jobTypesAreTheStoredListTheJobsAndTheDefaults() = runTest(timeout = 120.seconds) {
