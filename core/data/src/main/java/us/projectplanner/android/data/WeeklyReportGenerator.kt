@@ -220,8 +220,8 @@ class WeeklyReportGenerator(
 
     /**
      * Everyone on the company's roster: the [listed] documents and the people who are always on it though their document
-     * names another company ([AnchoredPeople]). One who cannot be read stops the report: their sheets and pay would be
-     * missing from it.
+     * names another company ([AnchoredPeople]). One who cannot be read stops the report, because their sheets and pay
+     * would be missing from it, except one the server refuses, who is left out (known issue #594).
      */
     private suspend fun roster(listed: List<StoredDocument>, organization: JsonObject): List<StoredDocument> {
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }

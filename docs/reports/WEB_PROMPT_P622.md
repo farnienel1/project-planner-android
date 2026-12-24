@@ -17,5 +17,6 @@ Please decide, and put it in the rulebook:
 2. Must the apps read each such person's membership, and what happens when that read is refused?
 3. A refused read of one of these people: should the security rules allow it, or should the report name who is missing?
 4. Any other failed read of one of them: Android stops the report with `WEEKLY_REPORT_GENERATE_FAILED_MESSAGE`. Should `reportReadsCheck` have an input for it, with its own words?
+5. A users document with no `organizationId` at all: web (`missingOrganizationIdPatch`) and the iPhone (`fieldMissing`) treat it as this company's and keep its own flags; Android gives it the `members` level, as §1 reads word for word. Which is right?
 
 For each: the function or words, the contract samples, and the rulebook version, so all three apps can take it together.
