@@ -85,6 +85,7 @@
     <string name="add_user_review_employment">Employment type</string>
     <string name="add_user_review_mobile">Mobile</string>
     <string name="add_user_review_line_manager">Line manager</string>
+    <string name="add_user_review_trade">Trade</string>
     <string name="add_user_review_day_rate">Day rate</string>
     <string name="add_user_review_hourly_rate">Hourly rate</string>
     <string name="add_user_review_leave">Annual leave</string>
@@ -111,7 +112,9 @@
     <string name="add_user_success">User Created Successfully!</string>
     <string name="add_user_success_invite">An invitation email has been sent to %1$s</string>
     <string name="add_user_success_ghost">%1$s has been added. They have no app login and can be booked straight away.</string>
-    <string name="add_user_success_email_problem">The invitation was created, but the email to %1$s was not sent: %2$s. Resend it from the iPhone or web app.</string>
+    <string name="add_user_success_email_problem">The invitation was created, but the email to %1$s was not sent: %2$s.</string>
+    <string name="add_user_success_send_again">Send the email again</string>
+    <string name="add_user_success_sending">Sending…</string>
     <string name="add_user_success_not_saved">%1$s was added, but: %2$s</string>
     <string name="add_user_done">Done</string>
     <string name="add_user_add">Add</string>

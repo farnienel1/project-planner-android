@@ -21,6 +21,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.InvitePlaceholder
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -33,6 +34,8 @@ import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.currencySymbol
+import us.projectplanner.android.rulebook.ghostUpgradeRefusalMessage
+import us.projectplanner.android.rulebook.ghostUpgradeWrites
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.defaultTimesheetsEnabled
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
@@ -60,6 +63,7 @@ import us.projectplanner.android.rulebook.sensitiveProfileWriteFields
 import us.projectplanner.android.rulebook.sensitiveValueMax
 import us.projectplanner.android.rulebook.sharedDocumentPayWrite
 import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.userCreateRequiresAgeConfirmation
 import us.projectplanner.android.rulebook.userMissingLevel
@@ -261,8 +265,9 @@ sealed interface AddUserResult {
     /**
      * Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost.
      * [notSaved]: the person was added, but their pay details or tax ids were not saved (the save's own words).
+     * [unsent]: the invitation whose set-up email was not sent, for [UserAdding.resendSetupEmail].
      */
-    data class Created(val emailProblem: String?, val notSaved: String? = null) : AddUserResult
+    data class Created(val emailProblem: String?, val notSaved: String? = null, val unsent: UnsentInvite? = null) : AddUserResult
     data object Offline : AddUserResult
     data object RulesUnavailable : AddUserResult
     /** `usersWithSameName` found people: the warning; Add anyway saves with `nameConfirmed`. */
@@ -272,6 +277,9 @@ sealed interface AddUserResult {
     /** A write failed. [partly]: something was already written (the invitation exists). */
     data class Failed(val message: String, val partly: Boolean) : AddUserResult
 }
+
+/** An invitation just written whose set-up email did not go. */
+data class UnsentInvite(val organizationId: String, val email: String, val invitationId: String)
 
 /** Sends the invitation's set-up email through the same `sendEmail` function iOS calls (template `invite_setup`). */
 fun interface InviteEmailSender {
@@ -283,6 +291,28 @@ interface UserAdding {
     val connection: StateFlow<Boolean>
     suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult
     suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult
+
+    /**
+     * The set-up email of the invitation just written, again: nothing is written, so there is nothing to choose between
+     * (web `resendInvitationEmail`). Null when sent; else why not.
+     */
+    suspend fun resendSetupEmail(invite: UnsentInvite): String?
+}
+
+/** What "Give app access" came to. */
+sealed interface AppAccessResult {
+    /** The invitation is written. [emailProblem]: why its set-up email did not go; null when sent. */
+    data class Given(val email: String, val emailProblem: String?, val invite: UnsentInvite) : AppAccessResult
+    data object Offline : AppAccessResult
+    data object RulesUnavailable : AppAccessResult
+    /** Nothing was written: the rulebook's refusal, an email already taken, or the save's own words. */
+    data class Refused(val message: String) : AppAccessResult
+}
+
+/** Edit user's "Give app access" (an admin, a ghost not yet invited). */
+interface AppAccessGiving {
+    suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult
+    suspend fun resendSetupEmail(invite: UnsentInvite): String?
 }
 
 /**
@@ -312,7 +342,7 @@ class UserAdder(
     private val invitesOn: Boolean = INVITES_ON,
     /** "Operative added" ([CompanyActivityNotices]); none in tests that do not check it. */
     private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
-) : UserAdding {
+) : UserAdding, AppAccessGiving {
 
     override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
         if (!invitesOn) return AddUserResult.Refused(INVITES_OFF_MESSAGE)
@@ -451,7 +481,7 @@ class UserAdder(
             notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
         }
 
-        // 9. The set-up email. The invitation stands either way; a failed send is shown (Resend from Manage Users).
+        // 9. The set-up email. The invitation stands either way; a failed send is shown, with Send again ([resendSetupEmail]).
         val emailProblem = email.send(organizationId, emailLower, invitationId)
         // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
         // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
@@ -463,7 +493,45 @@ class UserAdder(
                 "email" to JsonPrimitive(emailLower),
             )))
         }
-        return AddUserResult.Created(emailProblem, notSaved)
+        return AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else UnsentInvite(organizationId, emailLower, invitationId))
+    }
+
+    override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite.organizationId, invite.email, invite.invitationId)
+
+    /**
+     * iOS `UserStore.giveGhostAppAccess`: `ghostUpgradeRefusal` with the email, the live-claim check of Add user, then
+     * `ghostUpgradeWrites` in one batch (the ghost's email, the invitation, the email claim), then the set-up email.
+     * [ghost] is their `users` document as stored, with its `id`.
+     */
+    override suspend fun giveAppAccess(session: Session, ghost: JsonObject, email: String): AppAccessResult {
+        if (!connection.value) return AppAccessResult.Offline
+        val rules = AppAccessResult.RulesUnavailable
+        val ghostId = ghost.text("id") ?: return rules
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        val refusal = engine.ghostUpgradeRefusalMessage(viewer, ghost, email) ?: return rules
+        refusal.value?.let { return AppAccessResult.Refused(it) }
+        val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, email) ?: return rules
+        if (organizationId.isEmpty() || emailLower.isEmpty()) return AppAccessResult.Refused(LOOKUP_MESSAGE)
+        val read = claimInput(organizationId, emailLower) ?: return AppAccessResult.Refused(claimUnreadMessage(emailLower))
+        val claim = engine.resolveInviteEmailClaim(emailLower, read.first, read.second) ?: return rules
+        if (claim.action != ALLOW) return AppAccessResult.Refused(emailTakenMessage(emailLower))
+
+        val invitationId = newId()
+        val plan = engine.ghostUpgradeWrites(viewer, organizationId, ghostId, ghost, email, invitationId, session.uid, session.uid) ?: return rules
+        val batch = listOf(
+            // The plan's `set` already carries `writeMetadataFields(uid, 'android')`.
+            BatchWrite.UpdateDocument(plan.userPath, RulebookWrite(plan.userSet, plan.userRemove), withMetadata = false, serverTimeFields = listOf(UPDATED_AT)),
+            BatchWrite.SetDocument(plan.invitationPath, plan.invitation, withMetadata = false, serverTimeFields = listOf(CREATED_AT)),
+            BatchWrite.SetDocument(plan.claimPath, plan.claim, withMetadata = false),
+        )
+        return when (val failed = failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)) {
+            null -> {
+                val unsent = UnsentInvite(organizationId, emailLower, invitationId)
+                AppAccessResult.Given(emailLower, this.email.send(organizationId, emailLower, invitationId), unsent)
+            }
+            is AddUserResult.Failed -> AppAccessResult.Refused(failed.message)
+            else -> rules
+        }
     }
 
     /** `operativeCreatedNotices` written through [notices]; best effort (no answer or a failed row changes nothing saved). */

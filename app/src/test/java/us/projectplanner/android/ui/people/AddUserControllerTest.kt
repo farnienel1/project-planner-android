@@ -25,6 +25,7 @@ import us.projectplanner.android.data.LeaveDefaults
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.EngineState
@@ -77,6 +78,9 @@ class AddUserControllerTest {
             ghosts += ghost
             return result
         }
+        var emailProblem: String? = null
+        val resent = mutableListOf<UnsentInvite>()
+        override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; return emailProblem }
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -106,7 +110,12 @@ class AddUserControllerTest {
         session: Session = session(),
         invitesOn: Boolean = true,
     ): Setup {
-        val engine = Canned(canned.map { it.jsonObject })
+        // `staffTradeLabel` (the Review step's Trade row), as the rulebook words a listed trade and none.
+        val trade = listOf(
+            json("""{"function":"staffTradeLabel","args":["Electrician",null],"answer":"Electrician"}"""),
+            json("""{"function":"staffTradeLabel","args":[null,null],"answer":"—"}"""),
+        )
+        val engine = Canned(canned.map { it.jsonObject } + trade)
         val adding = Adding()
         val controller = AddUserController(
             backgroundScope, session, engine, adding, MutableStateFlow(AddUserContextState.Ready(context)), operativeOnly, startAsGhost,
@@ -232,7 +241,8 @@ class AddUserControllerTest {
         s.controller.create()
         runCurrent()
         assertEquals(listOf("Mia Manager · m1@x.test"), s.ui().sameNameLines)
-        s.adding.result = AddUserResult.Created("the email service answered 500")
+        val unsent = UnsentInvite("org1", "mia2@x.test", "inv1")
+        s.adding.result = AddUserResult.Created("the email service answered 500", unsent = unsent)
         s.controller.create(nameConfirmed = true)
         runCurrent()
         assertEquals(listOf(false, true), s.adding.invites.map { it.second })
@@ -241,7 +251,24 @@ class AddUserControllerTest {
         assertEquals(150.0, invite.dayRate!!, 0.0)
         assertEquals(listOf("m1"), invite.lineManagerIds)
         assertEquals(25.0, invite.leave.daysPerYear!!, 0.0)
-        assertEquals(AddUserResult.Created("the email service answered 500"), s.ui().form.created)
+        assertEquals(AddUserResult.Created("the email service answered 500", unsent = unsent), s.ui().form.created)
+
+        // Send the email again (known issue #151): the same invitation's email, nothing saved a second time.
+        s.adding.emailProblem = "no connection"
+        s.controller.sendEmailAgain()
+        s.controller.sendEmailAgain()
+        assertTrue(s.ui().form.resending || s.adding.resent.isEmpty())
+        runCurrent()
+        assertEquals("a second tap while sending does nothing", listOf(unsent), s.adding.resent)
+        assertEquals(AddUserResult.Created("no connection", unsent = unsent), s.ui().form.created)
+        s.adding.emailProblem = null
+        s.controller.sendEmailAgain()
+        runCurrent()
+        assertEquals(AddUserResult.Created(null), s.ui().form.created)
+        s.controller.sendEmailAgain()
+        runCurrent()
+        assertEquals("sent: not again", 2, s.adding.resent.size)
+        assertEquals(2, s.adding.invites.size)
     }
 
     @Test
