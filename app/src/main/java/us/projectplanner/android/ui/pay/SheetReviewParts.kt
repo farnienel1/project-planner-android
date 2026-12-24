@@ -60,8 +60,8 @@ import us.projectplanner.android.ui.components.RowDivider
  * (`InvoicingView.swift` :7040–7960). Every decision on screen is the rulebook's ([SheetDetail.review]); the page only
  * draws it and passes ✓ / ✕ to [onDecide] and ⚙ (a new amount, `timesheetReviewAmountEdit`) to [onEditAmount].
  *
- * Not built (known issue #152): the labour lines and their ✓ ✕ ⚙, "Sign off & finalise" (P232) and late extras added
- * after sign-off. They need the week's payroll lines, which only Swift and web build today.
+ * With the pay run's bookings and pay read ([SheetDetail.manager]) the page is [managerReviewItems]: the labour lines, late
+ * extras and the sign-off too. These parts are what it shares with a page without them (no pay shown, or nothing read).
  */
 internal data class SheetReviewActions(
     val ui: SheetReviewUi = SheetReviewUi(),
@@ -133,7 +133,7 @@ internal fun ReviewAmountEdit(sheet: SheetDetail, actions: SheetReviewActions) {
 }
 
 /** iOS `extraSubtitle`: "… · 2 pieces of evidence" (`claimEvidenceCountText`, nothing added for none). */
-private fun withEvidence(base: String, entry: SheetEntry): String = if (entry.evidenceCount.isEmpty()) base else "$base · ${entry.evidenceCount}"
+internal fun withEvidence(base: String, entry: SheetEntry): String = if (entry.evidenceCount.isEmpty()) base else "$base · ${entry.evidenceCount}"
 
 /**
  * iOS `managerExtraRow`: title, subtitle, the decision label, the amount and, while the reviewer may decide, the action
@@ -142,7 +142,7 @@ private fun withEvidence(base: String, entry: SheetEntry): String = if (entry.ev
  * ([SheetEntry.decidedAmount], `timesheetEntryEffectiveAmount`).
  */
 @Composable
-private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, actions: SheetReviewActions, tag: String) {
+internal fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, actions: SheetReviewActions, tag: String) {
     val declined = entry.decision == TimesheetEntryDecisions.DECLINED
     val edited = entry.decision == "edited"
     Column(Modifier.fillMaxWidth().alpha(if (declined) 0.55f else 1f).padding(14.dp).testTag("$tag.${entry.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -200,7 +200,7 @@ private fun ReviewRow(entry: SheetEntry, subtitle: String, canDecide: Boolean, a
  * Inactive (the other choice is selected): grey square, grey symbol. Otherwise its colour at 14 % with a 25 % edge.
  */
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     icon: ImageVector, colour: Color, selected: Boolean, inactive: Boolean, enabled: Boolean, label: String, tag: String, onClick: () -> Unit,
 ) {
     val background = when {
@@ -304,7 +304,8 @@ internal fun SignatureImage(base64: String, label: String, tag: String) {
 /**
  * iOS's sign-off section. Signed off: "Signed off" and its note (the exported wording once exported). Not yet: the
  * orange line while any entry still waits for a decision (iOS `extrasPendingReview`, the rulebook's
- * `managerDecision` "pending"), then "Sign off & finalise", never active on Android (P232) with the reason under it.
+ * `managerDecision` "pending"), then why it cannot be signed here. Only a sheet without [SheetDetail.manager] gets that
+ * far (its labour is not read); the others end with [managerReviewItems]'s "Sign off & finalise".
  */
 internal fun LazyListScope.reviewSignOff(sheet: SheetDetail) {
     val exported = sheet.bucket == "exported"

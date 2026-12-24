@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipe
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.data.HsTalkFacts
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.rulebook.ToolboxPickerGroup
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
@@ -520,8 +521,8 @@ class HealthSafetyContentTest {
         }
     }
 
-    private val laddersPage = ToolboxTalkPage(ladders, "General", "Why ladders matter.", listOf("Check the feet", "Three points of contact"), uploaded = false, fileUrl = null)
-    private val uploadedPage = ToolboxTalkPage(hotWorks, "Roofing", "Our own rules.", listOf("Not shown"), uploaded = true, fileUrl = "https://files.test/hot.pdf")
+    private val laddersPage = ToolboxTalkPage(ladders, "General", "Why ladders matter.", listOf("Check the feet", "Three points of contact"), uploaded = false, fileUrl = null, facts = HsTalkFacts("1", "approved"))
+    private val uploadedPage = ToolboxTalkPage(hotWorks, "Roofing", "Our own rules.", listOf("Not shown"), uploaded = true, fileUrl = "https://files.test/hot.pdf", facts = HsTalkFacts("1", "approved"))
 
     /** iOS `HSToolboxTalkDetailView`: what a library talk says, and "Issue" from the page. */
     @Test fun aLibraryTalksPageIsReadAndIssued() {

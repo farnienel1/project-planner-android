@@ -235,7 +235,14 @@ class UserAdderTest {
     fun aFailedSetUpEmailStillCreatesTheInvitationAndSaysWhy() = runTest {
         val s = setup()
         s.emails.problem = "the email service answered 500"
-        assertEquals(AddUserResult.Created("the email service answered 500"), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        val unsent = UnsentInvite("org1", "nia@x.test", "id2")
+        assertEquals(AddUserResult.Created("the email service answered 500", unsent = unsent), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
+        assertEquals(1, s.sink.batches.size)
+
+        // Sent again: the same invitation's email, with nothing written.
+        s.emails.problem = null
+        assertEquals(null, s.adder.resendSetupEmail(unsent))
+        assertEquals(List(2) { Triple("org1", "nia@x.test", "id2") }, s.emails.sent)
         assertEquals(1, s.sink.batches.size)
     }
 
@@ -296,6 +303,58 @@ class UserAdderTest {
         assertEquals("organizations/org1/payProfiles/id1", pay.path)
         assertTrue(pay.merge)
         assertEquals(150.0, (pay.fields["dayRate"] as Number).toDouble(), 0.0)
+    }
+
+    private val storedGhost = json("""{"id":"g1","firstName":"Gus","surname":"Ghost","organizationId":"org1","ghost":true,"inviteEmailHint":"old@x.test"}""")
+
+    /** `ghostUpgradeRefusal` and `ghostUpgradeWrites` for [storedGhost], as web's builder answers them (GhostUpgradeRulesTest runs the real one). */
+    private fun upgradeAnswers(refusal: String = "null") = listOf(
+        """{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"Nia@X.test "],"answer":$refusal}""",
+        """{"function":"GHOST_UPGRADE_REFUSAL_MESSAGES","args":[],"answer":{"email_invalid":"NOT AN EMAIL"}}""",
+        """{"function":"ghostUpgradeWrites","args":[{"viewer":$admin,"organizationId":"org1","ghostId":"g1","ghost":$storedGhost,"email":"Nia@X.test ","invitationId":"id1","invitedBy":"a1","now":null,"actorUserId":"a1","platform":"android"}],
+            "answer":{"user":{"path":"users/g1","set":{"email":"nia@x.test","updatedBy":"a1","updatedFrom":"android"},"remove":["inviteEmailHint"]},
+            "invitation":{"path":"invitations/id1","fields":{"email":"nia@x.test","organizationId":"org1","role":"operative","createdAt":null}},
+            "claim":{"path":"organizations/org1/userEmails/nia@x.test","fields":{"userId":"g1"}}}}""",
+    ).map(::json)
+
+    @Test
+    fun appAccessWritesTheEmailInvitationAndClaimInOneBatchThenSendsTheEmail() = runTest {
+        val s = setup(first = upgradeAnswers())
+        val result = s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ")
+        assertEquals(s.engine.missed.toString(), AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1")), result)
+        val ops = s.sink.batches.single()
+        assertEquals(listOf("users/g1", "invitations/id1", "organizations/org1/userEmails/nia@x.test"), ops.map { it.path })
+        assertEquals(
+            mapOf("email" to "nia@x.test", "updatedBy" to "a1", "updatedFrom" to "android", "inviteEmailHint" to "DELETE", "updatedAt" to "SERVER_TIME"),
+            (ops[0] as SinkOp.UpdateDoc).fields,
+        )
+        assertEquals("SERVER_TIME", (ops[1] as SinkOp.SetDoc).fields["createdAt"])
+        assertEquals(mapOf("userId" to "g1"), (ops[2] as SinkOp.SetDoc).fields)
+        assertEquals(listOf(Triple("org1", "nia@x.test", "id1")), s.emails.sent)
+    }
+
+    @Test
+    fun appAccessTheRulebookRefusesOrWithNoAnswerWritesNothing() = runTest {
+        val refused = setup(first = upgradeAnswers(refusal = "\"email_invalid\""))
+        assertEquals(AppAccessResult.Refused("NOT AN EMAIL"), refused.adder.giveAppAccess(session(), storedGhost, "Nia@X.test "))
+        val silent = setup()
+        assertEquals(AppAccessResult.RulesUnavailable, silent.adder.giveAppAccess(session(), storedGhost, "Nia@X.test "))
+        val offline = setup(first = upgradeAnswers())
+        offline.online.value = false
+        assertEquals(AppAccessResult.Offline, offline.adder.giveAppAccess(session(), storedGhost, "Nia@X.test "))
+        listOf(refused, silent, offline).forEach { assertTrue(it.sink.written.isEmpty() && it.sink.batches.isEmpty() && it.emails.sent.isEmpty()) }
+    }
+
+    @Test
+    fun appAccessForAnEmailInUseIsRefused() = runTest {
+        // `resolveInviteEmailClaim` for an email somebody already uses here (canned for the invite test's o1@x.test).
+        val email = "o1@x.test"
+        val s = setup(
+            users = listOf(StoredDocument("o1", JsonObject(operative - "id"))),
+            first = listOf(json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"$email"],"answer":null}""")),
+        )
+        assertEquals(s.engine.missed.toString(), AppAccessResult.Refused(UserAdder.emailTakenMessage(email)), s.adder.giveAppAccess(session(), storedGhost, email))
+        assertTrue(s.sink.batches.isEmpty())
     }
 
     @Test

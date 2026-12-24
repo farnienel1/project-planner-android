@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.assignedQualificationExpiries
+import us.projectplanner.android.rulebook.organizationWarningDetection
 import us.projectplanner.android.rulebook.qualificationExpiryRows
 import us.projectplanner.android.rulebook.withoutDismissedQualificationRows
 import us.projectplanner.android.rulebook.addCalendarDayKeys
@@ -35,7 +36,6 @@ import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.unverifiedOperativeRows
-import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.sortWarningsByDate
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.warningLookaheadFallbackNotice
@@ -387,7 +387,7 @@ class WarningsData(
     private val unbookedWindow: Flow<JsonObject?> = combine(sources.organizationDocument, sources.midnight) { doc, now -> doc to now }
         .mapLatest { (doc, now) ->
             val orgData = (doc as? Live.Rows)?.items?.firstOrNull() ?: return@mapLatest null
-            val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return@mapLatest null
+            val detection = engine.organizationWarningDetection(orgData) ?: return@mapLatest null
             UnbookedWarningRows.window(engine, orgData, detection, now, zone, null)
         }
         .distinctUntilChanged()
@@ -425,7 +425,7 @@ class WarningsData(
                 day = engine.addCalendarDayKeys(day, 1) ?: return@mapLatest null
             }
             // The unbooked window's days (`unbookedScanDays`), so every booking it reads is downloaded.
-            val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return@mapLatest null
+            val detection = engine.organizationWarningDetection(orgData) ?: return@mapLatest null
             val unbooked = UnbookedWarningRows.window(engine, orgData, detection, now, zone, null) ?: return@mapLatest null
             var unbookedDay = unbooked.text("startDayKey") ?: return@mapLatest null
             val unbookedLast = unbooked.text("endDayKey") ?: return@mapLatest null
@@ -555,7 +555,7 @@ class WarningsData(
         // and these show "–" meanwhile, never a 0 (review of #373, L1).
         val waiting = ArrayList<String>()
 
-        val detection = engine.parseWarningDetection(detectionOf(orgData)) ?: return fail("parseWarningDetection")
+        val detection = engine.organizationWarningDetection(orgData) ?: return fail("parseWarningDetection")
         // The window first (every weekend day counted), then the days that hold bookings (`bookedDayKeys`).
         val window = clashScanDaysFor(engine, orgData, null, now, zone) ?: return fail("clashScanDays")
         val first = window.text("startDayKey") ?: return fail("clashScanDays")
@@ -880,10 +880,6 @@ class WarningsData(
 
         /** Annual leave: clash and half-day cover ([LeaveWarningRows], 1.148.0). */
         const val CHECK_ANNUAL_LEAVE = "annual leave"
-
-        /** The stored warning detection settings (top level, else under `settings`), for `parseWarningDetection`. */
-        internal fun detectionOf(orgData: JsonObject): JsonObject? =
-            (orgData["warningDetection"] as? JsonObject) ?: ((orgData["settings"] as? JsonObject)?.get("warningDetection") as? JsonObject)
 
         /**
          * `warningSeverityCounts`' rows for [active]: each row's `severity` and its key as `resolutionKey` (the rule

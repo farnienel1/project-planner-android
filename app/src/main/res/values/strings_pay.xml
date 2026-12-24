@@ -22,8 +22,8 @@
     <string name="pay_overtime_team">Your team\'s overtime, expenses and price work</string>
     <string name="pay_user_timesheets">User Timesheets</string>
     <string name="pay_operative_timesheets">Operative Timesheets</string>
-    <string name="pay_user_timesheets_subtitle_admin">Review and export company timesheets</string>
-    <string name="pay_user_timesheets_subtitle_manager">Review and export your team\'s sheets</string>
+    <string name="pay_user_timesheets_subtitle_admin">Review, sign off and export company timesheets</string>
+    <string name="pay_user_timesheets_subtitle_manager">Review, sign off and export your team\'s sheets</string>
     <string name="pay_new_count" tools:ignore="PluralsCandidate">%1$d new</string>
     <string name="pay_awaiting_sign_off">Awaiting sign-off</string>
     <string name="pay_signed_off">Signed off</string>
@@ -43,7 +43,7 @@
     <string name="pay_no_past_timesheets">No past timesheets yet.</string>
 
     <!-- User / Operative Timesheets -->
-    <string name="pay_help_awaiting">Signed by the operative and waiting for the line manager, who signs on the iPhone or web app.</string>
+    <string name="pay_help_awaiting">Operative signed — yellow pending clock until you counter-sign.</string>
     <string name="pay_help_signed">Counter-signed and ready. Email and export sends timesheet PDFs to your email for filing. Once exported a timesheet never changes; a correction is made as a revision.</string>
     <string name="pay_help_exported">Exported timesheets stay here for years and never change. A correction is made as a revision (REV 1, REV 2 …).</string>
     <string name="pay_empty_awaiting_title">No timesheets awaiting sign-off</string>
@@ -97,7 +97,7 @@
 
     <!-- Review Timesheet (A67, iOS OperativeTimesheetReviewView) -->
     <string name="pay_review_title">Review Timesheet</string>
-    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve, ✕ decline, or ⚙ edit. Changes are shown to the operative when the timesheet is signed off.</string>
+    <string name="pay_review_help">Review each day, expense and price-work line. Use ✓ approve or ✕ decline, and ⚙ to edit an expense or price-work amount. Changes are shown to the operative when you sign off.</string>
     <string name="pay_review_expenses_required">Expenses — review required</string>
     <string name="pay_review_price_work_required">Price work — review required</string>
     <string name="pay_review_agreed_with">Agreed with: %1$s · %2$s · %3$s</string>
@@ -111,7 +111,7 @@
     <string name="pay_review_manager_signature">Manager signature</string>
     <string name="pay_review_operative_signature_image">Operative signature</string>
     <string name="pay_review_pending_lines">Approve, decline or edit every expense and price-work line before signing off.</string>
-    <string name="pay_review_sign_off_not_ready">Signing off is not on Android yet. Sign off from the iPhone or the web app.</string>
+    <string name="pay_review_sign_off_not_ready">This timesheet can\'t be signed off here, because the hours and pay behind it can\'t be shown. Sign off from the iPhone or the web app.</string>
     <string name="pay_review_signed_off">Signed off</string>
     <string name="pay_review_signed_off_note">Signed off. Once exported it never changes; a later correction is made as a revision.</string>
     <string name="pay_review_exported_note">Exported timesheets never change. A correction is made as a revision (REV 1, REV 2 …), signed again by the person and you.</string>
@@ -205,6 +205,7 @@
     <string name="pay_claims_audit_copy_failed">The site audit copy could not be made. Try again.</string>
     <string name="pay_claims_file_unreadable">This file could not be read. Try again.</string>
     <!-- iOS's exact words for a file the rulebook could not check (`uploadNoAnswerMessage`, ClaimEvidenceEditor.swift:183/195): no retry button on either app; "Try again" means pick the file again. -->
+    <string name="pay_claims_photo_unreadable">This photo could not be read.</string>
     <string name="pay_claims_file_not_checked">This file could not be checked. Try again.</string>
     <!-- Android only (known issue #71): no rulebook words for a photo whose location could not be removed. -->
     <string name="pay_claims_location_not_removed">This photo\'s location could not be removed, so it was not added. Try another photo.</string>

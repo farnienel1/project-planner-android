@@ -22,6 +22,8 @@ internal class PlannedSourceStates(private val size: Int) {
     private val failed = BooleanArray(size)
     private val pending = BooleanArray(size)
     private val server = BooleanArray(size)
+    /** Not asked again on a timer, and why ([refused]); null: still listening. */
+    private val stopped = arrayOfNulls<SourceAnswer>(size)
     private val denied = BooleanArray(size)
     private val saved = BooleanArray(size)
     private val skipped = arrayOfNulls<String>(size)
@@ -38,6 +40,7 @@ internal class PlannedSourceStates(private val size: Int) {
      */
     fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
         failed[index] = false
+        stopped[index] = null
         denied[index] = false
         skipped[index] = null
         val held = latest[index].orEmpty()
@@ -51,6 +54,7 @@ internal class PlannedSourceStates(private val size: Int) {
     /** [index] failed and will be attached again: keep its last rows. [denied]: the server's rules refused it. */
     fun failed(index: Int, denied: Boolean = false) {
         this.denied[index] = denied
+        stopped[index] = null
         latest[index] = latest[index] ?: emptyList()
         cached[index] = true
         failed[index] = true
@@ -69,15 +73,17 @@ internal class PlannedSourceStates(private val size: Int) {
 
     /**
      * Refused, or a single job document (or one kept under an old login) that is refused or gone: answered, simply not
-     * listed, never retried.
+     * listed, never retried. [answer] is what [PlannedRows.sources] says of it: [SourceAnswer.Failed] when it was not the
+     * rules that stopped it.
      */
-    fun refused(index: Int) {
+    fun refused(index: Int, answer: SourceAnswer = SourceAnswer.Refused) {
         failed[index] = false
         latest[index] = emptyList()
         pending[index] = false
         cached[index] = false
         saved[index] = false
         server[index] = true
+        stopped[index] = answer
     }
 
     /** [index] is asked only from now on (one value of a refused read): nothing of it is known yet. */
@@ -86,6 +92,7 @@ internal class PlannedSourceStates(private val size: Int) {
         cached[index] = true
         server[index] = false
         denied[index] = false
+        stopped[index] = null
         saved[index] = false
     }
 
@@ -109,6 +116,13 @@ internal class PlannedSourceStates(private val size: Int) {
             failedSources = failed.count { it },
             pendingWrites = pending.any { it },
             serverAnswered = answered,
+            sources = List(size) { i ->
+                stopped[i] ?: when {
+                    failed[i] -> SourceAnswer.Failed
+                    server[i] && latest[i] != null -> SourceAnswer.Server
+                    else -> SourceAnswer.Waiting
+                }
+            },
             refused = denied.any { it },
             signalLost = (0 until size).any { server[it] && saved[it] && !failed[it] },
             skipped = skipped.filterNotNull(),

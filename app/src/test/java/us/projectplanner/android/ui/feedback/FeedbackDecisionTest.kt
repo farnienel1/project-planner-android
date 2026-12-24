@@ -197,7 +197,7 @@ class FeedbackDecisionTest {
         assertEquals(refused, FeedbackOutcomes.fileReport(FileReportOutcome.NotSent(null)))
         assertEquals(savedHaptic, FeedbackOutcomes.orgSettings(SettingsSave.Saved))
         assertNull(FeedbackOutcomes.orgSettings(SettingsSave.NothingToSave))
-        assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.ReadOnly))
+        assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.LeaveDaysNeeded))
         assertEquals(savedHaptic, FeedbackOutcomes.catalogue(CatalogueSave.Saved))
         assertEquals(offline, FeedbackOutcomes.catalogue(CatalogueSave.PendingSync))
         assertNull(FeedbackOutcomes.catalogue(CatalogueSave.NothingToSave))

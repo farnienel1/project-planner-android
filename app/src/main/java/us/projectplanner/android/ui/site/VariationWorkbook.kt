@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.rulebook.VariationExport
 import us.projectplanner.android.rulebook.VariationExportCell
+import us.projectplanner.android.rulebook.VariationWorkbookText
 import us.projectplanner.android.ui.xlsx.XlsxParts
 import us.projectplanner.android.ui.xlsx.XlsxParts.Cell
 import us.projectplanner.android.ui.xlsx.XlsxParts.MAIN_NS
@@ -19,41 +20,14 @@ import java.io.File
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
-/**
- * The words of the workbook that are not in the rulebook yet: sheet names and the header block. App strings until web
- * adds them (P140, owner answer Q93; known issue #79). iOS `VariationWorkbookBuilder.swift` :102–108, :122, :158.
- */
-data class VariationWorkbookWords(
-    /** "Variations": the first sheet's name and title. */
-    val title: String,
-    val company: String,
-    val job: String,
-    val generated: String,
-    /** "by {name}" after the generated day. */
-    val generatedBy: (String) -> String,
-    /** "Totals ({count})" in the totals row's first cell; the count is the rulebook's `summaryTotals.count`. */
-    val totals: (String) -> String,
-    /** "Line items": the second sheet's name and title. */
-    val lineItems: String,
-)
-
 /** The company logo for the drawing part: PNG or JPEG bytes ([type] `png` / `jpeg`) and its size in pixels. iOS `Logo`. */
 class WorkbookLogo(val bytes: ByteArray, val type: String, val width: Int, val height: Int)
-
-/** What the header block shows. [generatedDay] is `variationDateText(now, zone)` (the day only until P28 item 51). */
-data class VariationWorkbookHeader(
-    val companyName: String,
-    /** "{job number} · {site name}" (`jobLine`). */
-    val jobLine: String,
-    val generatedDay: String,
-    val generatedBy: String,
-)
 
 /**
  * The variations workbook's parts (parity A52 Excel export), the twin of iOS `VariationWorkbookBuilder.workbookEntries` and
  * web `lib/variations/variationWorkbook.ts`: sheet 1 (header block, one row per variation, the totals row, the logo as a
- * drawing part) and sheet 2 (line items). Every row, column, heading and total is `variationExportRows`' answer; this
- * only lays the cells out. Cost columns are those whose key is in `VARIATION_EXPORT_COST_KEYS`, dropped when the
+ * drawing part) and sheet 2 (line items). Every row, column, heading and total is `variationExportRows`' answer and every word
+ * around them `variationWorkbookText`'s; this only lays the cells out. Cost columns are those whose key is in `VARIATION_EXPORT_COST_KEYS`, dropped when the
  * answer's `includeCost` is false (iOS :99–100). Column widths, styles and the logo size are presentation, as iOS.
  */
 object VariationWorkbook {
@@ -89,27 +63,19 @@ object VariationWorkbook {
     }
 
     /** The zip entries of the .xlsx, `[Content_Types].xml` first. [currencySymbol] is `currencySymbol(rows.currency)`. */
-    fun entries(rows: VariationExport, header: VariationWorkbookHeader, words: VariationWorkbookWords, currencySymbol: String, logo: WorkbookLogo?): Map<String, ByteArray> {
+    fun entries(rows: VariationExport, words: VariationWorkbookText, currencySymbol: String, logo: WorkbookLogo?): Map<String, ByteArray> {
         val costKeys = rows.costKeys
         val summaryColumns = rows.summaryColumns.filter { rows.includeCost || it.key !in costKeys }
         val lineColumns = rows.lineColumns.filter { rows.includeCost || it.key !in costKeys }
-        val generated = listOf(header.generatedDay, if (header.generatedBy.isEmpty()) "" else words.generatedBy(header.generatedBy))
-            .filter { it.isNotEmpty() }.joinToString(" ")
-        val head: List<List<Cell>> = listOf(
-            listOf(Cell.text(words.title, Style.TITLE)),
-            listOf(Cell.text(words.company, Style.BOLD), Cell.text(header.companyName)),
-            listOf(Cell.text(words.job, Style.BOLD), Cell.text(header.jobLine)),
-            listOf(Cell.text(words.generated, Style.BOLD), Cell.text(generated)),
-            emptyList(),
-        )
+        val head: List<List<Cell>> = listOf(listOf(Cell.text(words.summaryTitle, Style.TITLE))) +
+            words.header.map { (label, value) -> listOf(Cell.text(label, Style.BOLD), Cell.text(value)) } + listOf(emptyList())
         val summaryHead = summaryColumns.map { Cell.text(it.label, Style.HEADER) }
         val summaryBody = rows.summaryRows.map { row ->
             summaryColumns.map { column -> value(row[column.key]).let { Cell(it, style(column.key, it, costKeys)) } }
         }
-        val count = (rows.summaryTotals["count"] as? VariationExportCell.Number)?.value?.toLong() ?: 0L
         val totalsRow = summaryColumns.mapIndexed { index, column ->
             if (index == 0) {
-                Cell.text(words.totals(count.toString()), Style.BOLD)
+                Cell.text(words.totalsLabel, Style.BOLD)
             } else {
                 when (val total = value(rows.summaryTotals[column.key])) {
                     is XlsxParts.Value.Number -> Cell(total, if (column.key in costKeys) Style.MONEY_BOLD else Style.NUMBER_BOLD)
@@ -140,7 +106,7 @@ object VariationWorkbook {
         }
         val lastLineColumn = columnName(maxOf(lineColumns.size - 1, 0))
         val sheet2 = sheetXml(
-            rows = listOf(listOf(Cell.text(words.lineItems, Style.TITLE)), listOf(Cell.text(header.jobLine, Style.MUTED)), emptyList(), lineHead) + lineBody,
+            rows = listOf(listOf(Cell.text(words.linesTitle, Style.TITLE)), listOf(Cell.text(words.linesSubtitle, Style.MUTED)), emptyList(), lineHead) + lineBody,
             widths = lineColumns.map {
                 when (it.key) {
                     "description" -> 44
@@ -158,12 +124,12 @@ object VariationWorkbook {
             append("<definedNames>")
             if (summaryBody.isNotEmpty()) {
                 append("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"0\" hidden=\"1\">")
-                append(escape("${quotedSheetName(words.title)}!\$A\$$firstTableRow:\$$lastSummaryColumn\$${firstTableRow + summaryBody.size}"))
+                append(escape("${quotedSheetName(words.summarySheet)}!\$A\$$firstTableRow:\$$lastSummaryColumn\$${firstTableRow + summaryBody.size}"))
                 append("</definedName>")
             }
             if (lineBody.isNotEmpty()) {
                 append("<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"1\" hidden=\"1\">")
-                append(escape("${quotedSheetName(words.lineItems)}!\$A\$4:\$$lastLineColumn\$${4 + lineBody.size}"))
+                append(escape("${quotedSheetName(words.linesSheet)}!\$A\$4:\$$lastLineColumn\$${4 + lineBody.size}"))
                 append("</definedName>")
             }
             append("</definedNames>")
@@ -187,7 +153,7 @@ object VariationWorkbook {
             "<Relationship Id=\"rId1\" Type=\"$OFFICE_REL/officeDocument\" Target=\"xl/workbook.xml\"/>" +
             "</Relationships>").toByteArray()
         entries["xl/workbook.xml"] = (XML_HEAD + "<workbook xmlns=\"$MAIN_NS\" xmlns:r=\"$OFFICE_REL\">" +
-            "<sheets><sheet name=\"${escape(sheetName(words.title))}\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"${escape(sheetName(words.lineItems))}\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+            "<sheets><sheet name=\"${escape(sheetName(words.summarySheet))}\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"${escape(sheetName(words.linesSheet))}\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
             definedNames +
             "</workbook>").toByteArray()
         entries["xl/_rels/workbook.xml.rels"] = (XML_HEAD + "<Relationships xmlns=\"$REL_NS\">" +
@@ -203,7 +169,7 @@ object VariationWorkbook {
             entries["xl/worksheets/_rels/sheet1.xml.rels"] = (XML_HEAD + "<Relationships xmlns=\"$REL_NS\">" +
                 "<Relationship Id=\"rId1\" Type=\"$OFFICE_REL/drawing\" Target=\"../drawings/drawing1.xml\"/>" +
                 "</Relationships>").toByteArray()
-            entries["xl/drawings/drawing1.xml"] = drawingXml(logo, columnIndex = maxOf(3, summaryColumns.size - 3)).toByteArray()
+            entries["xl/drawings/drawing1.xml"] = drawingXml(logo, words.logo, columnIndex = maxOf(3, summaryColumns.size - 3)).toByteArray()
             entries["xl/drawings/_rels/drawing1.xml.rels"] = (XML_HEAD + "<Relationships xmlns=\"$REL_NS\">" +
                 "<Relationship Id=\"rId1\" Type=\"$OFFICE_REL/image\" Target=\"../media/$media\"/>" +
                 "</Relationships>").toByteArray()
@@ -247,7 +213,7 @@ object VariationWorkbook {
     }
 
     /** The logo, at most 180 × 60 px, in EMU (9525 per pixel), anchored at row 1 of [columnIndex] (iOS `drawingXML`). */
-    private fun drawingXml(logo: WorkbookLogo, columnIndex: Int): String {
+    private fun drawingXml(logo: WorkbookLogo, label: String, columnIndex: Int): String {
         val scale = minOf(180.0 / logo.width, 60.0 / logo.height, 1.0)
         val cx = Math.round(logo.width * scale * 9525)
         val cy = Math.round(logo.height * scale * 9525)
@@ -255,7 +221,7 @@ object VariationWorkbook {
             "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"$OFFICE_REL\">" +
             "<xdr:oneCellAnchor><xdr:from><xdr:col>$columnIndex</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>" +
             "<xdr:ext cx=\"$cx\" cy=\"$cy\"/>" +
-            "<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"2\" name=\"Company logo\" descr=\"Company logo\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>" +
+            "<xdr:pic><xdr:nvPicPr><xdr:cNvPr id=\"2\" name=\"${escape(label)}\" descr=\"${escape(label)}\"/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr>" +
             "<xdr:blipFill><a:blip r:embed=\"rId1\"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>" +
             "<xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$cx\" cy=\"$cy\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>" +
             "<xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"

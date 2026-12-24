@@ -194,6 +194,37 @@ class PlannedSourceStatesTest {
         assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
     }
 
+    /** Annual leave → Team reads several people in one listener: each source's own answer is told apart. */
+    @Test
+    fun eachSourceSaysWhereItStands() {
+        val s = PlannedSourceStates(4)
+        (0..3).forEach(s::attached)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.snapshot(1, docs("b"), fromCache = true, pendingWrites = false)
+        s.failed(2)
+        s.refused(3)
+        assertEquals(listOf(SourceAnswer.Server, SourceAnswer.Waiting, SourceAnswer.Failed, SourceAnswer.Refused), s.rows().sources)
+        // Allowed again: its answer counts.
+        s.snapshot(3, docs(), fromCache = false, pendingWrites = false)
+        assertEquals(SourceAnswer.Server, s.rows().source(3))
+        // Refused once more, then asked again on a re-attach and failed for another reason: failed, not refused.
+        s.refused(3)
+        s.attached(3)
+        s.failed(3)
+        assertEquals(SourceAnswer.Failed, s.rows().source(3))
+        // A single document that stopped for another reason than the rules: answered for the list, but said to have failed.
+        s.refused(3, SourceAnswer.Failed)
+        assertEquals(SourceAnswer.Failed, s.rows().source(3))
+    }
+
+    /** A listener that names no sources: the whole answer's flags. */
+    @Test
+    fun withoutSourcesTheWholeAnswerSpeaks() {
+        assertEquals(SourceAnswer.Failed, PlannedRows(emptyList(), fromCache = false, failedSources = 1).source(0))
+        assertEquals(SourceAnswer.Waiting, PlannedRows(emptyList(), fromCache = true, failedSources = 0).source(0))
+        assertEquals(SourceAnswer.Server, PlannedRows(emptyList(), fromCache = false, failedSources = 0).source(0))
+    }
+
     /** The signal went: a list the server had given is the phone's copy again. Not one still loading or being retried. */
     @Test
     fun theSignalIsLostOnlyOnceTheServerHadAnswered() {
@@ -237,6 +268,7 @@ class PlannedSourceStatesTest {
         slots.states.attached(0)
         assertTrue("nothing has answered yet", slots.states.rows().fromCache)
         assertEquals(listOf(1, 2, 3), slots.refused(0))
+        assertEquals("the ids asked on their own have not answered", List(3) { SourceAnswer.Waiting }, slots.states.rows().sources.drop(slots.first))
         assertEquals(listOf(listOf("a"), listOf("gone"), listOf("b")), (1..3).map { slots.all[it] })
         slots.states.snapshot(1, docs("sheet-a"), fromCache = false, pendingWrites = false)
         assertEquals("left out for good: nothing more to ask", emptyList<Int>(), slots.refused(2))

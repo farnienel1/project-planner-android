@@ -52,7 +52,34 @@ data class PlannedRows(
      * of a read that has none. Empty for every other read, so nothing signed or paid from is ever missing a person quietly.
      */
     val skipped: List<String> = emptyList(),
-)
+    /**
+     * What each source of the plan has said so far, in the plan's order (one per document for [PlannedQuery.Documents]),
+     * for a page that reads several people in one listener and must know whose answer is missing. The single-value reads
+     * a refused group is split into ([PlannedSlots]) come after them. Empty from a listener that does not say; [source]
+     * then reads the whole answer's flags.
+     */
+    val sources: List<SourceAnswer> = emptyList(),
+) {
+    /** [sources] at [index], or what the whole answer says when the listener named no sources. */
+    fun source(index: Int): SourceAnswer = sources.getOrNull(index) ?: when {
+        failedSources > 0 -> SourceAnswer.Failed
+        fromCache -> SourceAnswer.Waiting
+        else -> SourceAnswer.Server
+    }
+}
+
+/** Where one source of a [PlannedListener] stands. */
+enum class SourceAnswer {
+    /** No server answer yet (nothing, or only what the phone holds). */
+    Waiting,
+    Server,
+
+    /** Failed. Asked again, except a single document read among others. */
+    Failed,
+
+    /** Refused (or a single document that is gone) where that is an answer: not asked again on a timer. */
+    Refused,
+}
 
 /**
  * Runs a rulebook read plan as live Firestore listeners: one per plan entry (one per document for
@@ -224,7 +251,8 @@ class FirestorePlannedListener(
                         retries[index] = worker.schedule({ if (!closed) attachDocument(index, source, attempt + 1) }, retryDelayMs(attempt), TimeUnit.MILLISECONDS)
                     } else {
                         // A job document: answered (refused or gone), simply not listed.
-                        state.refused(index)
+                        val denied = error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        state.refused(index, if (denied) SourceAnswer.Refused else SourceAnswer.Failed)
                         emit()
                     }
                     return@addSnapshotListener

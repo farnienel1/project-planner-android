@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.payrunSnapshotPeriods
 import us.projectplanner.android.rulebook.payrunSnapshotTexts
 import us.projectplanner.android.rulebook.personIdSets
+import us.projectplanner.android.rulebook.reportPayFailedMessage
 import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -75,7 +76,8 @@ class PayrunSnapshotData(
     private val zone = session.timeZone
     private val orgId = session.organizationId
     val builder = PayrunSnapshotBuilder(engine, zone)
-    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs)
+    /** `privatePay` not read yet, or not to be had, is never "off": pay on the users documents would then be shown as theirs. */
+    private val overlay = RosterPayOverlay(engine, listener, session, platformConfig, waitMs, unreadSwitchIsOff = false)
 
     val load: Flow<PayrunSnapshotLoad> = flow {
         when (engine.canOpenWeeklyReport(session.userDocument)) {
@@ -168,8 +170,10 @@ class PayrunSnapshotData(
         val profiles = values[1] as RosterPayProfiles
         val lists = values.subList(2, 5).map { it as Live? }
         if (profiles is RosterPayProfiles.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return PayrunSnapshotLoad.RulesUnavailable
-        if (profiles is RosterPayProfiles.Loading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
-        if (profiles is RosterPayProfiles.Unavailable) return PayrunSnapshotLoad.PayUnavailable(profiles.offline || b.offline)
+        if (profiles is RosterPayProfiles.Loading || profiles is RosterPayProfiles.SwitchLoading || lists.any { it == null }) return PayrunSnapshotLoad.Loading
+        if (profiles is RosterPayProfiles.Unavailable) {
+            return engine.reportPayFailedMessage()?.let(PayrunSnapshotLoad::Stopped) ?: PayrunSnapshotLoad.RulesUnavailable
+        }
         val (labour, site, jobs) = lists.map { it as Live.Rows }
         val bySubject = (profiles as? RosterPayProfiles.Read)?.bySubject
         val creator = b.organization.text("creatorUserId")
