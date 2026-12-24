@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RevisionDraft
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.TimesheetDecisionsApply
 import us.projectplanner.android.rulebook.TimesheetLineAmount
 import us.projectplanner.android.rulebook.TimesheetMakeChanges
 import us.projectplanner.android.rulebook.canCreateTimesheetRevision
@@ -359,10 +360,10 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
 
     /**
      * [stored] is the document as stored, [sheet] it with its entries as `parseTimesheetEntries` reads them, [loaded]
-     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row.
+     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row, [decisions] `timesheetDecisionsApply` of [stored].
      */
     suspend fun build(
-        request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, isRevision: Boolean,
+        request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, decisions: TimesheetDecisionsApply,
         context: SheetReviewContext? = null,
     ): ManagerSheet? {
         val inputs = request.inputs
@@ -401,12 +402,12 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
-        // The line manager's decisions count here once they have signed and while they review (iOS `applyLiveReview`). Whether
-        // they count on any other sheet waits for the rulebook's own answer (P764).
-        val decisionsApply = managerSigned || standing.canReview
+        // The line manager's decisions count here while they review (iOS `applyLiveReview`), else as on the person's own sheet
+        // (iOS `reviewTotals`).
+        val applied = TimesheetDecisionsApply(decisions.onLines || standing.canReview, decisions.inTotals || standing.canReview)
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
-            managerSigned = decisionsApply, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, isRevision = isRevision,
+            managerSigned = managerSigned || standing.canReview, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, decisions = applied,
         ) ?: return null
         // The same inputs were ready and worked out just above.
         if (labour !is SheetLabour.Ready) return null
@@ -415,9 +416,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val versions = if (context?.versions == null) null else versions(request, stored, change, exportedAtStored, context, context.versions) ?: return null
         return ManagerSheet(
             wait = null,
-            lines = lines(labour.lines, payroll, stored, decisionsApply, standing) ?: return null,
+            lines = lines(labour.lines, payroll, stored, applied.onLines, standing) ?: return null,
             totals = totals(
-                request, stored, sheet, payroll, standing, decided = decisionsApply || isRevision, exportedAtStored,
+                request, stored, sheet, payroll, standing, decided = applied.inTotals, exportedAtStored,
                 shiftCount = (worked["shiftCount"] as? JsonPrimitive)?.intOrNull ?: return null,
             ) ?: return null,
             notices = buildList {

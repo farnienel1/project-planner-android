@@ -92,6 +92,7 @@ import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
+import us.projectplanner.android.rulebook.timesheetDecisionsApply
 import us.projectplanner.android.rulebook.timesheetDocumentIds
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
 import us.projectplanner.android.rulebook.timesheetSignaturesFrozen
@@ -138,7 +139,6 @@ import us.projectplanner.android.rulebook.timesheetRevisionDocId
 import us.projectplanner.android.rulebook.timesheetRevisionLabel
 import us.projectplanner.android.rulebook.timesheetRevisionsDue
 import us.projectplanner.android.rulebook.timesheetSelfSignedAll
-import us.projectplanner.android.rulebook.timesheetSheetIsRevision
 import us.projectplanner.android.rulebook.timesheetSnapshotReady
 import us.projectplanner.android.rulebook.timesheetSnapshotTotals
 import us.projectplanner.android.rulebook.timesheetStoredDayKeys
@@ -390,6 +390,8 @@ data class SheetDetail(
     val managerSigned: Boolean,
     val managerSignedBy: String,
     val managerSignedDayKey: String?,
+    /** On the person's own page: the line manager's decisions show and count on its rows (`timesheetDecisionsApply(...).onLines`). */
+    val decisionsApply: Boolean = false,
     /** `canViewPersonPay(…, timesheetReview)`: whether money is shown at all. */
     val payVisible: Boolean,
     val priceWork: List<SheetEntry>,
@@ -1743,6 +1745,8 @@ class PayData(
         var noMoneyAnswer = false
         val operativeSigned = engine.isTimesheetOperativeSigned(fields) ?: return unavailable
         val managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable
+        // The revision number is the document id's, as on every other page.
+        val decisions = engine.timesheetDecisionsApply(JsonObject(data + ("revision" to JsonPrimitive(revision)))) ?: return unavailable
         // The person's own page: a line manager's change shows as the new amount with the old one struck through.
         val ownPage = labourRead != null
         suspend fun money(value: Double?): String? {
@@ -1759,7 +1763,8 @@ class PayData(
             val (files, receipt) = if (ownPage) emptyList<JsonObject>() to null else entryEvidence(engine, row) ?: return null
             val waiting = engine.timesheetEntriesDeclinedWaiting(listOf(row))?.single() ?: return null
             val shown = if (ownPage && amount != null && decided != null) {
-                engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = managerSigned)?.single() ?: return null
+                // One changed since it was declined pays nothing on any sheet (RULEBOOK §8, T10), so it always shows so.
+                engine.timesheetLineAmountsShown(listOf(TimesheetLineAmount(amount, decided, decision)), decisionsApply = decisions.onLines || waiting)?.single() ?: return null
             } else null
             SheetEntry(
                 id = row.text("id").orEmpty(),
@@ -1828,9 +1833,7 @@ class PayData(
                     OwnTimesheetLabour(engine, zone).build(
                         labourRead.inputs, ruleSheet, sheetStart, sheetEnd, currency,
                         managerSigned = managerSigned, operativeSigned = operativeSigned, selfSigned = who.subjectSelfSigned,
-                        isRevision = engine.timesheetSheetIsRevision(
-                            JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
-                        ) ?: return unavailable,
+                        decisions = decisions,
                     ) ?: return unavailable
                 }
             }
@@ -1882,9 +1885,7 @@ class PayData(
                 sheet = JsonObject(data + listOf("priceWorkEntries", "expenseEntries").mapNotNull { name -> entries[name]?.let { name to it } }),
                 loaded = loaded,
                 viewer = session.user,
-                isRevision = engine.timesheetSheetIsRevision(
-                    JsonObject(mapOf("revision" to JsonPrimitive(revision), "revisionOf" to (data["revisionOf"] ?: JsonNull))),
-                ) ?: return unavailable,
+                decisions = decisions,
                 context = context,
             ) ?: return unavailable
         }
@@ -1914,6 +1915,7 @@ class PayData(
                 managerSigned = managerSigned,
                 managerSignedBy = fields.text("managerSignedByName").orEmpty(),
                 managerSignedDayKey = signedDay(fields["managerSignedAtMs"]),
+                decisionsApply = ownPage && decisions.onLines,
                 payVisible = payVisible,
                 priceWork = priceWork,
                 expenses = expenses,
