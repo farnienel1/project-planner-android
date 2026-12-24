@@ -164,12 +164,12 @@ class TimesheetExportReads(
      * without it the overlay reads as "off", and an export would then price people without their private pay.
      */
     private suspend fun profiles(b: PayData.Base): RosterPayProfiles {
-        withTimeoutOrNull(waitMs) { platformConfig.first { !it.fromCache && !it.failed } } ?: return RosterPayProfiles.Loading
+        withTimeoutOrNull(waitMs) { platformConfig.firstOrNull { !it.fromCache && !it.failed } } ?: return RosterPayProfiles.Loading
         var last: RosterPayProfiles = RosterPayProfiles.Loading
         val settled = withTimeoutOrNull(waitMs) {
             RosterPayOverlay(engine, listener, session, platformConfig, waitMs).profiles(b.users, b.organization)
                 .onEach { last = it }
-                .first { it is RosterPayProfiles.Off || it is RosterPayProfiles.Read || it is RosterPayProfiles.RulesUnavailable }
+                .firstOrNull { it is RosterPayProfiles.Off || it is RosterPayProfiles.Read || it is RosterPayProfiles.RulesUnavailable }
         }
         return settled ?: last
     }
@@ -255,10 +255,10 @@ class TimesheetExportReads(
         return once.await()
     }
 
-    /** What the server answers for [queries], or null when it did not answer all of them in time. */
+    /** What the server answers for [queries], or null when it did not answer all of them in time (or the listening ended first). */
     private suspend fun server(queries: List<PlannedQuery>): PlannedRows? {
         if (queries.isEmpty()) return PlannedRows(emptyList(), fromCache = false, failedSources = 0)
-        return withTimeoutOrNull(waitMs) { listener.listen(orgId, queries).first { !it.fromCache && it.failedSources == 0 } }
+        return withTimeoutOrNull(waitMs) { listener.listen(orgId, queries).firstOrNull { !it.fromCache && it.failedSources == 0 } }
     }
 
     private fun JsonObject.texts(name: String): List<String> =

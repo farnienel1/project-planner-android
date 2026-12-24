@@ -58,10 +58,11 @@ class TimesheetExportReadsTest {
         /** Documents the security rules do not let Ada read one by one. */
         private val refused: Set<String> = emptySet(),
     ) : PlannedListener {
+        /** Each collection asked for, with the field it was asked by ("bookings by operativeId"): the organisation's shared lists ask too. */
         val asked = mutableSetOf<String>()
         private fun rows(name: String, docs: List<StoredDocument>) = PlannedRows(docs, name in cached, 0)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
-            synchronized(asked) { asked += queries.map { it.collection } }
+            synchronized(asked) { asked += queries.map { if (it is PlannedQuery.Where) "${it.collection} by ${it.field}" else it.collection } }
             return flowOf(PlannedRows(queries.flatMap { q ->
                 val docs = stored[q.collection].orEmpty()
                 when (q) {
@@ -102,20 +103,25 @@ class TimesheetExportReadsTest {
 
     private val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
 
+    /** A person's own bookings, as an export prices them; the list of jobs reads the organisation's bookings anyway. */
+    private val ownBookings = setOf("bookings by operativeId", "managerSiteBookings by userId")
+
     @Test fun aPersonIsPricedFromWhatTheServerGave() = runBlocking<Unit> {
-        val read = ready(listOf("ollie", "someone-who-left"))
+        val listener = Listener(stored)
+        val read = ready(listOf("ollie", "someone-who-left"), listener)
         assertEquals("GBP", read.currency)
         val ollie = read.people.values.single()
         assertEquals(listOf("Ollie Tester", ExportPayStatus.READY), listOf(ollie.name, ollie.pay))
         assertEquals(listOf("b1"), ollie.inputs.bookings.map { it.text("id") })
         assertTrue(ollie.inputs.bookingsFromServer && ollie.inputs.rateHistoryLoaded && ollie.inputs.payProfileLoaded)
+        assertTrue("${listener.asked}", listener.asked.containsAll(ownBookings))
     }
 
     @Test fun aDrawnCopyNeedsNoBookings() = runBlocking<Unit> {
         val listener = Listener(stored)
         val ollie = ready(listOf("ollie"), listener, labour = false).people.getValue("ollie")
         assertEquals(ExportPayStatus.READY, ollie.pay)
-        assertFalse("bookings" in listener.asked)
+        assertEquals(emptySet<String>(), listener.asked intersect ownBookings)
     }
 
     /** Their private pay is still asked for: web and the iPhone hold a signed copy's PDF back too when it cannot be read. */
@@ -123,7 +129,7 @@ class TimesheetExportReadsTest {
         val listener = Listener(stored, cached = setOf("payProfiles"))
         val read = read(listOf("ollie"), listener, privatePay, waitMs = 3_000, labour = false) as ExportInputs.Ready
         assertNotEquals(ExportPayStatus.READY, read.people.getValue("ollie").pay)
-        assertFalse("bookings" in listener.asked)
+        assertEquals(emptySet<String>(), listener.asked intersect ownBookings)
     }
 
     @Test fun bookingsOnlyThePhoneHasAreNotLoaded() = runBlocking<Unit> {
